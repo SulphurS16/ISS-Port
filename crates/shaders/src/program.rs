@@ -104,7 +104,8 @@ impl Program {
             Stage::Vertex | Stage::Compute => (0x24, 0x28),
             Stage::Pixel => (0x38, 0x3C),
         };
-        let w = words(h.get(..counts)?);
+        // (With the word of counts: its last byte names the registers of a draw's offsets.)
+        let w = words(h.get(..counts + 4)?);
         // (Bit 23: it takes all its resources through one pointer.)
         let (slots, size, embedded_bytes) = ((w[0] >> 24) as usize, (w[0] & 0x7F_FFFF) as usize, (w[1] & 0xFFFF) as usize * 16);
         let end = size.checked_sub(28)?;
@@ -150,7 +151,8 @@ impl Program {
 
     /// The program with its vertices fetched in place: on the console it calls a small program that loads each input from a
     /// table of buffers, made when the engine knew what they look like. `from`: for each vertex input its place in the table and
-    /// the register that counts through it (0: vertices, 3: instances); those it doesn't name are taken by their semantic.
+    /// the register that counts through it (0: vertices, 3: instances). Those it doesn't name are taken in their order, as the
+    /// library lays them out where nothing else is said.
     pub fn with_fetch(&self, from: &[(u8, u8)]) -> Result<Program, String> {
         const CALL: u32 = 0xBE80_2100; // s_swappc_b64 s[0:1], s[0:1]
         // (Beyond what Sony's compiler uses this early, and free again at once.)
@@ -159,7 +161,7 @@ impl Program {
         let Some(table) = self.usage.iter().find(|u| u.kind == usage::VERTEX_TABLE) else { return Err("it fetches vertices, and has no table of them".into()) };
         let mut l = Vec::new();
         for (i, v) in self.vertex_inputs.iter().enumerate() {
-            let (place, by) = from.get(i).copied().unwrap_or((v.semantic, 0));
+            let (place, by) = from.get(i).copied().unwrap_or((i as u8, 0));
             // s_load_dwordx4 s[96:99], s[table], place * 4; buffer_load_format_x.. v[vgpr], v[by], s[96:99], 0 idxen
             l.push(0xC080_0100 | SHARP << 15 | (table.register as u32 & 0x7E) << 8 | (place as u32 & 63) << 2);
             l.push(0xE000_2000 | (v.components.clamp(1, 4) as u32 - 1) << 18);

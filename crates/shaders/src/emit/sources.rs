@@ -3,6 +3,7 @@
 
 use super::shapes::{Class, ImageUse, Shape};
 use gcn::analysis::{Plan, Prov, Ptr};
+use gcn::{Enc, Inst};
 
 /// Where the two words of an image's T# come from that say its format and its kind.
 #[derive(Clone, Debug)]
@@ -13,6 +14,39 @@ pub struct Source {
 
 pub(super) fn of(plan: &Plan, images: &[ImageUse]) -> Vec<Source> {
     images.iter().filter_map(|i| plan.resources.get(i.resource as usize).filter(|r| r.dwords.len() == 8).map(|r| Source { image: *i, words: [r.dwords[1].clone(), r.dwords[3].clone()] })).collect()
+}
+
+/// The switch in an S#'s first word.
+pub const DEGAMMA: u32 = 1 << 20;
+/// Where a sampler's first word comes from, and the number (the last word) and first level (word 3) of each image it is used on.
+#[derive(Clone, Debug)]
+pub struct SamplerSource {
+    word: Prov,
+    images: Vec<[Prov; 2]>,
+}
+pub(super) fn samplers(plan: &Plan, code: &[Inst]) -> Vec<SamplerSource> {
+    let mut l: Vec<(usize, Vec<usize>)> = Vec::new();
+    // (Reads with a sampler, but for those that compare depths.)
+    for i in code.iter().filter(|i| i.enc == Enc::Mimg && (32..96).contains(&i.op) && (i.op & 15) < 8) {
+        let Some(&(image, Some(sampler))) = plan.inst_res.get(&i.pc) else { continue };
+        match l.iter_mut().find(|x| x.0 == sampler) {
+            Some(x) if !x.1.contains(&image) => x.1.push(image),
+            Some(_) => {}
+            None => l.push((sampler, vec![image])),
+        }
+    }
+    let words = |r: usize, n: usize| plan.resources.get(r).filter(|r| r.dwords.len() == n).map(|r| &r.dwords);
+    l.into_iter().filter_map(|(s, i)| Some(SamplerSource { word: words(s, 4)?[0].clone(), images: i.into_iter().filter_map(|i| words(i, 8).map(|w| [w[7].clone(), w[3].clone()])).collect() })).collect()
+}
+impl SamplerSource {
+    /// Whether the sampler has the switch with a draw's registers; then also the entries of the images it is used on.
+    pub fn degamma(&self, user: &[u32], read: Read, images: &mut Vec<u32>) -> bool {
+        if value(&self.word, user, read).is_none_or(|w| w & DEGAMMA == 0) {
+            return false;
+        }
+        images.extend(self.images.iter().filter_map(|[n, w3]| Some(value(n, user, read)? + (value(w3, user, read)? >> 12 & 15))));
+        true
+    }
 }
 
 pub(super) type Read<'a> = &'a dyn Fn(u64) -> Option<u32>;

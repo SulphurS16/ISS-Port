@@ -1,0 +1,164 @@
+//! Sony's graphics calls (Gnm) answered natively: the console's descriptions read, the game's memory seen by the card,
+//! textures and programs made from what the game loads, its lists recorded as commands of ours.
+//!
+//! Nothing here knows a game: where its calls come from and what its own objects look like is the port's part.
+
+pub mod arena;
+pub mod context;
+pub mod crew;
+pub mod frames;
+pub mod order;
+pub mod own;
+pub mod programs;
+pub mod quads;
+pub mod sharp;
+pub mod space;
+pub mod tape;
+pub mod textures;
+pub mod tiling;
+pub mod trail;
+pub mod watch;
+
+pub use context::{Context, Counts, Place, Slot};
+pub use gpu;
+pub use shaders;
+
+use gpu::{Gpu, Semaphore, Submission};
+
+/// What every list shares.
+pub struct Core {
+    pub g: &'static Gpu,
+    pub space: space::Space,
+    pub textures: textures::Textures,
+    pub arena: arena::Arena,
+    frames: std::sync::OnceLock<frames::Frames>,
+    /// Threads that make commands of the lists.
+    crew: crew::Crew,
+    /// What the game's copy programs put where, for the order of compute work.
+    pub copies: parking_lot::Mutex<order::Copies>,
+    scratch: parking_lot::Mutex<order::Scratch>,
+    /// Lists that have been played, for their memory.
+    tapes: parking_lot::Mutex<Vec<tape::Tape>>,
+    pub programs: &'static programs::Programs,
+    /// The console's small shared memory, where programs that append count.
+    pub counters: gpu::Buffer,
+    /// Indices that make two triangles of every four vertices.
+    quads: gpu::Buffer,
+    /// Lists of the game's own, made into triangles.
+    turned_lists: quads::Turned,
+    /// Frames so far.
+    frame: std::sync::atomic::AtomicU64,
+    /// Arguments of draws of quads made into ones of triangles, used round and round, and how many there were.
+    turned: (gpu::Buffer, std::sync::atomic::AtomicU32),
+}
+/// As many of them as a few frames will never need.
+const TURNED: u32 = 1 << 14;
+/// So many quads can be drawn at once.
+const QUADS: u32 = 1 << 16;
+
+impl Core {
+    /// `kept`: windows (4 GiB of addresses each) the game's own memory will take.
+    pub fn new(g: &'static Gpu, kept: std::ops::RangeInclusive<usize>) -> Result<&'static Core, String> {
+        trail::start(g);
+        let counters = g.buffer(shaders::COUNTERS as u64 * 4)?;
+        g.set_counters(&counters);
+        own::QUADS.pipeline(g);
+        let quads = g.upload_buffer(QUADS as u64 * 24)?;
+        for i in 0..QUADS as usize {
+            // SAFETY: six indices for each quad, in the buffer's own memory.
+            unsafe { (quads.ptr() as *mut [u32; 6]).add(i).write([0, 1, 2, 0, 2, 3].map(|k| i as u32 * 4 + k)) };
+        }
+        Ok(Box::leak(Box::new(Core {
+            g,
+            space: space::Space::new(g, kept)?,
+            textures: textures::Textures::new(g),
+            arena: arena::Arena::new(g),
+            frames: Default::default(),
+            // (The game's own threads keep five busy; a few are enough.)
+            crew: crew::Crew::new(std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(6).clamp(1, 7)),
+            copies: Default::default(),
+            scratch: Default::default(),
+            tapes: Default::default(),
+            programs: programs::Programs::new(g),
+            counters,
+            quads,
+            turned_lists: quads::Turned::new(g)?,
+            frame: Default::default(),
+            turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
+        })))
+    }
+
+    /// Memory for what each frame tells the card: bytes a frame for small pieces and for large ones. `avoid` keeps the system
+    /// from choosing addresses of a window of 4 GiB, by its number, until this is done.
+    pub fn start_frames(&self, small: u64, large: u64, avoid: &dyn Fn(u64)) {
+        self.frames.get_or_init(|| frames::Frames::new(self.g, &self.space, small, large, avoid));
+    }
+    #[inline]
+    pub fn frames(&self) -> Option<&frames::Frames> {
+        self.frames.get()
+    }
+    /// What waits to be on the card before the next lists, taken now: buffers' data, textures made ready, pixels.
+    pub fn uploads(&self) -> Uploads {
+        Uploads { frame: self.frames().map(|f| f.copies()).unwrap_or_default(), buffers: self.arena.take_work(), textures: self.textures.take_work() }
+    }
+
+    /// Commands of a whole frame: its uploads, then its lists in their order (`last`: the one that came with the flip).
+    pub fn build(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> Vec<Submission> {
+        let mut out = vec![];
+        if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {
+            match self.g.commands() {
+                Ok(mut c) => {
+                    if let Some(f) = self.frames() {
+                        c.buffers(gpu::Access::All, gpu::Access::CopyTo);
+                        c.barriers();
+                        f.copy(&mut c, &u.frame);
+                        c.buffers(gpu::Access::CopyTo, gpu::Access::All);
+                    }
+                    self.arena.work(&self.space, &mut c, &u.buffers);
+                    self.textures.work(&mut c, u.textures);
+                    out.push(c.finish());
+                }
+                Err(e) => gpu::say(2, &format!("recording uploads: {e}")),
+            }
+        }
+        let (l, lists) = f.finish(self, last);
+        out.extend(l);
+        let mut t = self.tapes.lock();
+        for mut l in lists {
+            l.clear();
+            t.push(l);
+        }
+        out
+    }
+    /// An empty list.
+    pub(crate) fn tape(&self) -> tape::Tape {
+        self.tapes.lock().pop().unwrap_or_default()
+    }
+
+    /// A frame has ended: what was given back long enough ago goes.
+    pub fn frame(&self) {
+        self.frame.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.textures.frame();
+        self.arena.frame();
+        self.g.collect();
+    }
+
+    /// Submits commands. Returns the submission's number (0: it failed).
+    pub fn submit(&self, l: Vec<Submission>, wait: &[Semaphore], signal: Option<Semaphore>) -> u64 {
+        if l.is_empty() && wait.is_empty() && signal.is_none() {
+            return 0;
+        }
+        self.g.submit(l, wait, signal).unwrap_or_else(|e| {
+            gpu::say(2, &e);
+            0
+        })
+    }
+}
+
+/// Data on its way to the card (`Core::uploads`).
+pub struct Uploads {
+    /// Places in the memory for what changes each frame.
+    frame: Vec<(u64, u64)>,
+    buffers: Vec<arena::Work>,
+    textures: textures::Waiting,
+}

@@ -1,0 +1,1442 @@
+//! Recording: what the game tells Sony's library (programs, user registers, state, draws) as commands of the card. One
+//! context is one list of the game's, recorded by one thread at a time and submitted once.
+//!
+//! What is recorded goes onto a tape (`tape`), of which the card's commands are made later. The state words are the console's; they are taken apart when they are set, so a draw only puts together what changed.
+
+use crate::Core;
+use crate::programs::{Key, NO_RECORD, Planned, Program};
+use crate::textures::Texture;
+use crate::tape::{Begun, State, Step, Tape, What};
+use gpu::{Access, Commands, Compare, Format, Load, Pipeline, RasterState, Rect, Region, StencilFace, Topology, Viewport};
+use shaders::{How, Touch};
+use std::sync::Arc;
+
+/// Stages, by Sony's numbers.
+pub const COMPUTE: usize = 0;
+pub const PIXEL: usize = 1;
+pub const VERTEX: usize = 2;
+
+/// The kinds of slots a program can name its resources by (Sony's table of where each goes).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Constants,
+    /// Textures and buffers that are read.
+    Read,
+    /// The same, written.
+    Write,
+    Sampler,
+}
+
+/// Where a copy on the card reads or writes.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    /// An address of the game's.
+    Memory(u64),
+    /// A byte of the counters.
+    Counter(u32),
+    /// (To read:) this word, over and over.
+    Word(u32),
+}
+
+const SCRATCH: usize = 0x600;
+/// Stands among the addresses of indices for `Core::quads`.
+const OF_QUADS: u64 = 1;
+/// With this bit they are places in `Core::turned_lists`.
+const TURNED: u64 = 1 << 62;
+
+struct Bound {
+    program: Option<&'static Program>,
+    user: [u32; 16],
+    /// Sony's table of the program's slots; 0: none.
+    slots: u64,
+    scratch: Box<[u32; SCRATCH]>,
+    dirty: bool,
+}
+
+#[derive(Clone)]
+struct Target {
+    texture: Arc<Texture>,
+    mip: u32,
+    layer: u32,
+    layers: u32,
+    format: Format,
+}
+
+impl Target {
+    fn size(&self) -> (u32, u32) {
+        let d = &self.texture.image.desc;
+        ((d.width >> self.mip).max(1), (d.height >> self.mip).max(1))
+    }
+}
+
+/// What the recording under way has been told for its draws, since the last compute work.
+#[derive(Default)]
+struct Told {
+    graphics: usize,
+    raster: Option<RasterState>,
+    view: Option<(Viewport, Rect)>,
+    topology: Option<Topology>,
+    index: Option<(u64, bool)>,
+    words: [u32; 32],
+    /// How many of the words, of each half, hold.
+    known: [u32; 2],
+}
+
+/// What a list did, for the performance figures.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Counts {
+    pub draws: u32,
+    pub dispatches: u32,
+    pub passes: u32,
+    pub barriers: u32,
+    /// Pipelines put in place.
+    pub pipelines: u32,
+    /// Draws and dispatches left out because something was missing.
+    pub lost: u32,
+}
+
+/// Draws the card has counted (`Context::draw_counted`): addresses of the game's for the first one's arguments (20 bytes
+/// each), the word that says how many there are, the first one's pointer (8 bytes each); the indices' buffer.
+pub struct Counted {
+    pub draws: u64,
+    pub count: u64,
+    pub records: u64,
+    pub most: u32,
+    pub indices: u64,
+    pub wide: bool,
+}
+
+/// What a kind of draw needs, worked out once (`Context::prepare`).
+#[derive(Clone)]
+pub struct Prepared {
+    pipeline: &'static Planned,
+    raster: RasterState,
+    indices: (u64, bool),
+    /// The vertex program's first register for a draw's own pointer; how many registers each program takes, and what they hold.
+    record: u8,
+    registers: [usize; 2],
+    user: [[u32; 16]; 2],
+}
+
+pub struct Context {
+    core: &'static Core,
+    tape: Tape,
+    stages: [Bound; 3],
+    /// Memory of the game for tables of slots, where there is none of ours left: where the next goes, where it ends.
+    tables: (u64, u64),
+    colors: [Option<Target>; 8],
+    depth: Option<Target>,
+    targets_changed: bool,
+    in_pass: bool,
+    area: (u32, u32, u32),
+    clear_colors: [Option<[f32; 4]>; 8],
+    clear_depth: Option<f32>,
+    clear_stencil: Option<u8>,
+    key: Key,
+    key_changed: bool,
+    pipeline: Option<&'static Planned>,
+    mask: u32,
+    colors_off: bool,
+    raster: RasterState,
+    viewport: Viewport,
+    scissor: [i32; 4],
+    scissor_on: bool,
+    /// The constant colour some blend with.
+    constant: [f32; 4],
+    /// How far depth is moved (constant, at most, by the slope), and whether it is.
+    offset: [f32; 3],
+    offset_on: bool,
+    /// DB_STENCILREFMASK, and whether an operation writes its own value (the highest byte) and not the one compared with.
+    stencil_word: u32,
+    ops_value: bool,
+    topology: Topology,
+    /// Every four vertices are a quad.
+    quads: bool,
+    index: u64,
+    /// How many indices there are at most, where the game said so.
+    index_count: u32,
+    wide: bool,
+    instances: u32,
+    arguments: u64,
+    /// Where the next draws' arguments lie, though the game gives them itself (`drawn_by`), and what those draws needed.
+    by: Option<u64>,
+    kept: Vec<(Prepared, bool)>,
+    wait: bool,
+    told: Told,
+    pub counts: Counts,
+    labels: u32,
+    /// Arguments of draws of quads that are made into ones of triangles before the list begins: where they are, in words of the
+    /// program that does it, and as an address of the game's.
+    turned: Vec<([u32; 5], u64)>,
+    /// Compute work or copies came before: the list may make such arguments itself.
+    worked: bool,
+    /// By stage: a sampler is bound that turns display values into light.
+    light: [bool; 3],
+    /// Pictures taken (`look_at`).
+    looks: u32,
+    drawn_to: Vec<(Arc<Texture>, u32, u32)>,
+    /// Steps marked for `trail`, and the name of the part the game is in.
+    steps: Vec<(u32, String)>,
+    part: Vec<String>,
+    trace: Vec<crate::trail::Step>,
+    /// Times taken (`trail::TIMING`), and what has been done since the last.
+    times: Vec<(u32, String)>,
+    since: Vec<(String, u32)>,
+}
+
+/// SAFETY: a context moves between threads only as a whole; the addresses in it are the game's.
+unsafe impl Send for Context {}
+
+const NO_KEY: Key = Key { vertex: 0, pixel: 0, blend: [0; 8], mask: 0, colors: [Format::NONE; 8], depth: Format::NONE, topology: Topology::Triangles, lines: false, again: 0, record: [NO_RECORD; 2] };
+
+/// # Safety
+/// `a` is readable memory of the game.
+#[inline]
+unsafe fn rd<T: Copy>(a: u64) -> T {
+    unsafe { std::ptr::read_unaligned(a as *const T) }
+}
+
+impl Context {
+    pub fn new(core: &'static Core) -> Context {
+        let face = StencilFace { ops: [0; 3], compare: 7 };
+        Context {
+            core,
+            tape: Tape::default(),
+            stages: std::array::from_fn(|_| Bound { program: None, user: [0; 16], slots: 0, scratch: Box::new([0; SCRATCH]), dirty: false }),
+            tables: (0, 0),
+            colors: [const { None }; 8],
+            depth: None,
+            targets_changed: true,
+            in_pass: false,
+            area: (0, 0, 1),
+            clear_colors: [None; 8],
+            clear_depth: None,
+            clear_stencil: None,
+            key: NO_KEY,
+            key_changed: true,
+            pipeline: None,
+            mask: 0xFFFF_FFFF,
+            colors_off: false,
+            raster: RasterState {
+                cull_front: false,
+                cull_back: false,
+                front_ccw: true,
+                bias: [0.0; 3],
+                depth_test: false,
+                depth_write: false,
+                depth_compare: Compare::Always,
+                stencil: false,
+                stencil_read: 255,
+                stencil_write: 255,
+                front: face,
+                back: face,
+                stencil_ref: 0,
+            },
+            viewport: Viewport { x: 0.0, y: 0.0, width: 1.0, height: 1.0, min: 0.0, max: 1.0 },
+            scissor: [0, 0, 16384, 16384],
+            scissor_on: true,
+            constant: [0.0; 4],
+            offset: [0.0; 3],
+            offset_on: false,
+            stencil_word: 0xFF_FF00,
+            ops_value: false,
+            topology: Topology::Triangles,
+            quads: false,
+            index: 0,
+            index_count: 0,
+            wide: false,
+            instances: 1,
+            arguments: 0,
+            by: None,
+            kept: Vec::new(),
+            wait: false,
+            told: Told::default(),
+            counts: Counts::default(),
+            labels: 0,
+            turned: Vec::new(),
+            worked: false,
+            light: [false; 3],
+            looks: 0,
+            drawn_to: Vec::new(),
+            steps: Vec::new(),
+            part: Vec::new(),
+            trace: Vec::new(),
+            times: Vec::new(),
+            since: Vec::new(),
+        }
+    }
+
+    /// Ready for the game's next list. (Its programs' scratch tables may keep what they hold: nobody reads it unset.)
+    pub fn reset(&mut self, tables: (u64, u64)) {
+        let core = self.core;
+        let stages = std::mem::replace(&mut self.stages, std::array::from_fn(|_| Bound { program: None, user: [0; 16], slots: 0, scratch: Box::new([0; SCRATCH]), dirty: false }));
+        *self = Context::new(core);
+        self.tape = core.tape();
+        for (a, b) in self.stages.iter_mut().zip(stages) {
+            a.scratch = b.scratch;
+        }
+        self.tables = tables;
+        self.time();
+    }
+
+    pub fn core(&self) -> &'static Core {
+        self.core
+    }
+
+    // --- Programs and their registers ---------------------------------------------------------------------------------
+
+    pub fn program(&mut self, stage: usize, p: Option<&'static Program>, slots: u64) {
+        let b = &mut self.stages[stage];
+        b.program = p;
+        b.slots = slots;
+        b.dirty = true;
+        if stage != COMPUTE {
+            let a = p.map_or(0, |p| p as *const Program as usize);
+            let k = if stage == VERTEX { &mut self.key.vertex } else { &mut self.key.pixel };
+            if *k != a {
+                *k = a;
+                self.key_changed = true;
+            }
+        }
+    }
+
+    /// Words for user registers from `first` on.
+    #[inline]
+    pub fn user(&mut self, stage: usize, first: usize, words: &[u32]) {
+        let n = words.len().min(16usize.saturating_sub(first));
+        self.stages[stage].user[first..first + n].copy_from_slice(&words[..n]);
+    }
+
+    /// Whether one of the samplers bound for a stage turns display values into light.
+    #[inline]
+    pub fn light(&mut self, stage: usize, on: bool) {
+        self.light[stage] = on;
+    }
+    /// What a stage's registers hold now.
+    #[inline]
+    pub fn registers(&self, stage: usize) -> &[u32; 16] {
+        &self.stages[stage].user
+    }
+
+    /// The few words a program with one table of resources takes; they go where its slots say.
+    ///
+    /// # Safety
+    /// `words` is readable for as many words as the program's table names.
+    pub unsafe fn table(&mut self, stage: usize, words: u64) {
+        let s = self.stages[stage].slots;
+        if s == 0 || words == 0 {
+            return;
+        }
+        // SAFETY: Sony's table of slots is 0xD8 bytes; the words are the caller's.
+        unsafe {
+            let (first, n) = (rd::<u8>(s + 0x10) as usize, rd::<u8>(s + 0x11) as usize);
+            if first < 16 && n <= 16 {
+                let w: [u32; 16] = std::array::from_fn(|i| if i < n { rd(words + i as u64 * 4) } else { 0 });
+                self.user(stage, first, &w[..n]);
+            }
+        }
+    }
+
+    /// Descriptions for slots of a program: each goes into the registers or the place of the table the program says.
+    ///
+    /// # Safety
+    /// `from` holds `count` descriptions of `words` words.
+    pub unsafe fn slots(&mut self, stage: usize, kind: Slot, first: u32, count: u32, from: u64, words: usize) {
+        let b = &mut self.stages[stage];
+        if b.slots == 0 || from == 0 {
+            return;
+        }
+        let (at, most) = match kind {
+            Slot::Read => (0x22, 16),
+            Slot::Write => (0x42, 16),
+            Slot::Sampler => (0x62, 16),
+            Slot::Constants => (0x82, 20),
+        };
+        for i in 0..count {
+            if first + i >= most {
+                break;
+            }
+            // SAFETY: as above.
+            let (entry, w) = unsafe { (rd::<u16>(b.slots + at + 2 * (first + i) as u64), from + i as u64 * words as u64 * 4) };
+            if entry == 0xFFFF {
+                continue;
+            }
+            let (to, n): (&mut [u32], usize) = if entry & 0x8000 != 0 { (&mut b.user[..], (entry & 0x3FFF) as usize) } else { (&mut b.scratch[..], (entry & 0x3FFF) as usize) };
+            for k in 0..words {
+                if let Some(t) = to.get_mut(n + k) {
+                    // SAFETY: as above.
+                    *t = unsafe { rd(w + k as u64 * 4) };
+                }
+            }
+            if entry & 0x8000 == 0 {
+                b.dirty = true;
+            }
+        }
+    }
+
+    /// Hands a program's table of slots over: a copy in the frame's memory, its address in the registers named.
+    fn hand_over(&mut self, stage: usize) {
+        let b = &mut self.stages[stage];
+        if !b.dirty {
+            return;
+        }
+        b.dirty = false;
+        if b.slots == 0 {
+            return;
+        }
+        // SAFETY: Sony's table of slots; the frame's memory was given by the game for this.
+        unsafe {
+            let n = rd::<u16>(b.slots) as usize;
+            if n == 0 || n > SCRATCH {
+                return;
+            }
+            let at = match self.core.frames().and_then(|f| f.take(n as u64 * 4, 16)) {
+                Some(a) => a,
+                None => {
+                    let at = self.tables.0.next_multiple_of(16);
+                    if at == 0 || at + n as u64 * 4 > self.tables.1 {
+                        return;
+                    }
+                    self.tables.0 = at + n as u64 * 4;
+                    at
+                }
+            };
+            std::ptr::copy_nonoverlapping(b.scratch.as_ptr(), at as *mut u32, n);
+            for (register, begin) in [(7u64, None), (8, Some(0x16u64)), (9, Some(0x1A)), (10, Some(0x1C)), (11, Some(0x1E)), (5, Some(0x18))] {
+                let r = rd::<u8>(b.slots + register) as usize;
+                if r < 15 {
+                    let a = at + begin.map_or(0, |x| rd::<u16>(b.slots + x) as u64 * 4);
+                    b.user[r] = a as u32;
+                    b.user[r + 1] = (a >> 32) as u32;
+                }
+            }
+        }
+    }
+
+    // --- Targets and state --------------------------------------------------------------------------------------------
+
+    fn target_changes(&mut self) {
+        // (What was to be cleared belongs to the targets before.)
+        self.settle_clears();
+        self.targets_changed = true;
+        self.key_changed = true;
+    }
+
+    /// A colour target: its texture and which level, layers and format are drawn to.
+    pub fn color(&mut self, slot: usize, t: Option<(Arc<Texture>, u32, u32, u32, Format)>) {
+        let same = match (&self.colors[slot], &t) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.texture, &b.0) && (a.mip, a.layer, a.layers, a.format) == (b.1, b.2, b.3, b.4),
+            _ => false,
+        };
+        if !same {
+            self.target_changes();
+            self.colors[slot] = t.map(|t| Target { texture: t.0, mip: t.1, layer: t.2, layers: t.3, format: t.4 });
+        }
+    }
+
+    pub fn depth(&mut self, t: Option<(Arc<Texture>, u32, u32, u32)>) {
+        let same = match (&self.depth, &t) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.texture, &b.0) && (a.mip, a.layer, a.layers) == (b.1, b.2, b.3),
+            _ => false,
+        };
+        if !same {
+            self.target_changes();
+            self.depth = t.map(|t| Target { format: t.0.format, texture: t.0, mip: t.1, layer: t.2, layers: t.3 });
+        }
+    }
+
+    /// The rectangle drawn to, and what becomes of depth.
+    pub fn viewport(&mut self, l: i32, t: i32, r: i32, b: i32, scale: f32, offset: f32) {
+        self.viewport = Viewport { x: l as f32, y: t as f32, width: (r - l) as f32, height: (b - t) as f32, min: offset, max: offset + scale };
+    }
+    pub fn scissor(&mut self, l: i32, t: i32, r: i32, b: i32) {
+        self.scissor = [l, t, r, b];
+    }
+    pub fn scissor_on(&mut self, on: bool) {
+        self.scissor_on = on;
+    }
+    pub fn target_mask(&mut self, m: u32) {
+        if self.mask != m {
+            self.mask = m;
+            self.key_changed = true;
+        }
+    }
+    /// Whether colours are written at all.
+    pub fn colors_on(&mut self, on: bool) {
+        if self.colors_off == on {
+            self.colors_off = !on;
+            self.key_changed = true;
+        }
+    }
+    /// CB_BLENDn_CONTROL.
+    pub fn blend(&mut self, target: usize, w: u32) {
+        if let Some(b) = self.key.blend.get_mut(target) {
+            if *b != w {
+                *b = w;
+                self.key_changed = true;
+            }
+        }
+    }
+    pub fn blend_constant(&mut self, c: [f32; 4]) {
+        self.constant = c;
+    }
+    /// DB_DEPTH_CONTROL.
+    pub fn depth_control(&mut self, w: u32) {
+        let r = &mut self.raster;
+        (r.stencil, r.depth_test, r.depth_write) = (w & 1 != 0, w & 2 != 0, w & 4 != 0);
+        r.depth_compare = Compare::from_index(w >> 4);
+        r.front.compare = (w >> 8 & 7) as u8;
+        r.back.compare = if w & 0x80 != 0 { (w >> 20 & 7) as u8 } else { r.front.compare };
+    }
+    /// DB_STENCIL_CONTROL.
+    pub fn stencil_ops(&mut self, w: u32) {
+        // Keep, zero, all ones, the reference, the operation's value, up and down to the end, invert, up and down around. (The
+        // console can do more, and, or and the like, which no card of ours does: none is used.)
+        let op = |v: u32| [0u8, 1, 2, 2, 2, 3, 4, 5, 6, 7][(v & 15).min(9) as usize];
+        self.ops_value = (0..6).any(|i| w >> (4 * i) & 15 == 4);
+        let face = |w: u32| [op(w), op(w >> 8), op(w >> 4)];
+        self.raster.front.ops = face(w);
+        self.raster.back.ops = face(w >> 12);
+    }
+    /// DB_STENCILREFMASK and its twin for back faces (the engine sets both alike).
+    pub fn stencil_ref(&mut self, front: u32, _back: u32) {
+        self.stencil_word = front;
+    }
+    /// The console compares with one value and may write another, ours has one for both: enough unless the same bits are compared
+    /// and written.
+    fn stencil_values(&self, r: &mut RasterState) {
+        let [test, read, write, value] = self.stencil_word.to_le_bytes();
+        (r.stencil_read, r.stencil_write) = (read, write);
+        let compares = |f: &StencilFace| !matches!(f.compare, 0 | 7);
+        r.stencil_ref = match (self.ops_value, compares(&r.front) || compares(&r.back)) {
+            (false, _) => test,
+            (true, false) => value,
+            (true, true) => {
+                if (test ^ value) & read & write != 0 && r.stencil {
+                    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        gpu::say(1, &format!("stencil bits are compared with {test:#x} and written as {value:#x} at once (read {read:#x}, written {write:#x})"));
+                    }
+                }
+                test & read | value & write & !read
+            }
+        };
+    }
+    /// PA_SU_SC_MODE_CNTL.
+    pub fn raster(&mut self, w: u32) {
+        let r = &mut self.raster;
+        (r.cull_front, r.cull_back, r.front_ccw) = (w & 1 != 0, w & 2 != 0, w & 4 == 0);
+        self.offset_on = w >> 11 & 3 != 0;
+        let lines = w >> 3 & 3 != 0 && w >> 5 & 7 == 1;
+        if lines != self.key.lines {
+            self.key.lines = lines;
+            self.key_changed = true;
+        }
+    }
+    /// Depth bias: by the slope (in sixteenths) and constant. (Both faces are set alike.)
+    pub fn bias(&mut self, slope: f32, constant: f32) {
+        self.offset = [constant, 0.0, slope / 16.0];
+    }
+
+    pub fn primitive(&mut self, kind: u32) {
+        let t = match kind {
+            1 => Topology::Points,
+            2 => Topology::Lines,
+            3 => Topology::LineStrip,
+            5 => Topology::TriangleFan,
+            6 => Topology::TriangleStrip,
+            _ => Topology::Triangles,
+        };
+        self.topology = t;
+        self.quads = kind == 0x13;
+        let class = match t {
+            Topology::Points => t,
+            Topology::Lines | Topology::LineStrip => Topology::Lines,
+            _ => Topology::Triangles,
+        };
+        if class != self.key.topology {
+            self.key.topology = class;
+            self.key_changed = true;
+        }
+    }
+    pub fn index_size(&mut self, wide: bool) {
+        self.wide = wide;
+    }
+    pub fn index_count(&mut self, n: u32) {
+        self.index_count = n;
+    }
+    pub fn index_buffer(&mut self, address: u64) {
+        self.index = address;
+    }
+    pub fn instances(&mut self, n: u32) {
+        self.instances = n;
+    }
+    pub fn arguments(&mut self, address: u64) {
+        self.arguments = address;
+    }
+
+    // --- Order ----------------------------------------------------------------------------------------------------------
+
+    /// What comes after sees everything that came before.
+    pub fn barrier(&mut self) {
+        self.wait = true;
+    }
+    /// What comes after waits for a label (`function` 5: at least `value`, 3: equal).
+    pub fn wait_for(&mut self, address: u64, function: u32, value: u32) {
+        self.wait = true;
+        self.step(None, |_| format!("wait for label {address:#x} {} {value}", if function == 3 { "==" } else { ">=" }));
+    }
+    /// What the list couldn't do, for the list of a frame's steps.
+    fn lose(&mut self, what: &str) {
+        self.counts.lost += 1;
+        self.step(None, |s| format!("LEFT OUT: {what} with {} (indices at {:#x}, quads {}, target changes {}, in a pass {})", s.drawn_with(), s.index, s.quads, s.targets_changed, s.in_pass));
+    }
+
+    fn end_pass(&mut self) {
+        if self.in_pass {
+            self.in_pass = false;
+            self.tape.end();
+            self.tape.buffers(Access::Color, Access::Color);
+            self.tape.buffers(Access::Depth, Access::Depth);
+            self.look_at_drawn();
+            self.time();
+            self.mark(|s| format!("a pass that ended with {} and {}", s.stages[VERTEX].program.map_or("-", |p| &p.name), s.stages[PIXEL].program.map_or("-", |p| &p.name)));
+        }
+    }
+
+    /// A mark for `trail`, where it is on.
+    fn mark(&mut self, name: impl FnOnce(&Self) -> String) {
+        if let Some(t) = crate::trail::on() {
+            let n = format!("{}: {}", self.part.join(" / "), name(self));
+            let n = t.number(n, &mut self.steps);
+            self.tape.other(move |c| t.mark(c, n));
+        }
+    }
+
+    /// The card's clock here, after all that has been done since the last time it was asked; where times are taken.
+    fn time(&mut self) {
+        if !crate::trail::timing() {
+            return;
+        }
+        let name = self.since.iter().map(|(n, k)| if *k > 1 { format!("{n} x {k}") } else { n.clone() }).collect::<Vec<_>>().join(", ");
+        if let Some(q) = self.core.g.query(gpu::Query::Time) {
+            self.since.clear();
+            self.tape.other(move |c| c.note_time(q));
+            self.times.push((q, name));
+        }
+    }
+    fn did(&mut self, what: impl FnOnce(&Self) -> String) {
+        if crate::trail::timing() {
+            let n = what(self);
+            match self.since.iter_mut().find(|x| x.0 == n) {
+                Some(x) => x.1 += 1,
+                None => self.since.push((n, 1)),
+            }
+        }
+    }
+
+    /// A step for the list of what a frame does, where it is asked for.
+    #[inline]
+    fn step(&mut self, arguments: Option<(u64, u32)>, what: impl FnOnce(&Self) -> String) {
+        if crate::trail::tracing() {
+            let what = format!("{} | {}", self.part.join(" / "), what(self));
+            self.trace.push(crate::trail::Step { what, arguments });
+        }
+    }
+    fn dispatched(&self) -> String {
+        format!("{} {}", self.part.join(" / "), self.stages[COMPUTE].program.map_or("-".into(), |p| p.name.replace("a program ", "")))
+    }
+    fn drawn_with(&self) -> String {
+        let name = |s: usize| self.stages[s].program.map_or("-".into(), |p| p.name.replace("a program ", ""));
+        let t: Vec<String> = self.colors.iter().flatten().map(|t| format!("{}{}", t.texture.name, if t.layer + t.mip > 0 { format!("[{} {}]", t.mip, t.layer) } else { String::new() })).collect();
+        let d = self.depth.as_ref().map_or(String::new(), |t| format!(" depth {}[{}]", t.texture.name, t.layer));
+        let r = &self.raster;
+        let cull = ["", " cull front", " cull back", " cull all"][r.cull_front as usize | (r.cull_back as usize) << 1];
+        let depth = if r.depth_test { format!(" depth {:?}{}", r.depth_compare, if r.depth_write { " written" } else { "" }) } else { String::new() };
+        let offset = if self.offset_on { format!(" offset {:?}", self.offset) } else { String::new() };
+        let mut now = *r;
+        self.stencil_values(&mut now);
+        let stencil = if r.stencil { format!(" stencil {} ops {:?} ref {:#x} read {:#x} written {:#x}", r.front.compare, r.front.ops, now.stencil_ref, now.stencil_read, now.stencil_write) } else { String::new() };
+        let v = &self.viewport;
+        format!("{} {} to {}{d};{depth}{stencil}{cull} {}{offset} view {}x{} at {} {} depth {}..{}", name(VERTEX), name(PIXEL), t.join(" "), if r.front_ccw { "ccw" } else { "cw" }, v.width, v.height, v.x, v.y, v.min, v.max)
+    }
+
+    /// Clears asked for and not yet part of a pass.
+    fn settle_clears(&mut self) {
+        if !self.in_pass && (self.clear_colors.iter().any(|c| c.is_some()) || self.clear_depth.is_some() || self.clear_stencil.is_some()) {
+            self.begin_pass();
+        }
+        self.end_pass();
+    }
+
+    /// Outside any pass, with what was waited for asked for.
+    fn ordered(&mut self) {
+        self.settle_clears();
+        if self.wait {
+            self.wait = false;
+            self.counts.barriers += 1;
+            if !self.since.is_empty() {
+                self.time();
+            }
+            self.tape.buffers(Access::All, Access::All);
+        }
+    }
+    /// Pictures of what the pass that has just ended drew to. (What is bound may be others by now: those are kept apart.)
+    fn look_at_drawn(&mut self) {
+        if crate::trail::looking() {
+            let l = std::mem::take(&mut self.drawn_to);
+            let with = self.drawn_with();
+            let with = with.split(" to ").next().unwrap_or_default().to_string();
+            l.into_iter().for_each(|(t, mip, layer)| self.look_at(&t, mip, layer, &with));
+        }
+    }
+    /// A small picture of a texture as it is at this place of the list (`trail::LOOKING`).
+    fn look_at(&mut self, t: &Arc<Texture>, mip: u32, layer: u32, with: &str) {
+        self.looks += 1;
+        let what = format!("{}-{:03} {}[{mip} {layer}] {with}", self.part.join(" "), self.looks, t.name);
+        if let Some(f) = crate::trail::look(self.core.g, t, mip, layer, what) {
+            self.tape.other(f);
+        }
+    }
+    /// The same of all that the compute step just recorded writes.
+    fn look_at_written(&mut self, p: &Program, words: &[u32]) {
+        let (core, mut l) = (self.core, Vec::new());
+        let Some(s) = core.programs.shader(p) else { return };
+        s.reach.look(words, &|a| core.space.read(a), &mut l);
+        for t in l {
+            if let Touch::Image { number, how: How::Written } = t
+                && let Some((t, mip)) = core.textures.by_number(number)
+            {
+                self.look_at(&t, mip, 0, &p.name.replace("a program ", ""));
+            }
+        }
+    }
+    /// The same, and done.
+    fn outside(&mut self) -> &mut Tape {
+        self.ordered();
+        self.tape.barriers();
+        &mut self.tape
+    }
+    /// Something the tape has no entry for, after which the card knows nothing of what it was told.
+    fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
+        self.worked = true;
+        self.outside().other(f);
+        self.told = Told::default();
+    }
+
+    fn begin_pass(&mut self) -> bool {
+        if self.in_pass {
+            self.tape.end();
+            self.tape.buffers(Access::Color, Access::Color);
+            self.tape.buffers(Access::Depth, Access::Depth);
+            self.in_pass = false;
+            self.look_at_drawn();
+        }
+        if !self.since.is_empty() {
+            self.time();
+        }
+        self.targets_changed = false;
+        if self.wait {
+            self.wait = false;
+            self.counts.barriers += 1;
+            self.tape.buffers(Access::All, Access::All);
+        }
+        let mut p = Begun { colors: [None; 8], depth: None, size: (u32::MAX, u32::MAX, u32::MAX), keep: Vec::new() };
+        let mut formats = [Format::NONE; 8];
+        for (i, t) in self.colors.iter().enumerate() {
+            let Some(t) = t else { continue };
+            match t.texture.target(t.mip, t.layer, t.layers, t.format) {
+                Ok(v) => {
+                    let load = self.clear_colors[i].take().map_or(Load::Keep, Load::Clear);
+                    p.colors[i] = Some((v, load));
+                    p.keep.push(t.texture.clone());
+                    formats[i] = t.format;
+                    let s = t.size();
+                    p.size = (p.size.0.min(s.0), p.size.1.min(s.1), p.size.2.min(t.layers));
+                }
+                Err(e) => gpu::say(2, &format!("{}: {e}", t.texture.name)),
+            }
+        }
+        let mut depth = Format::NONE;
+        if let Some(t) = &self.depth {
+            match t.texture.target(t.mip, t.layer, t.layers, t.format) {
+                Ok(v) => {
+                    let d = self.clear_depth.take().map_or(Load::Keep, |d| Load::Clear([d, 0.0, 0.0, 0.0]));
+                    let s = self.clear_stencil.take().map_or(Load::Keep, |s| Load::Clear([0.0, s as f32, 0.0, 0.0]));
+                    p.depth = Some((v, d, s, false));
+                    p.keep.push(t.texture.clone());
+                    depth = t.format;
+                    let s = t.size();
+                    p.size = (p.size.0.min(s.0), p.size.1.min(s.1), p.size.2.min(t.layers));
+                }
+                Err(e) => gpu::say(2, &format!("{}: {e}", t.texture.name)),
+            }
+        }
+        self.clear_colors = [None; 8];
+        (self.clear_depth, self.clear_stencil) = (None, None);
+        if (formats, depth) != (self.key.colors, self.key.depth) {
+            (self.key.colors, self.key.depth) = (formats, depth);
+            self.key_changed = true;
+        }
+        if p.size.0 == u32::MAX {
+            return false;
+        }
+        self.area = p.size;
+        if crate::trail::looking() {
+            self.drawn_to = self.colors.iter().flatten().chain(&self.depth).map(|t| (t.texture.clone(), t.mip, t.layer)).collect();
+        }
+        self.counts.passes += 1;
+        self.tape.begin(p);
+        self.in_pass = true;
+        self.did(|s| {
+            let t: Vec<&str> = s.colors.iter().flatten().chain(&s.depth).map(|t| t.texture.name.as_str()).collect();
+            format!("pass {} to {}", s.part.join(" / "), t.join(" "))
+        });
+        true
+    }
+
+    // --- Work -----------------------------------------------------------------------------------------------------------
+
+    /// Everything a draw needs. False: something is missing, the draw is left out.
+    fn ready(&mut self) -> bool {
+        self.ready_for([NO_RECORD; 2])
+    }
+    fn ready_for(&mut self, record: [u8; 2]) -> bool {
+        let Some(vertex) = self.stages[VERTEX].program else { return false };
+        if self.key.record != record {
+            self.key.record = record;
+            self.key_changed = true;
+        }
+        self.hand_over(VERTEX);
+        self.hand_over(PIXEL);
+        for (stage, bit) in [(VERTEX, 1u8), (PIXEL, 2)] {
+            let Some(p) = self.stages[stage].program else {
+                self.key.again &= !(bit * 5);
+                continue;
+            };
+            if !p.settled() {
+                self.core.programs.settle(p, &self.stages[stage].user, &self.core.space);
+            }
+            if self.light[stage] {
+                self.core.programs.light(p, &self.stages[stage].user, &self.core.space, &self.core.textures);
+            }
+            let now = if p.again() { bit } else { 0 } | if p.degamma() { bit << 2 } else { 0 };
+            if now != self.key.again & (bit * 5) {
+                self.key.again = self.key.again & !(bit * 5) | now;
+                self.key_changed = true;
+            }
+        }
+        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+            return false;
+        }
+        if self.key_changed {
+            self.key_changed = false;
+            let written = self.stages[PIXEL].program.map_or(0, |p| p.source.registers.get(11).copied().unwrap_or(0));
+            self.key.mask = if self.colors_off { 0 } else { self.mask & written };
+            for i in 0..8 {
+                // (What nothing is drawn to doesn't make another pipeline.)
+                if self.key.colors[i] == Format::NONE {
+                    self.key.mask &= !(15 << (4 * i));
+                }
+            }
+            self.pipeline = Some(self.core.programs.graphics(&self.key));
+        }
+        let Some(pipeline) = self.pipeline else { return false };
+        let has_depth = self.key.depth != Format::NONE;
+        let mut raster = self.raster;
+        raster.bias = if self.offset_on { self.offset } else { [0.0; 3] };
+        self.stencil_values(&mut raster);
+        raster.depth_test &= has_depth;
+        raster.stencil &= has_depth;
+        self.place(pipeline, &raster);
+        let (c, told) = (&mut self.tape, &mut self.told);
+        Self::words(c, told, 0, &self.stages[VERTEX].user[..(vertex.registers as usize).max(1)]);
+        if let Some(p) = self.stages[PIXEL].program {
+            Self::words(c, told, 1, &self.stages[PIXEL].user[..(p.registers as usize).max(1)]);
+            if crate::watch::on() {
+                crate::watch::say(self.core, "pixels", &p.name, &self.stages[PIXEL].user);
+            }
+        }
+        if crate::watch::on() {
+            crate::watch::say(self.core, "vertices", &vertex.name, &self.stages[VERTEX].user);
+        }
+        true
+    }
+
+    /// Tells the card a draw's pipeline and state, as far as it doesn't know them.
+    #[inline]
+    fn place(&mut self, pipeline: &'static Planned, raster: &RasterState) {
+        // The rectangle drawn to is cut to the targets: nothing may go beyond them.
+        let v = self.viewport;
+        let s = if self.scissor_on { self.scissor } else { [0, 0, 16384, 16384] };
+        let (x0, y0) = (s[0].max(v.x as i32).max(0), s[1].max(v.y as i32).max(0));
+        let (x1, y1) = (s[2].min((v.x + v.width) as i32).min(self.area.0 as i32), s[3].min((v.y + v.height) as i32).min(self.area.1 as i32));
+        let rect = Rect { x: x0, y: y0, width: (x1 - x0).max(0) as u32, height: (y1 - y0).max(0) as u32 };
+        let (c, told) = (&mut self.tape, &mut self.told);
+        let a = pipeline as *const Planned as usize;
+        if told.graphics != a {
+            told.graphics = a;
+            self.counts.pipelines += 1;
+            c.pipeline(pipeline);
+        }
+        // (Few draws use it: told each time, wherever the list is cut.)
+        if crate::programs::constant_color(self.key.blend[0]) {
+            let k = self.constant;
+            c.other(move |c| c.blend_constants(k));
+        }
+        if told.raster != Some(*raster) {
+            c.raster(raster);
+            told.raster = Some(*raster);
+        }
+        if told.view != Some((v, rect)) {
+            told.view = Some((v, rect));
+            c.view(v, rect);
+        }
+        if told.topology != Some(self.topology) {
+            told.topology = Some(self.topology);
+            c.topology(self.topology);
+        }
+    }
+
+    /// Tells the card the user registers of a half that it doesn't know yet.
+    #[inline]
+    fn words(c: &mut Tape, told: &mut Told, half: usize, w: &[u32]) {
+        let at = half * 16;
+        let known = told.known[half] as usize;
+        if w.len() <= known && told.words[at..at + w.len()] == *w {
+            return;
+        }
+        told.words[at..at + w.len()].copy_from_slice(w);
+        told.known[half] = known.max(w.len()) as u32;
+        c.words(at as u32, w);
+    }
+
+    /// Says on the tape how things stand, when it is time: it can be cut there.
+    #[inline]
+    fn stand(&mut self) {
+        if !self.tape.due() {
+            return;
+        }
+        let t = &self.told;
+        // SAFETY: slots of draws' pipelines are never freed.
+        let pipeline = unsafe { (t.graphics as *const Planned).as_ref() };
+        let index = t.index.and_then(|(a, wide)| self.indices_at(a).map(|(b, at)| (b, at, wide)));
+        let s = State { pass: self.in_pass.then(|| self.tape.pass()), pipeline, raster: t.raster, view: t.view, topology: t.topology, index, words: t.words, known: t.known };
+        self.tape.state(s);
+    }
+
+    /// Where a draw's first instance stands in the registers (zero, unless the game sets it).
+    fn first_instance(&self) -> u32 {
+        let b = &self.stages[VERTEX];
+        b.program.and_then(|p| p.instance_register).map_or(0, |r| b.user[r as usize])
+    }
+
+    fn indices_at(&self, address: u64) -> Option<(&'static gpu::Buffer, u64)> {
+        match address {
+            OF_QUADS => Some((&self.core.quads, 0)),
+            a if a & TURNED != 0 => Some((&self.core.turned_lists.buffer, a & !TURNED)),
+            a => self.core.space.find(a),
+        }
+    }
+    /// Takes the indices set for those of quads, `count` of them, and puts triangles in their place. (What was set is given back.)
+    fn turn_indices(&mut self, count: u32) -> Option<u64> {
+        let frame = self.core.frame.load(std::sync::atomic::Ordering::Relaxed);
+        let at = self.core.turned_lists.list(&self.core.space, self.index, count, self.wide, frame)?;
+        Some(std::mem::replace(&mut self.index, at | TURNED))
+    }
+    fn indices(&mut self) -> bool {
+        if self.told.index == Some((self.index, self.wide)) {
+            return true;
+        }
+        let Some((b, at)) = self.indices_at(self.index) else { return false };
+        self.told.index = Some((self.index, self.wide));
+        self.tape.index_buffer(b, at, self.wide);
+        true
+    }
+
+    pub fn draw(&mut self, count: u32) {
+        if self.quads {
+            let before = (self.index, self.wide);
+            (self.index, self.wide) = (OF_QUADS, true);
+            self.quads = false;
+            self.draw_indexed(0, (count / 4).min(crate::QUADS) * 6);
+            self.quads = true;
+            (self.index, self.wide) = before;
+            return;
+        }
+        if !self.ready() {
+            self.lose("a draw");
+            return;
+        }
+        let first = self.first_instance();
+        self.counts.draws += 1;
+        self.step(None, |s| format!("draw {count} x {} with {}", s.instances, s.drawn_with()));
+        self.tape.draw(count, self.instances, 0, first);
+        self.stand();
+    }
+
+    /// The indexed draws to come take their arguments from there, whatever the game says: the card has had its word on them.
+    pub fn drawn_by(&mut self, arguments: u64) {
+        self.by = Some(arguments);
+    }
+    /// No longer. What those draws needed is given back, to draw them again without asking the game (`draw_again`); `true`: that
+    /// holds as long as the circumstances do.
+    pub fn drawn(&mut self) -> (Vec<Prepared>, bool) {
+        self.by = None;
+        let l = std::mem::take(&mut self.kept);
+        let settled = l.iter().all(|x| x.1);
+        (l.into_iter().map(|x| x.0).collect(), settled)
+    }
+    /// A draw as it was before, with arguments from memory.
+    pub fn draw_again(&mut self, p: &Prepared, arguments: u64) {
+        let Some((b, at)) = self.core.space.find(arguments) else { return self.lose("a draw") };
+        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+            return self.lose("a draw");
+        }
+        self.place(p.pipeline, &p.raster);
+        (self.index, self.wide) = p.indices;
+        if !self.indices() {
+            return self.lose("a draw");
+        }
+        let (c, told) = (&mut self.tape, &mut self.told);
+        Self::words(c, told, 0, &p.user[0][..p.registers[0]]);
+        Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
+        self.counts.draws += 1;
+        c.draw_indirect(b, at, true);
+        self.stand();
+        self.step(Some((arguments, 5)), |s| format!("a draw again with {}", s.drawn_with()));
+    }
+
+    pub fn draw_indexed(&mut self, first: u32, count: u32) {
+        if let Some(a) = self.by {
+            let before = std::mem::replace(&mut self.arguments, a);
+            self.draw_indirect(0, true);
+            self.arguments = before;
+            if let Some(p) = self.prepared(NO_RECORD) {
+                self.kept.push(p);
+            }
+            return;
+        }
+        if self.quads {
+            match self.turn_indices(first + count) {
+                Some(before) => {
+                    self.quads = false;
+                    self.draw_indexed(first / 4 * 6, count / 4 * 6);
+                    (self.quads, self.index) = (true, before);
+                }
+                None => self.lose("a draw of quads"),
+            }
+            return;
+        }
+        if !self.ready() || !self.indices() {
+            self.lose("a draw");
+            return;
+        }
+        let instance = self.first_instance();
+        self.counts.draws += 1;
+        self.step(None, |s| format!("draw indexed {count} from {first} x {} with {}", s.instances, s.drawn_with()));
+        self.tape.draw_indexed(count, self.instances, first, instance);
+        self.stand();
+    }
+
+    /// What of the state at this moment, apart from what a material sets, decides about a draw: if it is the same, so is what
+    /// `prepare` gives. `more`: what the caller knows besides.
+    pub fn circumstances(&self, more: &[u32]) -> u64 {
+        let r = &self.raster;
+        let mut h = 0xCBF2_9CE4_8422_2325u64;
+        let mut add = |v: u32| h = (h ^ v as u64).wrapping_mul(0x100_0000_01B3).rotate_left(23);
+        for t in &self.colors {
+            add(t.as_ref().map_or(0, |t| t.format.0 as u32));
+        }
+        add(self.depth.as_ref().map_or(0, |t| t.format.0 as u32));
+        let on = [self.colors_off, r.depth_test, r.depth_write, r.stencil].iter().fold(0, |w, b| w << 1 | *b as u32);
+        add(on << 8 | r.depth_compare as u32);
+        for f in [&r.front, &r.back] {
+            add(u32::from_le_bytes([f.ops[0], f.ops[1], f.ops[2], f.compare]));
+        }
+        more.iter().for_each(|v| add(*v));
+        h
+    }
+
+    /// Works out what draws with the programs, tables and state set now need, for `draw_counted`: each takes a pointer of its
+    /// own in place of the table of resources set last (which only has to be one of its kind). None: not now. `true`: it holds
+    /// for as long as the circumstances do.
+    pub fn prepare(&mut self) -> Option<(Prepared, bool)> {
+        let register = |b: &Bound| {
+            // SAFETY: Sony's table of the program's slots: where the pointer goes, how many words it has.
+            let (first, n) = if b.slots == 0 { (0, 0) } else { unsafe { (rd::<u8>(b.slots + 0x10), rd::<u8>(b.slots + 0x11)) } };
+            if b.program.is_some() && n == 2 && first < 15 { first } else { NO_RECORD }
+        };
+        let record = [register(&self.stages[VERTEX]), register(&self.stages[PIXEL])];
+        if !self.ready_for(record) {
+            return None;
+        }
+        self.prepared(record[0])
+    }
+    /// What the draw needs that was just made ready.
+    fn prepared(&self, record: u8) -> Option<(Prepared, bool)> {
+        let has_depth = self.key.depth != Format::NONE;
+        let mut raster = self.raster;
+        raster.bias = if self.offset_on { self.offset } else { [0.0; 3] };
+        self.stencil_values(&mut raster);
+        raster.depth_test &= has_depth;
+        raster.stencil &= has_depth;
+        let count = |s: usize| self.stages[s].program.map_or(0, |p| (p.registers as usize).max(1));
+        let settled = [VERTEX, PIXEL].iter().all(|s| self.stages[*s].program.is_none_or(|p| p.settled()));
+        Some((Prepared { pipeline: self.pipeline?, raster, indices: (self.index, self.wide), record, registers: [count(VERTEX), count(PIXEL)], user: [self.stages[VERTEX].user, self.stages[PIXEL].user] }, settled))
+    }
+
+    /// As many indexed draws as the card has counted, with arguments it wrote.
+    pub fn draw_counted(&mut self, p: &Prepared, d: &Counted) {
+        let find = |a: u64| self.core.space.find(a);
+        let (Some((b, at)), Some((n, n_at)), Some((r, r_at))) = (find(d.draws), find(d.count), find(d.records)) else { return self.lose("counted draws") };
+        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+            return self.lose("counted draws");
+        }
+        self.place(p.pipeline, &p.raster);
+        (self.index, self.wide) = (d.indices, d.wide);
+        if !self.indices() {
+            return self.lose("counted draws");
+        }
+        let (c, told) = (&mut self.tape, &mut self.told);
+        let mut u = p.user[0];
+        if p.record != NO_RECORD {
+            let a = r.address + r_at;
+            (u[p.record as usize], u[p.record as usize + 1]) = (a as u32, (a >> 32) as u32);
+        }
+        Self::words(c, told, 0, &u[..p.registers[0]]);
+        Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
+        self.counts.draws += 1;
+        c.draw_counted(b, at, n, n_at, d.most);
+        self.stand();
+        self.step(Some((d.count, 1)), |s| format!("up to {} draws with {}", d.most, s.drawn_with()));
+    }
+
+    /// A draw whose arguments lie in memory, at an offset from where `arguments` says.
+    pub fn draw_indirect(&mut self, offset: u32, indexed: bool) {
+        if self.quads {
+            return self.draw_quads(offset, indexed);
+        }
+        let a = self.core.space.find(self.arguments + offset as u64);
+        if !self.ready() || indexed && !self.indices() || a.is_none() {
+            self.lose("a draw");
+            return;
+        }
+        let (b, at) = a.unwrap();
+        self.counts.draws += 1;
+        self.step(Some((self.arguments + offset as u64, if indexed { 5 } else { 4 })), |s| format!("draw {}indirect with {}", if indexed { "indexed " } else { "" }, s.drawn_with()));
+        self.tape.draw_indirect(b, at, indexed);
+        self.stand();
+    }
+
+    /// The same for quads: arguments made by the card are first made into ones for triangles.
+    fn draw_quads(&mut self, offset: u32, indexed: bool) {
+        let (core, address) = (self.core, self.arguments + offset as u64);
+        let (Some((b, at)), Some(p)) = (core.space.find(address), crate::own::QUADS.pipeline(core.g)) else { return self.lose("a draw of quads") };
+        let to = (core.turned.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % crate::TURNED) as u64 * 20;
+        let (f, t) = (b.address + at, core.turned.0.address + to);
+        let words = [f as u32, (f >> 32) as u32, t as u32, (t >> 32) as u32, indexed as u32];
+        if self.worked {
+            self.barrier();
+            self.run("quads", p, &words, [1; 3], &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
+            self.barrier();
+        } else {
+            self.turned.push((words, address));
+        }
+        let before = (self.index, self.wide);
+        if indexed {
+            if self.turn_indices(self.index_count).is_none() {
+                return self.lose("a draw of quads");
+            }
+        } else {
+            (self.index, self.wide) = (OF_QUADS, true);
+        }
+        if self.ready() && self.indices() {
+            self.counts.draws += 1;
+            self.step(Some((address, 4)), |s| format!("draw quads indirect with {}", s.drawn_with()));
+            self.tape.draw_indirect(&core.turned.0, to, true);
+            self.stand();
+        } else {
+            self.lose("a draw of quads");
+        }
+        (self.index, self.wide) = before;
+    }
+    /// What has to be done before the list: it goes in front of it.
+    pub fn front(&mut self) -> Option<Tape> {
+        let p = crate::own::QUADS.pipeline(self.core.g)?;
+        if self.turned.is_empty() {
+            return None;
+        }
+        let mut t = self.core.tape();
+        t.buffers(Access::All, Access::All);
+        for (w, address) in self.turned.drain(..) {
+            let mut words = [0; 16];
+            words[..5].copy_from_slice(&w);
+            t.step(Step { pipeline: Some(p), program: None, what: What::Groups([1; 3]), words, count: 5, own: (0, 0), name: None }, &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
+        }
+        t.buffers(Access::All, Access::All);
+        Some(t)
+    }
+
+    /// Compute work with the program and registers set. False: something is missing.
+    fn compute(&mut self, what: What) -> bool {
+        let Some(p) = self.stages[COMPUTE].program else { return false };
+        self.hand_over(COMPUTE);
+        if !p.settled() {
+            self.core.programs.settle(p, &self.stages[COMPUTE].user, &self.core.space);
+        }
+        if self.light[COMPUTE] {
+            self.core.programs.light(p, &self.stages[COMPUTE].user, &self.core.space, &self.core.textures);
+        }
+        let Some(pipeline) = self.core.programs.compute(p) else { return false };
+        let probed = if crate::watch::PROBING.load(std::sync::atomic::Ordering::Relaxed) { crate::watch::probed(self.core, p) } else { None };
+        if crate::watch::on() {
+            crate::watch::say(self.core, "dispatch", &p.name, &self.stages[COMPUTE].user);
+        }
+        let words = self.stages[COMPUTE].user;
+        self.add(Step { pipeline: Some(probed.unwrap_or(pipeline)), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None }, &[]);
+        if crate::trail::looking() {
+            self.look_at_written(p, &words[..p.registers.clamp(1, 16) as usize]);
+        }
+        true
+    }
+    fn add(&mut self, mut s: Step, touches: &[Touch]) {
+        self.worked = true;
+        self.ordered();
+        if crate::trail::naming() {
+            s.name = Some(self.part.join(" / ").into());
+        }
+        self.tape.step(s, touches);
+        self.counts.dispatches += 1;
+        // (It may be moved into other lists of commands: draws that follow tell the card everything anew.)
+        self.told = Told::default();
+    }
+    pub fn dispatch(&mut self, x: u32, y: u32, z: u32) {
+        if self.compute(What::Groups([x, y, z])) {
+            self.did(|s| s.dispatched());
+            self.mark(|s| format!("{x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
+            self.step(None, |s| format!("dispatch {x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
+        } else {
+            self.lose("a dispatch");
+        }
+    }
+    /// Groups as the words say that lie at an offset from where `arguments` says.
+    pub fn dispatch_arguments(&mut self, offset: u32) {
+        self.dispatch_indirect(self.arguments + offset as u64);
+    }
+    pub fn dispatch_indirect(&mut self, address: u64) {
+        let a = self.core.space.find(address);
+        if a.is_some_and(|(b, at)| self.compute(What::Indirect { b, at, address })) {
+            self.did(|s| s.dispatched());
+            self.mark(|s| format!("as many as {address:#x} says of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
+            self.step(Some((address, 3)), |s| format!("dispatch indirect of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
+        } else {
+            self.lose("a dispatch");
+        }
+    }
+
+    /// A program of the port's own, with the words it takes and what it touches.
+    pub fn run(&mut self, name: &str, p: &'static Pipeline, words: &[u32], groups: [u32; 3], touches: &[Touch]) {
+        let mut w = [0; 16];
+        w[..words.len()].copy_from_slice(words);
+        self.add(Step { pipeline: Some(p), program: None, what: What::Groups(groups), words: w, count: words.len() as u8, own: (0, 0), name: None }, touches);
+        self.did(|s| format!("{} {name}", s.part.join(" / ")));
+        self.mark(|_| format!("{groups:?} of {name}"));
+        self.step(None, |_| format!("dispatch {groups:?} of {name}"));
+    }
+
+    // --- Clears, copies, labels -------------------------------------------------------------------------------------------
+
+    /// Clears what is bound: all colour targets, depth, stencil.
+    pub fn clear_bound(&mut self, color: Option<[f32; 4]>, depth: Option<f32>, stencil: Option<u8>) {
+        let has_depth = self.depth.is_some();
+        let (depth, stencil) = (depth.filter(|_| has_depth), stencil.filter(|_| has_depth));
+        if self.in_pass && !self.targets_changed && !self.wait {
+            let l: Vec<_> = (0..8).filter_map(|i| Some((i as u32, clear_value(color?, self.colors[i].as_ref()?.format)?))).collect();
+            if !l.is_empty() || depth.is_some() || stencil.is_some() {
+                let (area, layers) = (Rect { x: 0, y: 0, width: self.area.0, height: self.area.1 }, self.area.2);
+                self.tape.other(move |c| c.clear_targets(&l, depth, stencil, area, layers));
+            }
+            return;
+        }
+        if self.in_pass {
+            self.end_pass();
+        }
+        for i in 0..8 {
+            if let (Some(c), Some(t)) = (color, &self.colors[i]) {
+                self.clear_colors[i] = clear_value(c, t.format).or(self.clear_colors[i]);
+            }
+        }
+        self.clear_depth = depth.or(self.clear_depth);
+        self.clear_stencil = stencil.or(self.clear_stencil);
+    }
+
+    /// Clears layers of one level of a texture.
+    pub fn clear_color(&mut self, t: &Arc<Texture>, mip: u32, layer: u32, layers: u32, format: Format, color: [f32; 4]) {
+        let Some(v) = clear_value(color, format) else { return };
+        let t = t.clone();
+        self.other(move |c| {
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            c.clear_image(&t.image, mip, layer, layers, v, crate::programs::whole(format));
+            c.buffers(Access::CopyTo, Access::All);
+        });
+    }
+
+    /// Copies all of one texture's levels into layers of another.
+    pub fn copy_into_layer(&mut self, to: &Arc<Texture>, layer: u32, from: &Arc<Texture>) {
+        let (to, from) = (to.clone(), from.clone());
+        self.other(move |c| {
+            c.buffers(Access::All, Access::CopyFrom);
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            copy_levels(c, &to, layer, &from);
+            c.buffers(Access::CopyTo, Access::All);
+        });
+    }
+
+    /// Copies one level and some layers of a texture into another's, texel by texel.
+    pub fn copy_part(&mut self, to: &Arc<Texture>, (mip, layer): (u32, u32), from: &Arc<Texture>, (from_mip, from_layer): (u32, u32), layers: u32) {
+        let (to, from) = (to.clone(), from.clone());
+        self.step(None, |_| format!("copy {layers} layers to {}[{mip} {layer}] from {}[{from_mip} {from_layer}]", to.name, from.name));
+        self.other(move |c| {
+            let (a, b) = (&from.image.desc, &to.image.desc);
+            let size = [(a.width >> from_mip).max(1).min((b.width >> mip).max(1)), (a.height >> from_mip).max(1).min((b.height >> mip).max(1)), 1];
+            c.buffers(Access::All, Access::CopyFrom);
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            c.copy_image(&from.image, &Region { mip: from_mip, layer: from_layer, layers, offset: [0; 3], size }, &to.image, &Region { mip, layer, layers, offset: [0; 3], size });
+            c.buffers(Access::CopyTo, Access::All);
+        });
+    }
+
+    /// Copies bytes, or fills with a word, once everything before is done. False: the card can't reach a place.
+    pub fn copy(&mut self, to: Place, from: Place, bytes: u32) -> bool {
+        let core = self.core;
+        let find = |p: Place| match p {
+            Place::Memory(a) => core.space.find(a),
+            Place::Counter(at) => Some((&core.counters, at as u64)),
+            Place::Word(_) => None,
+        };
+        let Some((b, at)) = find(to) else { return false };
+        let n = bytes as u64;
+        let source = match from {
+            Place::Word(w) => Err(w),
+            f => match find(f) {
+                Some(x) => Ok(x),
+                None => return false,
+            },
+        };
+        self.step(None, |_| format!("copy {bytes} bytes to {to:x?} from {from:x?}"));
+        self.other(move |c| {
+            c.buffers(Access::All, Access::CopyFrom);
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            match source {
+                Ok((f, f_at)) => c.copy_buffer(f, f_at, b, at, n),
+                Err(w) => c.fill_buffer(b, at, n, w),
+            }
+            c.buffers(Access::CopyTo, Access::All);
+        });
+        true
+    }
+
+    /// What programs wrote beside a depth texture becomes its depth.
+    pub fn settle_depth(&mut self, t: &Arc<Texture>) {
+        let (core, t) = (self.core, t.clone());
+        self.other(move |c| {
+            if let Err(e) = core.textures.settle_depth(c, &t, false) {
+                gpu::say(2, &format!("{}: {e}", t.name));
+            }
+        });
+    }
+
+    /// Writes words into the game's memory once everything before is done and can be seen. False: the card can't reach it.
+    pub fn write(&mut self, address: u64, words: &[u32]) -> bool {
+        let Some((b, at)) = self.core.space.find(address) else { return false };
+        let mut w = [0; 16];
+        let n = words.len().min(16);
+        w[..n].copy_from_slice(&words[..n]);
+        self.barrier();
+        self.step(None, |_| format!("label {address:#x} = {:x?}", &words[..n]));
+        let t = Touch::Memory { from: address, to: address + n as u64 * 4, how: How::Written };
+        let shared = self.core.space.shared(address);
+        self.add(Step { pipeline: None, program: None, what: What::Write { b, at, shared }, words: w, count: n as u8, own: (0, 0), name: None }, &[t]);
+        self.barrier();
+        true
+    }
+
+    /// Names what follows, for frame debuggers.
+    pub fn label(&mut self, name: &str) {
+        if crate::trail::naming() {
+            self.part.push(name.to_string());
+        }
+        if self.core.g.validating() {
+            self.settle_clears();
+            let name = name.to_string();
+            self.tape.other(move |c| c.label(&name));
+            self.labels += 1;
+        }
+    }
+    pub fn label_end(&mut self) {
+        self.part.pop();
+        if self.labels > 0 {
+            self.labels -= 1;
+            self.settle_clears();
+            self.tape.other(|c| c.label_end());
+        }
+    }
+
+    /// The list is whole.
+    pub fn finish(&mut self) -> Tape {
+        while self.labels > 0 {
+            self.label_end();
+        }
+        self.settle_clears();
+        if self.wait {
+            // (What the next list does waits as well.)
+            self.outside();
+        }
+        self.time();
+        self.since.clear();
+        if !self.times.is_empty() {
+            crate::trail::timed(std::mem::take(&mut self.times));
+        }
+        if let Some(t) = crate::trail::on() {
+            t.submitted(std::mem::take(&mut self.steps));
+        }
+        if !self.trace.is_empty() {
+            crate::trail::traced(std::mem::take(&mut self.trace));
+        }
+        std::mem::take(&mut self.tape)
+    }
+}
+
+/// Copies all levels of `from` into `to`, from layer `layer` on.
+pub(crate) fn copy_levels(c: &mut Commands, to: &Texture, layer: u32, from: &Texture) {
+    let (a, b) = (&from.image.desc, &to.image.desc);
+    for mip in 0..a.mips.min(b.mips) {
+        let size = [(a.width >> mip).max(1), (a.height >> mip).max(1), 1];
+        let layers = a.layers.min(b.layers.saturating_sub(layer));
+        if layers == 0 {
+            return;
+        }
+        let r = |layer| Region { mip, layer, layers, offset: [0; 3], size };
+        c.copy_image(&from.image, &r(0), &to.image, &r(layer));
+    }
+}
+
+/// The value that leaves in a target what the console's clear would: its clears write the numbers as they are, ours go through
+/// the target's curve. None: the console doesn't clear such a format.
+fn clear_value(c: [f32; 4], f: Format) -> Option<[f32; 4]> {
+    if matches!(f.0, 2 | 16 | 41) {
+        return None;
+    }
+    if f.srgb_pair().is_some_and(|p| p.1 == f) {
+        let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        return Some([linear(c[0]), linear(c[1]), linear(c[2]), c[3]]);
+    }
+    Some(c)
+}

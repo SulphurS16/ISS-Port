@@ -33,6 +33,10 @@ for_game! {
             return false;
         }
         crate::say!("a block of {} MB at {at:#x}", n >> 20);
+        // SAFETY: filled just now; the game gives its blocks back only at its end.
+        if let Err(e) = unsafe { crate::graphics::show_memory(at as u64, n as u64) } {
+            crate::end(Err(&format!("the card can't be shown the game's memory: {e}")));
+        }
         *b = Block { size: n as u64, number: 0, at: at as u64 };
         true
     }

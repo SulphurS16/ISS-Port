@@ -14,12 +14,15 @@ pub fn programs(folder: &str, only: Option<&str>) -> Vec<(String, u64, Program)>
             _ => Stage::Compute,
         };
         let name = format!("{} {}", w[1], w[7]);
-        if only.is_some_and(|o| !name.contains(o) && w[0] != o) {
-            continue;
-        }
         let (at, head, code) = (n(2), n(3), n(4));
         match Program::new(stage, &bin[at..at + head], &bin[at + head..at + head + code]) {
-            Ok(p) => out.push((name, u64::from_str_radix(w[0], 16).unwrap(), p.with_fetch(&[]).unwrap())),
+            Ok(p) => {
+                let p = p.with_fetch(&[]).unwrap();
+                // (The port names programs by the hash of their code alone.)
+                if only.is_none_or(|o| name.contains(o) || w[0] == o || format!("{:016x}", shaders::program::hash(&p.code)) == o) {
+                    out.push((name, u64::from_str_radix(w[0], 16).unwrap(), p));
+                }
+            }
             Err(e) => println!("{} {name}: {e}", w[0]),
         }
     }

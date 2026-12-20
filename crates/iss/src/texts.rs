@@ -23,6 +23,9 @@ for_game! {
                 (name, words)
             };
             say!("text {name}: {}", words.replace('\n', " / "));
+            // (Who asks, for finding the code behind a screen.)
+            let here = 0u64;
+            say!("  number {number:016x}, asked by {}", crate::report::callers(&raw const here as u64, 14).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
         }
         e
     }

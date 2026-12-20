@@ -1,0 +1,28 @@
+//! Our own programs for the card (`programs/*.comp`, compiled by tools/programs.sh).
+
+use gpu::{Gpu, Pipeline};
+use std::sync::OnceLock;
+
+pub struct Own {
+    name: &'static str,
+    spirv: &'static [u8],
+    made: OnceLock<Option<Pipeline>>,
+}
+
+impl Own {
+    pub const fn new(name: &'static str, spirv: &'static [u8]) -> Own {
+        Own { name, spirv, made: OnceLock::new() }
+    }
+    /// Made when first asked for; at the start, so that no frame waits for it.
+    pub fn pipeline(&self, g: &'static Gpu) -> Option<&Pipeline> {
+        self.made
+            .get_or_init(|| {
+                let words: Vec<u32> = self.spirv.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+                g.module(&words).and_then(|m| g.compute(&m, 0)).map_err(|e| gpu::say(2, &format!("our program {}: {e}", self.name))).ok()
+            })
+            .as_ref()
+    }
+}
+
+/// The arguments of an indirect draw of quads -> those of an indexed one of triangles.
+pub static QUADS: Own = Own::new("quads", include_bytes!("../programs/quads.spv"));

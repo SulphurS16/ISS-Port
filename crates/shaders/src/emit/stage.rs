@@ -317,7 +317,11 @@ pub fn export(tr: &mut T, ins: &Inst) -> R<()> {
                 Some(&x) => x,
                 None => {
                     let ty = if whole { tr.t.v4u } else { tr.t.v4f };
-                    let v = tr.output(ty, None, Some(tgt));
+                    let two = tr.spec.two_colors && tgt < 2;
+                    let v = tr.output(ty, None, Some(if two { 0 } else { tgt }));
+                    if two {
+                        tr.b.decorate(v, Decoration::Index, [rspirv::dr::Operand::LiteralBit32(tgt)]);
+                    }
                     tr.out_mrt.insert(tgt, (ty, v));
                     (ty, v)
                 }

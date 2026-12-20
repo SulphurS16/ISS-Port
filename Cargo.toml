@@ -8,5 +8,17 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.96"
 
+# (Test builds keep their checks; what works through pixels, programs and compressed data is still fast in them.)
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.gnm]
+opt-level = 2
+[profile.dev.package.gpu]
+opt-level = 2
+[profile.dev.package.gcn]
+opt-level = 2
+[profile.dev.package.shaders]
+opt-level = 2
+
 [profile.release]
 debug = "line-tables-only"

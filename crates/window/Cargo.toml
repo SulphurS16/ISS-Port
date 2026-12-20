@@ -1,0 +1,18 @@
+[package]
+name = "window"
+version = "0.1.0"
+description = "The port's window on every system, through SDL 3; for test runs one that stays behind all others and takes no input"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sdl3-sys = { version = "0.7.4", default-features = false }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+default = ["build-sdl"]
+# (As in `audio`.)
+build-sdl = ["sdl3-sys/build-from-source-static"]

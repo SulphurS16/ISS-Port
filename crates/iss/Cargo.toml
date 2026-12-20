@@ -9,6 +9,8 @@ rust-version.workspace = true
 [dependencies]
 audio = { path = "../audio", default-features = false }
 clib = { path = "../clib" }
+gnm = { path = "../gnm" }
+window = { path = "../window", default-features = false }
 host = { path = "../host" }
 sys = { path = "../sys" }
 video = { path = "../video" }
@@ -16,4 +18,4 @@ miniz_oxide = "0.8"
 
 [features]
 default = ["build-sdl"]
-build-sdl = ["audio/build-sdl"]
+build-sdl = ["audio/build-sdl", "window/build-sdl"]

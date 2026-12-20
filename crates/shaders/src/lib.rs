@@ -76,6 +76,11 @@ pub struct Variant {
     pub missing_inputs: u32,
     /// Pixel programs: targets whose kind of number is the other one than the export format suggests.
     pub flip_targets: u8,
+    /// Pixel programs: what is written for the second target is a second colour for blending the first with.
+    pub two_colors: bool,
+    /// Samplers are looked at: those with the console's switch for it turn display values into light before they filter. The same
+    /// images seen that way stand in the second half of the tables of images.
+    pub degamma: bool,
     /// Images that are something else than their use suggests (resource number, shape, kind of number).
     pub images: Vec<(u32, Shape, Class)>,
     /// Many draws in one go, whose arguments the card wrote: the first of the two user registers that hold a draw's own
@@ -87,7 +92,7 @@ pub struct Variant {
     pub probes: Vec<(u32, Option<u16>)>,
 }
 
-pub use emit::{ANY, How, ImageUse, Reach, Source, Touch};
+pub use emit::{ANY, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};
 
 /// A translated program.
 #[derive(Clone, Debug)]
@@ -112,6 +117,8 @@ pub struct Shader {
     pub images: Vec<ImageUse>,
     /// Where each image's description comes from, to see whether it is what the program takes it for.
     pub sources: Vec<Source>,
+    /// Where its samplers' descriptions come from, with the images each is used on.
+    pub samplers: Vec<SamplerSource>,
     /// What it touches, to be worked out from a dispatch's registers.
     pub reach: Reach,
     pub warnings: Vec<String>,

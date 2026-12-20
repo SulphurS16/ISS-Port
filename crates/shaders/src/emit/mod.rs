@@ -20,7 +20,7 @@ mod uniform;
 
 pub use reach::{ANY, How, Reach, Touch};
 pub use shapes::{Class, ImageUse, Shape};
-pub use sources::Source;
+pub use sources::{DEGAMMA, SamplerSource, Source};
 
 use crate::program::{Parameter, Program, Stage};
 use crate::{Options, Shader, Variant};
@@ -43,6 +43,10 @@ pub(crate) struct MrtSpec {
 
 /// What the translation goes by: the program's own registers and the card.
 pub(crate) struct Spec {
+    /// Its second target is a second colour of the first.
+    pub two_colors: bool,
+    /// Samplers may ask for light values (`Variant::degamma`).
+    pub degamma: bool,
     pub stage: Stage,
     pub user_sgprs: u16,
     /// PA_CL_VS_OUT_CNTL: which extra position exports carry clip or cull distances.
@@ -1205,6 +1209,8 @@ fn spec_of(p: &Program, o: &Options, v: &Variant) -> Spec {
         cs_rsrc2: 0,
         wave_mode: 1,
         wave_ballot: false,
+        two_colors: v.two_colors,
+        degamma: v.degamma,
     };
     match p.stage {
         Stage::Vertex => s.vs_out_cntl = r(6) & 0x00E0_FFFF,
@@ -1539,6 +1545,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         structured,
         images: tr.shapes.list(),
         sources: sources::of(plan, &tr.shapes.list()),
+        samplers: sources::samplers(plan, code),
         reach: reach::of(plan, code),
         warnings: tr.warnings,
     };

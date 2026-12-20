@@ -1,0 +1,33 @@
+#version 460
+// The card draws no quads: the arguments of a draw of them, made by the card itself, become those of an indexed draw of
+// triangles. Its indices are always the same (`Core::quads`), or made of the quads' own (`quads::Turned`).
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Plain { uint vertices, instances, first_vertex, first_instance; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Indexed { uint indices, instances, first_index; int base; uint first_instance; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Listed { uint indices, instances, first_index; int base; uint first_instance; };
+layout(push_constant) uniform Words { uvec2 from, to; uint listed; };
+
+// As many quads as there are indices for (`QUADS`).
+const uint MOST = 1u << 16;
+
+void main() {
+    Indexed o = Indexed(to);
+    if (listed != 0) {
+        Listed l = Listed(from);
+        o.indices = l.indices / 4 * 6;
+        o.instances = l.instances;
+        o.first_index = l.first_index / 4 * 6;
+        o.base = l.base;
+        o.first_instance = l.first_instance;
+        return;
+    }
+    Plain a = Plain(from);
+    o.indices = min(a.vertices / 4, MOST) * 6;
+    o.instances = a.instances;
+    o.first_index = 0;
+    o.base = int(a.first_vertex);
+    o.first_instance = a.first_instance;
+}

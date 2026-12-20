@@ -1,11 +1,19 @@
 //! Drives the game in test runs: commands from a text file, which may grow while the game runs. One to a line:
 //!
 //!   wait <seconds>             frames <n>                 press <buttons> [<seconds>]      hold <buttons>       release
-//!   stick left|right <x> <y> [<seconds>]                  say <text>                       limit <frames a second>          end
+//!   until <seconds at most> <text> (goes on once the log has a new line with it)
+//!   turn <x> <y> <z> <degrees> (how the controller is held: turned about an axis from lying flat)    shake <seconds>
+//!   stick left|right <x> <y> [<seconds>]                  say <text>                       limit <frames a second>
+//!   watch <program's hash> [<runs>] [<words>] (what it is given the next times it runs goes into the log)
+//!   samplers (all the game's so far, into the log)
+//!   targets <name> (a folder with pictures of all the engine's targets at a frame's end)
+//!   look <name> (a folder with small pictures of what every pass and compute step of one frame leaves)
+//!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
 //! options, touchpad.
 
+use crate::graphics::frame;
 use crate::pads::{Held, button, hold};
 use crate::{display, say};
 use std::path::PathBuf;
@@ -36,15 +44,30 @@ fn buttons(names: &str) -> Result<u32, String> {
     })
 }
 
-#[derive(Default)]
 struct Driver {
     buttons: u32,
     sticks: [f32; 4],
+    /// How the controller is turned (x, y, z, w).
+    turned: [f32; 4],
+}
+impl Default for Driver {
+    fn default() -> Self {
+        Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0] }
+    }
+}
+/// What a controller turned like this feels of the ground holding it: straight up, seen from itself.
+fn up([x, y, z, w]: [f32; 4]) -> [f32; 3] {
+    [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)]
 }
 impl Driver {
     fn show(&self) {
+        self.moved([0.0; 3]);
+    }
+    /// The same, pulled by so much (in g) besides.
+    fn moved(&self, by: [f32; 3]) {
         let full = |b| if self.buttons & b != 0 { 1.0 } else { 0.0 };
-        hold(Held { buttons: self.buttons, sticks: self.sticks, triggers: [full(button::L2), full(button::R2)], ..Held::NOTHING });
+        let u = up(self.turned);
+        hold(Held { buttons: self.buttons, sticks: self.sticks, triggers: [full(button::L2), full(button::R2)], turned: self.turned, pulled: std::array::from_fn(|i| u[i] + by[i]), ..Held::NOTHING });
     }
     fn go(&mut self, line: &str) -> Result<(), String> {
         let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -93,14 +116,58 @@ impl Driver {
             }
             "limit" => display::LIMIT.store(number(0, None)? as u32, Relaxed),
             "say" => {}
+            "turn" => {
+                let a = [number(0, None)?, number(1, None)?, number(2, None)?];
+                let n = a.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                let (s, c) = (number(3, None)?.to_radians() / 2.0).sin_cos();
+                self.turned = [a[0] / n * s, a[1] / n * s, a[2] / n * s, c];
+                self.show();
+            }
+            "shake" => {
+                // (Along its own long side, six times a second, hard enough for a hand.)
+                let (begin, long) = (std::time::Instant::now(), number(0, None)?);
+                while begin.elapsed().as_secs_f32() < long {
+                    self.moved([3.0 * (begin.elapsed().as_secs_f32() * 6.0 * std::f32::consts::TAU).sin(), 0.0, 0.0]);
+                    wait(0.004);
+                }
+                self.show();
+            }
+            "until" => {
+                let text = rest.split_once(' ').ok_or("a text is missing")?.1;
+                if !crate::log::wait_for(text, Duration::from_secs_f32(number(0, None)?), || {}) {
+                    say!("waited in vain for: {text}");
+                }
+            }
+            "watch" => {
+                let name = w.first().ok_or("a program is missing")?;
+                gnm::watch::ask(name, number(1, Some(1.0))? as u32, number(2, Some(64.0))? as u32);
+            }
+            "samplers" => {
+                for w in crate::graphics::pictures::samplers() {
+                    say!("sampler {w:08x?}");
+                }
+            }
+            // (Each goes on when what it asked for is written.)
+            "look" => done(&format!("pictures in {rest}"), 120, || frame::look(rest)),
+            "targets" => done(&format!("pictures in {rest}"), 120, || frame::shoot_targets(rest)),
+            "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
+            "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "end" => {
                 say!("the script ends the game");
                 audio::stop();
+                crate::graphics::stop();
                 sys::leave(0)
             }
             _ => return Err("it means nothing here".into()),
         }
         Ok(())
+    }
+}
+
+/// Asks for something and waits for the log to say that it's there.
+fn done(text: &str, most: u64, ask: impl FnOnce()) {
+    if !crate::log::wait_for(text, Duration::from_secs(most), ask) {
+        say!("waited in vain for: {text}");
     }
 }
 
@@ -127,5 +194,19 @@ pub fn start(file: PathBuf) {
     };
     if let Err(e) = std::thread::Builder::new().name("drive".into()).spawn(run) {
         say!("the script can't be run: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_turned_controller_feels_the_ground() {
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert!(near(super::up([0.0, 0.0, 0.0, 1.0]), [0.0, 1.0, 0.0]));
+        // A quarter about the axis towards the player: one of its short sides points up.
+        assert!(near(super::up([0.0, 0.0, s, s]), [1.0, 0.0, 0.0]));
+        // A quarter about its long side: the far edge.
+        assert!(near(super::up([s, 0.0, 0.0, s]), [0.0, 0.0, -1.0]));
     }
 }

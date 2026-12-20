@@ -79,7 +79,9 @@ fn entry(tr: &mut T, var: Word, ty: Word, index: Word, same: bool) -> R<Word> {
 
 /// The image of the T# in the registers from `s` on: its number, plus the first level the T# names (a texture has an entry
 /// for each of its levels).
-fn image_at(tr: &mut T, s: u32, shape: Shape, class: Class, storage: bool) -> R<(Word, Word)> {
+/// `sampler`: the registers of the sampler it is read with, where that may have the switch `DEGAMMA`: then the entry's twin is
+/// taken, as many entries further on as the table has.
+fn image_at(tr: &mut T, s: u32, shape: Shape, class: Class, storage: bool, sampler: Option<u32>) -> R<(Word, Word)> {
     let u = tr.t.u32;
     let (var, ty) = table(tr, shape, class, storage);
     let n = tr.sreg(s + TEXTURE_WORD)?;
@@ -90,8 +92,17 @@ fn image_at(tr: &mut T, s: u32, shape: Shape, class: Class, storage: bool) -> R<
     // (A number past the table, from a T# never made by our hooks: the last entry, an image of nothing.)
     let g = super::memory::global(tr, ROW_IMAGES)?;
     let last = e(tr.b.composite_extract(u, None, g, [0]))?;
-    let i = tr.glsl2(u, GLOp::UMin, i, last)?;
-    let same = !tr.lane_registers(s, 8);
+    let mut i = tr.glsl2(u, GLOp::UMin, i, last)?;
+    let mut same = !tr.lane_registers(s, 8);
+    if let Some(p) = sampler {
+        let w0 = tr.sreg(p)?;
+        let (k20, one) = (tr.u(super::sources::DEGAMMA.trailing_zeros()), tr.u(1));
+        let on = e(tr.b.bit_field_u_extract(u, None, w0, k20, one))?;
+        let all = e(tr.b.i_add(u, None, last, one))?;
+        let on = e(tr.b.i_mul(u, None, on, all))?;
+        i = e(tr.b.i_add(u, None, i, on))?;
+        same &= !tr.lane_registers(p, 4);
+    }
     Ok((entry(tr, var, ty, i, same)?, ty))
 }
 
@@ -182,7 +193,9 @@ pub fn image(tr: &mut T, ins: &Inst) -> R<()> {
         Class::Int => (tr.t.v4i, tr.t.i32),
         Class::Uint => (tr.t.v4u, u),
     };
-    let (image, img_ty) = image_at(tr, ins.mem_srsrc() as u32, shape, class, storage)?;
+    // (Those that compare depths, the second eight of each kind, have nothing to turn into light.)
+    let sampler = (tr.spec.degamma && !storage && class == Class::Float && (32..96).contains(&op) && (op & 15) < 8).then(|| ins.mimg_ssamp() as u32);
+    let (image, img_ty) = image_at(tr, ins.mem_srsrc() as u32, shape, class, storage, sampler)?;
     // The components `mask` names, to registers in a row.
     let write = |tr: &mut T, res: Word, mask: u32| -> R<()> {
         for (k, c) in (0..4).filter(|c| mask & (1 << c) != 0).enumerate() {

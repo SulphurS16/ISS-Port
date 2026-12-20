@@ -1,0 +1,623 @@
+//! The game's textures and targets as pictures of the card's. A description (T#) says where the console's pixels lie and how; ours
+//! keeps the number of the native picture in its last word, where programs read it, and in the word before a check of the rest, so
+//! that a description the engine changed is looked at again.
+//!
+//! Where they come from:
+//! - the files: the engine registers each texture of a package once its pixels are there, and takes it out again (`arrived`, `left`);
+//! - the engine's targets, all made in one function (`make_targets`);
+//! - the rest is made while running (movies, arrays other textures are copied into, small ones): each gets its address through one
+//!   function of the library (`placed`). It becomes a picture when it is first used, with the pixels of that moment if it is read,
+//!   and again whenever it is given an address anew.
+
+use super::core;
+use crate::say;
+use gnm::gpu::Format;
+use gnm::sharp;
+use gnm::textures::{Texture, Use, layers_of, levels_of, slices_of};
+use gnm::tiling::MipLevel;
+use gnm::Context;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+struct Known {
+    id: u32,
+    t: sharp::Texture,
+    levels: Vec<MipLevel>,
+    /// Bytes from its address on.
+    size: u64,
+    use_: Use,
+    /// Its pixels in the game's memory are others now.
+    stale: bool,
+    /// One of the engine's targets: its pixels never come from the game's memory.
+    target: bool,
+    /// The console keeps red and blue the other way round in it, and its description says so. Ours is as programs write it.
+    exchanged: bool,
+    /// Other ways of looking at it.
+    looks: Vec<(sharp::Texture, u32)>,
+}
+impl Known {
+    fn new(id: u32, t: sharp::Texture, use_: Use) -> Known {
+        let levels = levels_of(&t);
+        let size = end(&t, &levels);
+        Known { id, t, levels, size, use_, stale: false, target: false, exchanged: false, looks: Vec::new() }
+    }
+    /// Which of its levels begins at this place, and at which layer.
+    fn place(&self, off: u64) -> Option<(u32, u32)> {
+        self.levels.iter().enumerate().find_map(|(i, m)| {
+            let k = off.checked_sub(m.offset)?;
+            (k % m.slice_bytes == 0 && k / m.slice_bytes < slices_of(&self.t, i as u32) as u64).then_some((i as u32, (k / m.slice_bytes) as u32))
+        })
+    }
+    /// A description of it as ours has to be looked at.
+    fn ours(&self, mut t: sharp::Texture) -> sharp::Texture {
+        if self.exchanged {
+            t.order = exchange(t.order);
+        }
+        t
+    }
+    fn size_of(&self, mip: u32) -> (u32, u32) {
+        ((self.t.width >> mip).max(1), (self.t.height >> mip).max(1))
+    }
+    /// Programs write to it or it is drawn to: the console's memory knows nothing of what it shows.
+    fn native(&self) -> bool {
+        self.use_ != Use::File
+    }
+}
+/// Red for blue and blue for red.
+fn exchange(order: [u8; 4]) -> [u8; 4] {
+    order.map(|o| match o {
+        4 => 6,
+        6 => 4,
+        o => o,
+    })
+}
+/// The bytes of all levels.
+fn end(t: &sharp::Texture, l: &[MipLevel]) -> u64 {
+    l.iter().enumerate().map(|(i, m)| m.offset + m.slice_bytes * slices_of(t, i as u32) as u64).max().unwrap_or(0)
+}
+
+#[derive(Default)]
+struct All {
+    /// By address; the latest of a place last.
+    known: BTreeMap<u64, Vec<Known>>,
+    /// No picture is larger than this (bytes), which bounds how far back one can begin.
+    largest: u64,
+    /// Descriptions seen before, by address: their first six words and the number programs need.
+    seen: BTreeMap<u64, Vec<([u32; 6], u32)>>,
+    /// Descriptions made while running, by address, whose pictures may not be there yet.
+    placed: BTreeMap<u64, sharp::Texture>,
+    /// Slices of pictures the engine copied others into, in the game's memory: they go to the card before the frame does.
+    touched: BTreeMap<u32, BTreeSet<(u32, u32)>>,
+    samplers: HashMap<[u32; 4], u32>,
+}
+static ALL: Mutex<Option<All>> = Mutex::new(None);
+fn all() -> MutexGuard<'static, Option<All>> {
+    let mut g = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_default();
+    g
+}
+/// Textures taken out of the game's memory, and those that couldn't be; bytes of pixels sent to the card.
+pub static TAKEN: AtomicU32 = AtomicU32::new(0);
+pub static SENT: AtomicU64 = AtomicU64::new(0);
+pub static LOST: AtomicU32 = AtomicU32::new(0);
+
+/// Word 6 bit 24 is the library's own (it says the PS4 Pro's way of tiling is meant).
+const THEIRS: u32 = 1 << 24;
+fn check(w: &[u32; 8]) -> u32 {
+    (w[..6].iter().fold(0x811c_9dc5u32, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(7)) | 1 << 31) & !THEIRS
+}
+
+fn lost(what: &str, t: &sharp::Texture, why: &str) {
+    if LOST.fetch_add(1, Relaxed) < 40 {
+        say!("{what} at {:#x} ({}x{}x{}, format {}/{}, tiling {}, {:?}) can't be had: {why}", t.address, t.width, t.height, t.depth, t.data, t.number, t.tiling, t.kind);
+    }
+}
+
+/// Sends all pixels of a texture to the card.
+///
+/// # Safety
+/// They lie in the game's memory where its description says.
+unsafe fn send(id: u32, t: &sharp::Texture, why: &str) {
+    // SAFETY: the caller's word.
+    match unsafe { core().textures.upload(id, t.address as *const u8, 0..=t.last_mip) } {
+        Ok(n) => {
+            SENT.fetch_add(n, Relaxed);
+            if n > 8 << 20 {
+                static SAID: AtomicU32 = AtomicU32::new(0);
+                if SAID.fetch_add(1, Relaxed) < 60 {
+                    say!("{} MB of pixels, {why}: {}x{}x{} at {:#x}, format {}/{}, {} layers", n >> 20, t.width, t.height, t.depth, t.address, t.data, t.number, layers_of(t));
+                }
+            }
+        }
+        Err(e) => lost(why, t, &e),
+    }
+}
+
+/// Texture formats of one family can stand for each other.
+fn alike(a: &sharp::Texture, b: &sharp::Texture) -> bool {
+    match (a.format(), b.format()) {
+        (Some(x), Some(y)) => x == y || x.family() == y.family(),
+        _ => false,
+    }
+}
+/// Whether our idea of where a texture's levels lie is the library's.
+fn verify(w: &[u32; 8], l: &[MipLevel], t: &sharp::Texture) {
+    for (i, m) in l.iter().enumerate() {
+        // (Of a deep one the library names all of a level at once.)
+        let deep = t.kind == sharp::Kind::D3;
+        let last = slices_of(t, i as u32) - 1;
+        for k in [0, if deep { 0 } else { last }] {
+            let (mut at, mut size) = (0u64, 0u64);
+            let e = theirs::surface()(&mut at, &mut size, w, i as u32, k);
+            let least = if deep { m.slice_bytes * (last + 1) as u64 } else { m.slice_bytes };
+            if e != 0 || at != m.offset + m.slice_bytes * k as u64 || size != least {
+                let l: Vec<(u64, u64)> = (0..l.len() as u32)
+                    .map(|i| {
+                        theirs::surface()(&mut at, &mut size, w, i, 0);
+                        (at, size)
+                    })
+                    .collect();
+                say!("level {i}, slice {k} of {t:?} doesn't lie at {:#x} ({:#x} bytes), {e}; the levels: {l:x?}", m.offset + m.slice_bytes * k as u64, m.slice_bytes);
+                return;
+            }
+        }
+    }
+}
+host::theirs! {
+    surface: 0x7aadb0, fn(*mut u64, *mut u64, *const [u32; 8], u32, u32) -> i32;
+}
+
+impl All {
+    /// What lies at an address: the latest there that fits, and which of its levels and layers begins there.
+    fn at(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) -> Option<(&mut Known, u32, u32)> {
+        let least = address.saturating_sub(self.largest);
+        for (base, l) in self.known.range_mut(least..=address).rev() {
+            for k in l.iter_mut().rev() {
+                let off = address - base;
+                if off < k.size
+                    && let Some((mip, layer)) = k.place(off).filter(|p| fits(k, p.0, p.1))
+                {
+                    return Some((k, mip, layer));
+                }
+            }
+        }
+        None
+    }
+    fn keep(&mut self, k: Known) {
+        self.largest = self.largest.max(k.size);
+        self.forget_seen(k.t.address, k.size);
+        let l = self.known.entry(k.t.address).or_default();
+        // (Another of the same kind at the same place takes the place of the one before.)
+        l.retain(|o| {
+            let same = (o.t.width, o.t.height) == (k.t.width, k.t.height) && alike(&o.t, &k.t) && (o.use_ == Use::Depth) == (k.use_ == Use::Depth) && o.id != k.id;
+            if same {
+                drop_picture(o);
+            }
+            !same
+        });
+        l.push(k);
+    }
+    /// Descriptions of a part of the memory are looked at anew.
+    fn forget_seen(&mut self, from: u64, bytes: u64) {
+        let gone: Vec<u64> = self.seen.range(from..from + bytes.max(1)).map(|x| *x.0).collect();
+        gone.iter().for_each(|a| drop(self.seen.remove(a)));
+    }
+    /// What was made while running and lay in a part of the memory is no more: it has another description now.
+    fn forget_placed(&mut self, from: u64, bytes: u64, but: &sharp::Texture) {
+        let mut empty = Vec::new();
+        for (a, l) in self.known.range_mut(from.saturating_sub(self.largest)..from + bytes) {
+            l.retain(|k| {
+                let gone = !k.target && a + k.size > from && k.t != *but;
+                if gone {
+                    drop_picture(k);
+                }
+                !gone
+            });
+            if l.is_empty() {
+                empty.push(*a);
+            }
+        }
+        empty.iter().for_each(|a| drop(self.known.remove(a)));
+        let gone: Vec<u64> = self.placed.range(from..from + bytes).filter(|x| x.1 != but).map(|x| *x.0).collect();
+        for a in gone {
+            self.placed.remove(&a);
+        }
+        self.forget_seen(from, bytes);
+    }
+    /// Pictures of files' textures that began there are no more.
+    fn forget_files(&mut self, from: u64, bytes: u64) {
+        let mut empty = Vec::new();
+        for (a, l) in self.known.range_mut(from.saturating_sub(self.largest)..from + bytes) {
+            l.retain(|k| {
+                let gone = !k.native() && a + k.size > from;
+                if gone {
+                    drop_picture(k);
+                }
+                !gone
+            });
+            if l.is_empty() {
+                empty.push(*a);
+            }
+        }
+        empty.iter().for_each(|a| drop(self.known.remove(a)));
+        self.forget_seen(from, bytes);
+    }
+
+    /// Makes a picture of a description.
+    fn make(&mut self, name: &str, t: sharp::Texture, use_: Use) -> Option<u32> {
+        let name = format!("{name} {:x} {}x{}", t.address, t.width, t.height);
+        match core().textures.make(&name, t, layers_of(&t), use_, false) {
+            Ok(id) => {
+                self.keep(Known::new(id, t, use_));
+                Some(id)
+            }
+            Err(e) => {
+                lost(&name, &t, &e);
+                None
+            }
+        }
+    }
+
+    /// The number programs need for a description; 0: nothing to be seen.
+    fn number(&mut self, w: &[u32; 8], written: bool) -> u32 {
+        let t = sharp::Texture::read(w);
+        if w[3] >> 28 < 8 || t.address == 0 || t.data == 0 {
+            return 0;
+        }
+        let c = core();
+        let least = sharp::Texture::least_mip(w).min(t.last_mip);
+        // A picture that is known: as it is, or a look at some of its levels, layers, or with another format.
+        let fits = |k: &Known, mip: u32, _: u32| k.size_of(mip) == (t.width, t.height) && (alike(&k.t, &t) || k.use_ == Use::Depth);
+        if let Some((k, mip, layer)) = self.at(t.address, fits) {
+            if k.stale {
+                k.stale = false;
+                // SAFETY: it was read from there before.
+                unsafe { send(k.id, &k.t, "new ones of a texture") };
+                let id = k.id;
+                self.touched.remove(&id);
+                return self.number(w, written);
+            }
+            let t = k.ours(t);
+            if (mip, layer) == (0, 0) && k.t == t {
+                return c.textures.number_for(k.id) + least;
+            }
+            let mut v = t;
+            (v.first_mip, v.last_mip) = (v.first_mip + mip, (v.last_mip + mip).min(k.t.last_mip));
+            (v.first_layer, v.last_layer) = (v.first_layer + layer, v.last_layer + layer);
+            // (Programs add the description's own first level.)
+            let n = match k.looks.iter().find(|x| x.0 == v) {
+                Some(x) => c.textures.number_for(x.1),
+                None => match c.textures.view("a look", k.id, v) {
+                    Ok(id) => {
+                        k.looks.push((v, id));
+                        c.textures.number_for(id)
+                    }
+                    Err(e) => {
+                        lost("a look", &t, &e);
+                        return 0;
+                    }
+                },
+            };
+            return n + mip + least;
+        }
+        let l = levels_of(&t);
+        let size = end(&t, &l);
+        if l.is_empty() || size == 0 || c.space.find(t.address).is_none() || c.space.find(t.address + size - 1).is_none() {
+            lost("a texture", &t, "its pixels lie where nothing is");
+            return 0;
+        }
+        if cfg!(debug_assertions) {
+            verify(w, &l, &t);
+        }
+        let made = self.placed.contains_key(&t.address);
+        let use_ = if written { Use::Written } else if made { Self::for_copies(&t) } else { Use::File };
+        let Some(id) = self.make("a texture", t, use_) else { return 0 };
+        if !written {
+            // SAFETY: within the game's memory, looked up above.
+            unsafe { send(id, &t, if made { "of a texture made while running" } else { "of a texture" }) };
+            TAKEN.fetch_add(1, Relaxed);
+        }
+        c.textures.number_for(id) + least
+    }
+    /// What a texture made while running is for: others are copied into it, and some are drawn into.
+    fn for_copies(t: &sharp::Texture) -> Use {
+        if t.format().is_some_and(|f| f.is_block()) { Use::File } else { Use::Color }
+    }
+    /// The picture at an address for a copy: if only its description is known, it is made now.
+    fn for_copy(&mut self, address: u64) -> Option<(u32, Use, u32, u32, u64)> {
+        if self.at(address, |_, _, _| true).is_none() {
+            let (_, t) = self.placed.range(..=address).next_back()?;
+            let t = *t;
+            if address >= t.address + end(&t, &levels_of(&t)) {
+                return None;
+            }
+            self.make("a texture to copy into", t, Self::for_copies(&t))?;
+        }
+        let (k, mip, layer) = self.at(address, |_, _, _| true)?;
+        Some((k.id, k.use_, mip, layer, k.levels[mip as usize].slice_bytes))
+    }
+}
+/// Gives a picture back, with all looks at it.
+fn drop_picture(k: &Known) {
+    k.looks.iter().for_each(|x| core().textures.drop(x.1));
+    core().textures.drop(k.id);
+}
+
+/// Sees to it that a description names its picture.
+///
+/// # Safety
+/// `t` is a T# of the game's.
+pub unsafe fn texture(t: *mut [u32; 8], written: bool) {
+    // SAFETY: the caller's word. (Another thread may do the same at the same time: it writes the same.)
+    let w = unsafe { t.read_unaligned() };
+    let c = check(&w);
+    if w[6] & !THEIRS == c {
+        return;
+    }
+    let key: [u32; 6] = w[..6].try_into().expect("six of eight");
+    let address = sharp::Texture::read(&w).address;
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let n = match a.seen.get(&address).and_then(|l| l.iter().find(|x| x.0 == key)) {
+        Some(x) => x.1,
+        None => {
+            let n = a.number(&w, written);
+            a.seen.entry(address).or_default().push((key, n));
+            n
+        }
+    };
+    // SAFETY: as above.
+    unsafe {
+        (t as *mut u32).add(7).write_unaligned(n);
+        (t as *mut u32).add(6).write_unaligned(c | w[6] & THEIRS);
+    }
+}
+/// Sees to it that a sampler's description names ours.
+///
+/// # Safety
+/// `s` is an S# of the game's.
+pub unsafe fn sampler(s: *mut [u32; 4]) {
+    use gnm::shaders::{SAMPLER_MASK, SAMPLER_SHIFT};
+    // SAFETY: the caller's word.
+    let mut w = unsafe { s.read_unaligned() };
+    let old = w[3] >> SAMPLER_SHIFT & SAMPLER_MASK;
+    w[3] &= !(SAMPLER_MASK << SAMPLER_SHIFT);
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let n = *a.samplers.entry(w).or_insert_with(|| {
+        core().g.sampler(&sharp::sampler(&w)).unwrap_or_else(|e| {
+            say!("a sampler can't be had: {e}");
+            0
+        })
+    });
+    if n != old {
+        // SAFETY: as above.
+        unsafe { (s as *mut u32).add(3).write_unaligned(w[3] | n << SAMPLER_SHIFT) };
+    }
+}
+
+/// All samplers so far, as the console describes them, for test runs.
+pub fn samplers() -> Vec<[u32; 4]> {
+    let g = all();
+    let mut l: Vec<[u32; 4]> = g.iter().flat_map(|a| a.samplers.keys().copied()).collect();
+    l.sort_unstable();
+    l
+}
+
+// ---------------------------------------------------------------------------
+// Where they come from
+
+/// A description has been given its address, by whomever.
+///
+/// # Safety
+/// `t` is a T# of the game's.
+pub unsafe fn placed(t: *mut [u32; 8]) {
+    // SAFETY: the caller's word.
+    unsafe {
+        let p = t as *mut u32;
+        p.add(6).write_unaligned(p.add(6).read_unaligned() & THEIRS);
+        p.add(7).write_unaligned(0);
+        let d = sharp::Texture::read(&t.read_unaligned());
+        if d.address == 0 || d.data == 0 {
+            return;
+        }
+        let mut g = all();
+        let a = g.as_mut().expect("made above");
+        if a.known.get(&d.address).is_some_and(|l| l.iter().any(|k| k.target && k.t == d)) {
+            return;
+        }
+        a.forget_placed(d.address, end(&d, &levels_of(&d)).max(1), &d);
+        a.known.get_mut(&d.address).into_iter().flatten().filter(|k| !k.target).for_each(|k| k.stale = true);
+        a.placed.insert(d.address, d);
+    }
+}
+/// A texture of the files is whole and registered. `object`: the engine's, its description at 0x18.
+///
+/// # Safety
+/// The engine's object.
+pub unsafe fn arrived(object: usize) {
+    // SAFETY: the caller's word.
+    let w: [u32; 8] = unsafe { ((object + 0x18) as *const [u32; 8]).read_unaligned() };
+    let t = sharp::Texture::read(&w);
+    if t.address != 0 && w[3] >> 28 >= 8 {
+        let mut g = all();
+        let a = g.as_mut().expect("made above");
+        a.placed.remove(&t.address);
+        a.forget_files(t.address, end(&t, &levels_of(&t)));
+    }
+    // SAFETY: as above.
+    unsafe { texture((object + 0x18) as *mut _, false) };
+}
+/// A texture of the files is taken away: nothing names it any more.
+///
+/// # Safety
+/// The engine's object.
+pub unsafe fn left(object: usize) {
+    // SAFETY: the caller's word.
+    let w: [u32; 8] = unsafe { ((object + 0x18) as *const [u32; 8]).read_unaligned() };
+    let t = sharp::Texture::read(&w);
+    if t.address == 0 {
+        return;
+    }
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let Some(l) = a.known.get_mut(&t.address) else { return };
+    l.retain(|k| {
+        let gone = !k.native() && (k.t.width, k.t.height, k.t.data) == (t.width, t.height, t.data);
+        if gone {
+            drop_picture(k);
+        }
+        !gone
+    });
+    a.forget_seen(t.address, 1);
+}
+
+/// A copy of bytes the engine wants of the card, if it goes into a texture (it fills its arrays of textures that way, by slices or
+/// by single tiles of them). False: it goes elsewhere.
+pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let t = &core().textures;
+    // What was drawn lies only with the card, and goes in whole slices.
+    if let Some((s, m, l)) = a.at(from, |k, _, _| k.target).map(|(k, m, l)| (k.id, m, l)) {
+        let Some((id, _, mip, layer, slice)) = a.for_copy(to) else { return false };
+        if let (Some(to), Some(s)) = (t.get(id), t.get(s)) {
+            c.copy_part(&to, (mip, layer), &s, (m, l), (bytes as u64).div_ceil(slice) as u32);
+        }
+        return true;
+    }
+    let least = to.saturating_sub(a.largest);
+    let known = a.known.range(least..=to).rev().flat_map(|(at, l)| l.iter().rev().map(move |k| (*at, k))).find(|(at, k)| !k.target && to - at < k.size);
+    match known {
+        Some((at, k)) => {
+            let (first, last) = (to - at, to - at + bytes as u64);
+            let l = a.touched.entry(k.id).or_default();
+            for (mip, m) in k.levels.iter().enumerate() {
+                let n = slices_of(&k.t, mip as u32) as u64;
+                let (x, y) = (first.max(m.offset), last.min(m.offset + m.slice_bytes * n));
+                if x < y {
+                    l.extend(((x - m.offset) / m.slice_bytes..(y - m.offset).div_ceil(m.slice_bytes)).map(|s| (mip as u32, s as u32)));
+                }
+            }
+        }
+        // (Nobody has looked at it yet: it becomes a picture with all that lies there then.)
+        None => {
+            let there = a.placed.range(..=to).next_back().is_some_and(|(at, d)| to - at < end(d, &levels_of(d)));
+            if !there {
+                return false;
+            }
+        }
+    }
+    // SAFETY: the game's memory on both sides. Pixels of the files stay there, in the console's layout, which both have.
+    unsafe { std::ptr::copy(from as *const u8, to as *mut u8, bytes as usize) };
+    true
+}
+/// Sends what was copied into textures since the last frame. Before the frame's lists.
+pub fn flush() {
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    if a.touched.is_empty() {
+        return;
+    }
+    let touched = std::mem::take(&mut a.touched);
+    for (at, k) in a.known.iter().flat_map(|(at, l)| l.iter().map(move |k| (*at, k))) {
+        let Some(l) = touched.get(&k.id).filter(|_| !k.target) else { continue };
+        let parts: Vec<_> = l.iter().map(|(mip, s)| (*mip, *s, (at + k.levels[*mip as usize].offset + k.levels[*mip as usize].slice_bytes * *s as u64) as *const u8)).collect();
+        // SAFETY: within the texture's own memory.
+        match unsafe { core().textures.upload_slices(k.id, &parts) } {
+            Ok(n) => drop(SENT.fetch_add(n, Relaxed)),
+            Err(e) => lost("slices of a texture", &k.t, &e),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Targets
+
+/// One entry of the engine's set of targets: 0xd0 bytes from 0x28 on.
+const FIRST: usize = 0x28;
+const EACH: usize = 0xd0;
+const TEXTURE: usize = 0x8c;
+const STENCIL: usize = 0xac;
+const FLAGS: usize = 0xcc;
+const COUNT: usize = 0x778;
+
+/// Makes native pictures for a set of targets the engine has just described.
+///
+/// # Safety
+/// `set` is one of the engine's.
+pub unsafe fn make_targets(set: usize) {
+    // SAFETY: the engine's object, whole.
+    let rd = |at: usize| unsafe { ((set + at) as *const u32).read_unaligned() };
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    for i in 0..rd(COUNT).min(8) as usize {
+        let e = FIRST + i * EACH;
+        let depth = rd(e + FLAGS) & 2 != 0;
+        let w: [u32; 8] = std::array::from_fn(|k| rd(e + TEXTURE + k * 4));
+        let mut t = sharp::Texture::read(&w);
+        // (CB_COLOR_INFO's order of channels: 1, blue first.)
+        let exchanged = !depth && rd(e + 16) >> 11 & 3 == 1;
+        if exchanged {
+            t.order = exchange(t.order);
+        }
+        let same = |k: &Known, m: u32, _: u32| m == 0 && (k.t.width, k.t.height) == (t.width, t.height) && (k.use_ == Use::Depth) == depth && k.native() && (depth || alike(&k.t, &t));
+        if a.at(t.address, same).is_some_and(|x| x.0.t.address == t.address) {
+            continue;
+        }
+        let Some(id) = a.make(if depth { "a depth target" } else { "a target" }, t, if depth { Use::Depth } else { Use::Color }) else { continue };
+        a.placed.remove(&t.address);
+        a.known.get_mut(&t.address).into_iter().flatten().filter(|k| k.id == id).for_each(|k| (k.target, k.exchanged) = (true, exchanged));
+        if depth && rd(e + STENCIL) != 0 {
+            // (Its stencil, seen as a texture of its own, belongs to the same picture.)
+            let s: [u32; 8] = std::array::from_fn(|k| rd(e + STENCIL + k * 4));
+            a.keep(Known { target: true, ..Known::new(id, sharp::Texture::read(&s), Use::Depth) });
+        }
+    }
+}
+
+/// All targets there are now, for test runs: where they lie, and their pictures.
+pub fn targets() -> Vec<(u64, Arc<Texture>)> {
+    let g = all();
+    let l = g.iter().flat_map(|a| a.known.iter()).flat_map(|(at, l)| l.iter().filter(|k| k.target).map(|k| (*at, k.id)));
+    l.filter_map(|(at, id)| Some((at, core().textures.get(id)?))).collect()
+}
+
+/// A colour target's picture, level, layers and format, by the console's 16 words for it.
+pub fn color(w: &[u32; 16]) -> Option<(Arc<Texture>, u32, u32, u32, Format)> {
+    let address = (w[0] as u64) << 8;
+    let (width, height) = (w[15] & 0xffff, w[15] >> 16);
+    // (Kinds of numbers are counted otherwise than in textures: sRGB is 6.)
+    let number = match w[4] >> 8 & 7 {
+        6 => 9,
+        n => n as u8,
+    };
+    let f = sharp::format((w[4] >> 2 & 31) as u8, number)?;
+    let mut g = all();
+    let a = g.as_mut()?;
+    let fits = |k: &Known, m: u32, _: u32| k.use_ == Use::Color && k.size_of(m) == (width, height) && k.t.format().is_some_and(|x| x == f || x.family() == f.family());
+    let (id, mip, layer) = match a.at(address, fits) {
+        Some((k, m, l)) => (k.id, m, l),
+        None => {
+            // (A level of one made while running, drawn to before anything else.)
+            a.for_copy(address)?;
+            let (k, m, l) = a.at(address, fits)?;
+            (k.id, m, l)
+        }
+    };
+    let t = core().textures.get(id)?;
+    let n = t.image.desc.layers;
+    let (first, last) = ((layer + (w[3] & 0x7ff)).min(n - 1), (layer + (w[3] >> 13 & 0x7ff)).min(n - 1));
+    Some((t, mip, first, last.max(first) + 1 - first, f))
+}
+/// A depth target's, by its 13 words.
+pub fn depth(w: &[u32; 13]) -> Option<(Arc<Texture>, u32, u32, u32)> {
+    let address = (w[4] as u64) << 8;
+    let mut g = all();
+    let (k, mip, layer) = g.as_mut()?.at(address, |k, _, _| k.use_ == Use::Depth)?;
+    let t = core().textures.get(k.id)?;
+    let n = t.image.desc.layers;
+    let (first, last) = ((layer + (w[8] & 0x7ff)).min(n - 1), (layer + (w[8] >> 13 & 0x7ff)).min(n - 1));
+    Some((t, mip, first, last.max(first) + 1 - first))
+}

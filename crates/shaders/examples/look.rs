@@ -1,4 +1,4 @@
-//! Shows programs as `tools/re/orbs.py` keeps them: look <folder> <hash or text of the package> [--spirv <file>]
+//! Shows programs as `tools/re/orbs.py` keeps them: look <folder> <hash, of all or of the code as the port's log names it, or text of the package> [--spirv <file>]
 use shaders::{Options, Variant};
 #[path = "pack.rs"]
 mod pack;

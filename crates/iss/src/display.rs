@@ -1,7 +1,6 @@
 //! The display as the engine asks for it: opened once, two pictures registered, shown in turn. No window yet: a picture counts as
 //! shown when it is handed over, at the pace of a limit.
 
-use crate::graphics::NOTED;
 use crate::say;
 use host::for_game;
 use std::sync::Mutex;
@@ -33,16 +32,7 @@ pub fn shown() {
     p.longest = p.longest.max(now - p.last);
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
-        let (d, c, l) = (NOTED.draws.swap(0, Relaxed), NOTED.dispatches.swap(0, Relaxed), NOTED.lists.swap(0, Relaxed));
-        let n = p.frames;
-        say!(
-            "{:.1} frames a second, longest {:.1} ms; a frame: {} draws, {} dispatches, {:.1} lists",
-            n as f64 / (now - p.since).as_secs_f64(),
-            p.longest.as_secs_f64() * 1e3,
-            d / n,
-            c / n,
-            l as f64 / n as f64
-        );
+        say!("{:.1} frames a second, longest {:.1} ms", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3);
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
     let limit = LIMIT.load(Relaxed);

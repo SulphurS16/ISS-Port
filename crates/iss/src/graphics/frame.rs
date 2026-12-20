@@ -1,0 +1,342 @@
+//! A frame's end: its lists handed to the card in the engine's order, the picture taken where a test run asks for it.
+
+use super::{calls, core, pictures, screen};
+use crate::{display, places, say};
+use gnm::gpu::{Access, Buffer, Format, Image, ImageDesc, ImageKind, Region, Submission, usage};
+use gnm::tape::{Frame, Tape};
+use gnm::{Context, Counts};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
+
+static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
+static COUNTS: Mutex<Counts> = Mutex::new(Counts { draws: 0, dispatches: 0, passes: 0, barriers: 0, pipelines: 0, lost: 0 });
+/// The submissions of the compute queue's latest work, by its number.
+static QUEUE: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+/// Names of pictures asked for of the next frame.
+static WANTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// A list of what frames do, asked for, and how many frames it still takes.
+static TRACED: Mutex<Option<(String, u32)>> = Mutex::new(None);
+
+/// Asks for the next frame as a file: `<own folder>/<name>.png`.
+pub fn shoot(name: &str) {
+    WANTED.lock().unwrap().push(name.into());
+}
+
+/// Asks for all of the engine's targets as they are at the end of the next frame: a folder of small pictures.
+pub fn shoot_targets(name: &str) {
+    *TARGETS.lock().unwrap() = Some(name.into());
+}
+static TARGETS: Mutex<Option<String>> = Mutex::new(None);
+
+/// Asks for small pictures of what every step of the next frame leaves, in order: a folder of them.
+pub fn look(name: &str) {
+    *LOOKED.lock().unwrap() = Some((name.into(), 2));
+}
+/// What is asked for, and how many frames it still takes.
+static LOOKED: Mutex<Option<(String, u32)>> = Mutex::new(None);
+fn looked(submission: u64) {
+    use gnm::trail::{LOOKING, take_looks};
+    let mut l = LOOKED.lock().unwrap();
+    let Some((name, left)) = l.as_mut() else { return };
+    *left -= 1;
+    LOOKING.store(*left == 1, Relaxed);
+    if *left == 0 {
+        let all = take_looks().into_iter().map(|x| (x.what, x.buffer, x.size.0, x.size.1, x.depth)).collect();
+        save_targets(name, all, submission);
+        *l = None;
+    }
+}
+
+/// Asks for a list of everything the next two frames do: `<own folder>/<name>.txt`.
+pub fn trace(name: &str) {
+    *TRACED.lock().unwrap() = Some((name.into(), 3));
+}
+fn traced() {
+    use gnm::trail::{TRACING, take_trace};
+    let mut t = TRACED.lock().unwrap();
+    let Some((name, left)) = t.as_mut() else { return };
+    *left -= 1;
+    match left {
+        // (From here on: what is recorded of the frame already isn't of it.)
+        2 => {
+            TRACING.store(true, Relaxed);
+            take_trace(&core().space);
+        }
+        1 => gnm::trail::traced(vec![gnm::trail::Step { what: "--- the next frame".into(), arguments: None }]),
+        _ => {
+            TRACING.store(false, Relaxed);
+            let l = take_trace(&core().space);
+            match std::fs::write(places::get().own.join(format!("{name}.txt")), l.join("\n")) {
+                Ok(()) => say!("{} steps in {name}", l.len()),
+                Err(e) => say!("the list {name} can't be written: {e}"),
+            }
+            *t = None;
+        }
+    }
+}
+
+fn whole(c: &mut Context) -> Tape {
+    let t = c.finish();
+    let (k, mut n) = (c.counts, COUNTS.lock().unwrap());
+    (n.draws, n.dispatches, n.passes, n.barriers, n.lost) = (n.draws + k.draws, n.dispatches + k.dispatches, n.passes + k.passes, n.barriers + k.barriers, n.lost + k.lost);
+    c.counts = Counts::default();
+    t
+}
+/// The next of the frame's lists.
+pub fn add(c: &mut Context) {
+    let (front, t) = (c.front(), whole(c));
+    let mut l = LISTS.lock().unwrap();
+    l.extend(front);
+    l.push(t);
+}
+fn build(l: Vec<Tape>) -> Vec<Submission> {
+    let c = core();
+    let mut f = Frame::default();
+    l.into_iter().for_each(|t| f.add(c, t));
+    c.build(c.uploads(), f, None)
+}
+
+/// Work of the compute queue, which the engine waits for before the frame is over.
+pub fn submit_now(c: &mut Context, number: u32) {
+    let l = c.front().into_iter().chain([whole(c)]).collect();
+    let n = core().submit(build(l), &[], None);
+    QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+}
+pub fn wait_for(number: u32) {
+    let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
+    if n != 0 {
+        core().g.wait(n);
+    }
+}
+
+/// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
+pub fn submit(shown: Option<u32>) {
+    let c = core();
+    pictures::flush();
+    let mut l = build(std::mem::take(&mut *LISTS.lock().unwrap()));
+    let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
+    let mut taken = None;
+    if let (Some(i), false) = (shown, wanted.is_empty()) {
+        match picture(i).ok_or("there is none".to_string()).and_then(|p| take(&p)) {
+            Ok((s, b, w, h)) => {
+                l.push(s);
+                taken = Some((b, w, h));
+            }
+            Err(e) => say!("the picture can't be taken: {e}"),
+        }
+    }
+    let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|name| (name, take_targets(&mut l)));
+    let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l));
+    let n = match &to {
+        Some(t) => c.submit(l, &[t.wait], Some(t.signal)),
+        None => c.submit(l, &[], None),
+    };
+    if let Some(t) = to {
+        screen::present(t);
+    }
+    if let Some((name, all)) = all {
+        save_targets(&name, all, n);
+    }
+    if let Some((b, w, h)) = taken {
+        save(b, w, h, n, wanted);
+    }
+    c.frame();
+    if shown.is_some() {
+        looked(n);
+        traced();
+        tell();
+        display::shown();
+    }
+}
+
+/// The picture for the display: the engine keeps two sets of targets for it.
+fn picture(i: u32) -> Option<Arc<Image>> {
+    // SAFETY: the engine's renderer object: the two sets, 0x78c bytes each.
+    let w: [u32; 16] = unsafe { calls::rd(host::at(0xf1bcd0) + 0x8c4 + i as usize * 0x78c + 0x28) };
+    pictures::color(&w).map(|t| t.0.image.clone())
+}
+
+/// A copy the processor can read, as 8 bits a channel whatever the picture has.
+fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
+    let g = core().g;
+    let (w, h) = (p.desc.width, p.desc.height);
+    let to = g.image(&ImageDesc { kind: ImageKind::D2, format: Format(28), width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED, cube: false })?;
+    let b = g.readback_buffer((w * h * 4) as u64)?;
+    let all = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [w, h, 1] };
+    let mut c = g.commands()?;
+    c.buffers(Access::All, Access::CopyFrom);
+    c.image(&to, Access::Nothing, Access::CopyTo);
+    c.barriers();
+    c.blit(p, &all, &to, &all, false);
+    c.buffers(Access::CopyTo, Access::CopyFrom);
+    c.barriers();
+    c.copy_from_image(&to, &all, &b, 0, false);
+    c.buffers(Access::CopyTo, Access::All);
+    Ok((c.finish(), b, w, h))
+}
+/// Copies of all targets, at most 480 wide, with 16-bit floats (depth whole, with 32 bits).
+fn take_targets(l: &mut Vec<Submission>) -> Vec<(String, Arc<Buffer>, u32, u32, bool)> {
+    let g = core().g;
+    let mut out = Vec::new();
+    for (at, t) in pictures::targets() {
+        let d = t.image.desc;
+        let whole = gnm::programs::whole(d.format);
+        if whole || d.kind != ImageKind::D2 {
+            continue;
+        }
+        let mut go = || -> Result<(), String> {
+            let depth = t.is_depth();
+            let (w, h) = if depth { (d.width, d.height) } else { let k = d.width.div_ceil(480).max(1); ((d.width / k).max(1), (d.height / k).max(1)) };
+            let b = Arc::new(g.readback_buffer((w * h * if depth { 4 } else { 8 }) as u64)?);
+            let mut c = g.commands()?;
+            let all = |w, h| Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [w, h, 1] };
+            c.buffers(Access::All, Access::CopyFrom);
+            if depth {
+                c.barriers();
+                c.copy_from_image(&t.image, &all(w, h), &b, 0, false);
+            } else {
+                let to = g.image(&ImageDesc { kind: ImageKind::D2, format: Format(10), width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED, cube: false })?;
+                c.image(&to, Access::Nothing, Access::CopyTo);
+                c.barriers();
+                c.blit(&t.image, &all(d.width, d.height), &to, &all(w, h), true);
+                c.buffers(Access::CopyTo, Access::CopyFrom);
+                c.barriers();
+                c.copy_from_image(&to, &all(w, h), &b, 0, false);
+            }
+            c.buffers(Access::CopyTo, Access::All);
+            l.push(c.finish());
+            out.push((format!("{at:x}-{}x{}-{:?}", d.width, d.height, d.format).replace([' ', '(', ')'], ""), b, w, h, depth));
+            Ok(())
+        };
+        if let Err(e) = go() {
+            say!("the target at {at:#x} can't be taken: {e}");
+        }
+    }
+    out
+}
+fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, submission: u64) {
+    let folder = places::get().own.join(name);
+    let _ = std::fs::create_dir_all(&folder);
+    if submission == 0 || !core().g.wait(submission) {
+        return say!("the targets aren't there: the card didn't finish");
+    }
+    let half = |v: u16| {
+        let (e, m) = ((v >> 10 & 31) as i32, (v & 1023) as f32);
+        let x = if e == 0 { m / 1024.0 * 2f32.powi(-14) } else { (1.0 + m / 1024.0) * 2f32.powi(e - 15) };
+        if v >> 15 != 0 { -x } else { x }
+    };
+    // (Brighter than one is still told apart; what is negative is shown by its size.)
+    let byte = |v: f32| (v.abs().min(1e4).powf(1.0 / 2.2) * 200.0).min(255.0) as u8;
+    let n = l.len();
+    for (label, b, w, h, depth) in l {
+        // SAFETY: the card is done with the buffer.
+        let px: Vec<u8> = if depth {
+            let d = unsafe { std::slice::from_raw_parts(b.ptr() as *const f32, (w * h) as usize) };
+            if b.size >= (w * h * 5) as u64 {
+                // (The stencil's bits 0 to 2 as red, 3 to 5 as green, 6 and 7 as blue.)
+                let s = unsafe { std::slice::from_raw_parts(b.ptr().add((w * h * 4) as usize), (w * h) as usize) };
+                let s: Vec<u8> = s.iter().flat_map(|v| [(v & 7) * 36, (v >> 3 & 7) * 36, (v >> 6) * 85, 255]).collect();
+                let _ = std::fs::write(folder.join(format!("{} stencil.png", label.replace(['/', ':', '|'], "_"))), png(w, h, &s));
+            }
+            d.iter().flat_map(|v| [byte(v.powf(0.5)); 3].into_iter().chain([255])).collect()
+        } else {
+            let d = unsafe { std::slice::from_raw_parts(b.ptr() as *const [u16; 4], (w * h) as usize) };
+            // (The numbers themselves too: what is undefined looks like white.)
+            let raw: Vec<u8> = d.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            let _ = std::fs::write(folder.join(format!("{} {w}x{h}.f16", label.replace(['/', ':', '|'], "_"))), raw);
+            d.iter().flat_map(|p| [byte(half(p[0])), byte(half(p[1])), byte(half(p[2])), 255]).collect()
+        };
+        let _ = std::fs::write(folder.join(format!("{}.png", label.replace(['/', ':', '|'], "_"))), png(w, h, &px));
+    }
+    say!("{n} pictures in {name}");
+}
+fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
+    let go = move || {
+        if submission == 0 || !core().g.wait(submission) {
+            return say!("the picture isn't there: the card didn't finish");
+        }
+        // SAFETY: the card is done with the buffer, which holds four bytes for each pixel.
+        let px = unsafe { std::slice::from_raw_parts(b.ptr(), (w * h * 4) as usize) };
+        let png = png(w, h, px);
+        for n in names {
+            match std::fs::write(places::get().own.join(format!("{n}.png")), &png) {
+                Ok(()) => say!("picture {n}"),
+                Err(e) => say!("the picture {n} can't be written: {e}"),
+            }
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("picture".into()).spawn(go) {
+        say!("the picture can't be written: {e}");
+    }
+}
+/// Four bytes a pixel, the last of which (how clear it is) is left away.
+fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity((w as usize * 3 + 1) * h as usize);
+    for line in px.chunks_exact(w as usize * 4) {
+        raw.push(0);
+        raw.extend(line.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]));
+    }
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut part = |kind: &[u8; 4], data: &[u8]| {
+        out.extend((data.len() as u32).to_be_bytes());
+        let at = out.len();
+        out.extend(kind);
+        out.extend(data);
+        let sum = !out[at..].iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 != 0 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 }));
+        out.extend(sum.to_be_bytes());
+    };
+    let head: Vec<u8> = w.to_be_bytes().into_iter().chain(h.to_be_bytes()).chain([8, 2, 0, 0, 0]).collect();
+    part(b"IHDR", &head);
+    part(b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 3));
+    part(b"IEND", &[]);
+    out
+}
+
+/// A line of figures every five seconds.
+fn tell() {
+    static LAST: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+    let k = std::mem::take(&mut *COUNTS.lock().unwrap());
+    let mut l = LAST.lock().unwrap();
+    let (since, frames) = l.get_or_insert((Instant::now(), 0));
+    *frames += 1;
+    if since.elapsed().as_secs() < 5 {
+        return;
+    }
+    (*since, *frames) = (Instant::now(), 0);
+    let c = core();
+    let (used, has) = c.g.memory_used();
+    say!(
+        "the last frame: {} draws, {} dispatches, {} passes, {} waits, {} left out; {} programs ({} refused, {} to translate), {} pipelines; {} pictures ({} read, {} MB of pixels since the last line, {} not to be had), {} of {} MB of the card's",
+        k.draws,
+        k.dispatches,
+        k.passes,
+        k.barriers,
+        k.lost,
+        c.programs.count(),
+        calls::REFUSED.load(Relaxed),
+        c.programs.waiting(),
+        c.programs.made.load(Relaxed),
+        c.textures.len(),
+        pictures::TAKEN.load(Relaxed),
+        pictures::SENT.swap(0, Relaxed) >> 20,
+        pictures::LOST.load(Relaxed),
+        used >> 20,
+        has >> 20
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_png_has_its_parts() {
+        let p = super::png(2, 1, &[1, 2, 3, 255, 4, 5, 6, 0]);
+        assert_eq!(&p[..8], b"\x89PNG\r\n\x1a\n");
+        // (The end's checksum is the same in every PNG.)
+        assert_eq!(&p[p.len() - 12..], [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82]);
+        let at = p.windows(4).position(|w| w == b"IDAT").unwrap();
+        let n = u32::from_be_bytes(p[at - 4..at].try_into().unwrap()) as usize;
+        assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&p[at + 4..at + 4 + n]).unwrap(), [0, 1, 2, 3, 4, 5, 6]);
+    }
+}

@@ -4,8 +4,8 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 struct Log {
     start: Instant,
@@ -34,6 +34,23 @@ pub fn line(text: std::fmt::Arguments) {
     if l.console {
         eprint!("{s}");
     }
+    if let Ok(mut w) = WATCHED.lock()
+        && w.as_ref().is_some_and(|w| s.contains(w.as_str()))
+    {
+        *w = None;
+        SEEN.notify_all();
+    }
+}
+
+/// A text a test run waits for in the lines to come.
+static WATCHED: Mutex<Option<String>> = Mutex::new(None);
+static SEEN: Condvar = Condvar::new();
+/// Does something and waits for a line with a text that comes of it (or just comes), so long at most. False: it didn't come.
+pub fn wait_for(text: &str, most: Duration, act: impl FnOnce()) -> bool {
+    *WATCHED.lock().unwrap() = Some(text.into());
+    act();
+    let (mut w, _) = SEEN.wait_timeout_while(WATCHED.lock().unwrap(), most, |w| w.is_some()).unwrap();
+    w.take().is_none()
 }
 #[macro_export]
 macro_rules! say {

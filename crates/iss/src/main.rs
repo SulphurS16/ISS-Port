@@ -50,9 +50,12 @@ struct Wishes {
     record: Option<PathBuf>,
     limit: Option<u32>,
     drive: Option<PathBuf>,
+    /// The window's size; none: no window. Kept behind all others (test runs).
+    window: Option<(u32, u32)>,
+    behind: bool,
 }
 fn wishes() -> Result<Wishes, String> {
-    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None };
+    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None, window: Some((1920, 1080)), behind: false };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut value = || a.next().ok_or(format!("{k} needs something behind it"));
@@ -65,6 +68,12 @@ fn wishes() -> Result<Wishes, String> {
             "--drive" => w.drive = Some(value()?.into()),
             "--tell-files" => files::TELL.store(true, std::sync::atomic::Ordering::Relaxed),
             "--tell-texts" => texts::TELL.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--window" => {
+                let v = value()?;
+                w.window = Some(v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or("--window needs a size such as 1280x720")?);
+            }
+            "--no-window" => w.window = None,
+            "--behind" => w.behind = true,
             "--limit" => w.limit = Some(value()?.parse().map_err(|_| "--limit needs a number")?),
             "--seconds" => w.seconds = Some(value()?.parse().map_err(|_| "--seconds needs a number")?),
             _ => return Err(format!("{k} means nothing here")),
@@ -98,6 +107,8 @@ fn cant_start(why: &str) -> ! {
 }
 
 fn main() {
+    // (First of all: of these places there are few, and drivers and whatever else is loaded later take some too.)
+    let _ = sys::thread::word_place();
     let w = wishes().unwrap_or_else(|e| cant_start(&e));
     let own = w.own.unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("data"))).unwrap_or_else(|| "data".into()));
     log::start(&own, w.console);
@@ -132,9 +143,15 @@ fn main() {
         say!("movies can't be shown: {e}");
     }
 
+    if let Err(e) = graphics::start(&places::get().own) {
+        cant_start(&e);
+    }
+
+    let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(&e)));
+
     let t = Instant::now();
-    let imports = [clib::imports(), display::imports(), files::imports(), graphics::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
-    let table: Vec<_> = [files::table(), graphics::all(), memory::table(), saves::table(), sound::table(), system::table(), texts::table(), threads::table()].into_iter().flatten().collect();
+    let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
+    let table: Vec<_> = [files::table(), graphics::calls::all(), memory::table(), saves::table(), sound::table(), system::table(), texts::table(), threads::table()].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 
@@ -147,13 +164,40 @@ fn main() {
     if let Some(f) = w.drive {
         drive::start(f);
     }
-    match w.seconds {
-        Some(n) => {
-            std::thread::sleep(Duration::from_secs(n));
-            say!("the time is up");
-            audio::stop();
-            sys::leave(0);
-        }
-        None => clib::threads::join(main),
+    let until = w.seconds.map(|n| Instant::now() + Duration::from_secs(n));
+    let stop = |why: &str| {
+        say!("{why}");
+        audio::stop();
+        graphics::stop();
+        sys::leave(0)
+    };
+    match win {
+        // (The window belongs to this thread; the game ends by itself through `end`.)
+        Some(win) => loop {
+            win.events(100, |e| match e {
+                window::Event::Close => stop("the window is closed"),
+                window::Event::Size(w, h) => graphics::screen::sized(w, h),
+                window::Event::Front(_) => {}
+            });
+            if until.is_some_and(|t| Instant::now() >= t) {
+                stop("the time is up");
+            }
+        },
+        None => match until {
+            Some(t) => {
+                std::thread::sleep(t.saturating_duration_since(Instant::now()));
+                stop("the time is up");
+            }
+            None => clib::threads::join(main),
+        },
     }
+}
+
+/// `behind`: for test runs, as `window` says; pictures aren't held back to the display's pace then.
+fn open_window(size: (u32, u32), behind: bool) -> Result<window::Window, String> {
+    let w = window::Window::open(&window::Wish { title: "inFAMOUS Second Son", size, behind })?;
+    let g = graphics::core().g;
+    let s = g.surface(w.surface(g.instance())?)?;
+    graphics::screen::open(s, w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;
+    Ok(w)
 }
