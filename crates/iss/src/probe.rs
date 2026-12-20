@@ -143,6 +143,27 @@ pub fn peek(at: &str, kind: &str, n: u32) -> Result<(), String> {
     say!("{at} = {v}");
     Ok(())
 }
+/// Has the processor tell every write to a place (8 bytes), with who wrote it: the first 40 and then every 100th.
+pub fn writes(at: &str) -> Result<(), String> {
+    let a = place(at)?;
+    WRITTEN.store(a as u64, std::sync::atomic::Ordering::Relaxed);
+    let on = sys::fault::watch_writes(a, written);
+    say!("writes to {a:#x} are watched: {on}");
+    Ok(())
+}
+static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn written(f: &sys::fault::Fault) -> bool {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n < 40 || n % 100 == 0 {
+        let a = WRITTEN.load(std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: the place watched, just written.
+        let v = unsafe { (a as *const u64).read_unaligned() };
+        let by = crate::report::callers(f.registers[4], 12).iter().map(|x| format!("{x:x}")).collect::<Vec<_>>().join(" ");
+        say!("{a:#x} becomes {v:#x} ({n}) at {}, by {by}", crate::report::place(f.at));
+    }
+    true
+}
 pub fn track(every: u32, at: &str, kind: &str, n: u32) {
     let mut l = TRACKED.lock().unwrap();
     if every == 0 { l.clear() } else { l.push((every, at.into(), kind.into(), n)) }

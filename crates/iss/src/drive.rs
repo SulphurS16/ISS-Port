@@ -223,6 +223,7 @@ impl Driver {
             "peek" => crate::probe::peek(w.first().ok_or("which place?")?, w.get(1).unwrap_or(&"x"), number(2, Some(1.0))? as u32)?,
             "poke" => crate::probe::poke(w.first().ok_or("which place?")?, w.get(1).ok_or("which kind?")?, w.get(2..).unwrap_or_default())?,
             "call" => crate::probe::call(w.first().ok_or("which function?")?, w.get(1..).unwrap_or_default())?,
+            "writes" => crate::probe::writes(w.first().ok_or("which place?")?)?,
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
