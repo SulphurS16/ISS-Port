@@ -116,7 +116,7 @@ pub fn tables(core: &Core, user: &[u32], words: u32) -> Vec<String> {
             continue;
         }
         seen.push(a);
-        let n = sizes.iter().find(|s| s.0 == a).map_or(if depth == 0 { 96 } else { words }, |s| s.1);
+        let n = sizes.iter().find(|s| s.0 == a).map_or(if depth == 0 { 256 } else { words }, |s| s.1);
         let w: Vec<u32> = (0..n as u64).map_while(|i| core.space.read(a + i * 4)).collect();
         out.push(format!("at {a:#x} ({depth} steps away)"));
         for (i, c) in w.chunks(8).enumerate() {
@@ -126,7 +126,7 @@ pub fn tables(core: &Core, user: &[u32], words: u32) -> Vec<String> {
         }
         if depth == 0 {
             images(core, &format!("{a:#x}"), &w, &mut out);
-            next.extend(w.chunks(2).map(|c| (c[0] as u64 | (c[1] as u64) << 32, depth + 1)));
+            next.extend(w.chunks_exact(2).map(|c| (c[0] as u64 | (c[1] as u64) << 32, depth + 1)));
             // (Descriptions of buffers with a stride name their address with more behind it.)
             for (i, d) in w.chunks(4).enumerate().filter(|(_, d)| d.len() == 4 && d[1] >> 16 & 0x3FFF != 0) {
                 // (44 bits of address; four more say how it is cached.)
