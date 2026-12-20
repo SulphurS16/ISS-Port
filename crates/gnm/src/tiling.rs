@@ -427,6 +427,10 @@ pub fn thick_1d_index_map(width: u32, height: u32, depth: u32, pitch: u32, pheig
     map
 }
 
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 /// Size in bytes of one slice of a surface with the given padded dimensions.
 pub fn slice_bytes(pitch: u32, pheight: u32, bpp: u32) -> u64 {
     pitch as u64 * pheight as u64 * (bpp / 8) as u64
@@ -506,8 +510,13 @@ pub fn for_each_mip_level(width: u32, height: u32, pitch: u32, block: u32, bpp: 
             }
             let (p, h) = match mode.array {
                 ArrayMode::Tiled2D => (pw.next_multiple_of(mtw), ph.next_multiple_of(mth)),
-                // (Rows of 64 bytes at least; slices of 256, below.)
-                ArrayMode::Linear => (pw.next_multiple_of((64 / (bpp / 8)).max(8)), ph),
+                // (Rows of 64 bytes at least, and slices of whole 64 elements or 256 bytes, whichever is more: the
+                // library gives the last levels of a 512x512 texture of 8-byte elements 0x200 bytes each.)
+                ArrayMode::Linear => {
+                    let p = pw.next_multiple_of((64 / (bpp / 8)).max(8));
+                    let least = 64u32.max(256 / (bpp / 8).max(1));
+                    (p, ph.next_multiple_of(least / gcd(p, least)))
+                }
                 _ => (pw.next_multiple_of(8), ph.next_multiple_of(8)),
             };
             let n = if kind == Slices::Deep { slices >> l } else { slices }.max(1);
@@ -770,6 +779,9 @@ mod tests {
         // In rows, as the library itself says.
         let l = mip_levels(64, 64, 64, 1, 32, 8, true, 7, 1, Slices::Layers);
         assert_eq!(l.iter().map(|m| (m.offset, m.slice_bytes)).collect::<Vec<_>>(), [(0, 0x4000), (0x4000, 0x1000), (0x5000, 0x400), (0x5400, 0x200), (0x5600, 0x100), (0x5700, 0x100), (0x5800, 0x100)]);
+        let l = mip_levels(512, 512, 512, 1, 64, 8, true, 10, 1, Slices::Layers);
+        let lib = [(0, 0x200000), (0x200000, 0x80000), (0x280000, 0x20000), (0x2a0000, 0x8000), (0x2a8000, 0x2000), (0x2aa000, 0x800), (0x2aa800, 0x200), (0x2aaa00, 0x200), (0x2aac00, 0x200), (0x2aae00, 0x200)];
+        assert_eq!(l.iter().map(|m| (m.offset, m.slice_bytes)).collect::<Vec<_>>(), lib);
         let l = mip_levels(100, 60, 128, 1, 32, 13, false, 1, 3, Slices::Layers);
         assert_eq!((l.len(), l[0].pitch, l[0].pheight, l[0].slices), (1, 128, 64, 3));
     }
