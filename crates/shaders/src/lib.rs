@@ -90,6 +90,9 @@ pub struct Variant {
     /// For looking for faults: before the instruction at each of these places (bytes) count the lanes at work, and keep a
     /// register (from 256 on a vector register) of one of them. Two words each in the buffer `ROW_IMAGES` names in words 2, 3.
     pub probes: Vec<(u32, Option<u16>)>,
+    /// For looking for faults: what these registers hold before the instructions at these places (bytes; from 256 on a vector
+    /// register; whether it's a whole number) is written as red, green and blue by every write to an image.
+    pub show: Vec<(u32, u16, bool)>,
 }
 
 pub use emit::{ANY, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};

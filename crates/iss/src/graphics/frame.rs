@@ -25,10 +25,11 @@ pub fn shoot(name: &str) {
 }
 
 /// Asks for all of the engine's targets as they are at the end of the next frame: a folder of small pictures.
-pub fn shoot_targets(name: &str) {
-    *TARGETS.lock().unwrap() = Some(name.into());
+/// With addresses: only those there, in full size and with the bits they really hold.
+pub fn shoot_targets(name: &str, only: &[&str]) {
+    *TARGETS.lock().unwrap() = Some((name.into(), only.iter().filter_map(|a| u64::from_str_radix(a, 16).ok()).collect()));
 }
-static TARGETS: Mutex<Option<String>> = Mutex::new(None);
+static TARGETS: Mutex<Option<(String, Vec<u64>)>> = Mutex::new(None);
 
 /// Asks for small pictures of what every step of the next frame leaves, in order: a folder of them. With passes named: only of
 /// those, in full size.
@@ -129,7 +130,7 @@ pub fn submit(shown: Option<u32>) {
             Err(e) => say!("the picture can't be taken: {e}"),
         }
     }
-    let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|name| (name, take_targets(&mut l)));
+    let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l));
     let n = match &to {
         Some(t) => c.submit(l, &[t.wait], Some(t.signal)),
@@ -179,18 +180,18 @@ fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
     Ok((c.finish(), b, w, h))
 }
 /// Copies of all targets, at most 480 wide, with 16-bit floats (depth whole, with 32 bits).
-fn take_targets(l: &mut Vec<Submission>) -> Vec<(String, Arc<Buffer>, u32, u32, bool)> {
+fn take_targets(l: &mut Vec<Submission>, only: &[u64]) -> Vec<(String, Arc<Buffer>, u32, u32, bool)> {
     let g = core().g;
     let mut out = Vec::new();
     for (at, t) in pictures::targets() {
         let d = t.image.desc;
         let whole = gnm::programs::whole(d.format);
-        if whole || d.kind != ImageKind::D2 {
+        if whole || d.kind != ImageKind::D2 || !only.is_empty() && !only.contains(&at) {
             continue;
         }
         let mut go = || -> Result<(), String> {
             let depth = t.is_depth();
-            let (w, h) = if depth { (d.width, d.height) } else { let k = d.width.div_ceil(480).max(1); ((d.width / k).max(1), (d.height / k).max(1)) };
+            let (w, h) = if depth { (d.width, d.height) } else { let k = if only.is_empty() { d.width.div_ceil(480).max(1) } else { 1 }; ((d.width / k).max(1), (d.height / k).max(1)) };
             let b = Arc::new(g.readback_buffer((w * h * if depth { 4 } else { 8 }) as u64)?);
             let mut c = g.commands()?;
             let all = |w, h| Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [w, h, 1] };

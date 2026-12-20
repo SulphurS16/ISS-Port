@@ -167,7 +167,8 @@ pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part
     let d = t.image.desc;
     let full = {
         let l = ONLY.lock();
-        if !l.is_empty() && !l.iter().any(|x| x == part) {
+        // (A name may go on with @ and a part of the picture's own name.)
+        if !l.is_empty() && !l.iter().any(|x| x.split_once('@').map_or(x == part, |(p, of)| p == part && t.name.contains(of))) {
             return None;
         }
         !l.is_empty()

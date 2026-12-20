@@ -570,9 +570,14 @@ pub unsafe fn make_targets(set: usize) {
         a.placed.remove(&t.address);
         a.known.get_mut(&t.address).into_iter().flatten().filter(|k| k.id == id).for_each(|k| (k.target, k.exchanged) = (true, exchanged));
         if depth && rd(e + STENCIL) != 0 {
-            // (Its stencil, seen as a texture of its own, belongs to the same picture.)
+            // (Its stencil, seen as a texture of its own, is another look at the same picture, with a number of its own: the
+            // picture's own number shows its depth.)
             let s: [u32; 8] = std::array::from_fn(|k| rd(e + STENCIL + k * 4));
-            a.keep(Known { target: true, ..Known::new(id, sharp::Texture::read(&s), Use::Depth) });
+            let s = sharp::Texture::read(&s);
+            match core().textures.view(&format!("a stencil {:x} {}x{}", s.address, s.width, s.height), id, s) {
+                Ok(look) => a.keep(Known { target: true, ..Known::new(look, s, Use::Depth) }),
+                Err(e) => lost("a stencil", &s, &e),
+            }
         }
     }
 }

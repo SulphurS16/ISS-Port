@@ -249,6 +249,10 @@ pub fn image(tr: &mut T, ins: &Inst) -> R<()> {
                     Class::Uint => v,
                 });
             }
+            for (i, &p) in tr.shown.clone().iter().enumerate().take(3).filter(|_| class == Class::Float) {
+                let v = e(tr.b.load(tr.t.u32, None, p, None, []))?;
+                comps[i] = tr.to_f(v)?;
+            }
             let texel = e(tr.b.composite_construct(res_ty, None, comps))?;
             let act = tr.active()?;
             super::lanes::guarded(tr, act, &mut |tr| ok(tr.b.image_write(image, at, texel, None, [])))

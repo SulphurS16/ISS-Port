@@ -12,9 +12,10 @@
 //!   catch [watch] (the hero's body in the physics: its last steps once its place goes wild; with watch every write to it)
 //!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
 //!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
-//!   targets <name> (a folder with pictures of all the engine's targets at a frame's end)
+//!   targets <name> [<address>...] (a folder with pictures of all the engine's targets at a frame's end; with addresses only
+//!   those, in full size)
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
-//!   named by their number only those, in full size)
+//!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
@@ -216,7 +217,7 @@ impl Driver {
             "calls" if rest == "on" => crate::scripts::count(),
             "calls" => crate::scripts::told(rest),
             "look" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::look(w.first().unwrap_or(&"look"), w.get(1..).unwrap_or_default())),
-            "targets" => done(&format!("pictures in {rest}"), 120, || frame::shoot_targets(rest)),
+            "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
             "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "end" => {

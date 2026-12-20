@@ -532,6 +532,22 @@ impl Programs {
     /// Slow ones are told. (They took 17 ms on average while every one waited for the process heap's lock; 2 since.)
     fn timed(&self, p: &Program, v: &Variant, what: &str) -> Result<(Shader, Option<Module>), String> {
         let t = std::time::Instant::now();
+        // (`PORT_SHOW=<part of a program's name>:<place>:<register>[u],...`, for looking for faults: what it writes to images is
+        // what its registers hold there, up to three as red, green and blue; u: as whole numbers. Places in hex, v12 or s3.)
+        static SHOW: OnceLock<Option<(String, Vec<(u32, u16, bool)>)>> = OnceLock::new();
+        let show = SHOW.get_or_init(|| {
+            let w = std::env::var("PORT_SHOW").ok()?;
+            let (name, rest) = w.split_once(':')?;
+            let one = |x: &str| {
+                let (at, reg) = x.split_once(':')?;
+                let (whole, reg) = reg.strip_suffix('u').map_or((false, reg), |r| (true, r));
+                let n: u16 = reg.get(1..)?.parse().ok()?;
+                Some((u32::from_str_radix(at, 16).ok()?, if reg.starts_with('v') { 256 + n } else { n }, whole))
+            };
+            Some((name.into(), rest.split(',').filter_map(one).collect()))
+        });
+        let shown = show.as_ref().filter(|s| p.name.contains(&s.0)).map(|s| Variant { show: s.1.clone(), ..v.clone() });
+        let v = shown.as_ref().unwrap_or(v);
         let s = p.source.translate(&self.options, v)?;
         let m = if what == "default" { None } else { Some(self.g.module(&s.spirv)?) };
         static TOLD: AtomicUsize = AtomicUsize::new(0);

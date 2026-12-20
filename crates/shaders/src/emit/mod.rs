@@ -171,6 +171,8 @@ pub(crate) struct T<'a> {
     /// Wave mode: the `v_readfirstlane_b32` whose source every lane holds: each invocation takes its own.
     pub uniform_rfl: BTreeSet<u32>,
     pub wave_scratch: Option<Word>,
+ /// What `Variant::show` keeps.
+ shown: Vec<Word>,
     pub wave_seq: Option<Word>,
     pub wave_lane_seq: Option<Word>,
     pub lds_since: [bool; 3],
@@ -1328,6 +1330,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         wave_pad: wave && n_local < 64,
         uniform_rfl: if wave && n_local == 64 { uniform::uniform_readfirstlanes(code) } else { Default::default() },
         wave_scratch: None,
+        shown: Vec::new(),
         wave_seq: None,
         wave_lane_seq: None,
         lds_since: [true; 3],
@@ -1450,6 +1453,12 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         let pt = tr.b.type_pointer(None, StorageClass::Workgroup, arr);
         tr.wave_scratch = Some(tr.global_var(pt, StorageClass::Workgroup));
     }
+    for _ in &variant.show {
+        let (pt, z) = (tr.b.type_pointer(None, StorageClass::Private, tr.t.u32), tr.u(0));
+        let p = tr.global_var(pt, StorageClass::Private);
+        ok(tr.b.store(p, z, None, []))?;
+        tr.shown.push(p);
+    }
     zero_lds(&mut tr, lds_i)?;
     if tr.wave {
         tr.wave_init()?;
@@ -1556,6 +1565,16 @@ fn translate_inst(tr: &mut T, ins: &Inst) -> R<()> {
     for (i, &(pc, reg)) in tr.variant.probes.iter().enumerate() {
         if pc == ins.pc {
             memory::probe(tr, i as u32, reg)?;
+        }
+    }
+    for (i, &(pc, reg, whole)) in tr.variant.show.iter().enumerate() {
+        if pc == ins.pc {
+            let v = if reg >= 256 { tr.vreg(reg as u32 - 256)? } else { tr.sreg(reg as u32)? };
+            let v = if whole { let f = e(tr.b.convert_u_to_f(tr.t.f32, None, v))?; tr.to_u(f)? } else { v };
+            let (act, p) = (tr.active()?, tr.shown[i]);
+            let old = e(tr.b.load(tr.t.u32, None, p, None, []))?;
+            let v = e(tr.b.select(tr.t.u32, None, act, v, old))?;
+            ok(tr.b.store(p, v, None, []))?;
         }
     }
     match ins.enc {
