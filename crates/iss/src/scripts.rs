@@ -1,0 +1,392 @@
+//! For test runs: what the game's own scripts do. Every script thread with what it waits for, and which of the game's functions the
+//! scripts call, by the names the game itself has for them. Only hooked in when a test drives the game.
+//!
+//! A script thread (made at 0x1adcf0, run by 0x1aeae0): at 0x20 its next operation, at 0x70 the number of the function it is in, at
+//! 0x78 its variables (whose object stands at 0x20 in them), at 0x88 the call it is in (the one before at 0x28), at 0xc0 what it
+//! does: 2 goes on with the next frame, 3 sleeps until the time at 0xd8, 4 asks the condition at 0xc8 every frame, 5 waits for the
+//! event at 0xd0. Its number is at 0xdc.
+
+use crate::{places, say};
+use clib::string;
+use host::{for_game, game_fn, ours};
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+
+const CLASSES: u32 = 0xd057a0;
+const CLASS_NAMES: u32 = 0xdae140;
+const THREADS: u32 = 0xe876a0;
+const NOW: u32 = 0xe16294;
+/// The functions that belong to no class: four words each, the number of the name second, the function third.
+const GLOBALS: (u32, u32) = (0xda0000, 0xda8000);
+
+static COUNTING: AtomicBool = AtomicBool::new(false);
+/// By thread, function of the script and function of the game: how often, and which came first.
+type Calls = HashMap<(u32, u64, u64), (u32, u32)>;
+static CALLS: Mutex<Option<Calls>> = Mutex::new(None);
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
+/// Every how many frames the hero's place goes into the log.
+pub static FOLLOW: AtomicU32 = AtomicU32::new(0);
+
+/// Reads a word of the game's. (Only used on the game's main thread, between its scripts, on what its own code follows there too.)
+unsafe fn word(a: u64) -> u64 {
+    // SAFETY: the caller's word for it.
+    unsafe { (a as *const u64).read_unaligned() }
+}
+unsafe fn half(a: u64) -> u32 {
+    // SAFETY: the caller's word for it.
+    unsafe { (a as *const u32).read_unaligned() }
+}
+fn own(a: u64) -> bool {
+    let b = host::base() as u64;
+    (b..b + 0x900_0000).contains(&a)
+}
+
+/// The names of the functions scripts can call, by address.
+fn names() -> &'static HashMap<u64, String> {
+    static NAMES: OnceLock<HashMap<u64, String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut l = HashMap::new();
+        // SAFETY: the program's own table: for each class how many entries, and where they are named; its size was read from its users.
+        unsafe {
+            for class in 0..0x402u32 {
+                let at = host::at(CLASSES + class * 16) as u64;
+                let (n, list) = (half(at) as i32, word(at + 8));
+                if n <= 0 || n > 4096 || !own(list) {
+                    continue;
+                }
+                for i in 0..n as u64 {
+                    let e = word(list + i * 8);
+                    if own(e) && word(e + 0x10) != 0 && own(word(e + 0x50)) {
+                        l.entry(word(e + 0x10)).or_insert_with(|| string(word(e + 0x50) as *const u8));
+                    }
+                }
+            }
+            for at in (GLOBALS.0..GLOBALS.1).step_by(8) {
+                let at = host::at(at) as u64;
+                let (args, number, f, flags) = (word(at), word(at + 8), word(at + 16), word(at + 24));
+                if own(args) && number > 0xffff && !own(number) && own(f) && flags as u32 == 0 {
+                    l.entry(f).or_insert_with(|| format!("#{number:016x}"));
+                }
+            }
+        }
+        l
+    })
+}
+fn name(f: u64) -> String {
+    names().get(&f).cloned().unwrap_or_else(|| format!("{:x}", f.wrapping_sub(host::base() as u64)))
+}
+
+/// An object in a few words: its class, its name's number.
+unsafe fn object(o: u64) -> String {
+    if o == 0 {
+        return "nothing".into();
+    }
+    // SAFETY: an object of the game: its class table first, whose sixth function tells its class's number, as the interpreter asks it.
+    unsafe {
+        let table = word(o);
+        if !own(table) {
+            return format!("{o:x}");
+        }
+        let class = std::mem::transmute::<usize, game_fn!(fn(u64) -> u32)>(word(table + 0x28) as usize)(o);
+        let class = if class < 0x402 { string(word(host::at(CLASS_NAMES + class * 8) as u64) as *const u8) } else { format!("class {class:x}") };
+        // (Not all have one; the place holds an address in those that do.)
+        let a = word(o + 0x30);
+        let b = if a & 7 == 0 && a >> 36 != 0 && a >> 47 == 0 { word(a + 0x28) } else { 0 };
+        let number = if b & 7 == 0 && b >> 36 != 0 && b >> 47 == 0 { format!(" {:016x}", word(b + 0x18)) } else { String::new() };
+        format!("{class}{number}")
+    }
+}
+
+/// A tandem (0x521160...: several objects play one scene together): what it does, and how far each is.
+unsafe fn tandem(o: u64) -> String {
+    let mut s = String::new();
+    // SAFETY: an object of that class, as its own functions read it (0x525360, 0x520760).
+    unsafe {
+        let play = word(o + 0x1c8);
+        let _ = writeln!(s, "tandem {}: state {} ({}), bytes at 20c {:016x}, its play {play:x}", object(o), half(o + 0x204), ["idle", "waits for all", "plays"].get(half(o + 0x204) as usize).unwrap_or(&"?"), word(o + 0x20c));
+        let list = word(o + 0x1d0);
+        for i in 0..(half(o + 0x1d8) as u64).min(16) {
+            let a = list + i * 0xc0;
+            let _ = writeln!(s, "  {i}: {} of {}, with {}, flags {:04x}, words {}", object(word(a + 0x50)), object(word(a + 0x60)), object(word(a + 0x68)), half(a + 0x90) & 0xffff, (0..24).map(|k| format!("{:x}", word(a + k * 8))).collect::<Vec<_>>().join(" "));
+        }
+        if play != 0 {
+            let list = word(play + 0x30);
+            let _ = writeln!(s, "  the play: state {}, words {}", half(play + 0x28), (0..9).map(|k| format!("{:x}", word(play + k * 8))).collect::<Vec<_>>().join(" "));
+            for i in 0..(half(play + 0x38) as u64).min(16) {
+                let p = list + i * 0x58;
+                let clip = word(p + 8);
+                let words = |a: u64, n: u64| if a == 0 { "none".into() } else { (0..n).map(|k| format!("{:x}", word(a + k * 8))).collect::<Vec<_>>().join(" ") };
+                let _ = writeln!(s, "  part {i}: {}, finished {}, begun {}, clip {clip:x} {}", object(word(p)), half(p + 0x50) & 0xff, half(p + 0x50) >> 8 & 0xff, words(clip, 80));
+                if word(p) != 0 && word(word(p) + 0x3f0) != 0 {
+                    // (The animation of an object; 0x78a50 moves its tracks on.)
+                    let c = word(word(p) + 0x3f0);
+                    let _ = writeln!(s, "    its update: place {:x} in list {}, wanted {}, kept off by {:x} {}, words at 280 {}", half(c + 8), half(c + 12), half(c + 0x660) & 0xff, word(c + 0x2b8), object(word(c + 0x2b8)), words(c + 0x280, 16));
+                    let _ = writeln!(s, "    animation {c:x}: how {}, frame's length {} / {}, words {}", half(c + 0x80), f32::from_bits(half(host::at(0xe16298) as u64)), f32::from_bits(half(host::at(0xe162b8) as u64)), words(c, 26));
+                    let mut t = word(c + 0x20);
+                    for _ in 0..8 {
+                        if t == 0 {
+                            break;
+                        }
+                        let f = |o: u64| f32::from_bits(half(t + o));
+                        let _ = writeln!(s, "      track of clip {:x}: {:.4} of {:.4} s, speed {}, weight {}, flags {:08x}, words {}", word(t + 0x70), f(0x4c), f(0x50), f(0x88), f(0x48), half(t + 0x34), words(t, 20));
+                        t = word(t + 0x10);
+                    }
+                }
+                if clip != 0 {
+                    // (Up to eight sounds go with a clip; 0x482950, 0x482c00 and 0x482df0 move them on.)
+                    for k in 0..8 {
+                        let h = word(clip + 0x178 + k * 16);
+                        if h != 0 {
+                            let v = word(h + 0x28);
+                            let state = ["not begun", "plays", "is being stopped", "ended", "was cut off", "failed"].get(half(v + 0x6c) as usize).unwrap_or(&"gone");
+                            let _ = writeln!(s, "    sound {k}: {state}, playing {:x} {:x}, {:.3} s in, event {:x}, name {:016x}, wait until {}, bytes at 60 {:016x}, words {}", half(v + 0x50), half(v + 0x54), f32::from_bits(half(v + 0x58)), half(v + 0x5c), word(v + 0x30), half(v + 0x24) as i32, word(v + 0x60), words(v, 18));
+                        }
+                    }
+                    for k in 0..(half(clip + 0xf8) as u64).min(6) {
+                        let g = word(word(clip + 0xf0) + k * 8);
+                        let _ = writeln!(s, "    segment {k}{}: {}\n      made of {}", if half(clip + 0x10c) as u64 == k { " (now)" } else { "" }, words(g, 24), if g == 0 { String::new() } else { words(word(g + 0x28), 34) });
+                    }
+                }
+            }
+        }
+    }
+    s
+}
+
+/// All script threads as text.
+unsafe fn threads() -> String {
+    let mut s = String::new();
+    // SAFETY: as the game's own functions go through them (0x1ae230, 0x1ae980), between two frames' runs.
+    unsafe {
+        let now = half(host::at(NOW) as u64) as i32;
+        let table = host::at(THREADS) as u64;
+        let (n, lists) = (half(table + 8), word(table + 0x10));
+        let mut all = Vec::new();
+        for i in 0..n as u64 {
+            let mut e = word(lists + i * 8);
+            while e != 0 {
+                all.push(word(e + 8));
+                e = word(e + 0x18);
+            }
+        }
+        all.sort_by_key(|t| half(t + 0xdc));
+        let _ = writeln!(s, "{} script threads; the time is {now}", all.len());
+        let mut tandems = Vec::new();
+        for t in all {
+            let state = half(t + 0xc0);
+            let why = match state {
+                1 => "runs".into(),
+                2 => "goes on next frame".into(),
+                3 => format!("sleeps for {}", half(t + 0xd8) as i32 - now),
+                4 | 5 => {
+                    let c = word(t + if state == 4 { 0xc8 } else { 0xd0 });
+                    let words: Vec<_> = if c == 0 { vec![] } else { (1..12).map(|i| format!("{:x}", word(c + i * 8))).collect() };
+                    let class = if c == 0 { 0 } else { word(c).wrapping_sub(host::base() as u64) };
+                    // (Made at 0x93040: waits for events of some kinds, from some objects.)
+                    if class == 0xccb2d8 {
+                        let kinds: Vec<_> = (0..(half(c + 0xc8) as u64).min(24)).map(|i| format!("{:x}", half(c + 0x68 + i * 4))).collect();
+                        let list = word(c + 0xd0);
+                        let from: Vec<_> = (0..(half(c + 0xd8) as u64).min(8)).map(|i| word(list + i * 8)).collect();
+                        tandems.extend(from.iter().filter(|o| object(**o).starts_with("CTandemUsable")));
+                        let from: Vec<_> = from.into_iter().map(|o| object(o)).collect();
+                        format!("waits for events {} of {}", kinds.join(" "), from.join(", "))
+                    } else {
+                        format!("{} {class:x} [{}]", if state == 4 { "asks" } else { "waits for" }, words.join(" "))
+                    }
+                }
+                8 => "is done".into(),
+                n => format!("state {n}"),
+            };
+            let vars = word(t + 0x78);
+            let me = if vars == 0 { "no variables".into() } else { object(word(vars + 0x20)) };
+            let mut calls = vec![format!("{:016x} at {:x}", word(t + 0x70), word(t + 0x20))];
+            let mut c = word(t + 0x88);
+            while c != 0 && calls.len() < 12 {
+                calls.push(format!("{:016x} at {:x}", word(c), word(c + 0x20)));
+                c = word(c + 0x28);
+            }
+            let _ = writeln!(s, "{} of {me}: {why}\n    in {}", half(t + 0xdc), calls.join(" < "));
+        }
+        tandems.sort_unstable();
+        tandems.dedup();
+        for t in tandems {
+            s.push_str(&tandem(t));
+        }
+    }
+    s
+}
+
+/// Writes all script threads into a file of that name, at the beginning of the next frame's scripts.
+pub fn list(name: &str) {
+    *ASKED.lock().unwrap() = Some(name.into());
+}
+/// Counts what the scripts call from now on; `told` ends it.
+pub fn count() {
+    *CALLS.lock().unwrap() = Some(HashMap::new());
+    COUNTING.store(true, Relaxed);
+}
+pub fn told(file: &str) {
+    COUNTING.store(false, Relaxed);
+    let mut l: Vec<_> = CALLS.lock().unwrap().take().unwrap_or_default().into_iter().collect();
+    l.sort_by_key(|(_, (_, first))| *first);
+    let text: String = l.iter().map(|((t, f, g), (n, _))| format!("{t} in {f:016x}: {} {n} times\n", name(*g))).collect();
+    write(file, &text);
+}
+fn write(name: &str, text: &str) {
+    match std::fs::write(places::get().own.join(format!("{name}.txt")), text) {
+        Ok(()) => say!("scripts in {name}"),
+        Err(e) => say!("{name} can't be written: {e}"),
+    }
+}
+
+/// Counts the game's function the operation at hand calls: its address is the second word behind the operation.
+fn called(thread: u64) {
+    if COUNTING.load(Relaxed) {
+        // SAFETY: the thread that calls, at such an operation.
+        let (id, f, g) = unsafe { (half(thread + 0xdc), word(thread + 0x70), word(((word(thread + 0x20) + 7) & !7) + 8)) };
+        if let Some(l) = CALLS.lock().unwrap().as_mut() {
+            let n = l.len() as u32;
+            l.entry((id, f, g)).or_insert((0, n)).0 += 1;
+        }
+    }
+}
+/// For finding out who spoils the place the physics has for the hero: every write to it until it's a wild one.
+pub static CATCH: AtomicBool = AtomicBool::new(false);
+static PLACE: AtomicU64 = AtomicU64::new(0);
+static EVENT: AtomicU64 = AtomicU64::new(0);
+static WHO: AtomicU64 = AtomicU64::new(0);
+pub static WATCHING: AtomicBool = AtomicBool::new(false);
+fn moved(f: &sys::fault::Fault) -> bool {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let (at, n) = (PLACE.load(Relaxed), N.fetch_add(1, Relaxed));
+    // SAFETY: the hero's place.
+    let v: [f32; 3] = std::array::from_fn(|i| f32::from_bits(unsafe { half(at + i as u64 * 4) }));
+    let bad = v.iter().any(|v| !v.is_finite() || v.abs() > 1e6);
+    if n < 12 || n % 500 == 0 || bad {
+        say!("the hero's body is put at {v:?} before {}; registers {:x?}; called from {}", crate::report::place(f.at), f.registers, crate::report::callers(f.registers[4], 20).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+    }
+    !bad
+}
+/// Into the log, with the game's functions that led there: the hero is what every scene waits for.
+fn tell_hero(o: u64, what: &str) {
+    // SAFETY: an object of the game.
+    let s = unsafe { object(o) };
+    if o != 0 && s.starts_with("CHero ") {
+        let here = 0u64;
+        let e = EVENT.load(Relaxed);
+        if e != 0 {
+            // SAFETY: the event the physics hands out right now.
+            let w: [u64; 8] = std::array::from_fn(|i| unsafe { word(e + i as u64 * 8) });
+            say!("  (the physics tells of kind {:x}: {w:x?})", w[0] >> 32 & 0xffff);
+        }
+        // SAFETY: as above.
+        let f = |k: u64| f32::from_bits(unsafe { half(o + k) });
+        say!("{s} {what} at {:.1} {:.1} {:.1}; called from {}", f(0x120), f(0x124), f(0x128), crate::report::callers(&raw const here as u64, 24).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+    }
+}
+for_game! {
+    fn call_native(thread: u64, op: usize, on: usize) {
+        called(thread);
+        own::call_native()(thread, op, on);
+    }
+    fn call_native_checked(thread: u64, op: usize, on: usize) {
+        called(thread);
+        own::call_native_checked()(thread, op, on);
+    }
+    /// An object leaves the world.
+    fn leave(o: u64) {
+        tell_hero(o, "leaves the world");
+        own::leave()(o);
+    }
+    fn enter(o: u64) {
+        tell_hero(o, "enters the world");
+        own::enter()(o);
+        tell_hero(o, "has entered the world");
+        // SAFETY: as above.
+        if unsafe { object(o) }.starts_with("CHero ") {
+            WHO.store(o, Relaxed);
+        }
+    }
+    /// The physics' step of a frame; its world stands at 0x401b8.
+    fn physics(p: u64) {
+        // SAFETY: the world's bodies, as the game reads them behind the step.
+        let found = unsafe {
+            let (who, world) = (if CATCH.load(Relaxed) { WHO.load(Relaxed) } else { 0 }, word(p + 0x401b8));
+            let body = if who == 0 || world == 0 { None } else { (0..0x1000u64).map(|i| word(world + 0x20) + i * 0x90).find(|b| word(b + 0x88) == who) };
+            body.map(|b| (b, world))
+        };
+        let Some((b, world)) = found else { return own::physics()(p) };
+        // (The motion a body belongs to: 0x80 bytes each at 0xe0 in the world, its number in the body.)
+        let m = unsafe { word(world + 0xe0) + half(b + 0x68) as u64 * 0x80 };
+        if PLACE.swap(b + 0x30, Relaxed) != b + 0x30 {
+            say!("the hero's motion is at {m:x}, his body at {b:x}; watched: {}", WATCHING.load(Relaxed) && sys::fault::watch_writes((b + 0x30) as usize, moved));
+        }
+        static LAST: Mutex<Vec<(&'static str, Vec<u32>, Vec<u32>)>> = Mutex::new(Vec::new());
+        static TOLD: AtomicBool = AtomicBool::new(false);
+        let keep = |when| {
+            let get = |a: u64, n: u64| (0..n).map(|i| unsafe { half(a + i * 4) }).collect::<Vec<_>>();
+            let mut l = LAST.lock().unwrap();
+            l.push((when, get(b, 36), get(m, 32)));
+            if l.len() > 6 {
+                l.remove(0);
+            }
+            if (0..3).any(|i| !(f32::from_bits(l.last().unwrap().1[12 + i]).abs() < 1e6)) && !TOLD.swap(true, Relaxed) {
+                let show = |v: &[u32]| v.iter().map(|x| { let f = f32::from_bits(*x); if *x == 0 { "0".into() } else if f.is_finite() && f.abs() > 1e-6 && f.abs() < 1e7 { format!("{f:.5}") } else { format!("#{x:08x}") } }).collect::<Vec<String>>().join(" ");
+                for (w, b, m) in l.iter() {
+                    say!("the hero {w} a step: body {}", show(b));
+                    say!("   motion {}", show(m));
+                }
+            }
+        };
+        keep("before");
+        own::physics()(p);
+        keep("after");
+    }
+    /// The physics tells of something: its kind is the second half of the event's first word.
+    fn event(to: usize, e: u64) {
+        let before = EVENT.swap(e, Relaxed);
+        // SAFETY: the event; the world stands at 0x10 in what hands it out, its bodies (0x90 bytes each) at 0x20 in that.
+        unsafe {
+            if word(e) >> 32 & 0xffff == 0xd {
+                let (world, n) = (word(to as u64 + 0x10), half(e + 8) as u64);
+                let b = word(world + 0x20) + n * 0x90;
+                let f: Vec<_> = (0..24).map(|i| format!("{:.4}", f32::from_bits(half(b + i * 4)))).collect();
+                let user = word(b + 0x88);
+                say!("body {n:x} left the physics' space: {}; words {:x?}; user {user:x}", f.join(" "), (8..18).map(|i| word(b + i * 8)).collect::<Vec<_>>());
+            }
+        }
+        own::event()(to, e);
+        EVENT.store(before, Relaxed);
+    }
+    fn run_all() {
+        if let Some(n) = ASKED.lock().unwrap().take() {
+            // SAFETY: on the game's main thread, before its scripts run.
+            write(&n, &unsafe { threads() });
+        }
+        static FRAME: AtomicU32 = AtomicU32::new(0);
+        let (every, n) = (FOLLOW.load(Relaxed), FRAME.fetch_add(1, Relaxed));
+        if every != 0 && n % every == 0 {
+            // SAFETY: the game's hero, read between its own steps.
+            unsafe {
+                let h = WHO.load(Relaxed);
+                if h != 0 {
+                    let f = |o: u64| f32::from_bits(half(h + o));
+                    say!("the hero is at {:.1} {:.1} {:.1} (in the world: {}, on something: {:x})", f(0x120), f(0x124), f(0x128), half(h + 0xe4) >> 8 & 0xff, word(h + 0x38));
+                }
+            }
+        }
+        own::run_all()();
+    }
+}
+ours! {
+    call_native(also): 0x1b25c0, fn(u64, usize, usize), call_native;
+    call_native_checked(also): 0x1b23b0, fn(u64, usize, usize), call_native_checked;
+    run_all(also): 0x1ae980, fn(), run_all;
+    leave(also): 0x476050, fn(u64), leave;
+    event(also): 0x796010, fn(usize, u64), event;
+    physics(also): 0x3a9770, fn(u64), physics;
+    enter(also): 0x475e10, fn(u64), enter;
+}

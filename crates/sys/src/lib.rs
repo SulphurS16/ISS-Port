@@ -102,6 +102,16 @@ pub mod thread {
     pub fn start(name: &str, stack: usize, run: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
         own::start(name, stack, run)
     }
+    /// Numbers too small for the usual form (below 1e-38) count as zero, going in and coming out, and the old number unit calculates
+    /// with all its 64 bits: the state in which the PS4 starts every thread. Windows and Linux start them without the first.
+    pub fn calculate_as_the_ps4() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: this thread's own state, every exception masked as before.
+        unsafe {
+            let (mode, old): (u32, u16) = (0x9FC0, 0x037F);
+            std::arch::asm!("ldmxcsr [{0}]", "fldcw [{1}]", in(reg) &mode, in(reg) &old, options(nostack));
+        }
+    }
     pub fn set_rank(rank: Rank) {
         own::set_rank(rank)
     }
@@ -156,6 +166,12 @@ pub mod fault {
         if TELL.set(tell).is_ok() {
             own::watch_faults();
         }
+    }
+    /// For tests: from now on `tell` hears of every write to the eight bytes at an address, made by any thread there is now, right after
+    /// it and with the place behind the writing instruction, until it says false. The processor itself watches. False: not possible here.
+    /// (What the writing function keeps below its stack pointer may be lost: nothing for a player's run.)
+    pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
+        own::watch_writes(at, tell)
     }
     /// The game's code, from where to where: faults in it are told at once. (Elsewhere a library may have its own way with them.)
     pub fn code(from: u64, to: u64) {

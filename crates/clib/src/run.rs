@@ -68,7 +68,7 @@ for_game! {
 }
 names! {
     _init_env, atexit, __cxa_atexit, catchReturnFromMain, exit, __stack_chk_fail, __cxa_pure_virtual, __cxa_guard_acquire, __cxa_guard_release,
-    __stack_chk_guard = &raw const GUARD as usize, _need_sceLibc = &raw const NEEDED as usize,
+    __stack_chk_guard = &raw const GUARD as usize, Need_sceLibc = &raw const NEEDED as usize,
 }
 
 #[cfg(test)]

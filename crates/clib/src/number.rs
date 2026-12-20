@@ -4,6 +4,21 @@ use crate::{bytes, names};
 use host::{for_game, game_fn};
 use std::sync::atomic::{AtomicU64, Ordering::*};
 
+/// What the number types can hold, as the C library's own data: its users read single places of it (the physics takes the smallest
+/// step of `f32` from here to keep away from dividing by zero).
+#[repr(C, align(16))]
+pub struct Limits<T> {
+    /// Digits that survive; digits needed; bits; the largest powers of ten and two; the smallest ones.
+    counts: [i32; 7],
+    step: Wide<T>,
+    largest: Wide<T>,
+    smallest: Wide<T>,
+}
+#[repr(C, align(16))]
+struct Wide<T>(T);
+static FLT: Limits<f32> = Limits { counts: [6, 9, 24, 38, 128, -37, -125], step: Wide(f32::EPSILON), largest: Wide(f32::MAX), smallest: Wide(f32::MIN_POSITIVE) };
+static DBL: Limits<f64> = Limits { counts: [15, 17, 53, 308, 1024, -307, -1021], step: Wide(f64::EPSILON), largest: Wide(f64::MAX), smallest: Wide(f64::MIN_POSITIVE) };
+
 /// A whole number at the start of a text (after spaces), and how many bytes it takes; none: no number. Too large: the largest.
 pub fn whole(text: &[u8], mut base: u32) -> (i128, usize) {
     let mut i = text.iter().take_while(|c| matches!(c, b' ' | b'\t'..=b'\r')).count();
@@ -174,12 +189,21 @@ for_game! {
         std::ptr::null()
     }
 }
-names! { strtod, _Stod, _Stoul = _Stoull as *const () as usize, _Stoll, _Stoull, srand, rand, qsort, bsearch }
+names! { strtod, _Stod, _Stoul = _Stoull as *const () as usize, _Stoll, _Stoull, srand, rand, qsort, bsearch, _Flt = &raw const FLT as usize, _Dbl = &raw const DBL as usize }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_limits_lie_where_they_are_read() {
+        use std::mem::offset_of;
+        assert_eq!((offset_of!(Limits<f32>, step), offset_of!(Limits<f32>, largest), offset_of!(Limits<f32>, smallest)), (0x20, 0x30, 0x40));
+        assert_eq!((offset_of!(Limits<f64>, step), offset_of!(Limits<f64>, smallest), size_of::<Limits<f64>>()), (0x20, 0x40, 0x50));
+        assert_eq!((FLT.step.0.to_bits(), FLT.smallest.0.to_bits(), FLT.largest.0), (0x3400_0000, 0x0080_0000, f32::MAX));
+        assert_eq!((FLT.counts[2], DBL.counts[2], DBL.step.0), (24, 53, 2.0f64.powi(-52)));
+        assert!(DBL.largest.0.is_finite() && DBL.smallest.0 > 0.0);
+    }
     #[test]
     fn numbers_out_of_texts() {
         assert_eq!((whole(b" 42x", 10), whole(b"-0x1F", 0), whole(b"017", 0), whole(b"0x", 16), whole(b"z", 10)), ((42, 3), (-31, 5), (15, 3), (0, 1), (0, 0)));

@@ -1,11 +1,16 @@
 //! Drives the game in test runs: commands from a text file, which may grow while the game runs. One to a line:
 //!
 //!   wait <seconds>             frames <n>                 press <buttons> [<seconds>]      hold <buttons>       release
-//!   until <seconds at most> <text> (goes on once the log has a new line with it)
+//!   until <seconds at most> <text> (goes on once the log has a line with it, after the one waited for before)
 //!   turn <x> <y> <z> <degrees> (how the controller is held: turned about an axis from lying flat)    shake <seconds>
+//!   aim <right> <up> [<seconds>] (points the controller as it is held so many degrees that way, over that time)
 //!   stick left|right <x> <y> [<seconds>]                  say <text>                       limit <frames a second>
 //!   watch <program's hash> [<runs>] [<words>] (what it is given the next times it runs goes into the log)
 //!   samplers (all the game's so far, into the log)
+//!   scripts <name> (all the game's script threads and what each waits for: <own folder>/<name>.txt)
+//!   catch [watch] (the hero's body in the physics: its last steps once its place goes wild; with watch every write to it)
+//!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
+//!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
 //!   targets <name> (a folder with pictures of all the engine's targets at a frame's end)
 //!   look <name> (a folder with small pictures of what every pass and compute step of one frame leaves)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
@@ -47,13 +52,18 @@ fn buttons(names: &str) -> Result<u32, String> {
 struct Driver {
     buttons: u32,
     sticks: [f32; 4],
-    /// How the controller is turned (x, y, z, w).
+    /// How the controller is held (x, y, z, w), and where it points from there, in degrees right and up.
     turned: [f32; 4],
+    aim: [f32; 2],
 }
 impl Default for Driver {
     fn default() -> Self {
-        Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0] }
+        Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0], aim: [0.0; 2] }
     }
+}
+/// One turn after another: first b, then a.
+fn after([ax, ay, az, aw]: [f32; 4], [bx, by, bz, bw]: [f32; 4]) -> [f32; 4] {
+    [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
 }
 /// What a controller turned like this feels of the ground holding it: straight up, seen from itself.
 fn up([x, y, z, w]: [f32; 4]) -> [f32; 3] {
@@ -66,8 +76,11 @@ impl Driver {
     /// The same, pulled by so much (in g) besides.
     fn moved(&self, by: [f32; 3]) {
         let full = |b| if self.buttons & b != 0 { 1.0 } else { 0.0 };
-        let u = up(self.turned);
-        hold(Held { buttons: self.buttons, sticks: self.sticks, triggers: [full(button::L2), full(button::R2)], turned: self.turned, pulled: std::array::from_fn(|i| u[i] + by[i]), ..Held::NOTHING });
+        // (Right is about the axis that points up, up about the one that points right.)
+        let [(rs, rc), (us, uc)] = self.aim.map(|a| (a.to_radians() / 2.0).sin_cos());
+        let turned = after([0.0, -rs, 0.0, rc], after([us, 0.0, 0.0, uc], self.turned));
+        let u = up(turned);
+        hold(Held { buttons: self.buttons, sticks: self.sticks, triggers: [full(button::L2), full(button::R2)], turned, pulled: std::array::from_fn(|i| u[i] + by[i]), ..Held::NOTHING });
     }
     fn go(&mut self, line: &str) -> Result<(), String> {
         let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -120,7 +133,32 @@ impl Driver {
                 let a = [number(0, None)?, number(1, None)?, number(2, None)?];
                 let n = a.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
                 let (s, c) = (number(3, None)?.to_radians() / 2.0).sin_cos();
-                self.turned = [a[0] / n * s, a[1] / n * s, a[2] / n * s, c];
+                let (from, to) = (self.turned, [a[0] / n * s, a[1] / n * s, a[2] / n * s, c]);
+                // (As fast as a hand does it: at once would count as a shake.)
+                let (begin, long) = (std::time::Instant::now(), 0.35);
+                while begin.elapsed().as_secs_f32() < long {
+                    let t = begin.elapsed().as_secs_f32() / long;
+                    let t = t * t * (3.0 - 2.0 * t);
+                    let same = if from.iter().zip(to).map(|(a, b)| a * b).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+                    let v: [f32; 4] = std::array::from_fn(|i| from[i] * (1.0 - t) * same + to[i] * t);
+                    let l = v.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                    self.turned = v.map(|v| v / l);
+                    self.show();
+                    wait(0.004);
+                }
+                self.turned = to;
+                self.show();
+            }
+            "aim" => {
+                let (from, to) = (self.aim, [number(0, None)?, number(1, None)?]);
+                let (begin, long) = (std::time::Instant::now(), number(2, Some(0.2))?.max(0.01));
+                while begin.elapsed().as_secs_f32() < long {
+                    let t = begin.elapsed().as_secs_f32() / long;
+                    self.aim = [0, 1].map(|i| from[i] + (to[i] - from[i]) * t);
+                    self.show();
+                    wait(0.004);
+                }
+                self.aim = to;
                 self.show();
             }
             "shake" => {
@@ -134,7 +172,7 @@ impl Driver {
             }
             "until" => {
                 let text = rest.split_once(' ').ok_or("a text is missing")?.1;
-                if !crate::log::wait_for(text, Duration::from_secs_f32(number(0, None)?), || {}) {
+                if !crate::log::until(text, Duration::from_secs_f32(number(0, None)?)) {
                     say!("waited in vain for: {text}");
                 }
             }
@@ -148,6 +186,14 @@ impl Driver {
                 }
             }
             // (Each goes on when what it asked for is written.)
+            "scripts" => done(&format!("scripts in {rest}"), 30, || crate::scripts::list(rest)),
+            "catch" => {
+                crate::scripts::CATCH.store(true, Relaxed);
+                crate::scripts::WATCHING.store(rest == "watch", Relaxed);
+            }
+            "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
+            "calls" if rest == "on" => crate::scripts::count(),
+            "calls" => crate::scripts::told(rest),
             "look" => done(&format!("pictures in {rest}"), 120, || frame::look(rest)),
             "targets" => done(&format!("pictures in {rest}"), 120, || frame::shoot_targets(rest)),
             "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
@@ -172,6 +218,7 @@ fn done(text: &str, most: u64, ask: impl FnOnce()) {
 }
 
 pub fn start(file: PathBuf) {
+    crate::log::keep();
     let run = move || {
         let (mut at, mut d) = (0, Driver::default());
         loop {
@@ -206,6 +253,9 @@ mod tests {
         assert!(near(super::up([0.0, 0.0, 0.0, 1.0]), [0.0, 1.0, 0.0]));
         // A quarter about the axis towards the player: one of its short sides points up.
         assert!(near(super::up([0.0, 0.0, s, s]), [1.0, 0.0, 0.0]));
+        // A quarter and another quarter about the same axis: upside down.
+        let h = super::after([0.0, 0.0, s, s], [0.0, 0.0, s, s]);
+        assert!(near(super::up(h), [0.0, -1.0, 0.0]));
         // A quarter about its long side: the far edge.
         assert!(near(super::up([s, 0.0, 0.0, s]), [0.0, 0.0, -1.0]));
     }

@@ -1,6 +1,7 @@
 //! What the port tells: lines with the time and the thread, in a file and (asked for) on the console. Nothing personal: folders of
 //! the player's are named by what they are, not by their paths.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -34,23 +35,42 @@ pub fn line(text: std::fmt::Arguments) {
     if l.console {
         eprint!("{s}");
     }
-    if let Ok(mut w) = WATCHED.lock()
-        && w.as_ref().is_some_and(|w| s.contains(w.as_str()))
+    // (Not what a script says of itself: it names the texts it waits for.)
+    if let Ok(mut k) = KEPT.lock()
+        && let Some(k) = k.as_mut()
+        && !s.contains("] > ")
     {
-        *w = None;
-        SEEN.notify_all();
+        k.push_back(s);
+        if k.len() > 100_000 {
+            k.pop_front();
+        }
+        NEW.notify_all();
     }
 }
 
-/// A text a test run waits for in the lines to come.
-static WATCHED: Mutex<Option<String>> = Mutex::new(None);
-static SEEN: Condvar = Condvar::new();
-/// Does something and waits for a line with a text that comes of it (or just comes), so long at most. False: it didn't come.
+/// For test runs: the lines since the last one `until` found.
+static KEPT: Mutex<Option<VecDeque<String>>> = Mutex::new(None);
+static NEW: Condvar = Condvar::new();
+pub fn keep() {
+    *KEPT.lock().unwrap() = Some(VecDeque::new());
+}
+/// Waits until a line has a text, so long at most. It may have come already, if after the line that was waited for last.
+/// False: it didn't come.
+pub fn until(text: &str, most: Duration) -> bool {
+    let (mut k, r) = NEW.wait_timeout_while(KEPT.lock().unwrap(), most, |k| !k.as_ref().is_some_and(|k| k.iter().any(|l| l.contains(text)))).unwrap();
+    if let Some(k) = k.as_mut()
+        && let Some(i) = k.iter().position(|l| l.contains(text))
+    {
+        k.drain(..=i);
+    }
+    !r.timed_out()
+}
+/// Does something and waits for a line that comes of it.
 pub fn wait_for(text: &str, most: Duration, act: impl FnOnce()) -> bool {
-    *WATCHED.lock().unwrap() = Some(text.into());
+    let before = KEPT.lock().unwrap().as_ref().map_or(0, |k| k.len());
     act();
-    let (mut w, _) = SEEN.wait_timeout_while(WATCHED.lock().unwrap(), most, |w| w.is_some()).unwrap();
-    w.take().is_none()
+    let (_k, r) = NEW.wait_timeout_while(KEPT.lock().unwrap(), most, |k| !k.as_ref().is_some_and(|k| k.iter().skip(before).any(|l| l.contains(text)))).unwrap();
+    !r.timed_out()
 }
 #[macro_export]
 macro_rules! say {

@@ -143,6 +143,9 @@ pub fn word() -> usize {
     WORD.get()
 }
 
+pub fn watch_writes(_at: usize, _tell: fn(&crate::fault::Fault) -> bool) -> bool {
+    false
+}
 pub fn watch_faults() {
     for s in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGTRAP] {
         // SAFETY: `told` only looks at what it is given. (On the thread's other stack where it has one.)

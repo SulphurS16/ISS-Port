@@ -143,11 +143,101 @@ pub fn watch_faults() {
         SetUnhandledExceptionFilter(Some(nobody_else));
     }
 }
+/// What is watched, and who hears of it.
+static WATCHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static HEARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    if cfg!(not(target_arch = "x86_64")) {
+        return false;
+    }
+    HEARS.store(tell as usize, std::sync::atomic::Ordering::SeqCst);
+    WATCHED.store(at, std::sync::atomic::Ordering::SeqCst);
+    // (From a thread of its own: each of the others has to stand still for it.)
+    let all = std::thread::spawn(move || {
+        let mut ids = Vec::new();
+        // SAFETY: a list of the system's threads, read as it says.
+        unsafe {
+            let l = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() };
+            let mut more = Thread32First(l, &mut t);
+            while more != 0 {
+                if t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != GetCurrentThreadId() {
+                    ids.push(t.th32ThreadID);
+                }
+                more = Thread32Next(l, &mut t);
+            }
+            CloseHandle(l);
+        }
+        let mut n = 0;
+        for id in ids {
+            // SAFETY: threads of this process, stopped for the moment their state is changed; nothing is allocated meanwhile.
+            unsafe {
+                let h = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, 0, id);
+                if h.is_null() {
+                    continue;
+                }
+                if SuspendThread(h) != u32::MAX {
+                    let mut c: Box16<CONTEXT> = Box16(std::mem::zeroed());
+                    c.0.ContextFlags = DEBUG_PART;
+                    if GetThreadContext(h, &mut c.0) != 0 {
+                        set_watch(&mut c.0, at as u64);
+                        n += (SetThreadContext(h, &c.0) != 0) as u32;
+                    }
+                    ResumeThread(h);
+                }
+                CloseHandle(h);
+            }
+        }
+        n
+    });
+    all.join().is_ok_and(|n| n > 0)
+}
+/// (The system wants a thread's state at a multiple of 16.)
+#[repr(align(16))]
+struct Box16<T>(T);
+/// (CONTEXT_DEBUG_REGISTERS of 64-bit PCs.)
+const DEBUG_PART: u32 = 0x0010_0010;
+#[cfg(target_arch = "x86_64")]
+fn set_watch(c: &mut CONTEXT, at: u64) {
+    c.Dr0 = at;
+    // (The first place, in this thread only; writes; eight bytes.)
+    c.Dr7 = 1 | 1 << 16 | 2 << 18;
+    c.ContextFlags = DEBUG_PART;
+}
+#[cfg(not(target_arch = "x86_64"))]
+fn set_watch(_: &mut CONTEXT, _: u64) {}
+/// What the processor's own watch finds. True: dealt with.
+#[cfg(target_arch = "x86_64")]
+fn watch(r: &EXCEPTION_RECORD, c: &mut CONTEXT) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if r.ExceptionCode as u32 != 0x8000_0004 || c.Dr6 & 1 == 0 {
+        return false;
+    }
+    let f = Fault { kind: Kind::Writing(c.Dr0), at: c.Rip, registers: registers(c) };
+    // SAFETY: put there by `watch_writes`.
+    let tell = unsafe { std::mem::transmute::<usize, fn(&Fault) -> bool>(HEARS.load(SeqCst)) };
+    if !tell(&f) {
+        c.Dr7 = 0;
+    }
+    c.Dr6 = 0;
+    c.ContextFlags |= DEBUG_PART;
+    true
+}
+#[cfg(target_arch = "x86_64")]
+fn registers(c: &CONTEXT) -> [u64; 16] {
+    [c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15]
+}
 /// Every fault comes here first: those in the game's code are told now. (Windows would look for the caller's way to deal with it,
 /// and the game's functions have none it knows.)
 unsafe extern "system" fn at_once(p: *mut EXCEPTION_POINTERS) -> i32 {
     // SAFETY: as the system gives it.
     let r = unsafe { &*(*p).ExceptionRecord };
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: as the system gives it; what is changed there holds when the thread goes on.
+    if watch(r, unsafe { &mut *(*p).ContextRecord }) {
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
     let at = r.ExceptionAddress as u64;
     let ours = CODE.get().is_some_and(|(lo, hi)| (*lo..*hi).contains(&at));
     // (Nobody's code lies in the lowest megabyte: a call through a pointer that was never set.)
@@ -180,7 +270,7 @@ fn told(p: *const EXCEPTION_POINTERS) {
         n => Kind::Other(n as u32),
     };
     #[cfg(target_arch = "x86_64")]
-    let registers = [c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15];
+    let registers = registers(c);
     #[cfg(not(target_arch = "x86_64"))]
     let registers = {
         let _ = c;

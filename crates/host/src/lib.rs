@@ -157,6 +157,11 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
                                 Some(i) => i.ours as u64,
                                 None => {
                                     let lib = parts.and_then(|n| dynamic.import_lib_by_id(n.1)).map_or("?", |l| l.name.as_str());
+                                    // (A function nobody has tells when it is called. Data nobody has would be read as something else,
+                                    // and nobody would notice.)
+                                    if s.sym_type() == sce_elf::STT_OBJECT {
+                                        return broken(format!("it asks for data nobody has ({nid} of {lib})"));
+                                    }
                                     nobody.push(format!("{nid} of {lib}"));
                                     x.nobody(nobody.len() - 1, called_nobody as *const () as usize)? as u64
                                 }
@@ -211,8 +216,10 @@ for_game! {
     }
 }
 
-/// Gives the calling thread the data the program's code expects each thread to have. (Given back when the thread ends.)
+/// Gives the calling thread the data the program's code expects each thread to have (given back when the thread ends), and has the
+/// processor calculate as it does on the PS4.
 pub fn enter_thread() {
+    sys::thread::calculate_as_the_ps4();
     thread_local!(static DATA: RefCell<Vec<u128>> = const { RefCell::new(Vec::new()) });
     let p = program();
     DATA.with(|d| {
