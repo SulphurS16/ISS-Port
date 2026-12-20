@@ -1252,6 +1252,11 @@ impl Context {
         if crate::trail::counting() {
             crate::trail::touched(self.core, &[(p, &words[..])], None);
         }
+        // (A test: everything after a compute step waits for it.)
+        static AFTER: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_AFTER_COMPUTE").is_ok_and(|v| v == "1"));
+        if *AFTER {
+            self.wait = true;
+        }
         true
     }
     fn add(&mut self, mut s: Step, touches: &[Touch]) {

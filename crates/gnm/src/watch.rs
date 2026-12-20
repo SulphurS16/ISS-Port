@@ -80,17 +80,43 @@ pub fn say(core: &Core, what: &str, name: &str, user: &[u32]) {
     gpu::say(0, &format!("watch: {what} {name}: registers {user:x?}"));
     tables(core, user, words).iter().for_each(|l| gpu::say(0, &format!("watch: {l}")));
 }
+/// Descriptions of pictures among words (eight each, on a boundary of eight): where, how large, in which format.
+fn images(core: &Core, at: &str, w: &[u32], out: &mut Vec<String>) {
+    for (i, d) in w.chunks(8).enumerate().filter(|(_, d)| d.len() == 8 && d[3] >> 28 >= 8) {
+        let b = (d[0] as u64 | (d[1] as u64 & 0xFF) << 32) << 8;
+        if b < 1 << 32 || core.space.read(b).is_none() {
+            continue;
+        }
+        let (width, height) = ((d[2] & 0x3FFF) + 1, (d[2] >> 14 & 0x3FFF) + 1);
+        let (levels, tiling, kind) = ((d[3] >> 12 & 15, d[3] >> 16 & 15), d[3] >> 20 & 31, d[3] >> 28);
+        out.push(format!(
+            "a picture in {at}+{:#x}: {b:#x}, {width}x{height}, format {}/{}, levels {}..{}, tiling {tiling}, kind {kind}, depth {}, pitch {} (words {:x?})",
+            i * 32, d[1] >> 20 & 63, d[1] >> 26 & 15, levels.0, levels.1, (d[4] & 0x1FFF) + 1, (d[4] >> 13 & 0x3FFF) + 1, d
+        ));
+    }
+}
+
 /// The memory registers lead to, as the processor sees it now: what the pointers in them name, then what those in that name. `words`:
 /// how much of each.
 pub fn tables(core: &Core, user: &[u32], words: u32) -> Vec<String> {
-    let (mut out, mut seen) = (vec![], vec![]);
+    let (mut out, mut seen, mut sizes) = (vec![], vec![], vec![]);
+    images(core, "the registers", user, &mut out);
     let mut next: Vec<(u64, u32)> = user.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0] as u64 | (c[1] as u64) << 32, 0)).collect();
+    // (Descriptions of buffers in the registers themselves, four words each.)
+    for (i, d) in user.chunks(4).enumerate().filter(|(_, d)| d.len() == 4 && d[1] >> 16 & 0x3FFF != 0 && d[3] >> 30 == 0) {
+        let b = d[0] as u64 | (d[1] as u64 & 0xFFF) << 32;
+        if b >= 1 << 32 && core.space.read(b).is_some() {
+            out.push(format!("a buffer in the registers+{}: {b:#x}, {} of {} bytes each", i * 4, d[2], d[1] >> 16 & 0x3FFF));
+            sizes.push((b, (d[2] * (d[1] >> 16 & 0x3FFF) / 4).min(1024)));
+            next.push((b, 0));
+        }
+    }
     while let Some((a, depth)) = next.pop() {
         if a & 3 != 0 || a < 1 << 32 || seen.contains(&a) || core.space.read(a).is_none() {
             continue;
         }
         seen.push(a);
-        let n = if depth == 0 { 32 } else { words };
+        let n = sizes.iter().find(|s| s.0 == a).map_or(if depth == 0 { 96 } else { words }, |s| s.1);
         let w: Vec<u32> = (0..n as u64).map_while(|i| core.space.read(a + i * 4)).collect();
         out.push(format!("at {a:#x} ({depth} steps away)"));
         for (i, c) in w.chunks(8).enumerate() {
@@ -99,6 +125,7 @@ pub fn tables(core: &Core, user: &[u32], words: u32) -> Vec<String> {
             }
         }
         if depth == 0 {
+            images(core, &format!("{a:#x}"), &w, &mut out);
             next.extend(w.chunks(2).map(|c| (c[0] as u64 | (c[1] as u64) << 32, depth + 1)));
             // (Descriptions of buffers with a stride name their address with more behind it.)
             for (i, d) in w.chunks(4).enumerate().filter(|(_, d)| d.len() == 4 && d[1] >> 16 & 0x3FFF != 0) {

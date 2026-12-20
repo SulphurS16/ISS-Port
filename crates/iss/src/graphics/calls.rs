@@ -474,7 +474,19 @@ for_game! {
     }
     fn compute_program(c: Commands, registers: usize) {
         if let Some(r) = of(c) {
-            r.c.program(COMPUTE, program(registers, gnm::shaders::Stage::Compute), 0);
+            let p = program(registers, gnm::shaders::Stage::Compute);
+            // (A test: who sets a compute program, `ISS_WHO=<part of its name>`.)
+            static WHO: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| std::env::var("ISS_WHO").ok());
+            static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if let (Some(w), Some(p)) = (WHO.as_deref(), p)
+                && p.name.contains(w)
+                && SAID.fetch_add(1, Relaxed) < 4
+            {
+                let here = 0u64;
+                let by = crate::report::callers(&raw const here as u64, 12);
+                say!("{} set in context {:#x}, by {}", p.name, c as usize - host::base(), by.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+            }
+            r.c.program(COMPUTE, p, 0);
         }
     }
     fn word(c: Commands, stage: u32, register: u32, v: u32) {

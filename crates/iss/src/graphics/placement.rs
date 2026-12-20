@@ -107,9 +107,17 @@ pub fn send_rings() -> u64 {
         return 0;
     }
     let mut sent = 0;
+    let late = *LATE;
+    if late {
+        written_late();
+    }
     let mut go = |from: u64, n: u64| {
         // SAFETY: room in the rings, handed out for this frame; whoever writes there is done.
-        send(from, unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) });
+        let data = unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) };
+        send(from, data);
+        if late {
+            SENT.lock().unwrap().push((from, data.to_vec()));
+        }
         sent += n;
     };
     for i in (0..RINGS.len()).filter(|i| *i != CARDS) {
@@ -126,6 +134,32 @@ pub fn send_rings() -> u64 {
     std::mem::take(&mut *OVER.lock().unwrap()).into_iter().for_each(|(at, n)| go(at, n));
     sent
 }
+/// `ISS_LATE=1`: each frame, what was sent of the last is held against the memory again, to find who writes there after.
+static LATE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_LATE").is_ok_and(|v| v == "1"));
+/// What was sent with the last frame, for `ISS_LATE`.
+static SENT: Mutex<Vec<(u64, Vec<u8>)>> = Mutex::new(Vec::new());
+/// Says which stretches of what was sent with the last frame have been written since.
+fn written_late() {
+    let sent = std::mem::take(&mut *SENT.lock().unwrap());
+    let mut stretches: Vec<(u64, u64)> = vec![];
+    for (at, was) in &sent {
+        // SAFETY: the rings' memory, readable all the time.
+        let now = unsafe { std::slice::from_raw_parts(*at as *const u8, was.len()) };
+        for (i, _) in was.iter().zip(now).enumerate().filter(|(_, (a, b))| a != b) {
+            let a = at + i as u64;
+            match stretches.last_mut() {
+                Some(s) if a <= s.1 + 64 => s.1 = a + 1,
+                _ => stretches.push((a, a + 1)),
+            }
+        }
+    }
+    if !stretches.is_empty() {
+        let bytes: u64 = stretches.iter().map(|s| s.1 - s.0).sum();
+        let list = stretches.iter().take(12).map(|s| format!("{:#x}+{:#x}", s.0, s.1 - s.0)).collect::<Vec<_>>().join(" ");
+        say!("written after it was sent: {bytes} bytes in {} stretches: {list}", stretches.len());
+    }
+}
+
 /// Takes room in a ring; None: it is full.
 fn room(i: usize, size: u64, align: u64) -> Option<u64> {
     // SAFETY: the renderer's object: where the ring stands and where it ends, used by all its threads at once.

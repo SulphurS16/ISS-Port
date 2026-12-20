@@ -272,6 +272,10 @@ pub fn submit(shown: Option<u32>) {
     if let Some(t) = to {
         screen::present(t);
     }
+    // (A test: the card ends each frame before the next begins.)
+    if std::env::var("ISS_SERIAL").is_ok_and(|v| v == "1") && n != 0 {
+        c.g.wait(n);
+    }
     if let Some((name, all)) = all {
         save_targets(&name, all, n);
     }

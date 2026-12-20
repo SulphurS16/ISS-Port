@@ -616,11 +616,14 @@ pub fn color(w: &[u32; 16]) -> Option<(Arc<Texture>, u32, u32, u32, Format)> {
     let (first, last) = ((layer + (w[3] & 0x7ff)).min(n - 1), (layer + (w[3] >> 13 & 0x7ff)).min(n - 1));
     Some((t, mip, first, last.max(first) + 1 - first, f))
 }
-/// A depth target's, by its 13 words.
+/// A depth target's, by its 13 words. (Of the size they say: the engine lays depth targets of several sizes over the same memory,
+/// such as the frame's and the map's.)
 pub fn depth(w: &[u32; 13]) -> Option<(Arc<Texture>, u32, u32, u32)> {
     let address = (w[4] as u64) << 8;
+    // (Those made from a texture's description may say none.)
+    let (width, height) = (w[12] & 0xffff, w[12] >> 16);
     let mut g = all();
-    let (k, mip, layer) = g.as_mut()?.at(address, |k, _, _| k.use_ == Use::Depth)?;
+    let (k, mip, layer) = g.as_mut()?.at(address, |k, m, _| k.use_ == Use::Depth && (w[12] == 0 || k.size_of(m) == (width, height)))?;
     let t = core().textures.get(k.id)?;
     let n = t.image.desc.layers;
     let (first, last) = ((layer + (w[8] & 0x7ff)).min(n - 1), (layer + (w[8] >> 13 & 0x7ff)).min(n - 1));

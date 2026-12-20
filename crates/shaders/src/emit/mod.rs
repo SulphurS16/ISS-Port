@@ -723,15 +723,18 @@ impl<'a> T<'a> {
     }
 }
 
-/// Pixel inputs read at the triangle's corners (with barycentrics): `v_interp_mov_f32` of P10/P20, or of P0 for an input
-/// that isn't flat. Their `v_interp_p1/p2` interpolate from the corners with the I/J the program passes.
+/// Pixel inputs read at the triangle's corners (with barycentrics): every one that isn't flat, and those of them read raw
+/// (`v_interp_mov_f32` of P10/P20). `v_interp_p1/p2` interpolate from the corners with the I/J the program passes, as the
+/// console does: P0 + I * (P1 - P0) + J * (P2 - P0). The card's own interpolation can miss by the last bit, which the
+/// console's never does for a value the same at all three corners: programs hand over whole numbers that way (an object's
+/// place in a table, as a float) and cut them to integers.
 fn pervertex_attrs(code: &[Inst], spec: &Spec, inputs: &[Parameter]) -> BTreeSet<u32> {
     if spec.stage != Stage::Pixel || !spec.barycentric {
         return BTreeSet::new();
     }
     code.iter()
-        .filter(|i| i.enc == Enc::Vintrp && i.op == 2)
-        .filter(|i| inputs.get(i.interp_attr() as usize).is_some_and(|p| i.interp_vsrc() != 2 || !p.flat))
+        .filter(|i| i.enc == Enc::Vintrp)
+        .filter(|i| inputs.get(i.interp_attr() as usize).is_some_and(|p| !p.flat || (i.op == 2 && i.interp_vsrc() != 2)))
         .map(|i| i.interp_attr())
         .collect()
 }

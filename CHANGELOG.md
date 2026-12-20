@@ -3,5 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Objects lit by the game's per-object light (barrels, crates and the like) no longer flicker with other objects' light.
+- After jumping to another part of the game, the world is no longer cut to a corner of the screen.
 - The game starts and plays from the title through the first graffiti and the longhouse into the first free play, with picture and sound.
 - The game's meshes and each frame's data lie in the graphics card's own memory, which makes drawing several times faster.
