@@ -1,0 +1,13 @@
+[package]
+name = "video"
+version = "0.1.0"
+description = "H.264 pictures, by a small library of FFmpeg's decoder that lies beside the program"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sys = { path = "../sys" }
+
+[dev-dependencies]
+sha2 = "0.10"

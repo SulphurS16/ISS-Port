@@ -1,0 +1,12 @@
+[package]
+name = "clib"
+version = "0.1.0"
+description = "The C library, locks and threads a PS4 program asks its system for, native on every system"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+host = { path = "../host" }
+sync = { path = "../sync" }
+sys = { path = "../sys" }

@@ -1,0 +1,264 @@
+//! Puts a PS4 program's code into memory so that it runs as it is: checked, at a place of its own, with its thread data where this
+//! system has it, and with functions of ours in place of the system's and of some of its own. Which those are stands in tables; all
+//! that writes x86 code is in `x86` (a translator for other processors can read the same tables).
+//!
+//! Nothing here knows a certain game.
+
+mod table;
+#[cfg(target_arch = "x86_64")]
+pub mod x86;
+
+pub use table::Replace;
+
+use sce_elf::{Module, reloc};
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::*};
+use sys::{Access, memory};
+
+/// A program this port knows, to the byte.
+pub struct Known {
+    pub sha256: &'static str,
+    /// Places where it reads its thread's data, all `mov <register>, fs:[0]`.
+    pub thread_reads: usize,
+    /// Functions with instructions only AMD's processors have (SSE4a): where from, where to.
+    pub sse4a: &'static [(u32, u32)],
+}
+
+/// A function or a value of the system's that the program asks for, and ours.
+#[derive(Clone, Copy)]
+pub struct Import {
+    pub name: &'static str,
+    pub ours: usize,
+}
+
+pub struct Program {
+    pub base: usize,
+    /// Its own memory, from `base` on.
+    pub size: usize,
+    /// Its code, as offsets.
+    pub code: (usize, usize),
+    pub entry: usize,
+    thread_data: Vec<u8>,
+    thread_size: usize,
+    /// What it asks for and nobody has (a call ends the program with a report).
+    pub missing: Vec<String>,
+}
+
+static BASE: AtomicUsize = AtomicUsize::new(0);
+static PROGRAM: OnceLock<Program> = OnceLock::new();
+
+/// Where the program lies (0 before it is loaded).
+#[inline]
+pub fn base() -> usize {
+    BASE.load(Relaxed)
+}
+/// The address of something of the program's, by its offset.
+#[inline]
+pub fn at(offset: u32) -> usize {
+    base() + offset as usize
+}
+pub fn program() -> &'static Program {
+    PROGRAM.get().expect("no program loaded")
+}
+/// The hash a program knows one of the system's functions by.
+pub fn hash(name: &str) -> String {
+    sce_elf::nid::nid_for_name(name)
+}
+pub fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What may go wrong, in words a player can do something with.
+#[derive(Debug)]
+pub enum Error {
+    /// Not a program file that can be read: still encrypted, or damaged.
+    Unreadable(String),
+    /// A program, but not one this port knows; its checksum.
+    Unknown(String),
+    /// Should not happen with the right file.
+    Broken(String),
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Unreadable(e) => write!(f, "the program file can't be read: {e}"),
+            Error::Unknown(h) => write!(f, "this is not the version of the program the port is made for (its checksum: {h})"),
+            Error::Broken(e) => write!(f, "{e}"),
+        }
+    }
+}
+impl std::error::Error for Error {}
+type Result<T> = std::result::Result<T, Error>;
+fn broken<T>(e: impl Into<String>) -> Result<T> {
+    Err(Error::Broken(e.into()))
+}
+
+/// Room behind the program, within reach of its jumps, for what `x86` writes.
+const NEAR: usize = 1 << 20;
+
+/// Loads the program: checks it, places it at the first of `places` that is free, gives it `imports` and puts `table` in.
+/// `missing` is called with the name of a function nobody has, should the program call it.
+pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], missing: fn(&str) -> !) -> Result<&'static Program> {
+    let sum = sha256(&file);
+    let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
+    if sum != known.sha256 {
+        return Err(Error::Unknown(sum));
+    }
+    let dynamic = m.dynamic().map_err(|e| Error::Broken(e.0))?;
+    let size = m.image_span(memory::PAGE as u64) as usize;
+    let Some(base) = places.iter().find_map(|p| memory::take(*p, size + NEAR)) else { return broken("no room for the program in memory") };
+    if !memory::fill(base, size + NEAR, Access::Write) {
+        return broken("not enough memory for the program");
+    }
+    // SAFETY: taken and filled just now, and nobody else knows of it.
+    let (image, near) = unsafe { std::slice::from_raw_parts_mut(base as *mut u8, size + NEAR) }.split_at_mut(size);
+
+    let (mut code, mut thread_data, mut thread_size) = ((0, 0), Vec::new(), 0);
+    for (i, p) in m.phdrs.iter().enumerate() {
+        let at = p.p_vaddr as usize;
+        match p.p_type {
+            sce_elf::PT_LOAD | sce_elf::PT_SCE_RELRO => {
+                let Some(d) = m.segment_data(i) else { return Err(Error::Unreadable("a part of it is missing".into())) };
+                image[at..at + d.len()].copy_from_slice(d);
+                if p.p_flags & sce_elf::PF_X != 0 {
+                    code = (at, at + p.p_memsz as usize);
+                }
+            }
+            sce_elf::PT_TLS => {
+                thread_data = m.segment_data(i).unwrap_or_default().to_vec();
+                thread_size = sce_elf::align_up(p.p_memsz, p.p_align.max(16)) as usize;
+            }
+            _ => {}
+        }
+    }
+
+    // What it asks for.
+    let ours: HashMap<String, &Import> = imports.iter().map(|i| (sce_elf::nid::nid_for_name(i.name), i)).collect();
+    let mut x = Writer::new(base, image, near);
+    let (mut values, mut nobody) = (HashMap::new(), Vec::new());
+    for r in dynamic.relas.iter().chain(&dynamic.plt_relas) {
+        let value = match r.r_type() {
+            reloc::NONE => continue,
+            reloc::RELATIVE => base as u64 + r.addend as u64,
+            reloc::R64 | reloc::GLOB_DAT | reloc::JUMP_SLOT => {
+                let v = match values.get(&r.sym()) {
+                    Some(v) => *v,
+                    None => {
+                        let Some(s) = dynamic.symbols.get(r.sym()) else { return broken("it asks for something without a name") };
+                        let v = if s.is_defined() {
+                            base as u64 + s.value
+                        } else {
+                            let parts = sce_elf::nid::split_symbol(&s.name);
+                            let nid = parts.map_or(s.name.as_str(), |n| n.0);
+                            match ours.get(nid) {
+                                Some(i) => i.ours as u64,
+                                None => {
+                                    let lib = parts.and_then(|n| dynamic.import_lib_by_id(n.1)).map_or("?", |l| l.name.as_str());
+                                    nobody.push(format!("{nid} of {lib}"));
+                                    x.nobody(nobody.len() - 1, called_nobody as *const () as usize)? as u64
+                                }
+                            }
+                        };
+                        values.insert(r.sym(), v);
+                        v
+                    }
+                };
+                if r.r_type() == reloc::R64 { v.wrapping_add(r.addend as u64) } else { v }
+            }
+            t => return broken(format!("a kind of reference nobody knows ({t})")),
+        };
+        let o = r.offset as usize;
+        x.image[o..o + 8].copy_from_slice(&value.to_le_bytes());
+    }
+
+    x.thread_reads(code, known.thread_reads)?;
+    x.sse4a(known.sse4a)?;
+    for r in table {
+        x.replace(r)?;
+    }
+
+    for p in &m.phdrs {
+        let access = match p.p_type {
+            sce_elf::PT_LOAD if p.p_flags & sce_elf::PF_X != 0 => Access::Run,
+            sce_elf::PT_SCE_RELRO => Access::Read,
+            _ => continue,
+        };
+        if !memory::set_access(base + p.p_vaddr as usize, p.p_memsz as usize, access) {
+            return broken("the program's memory can't be protected");
+        }
+    }
+    if !memory::set_access(base + size, NEAR, Access::Run) {
+        return broken("the program's memory can't be protected");
+    }
+    memory::code_written(base, size + NEAR);
+    sys::fault::code(base as u64, (base + size + NEAR) as u64);
+    MISSING.set(missing).ok();
+    BASE.store(base, SeqCst);
+    let p = Program { base, size, code, entry: m.ehdr.e_entry as usize, thread_data, thread_size, missing: nobody };
+    if PROGRAM.set(p).is_err() {
+        return broken("a program is loaded already");
+    }
+    Ok(program())
+}
+
+static MISSING: OnceLock<fn(&str) -> !> = OnceLock::new();
+for_game! {
+    fn called_nobody(i: u32) {
+        MISSING.get().expect("set before the program runs")(&program().missing[i as usize])
+    }
+}
+
+/// Gives the calling thread the data the program's code expects each thread to have. (Given back when the thread ends.)
+pub fn enter_thread() {
+    thread_local!(static DATA: RefCell<Vec<u128>> = const { RefCell::new(Vec::new()) });
+    let p = program();
+    DATA.with(|d| {
+        let mut d = d.borrow_mut();
+        if d.is_empty() {
+            // Its variables lie below the place its own system points at; there stands that place itself.
+            let n = p.thread_size / 16;
+            *d = vec![0; n + 16];
+            let start = d.as_mut_ptr() as *mut u8;
+            // SAFETY: within the block just made.
+            unsafe {
+                std::ptr::copy_nonoverlapping(p.thread_data.as_ptr(), start, p.thread_data.len());
+                let word = start.add(n * 16) as usize;
+                (word as *mut usize).write(word);
+                sys::thread::set_word(word);
+            }
+        }
+    });
+}
+/// Whether the calling thread has been given its data.
+pub fn is_games_thread() -> bool {
+    sys::thread::word() != 0
+}
+
+#[cfg(target_arch = "x86_64")]
+use x86::Writer;
+/// Other processors: the program's code has to be translated first (the last step of the plan).
+#[cfg(not(target_arch = "x86_64"))]
+struct Writer<'a> {
+    image: &'a mut [u8],
+}
+#[cfg(not(target_arch = "x86_64"))]
+impl<'a> Writer<'a> {
+    fn new(_: usize, image: &'a mut [u8], _: &'a mut [u8]) -> Writer<'a> {
+        Writer { image }
+    }
+    fn nobody(&mut self, _: usize, _: usize) -> Result<usize> {
+        Ok(0)
+    }
+    fn thread_reads(&mut self, _: (usize, usize), _: usize) -> Result<()> {
+        broken("the program's code isn't translated for this processor yet")
+    }
+    fn sse4a(&mut self, _: &[(u32, u32)]) -> Result<()> {
+        Ok(())
+    }
+    fn replace(&mut self, _: &Replace) -> Result<()> {
+        Ok(())
+    }
+}

@@ -1,0 +1,185 @@
+//! The part for Linux and macOS.
+
+use crate::fault::{Fault, Kind, TELL};
+use crate::{Access, thread::Rank};
+use std::ffi::c_void;
+
+fn protection(a: Access) -> i32 {
+    match a {
+        Access::None => libc::PROT_NONE,
+        Access::Read => libc::PROT_READ,
+        Access::Write => libc::PROT_READ | libc::PROT_WRITE,
+        Access::Run => libc::PROT_READ | libc::PROT_EXEC,
+    }
+}
+#[cfg(target_os = "linux")]
+const NOTHING_IN_IT: i32 = libc::MAP_NORESERVE;
+#[cfg(not(target_os = "linux"))]
+const NOTHING_IN_IT: i32 = 0;
+
+pub fn take(at: usize, size: usize) -> Option<usize> {
+    // SAFETY: without MAP_FIXED nothing that is there already is touched.
+    let p = unsafe { libc::mmap(at as *mut c_void, size, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANON | NOTHING_IN_IT, -1, 0) };
+    if p == libc::MAP_FAILED {
+        return None;
+    }
+    if at != 0 && p as usize != at {
+        give_back(p as usize, size);
+        return None;
+    }
+    Some(p as usize)
+}
+pub fn fill(at: usize, size: usize, access: Access) -> bool {
+    set_access(at, size, access)
+}
+pub fn set_access(at: usize, size: usize, access: Access) -> bool {
+    // SAFETY: the caller's own address space.
+    unsafe { libc::mprotect(at as *mut c_void, size, protection(access)) == 0 }
+}
+pub fn empty(at: usize, size: usize) -> bool {
+    // SAFETY: as above; a fresh mapping in its place, so that what was there is gone on every system.
+    unsafe { libc::mmap(at as *mut c_void, size, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED | NOTHING_IN_IT, -1, 0) != libc::MAP_FAILED }
+}
+pub fn give_back(at: usize, size: usize) -> bool {
+    // SAFETY: as above.
+    unsafe { libc::munmap(at as *mut c_void, size) == 0 }
+}
+pub fn code_written(at: usize, size: usize) {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn sys_icache_invalidate(at: *mut c_void, size: usize);
+        }
+        // SAFETY: no effect but on what the processor remembers of the code.
+        unsafe { sys_icache_invalidate(at as *mut c_void, size) };
+    }
+    // (x86 sees to it itself.)
+    let _ = (at, size);
+}
+
+pub fn start(name: &str, stack: usize, run: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+    std::thread::Builder::new().name(name.into()).stack_size(stack).spawn(run).map(drop)
+}
+pub fn set_rank(rank: Rank) {
+    // Only "behind" can be had by any program; the others need rights or a service of the desktop's: with the Linux build.
+    #[cfg(target_os = "linux")]
+    // SAFETY: the calling thread's own.
+    unsafe {
+        let n = if rank == Rank::Behind { 5 } else { 0 };
+        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, n);
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: the calling thread's own.
+    unsafe {
+        let q = match rank {
+            Rank::Behind => libc::qos_class_t::QOS_CLASS_UTILITY,
+            Rank::Same => libc::qos_class_t::QOS_CLASS_USER_INITIATED,
+            Rank::First | Rank::OnTime => libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE,
+        };
+        libc::pthread_set_qos_class_self_np(q, 0);
+    }
+}
+
+pub fn stack() -> (usize, usize) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: the calling thread's own, asked as the system wants it.
+    unsafe {
+        let mut a: libc::pthread_attr_t = std::mem::zeroed();
+        let (mut low, mut size) = (std::ptr::null_mut(), 0);
+        if libc::pthread_getattr_np(libc::pthread_self(), &mut a) != 0 {
+            return (0, 0);
+        }
+        libc::pthread_attr_getstack(&a, &mut low, &mut size);
+        libc::pthread_attr_destroy(&mut a);
+        (low as usize, low as usize + size)
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: the calling thread's own.
+    unsafe {
+        let t = libc::pthread_self();
+        let high = libc::pthread_get_stackaddr_np(t) as usize;
+        (high - libc::pthread_get_stacksize_np(t), high)
+    }
+}
+pub fn open_library(file: &std::path::Path) -> Result<usize, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::path::absolute(file).map_err(|e| e.to_string()).and_then(|p| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string()))?;
+    // SAFETY: a file of the port's own; the error is the system's text for this thread.
+    unsafe {
+        let h = libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+        if h.is_null() {
+            return Err(std::ffi::CStr::from_ptr(libc::dlerror()).to_string_lossy().into_owned());
+        }
+        Ok(h as usize)
+    }
+}
+pub fn in_library(library: usize, name: &std::ffi::CStr) -> Option<usize> {
+    // SAFETY: a library from `open_library`.
+    let p = unsafe { libc::dlsym(library as *mut c_void, name.as_ptr()) } as usize;
+    (p != 0).then_some(p)
+}
+pub fn leave(code: i32) -> ! {
+    // SAFETY: ends this very program.
+    unsafe { libc::_exit(code) }
+}
+
+thread_local! {
+    static WORD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Nothing on Linux uses `gs`: it can point at the word itself.
+pub fn word_place() -> Option<u32> {
+    cfg!(all(target_os = "linux", target_arch = "x86_64")).then_some(0)
+}
+pub fn set_word(v: usize) {
+    WORD.set(v);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    WORD.with(|w| {
+        const ARCH_SET_GS: i32 = 0x1001;
+        // SAFETY: the thread's own word, which lives as long as the thread.
+        unsafe { libc::syscall(libc::SYS_arch_prctl, ARCH_SET_GS, w.as_ptr()) };
+    });
+}
+pub fn word() -> usize {
+    WORD.get()
+}
+
+pub fn watch_faults() {
+    for s in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGTRAP] {
+        // SAFETY: `told` only looks at what it is given. (On the thread's other stack where it has one.)
+        unsafe {
+            let mut a: libc::sigaction = std::mem::zeroed();
+            a.sa_sigaction = told as *const () as usize;
+            a.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESETHAND;
+            libc::sigaction(s, &a, std::ptr::null_mut());
+        }
+    }
+}
+extern "C" fn told(signal: i32, info: *mut libc::siginfo_t, context: *mut c_void) {
+    // SAFETY: as the system gives it.
+    let address = unsafe { (*info).si_addr() } as u64;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let (at, registers, write) = {
+        // SAFETY: as the system gives it.
+        let g = unsafe { &(*(context as *const libc::ucontext_t)).uc_mcontext.gregs };
+        use libc::*;
+        let l = [REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI, REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15];
+        (g[REG_RIP as usize] as u64, l.map(|r| g[r as usize] as u64), g[REG_ERR as usize] & 2 != 0)
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let (at, registers, write) = {
+        let _ = context;
+        (0, [0; 16], false)
+    };
+    let kind = match signal {
+        libc::SIGSEGV | libc::SIGBUS if address == at => Kind::Running(address),
+        libc::SIGSEGV | libc::SIGBUS if write => Kind::Writing(address),
+        libc::SIGSEGV | libc::SIGBUS => Kind::Reading(address),
+        libc::SIGILL => Kind::Instruction,
+        libc::SIGTRAP => Kind::Breakpoint,
+        libc::SIGFPE => Kind::Division,
+        n => Kind::Other(n as u32),
+    };
+    if let Some(tell) = TELL.get() {
+        tell(&Fault { kind, at, registers });
+    }
+}

@@ -1,0 +1,72 @@
+//! The game's memory: two large blocks it divides itself (what the processor writes for the card, and what the card works with), and
+//! its heap, which is the port's own allocator.
+
+use clib::heap;
+use host::{for_game, ours};
+use sys::{Access, memory};
+
+/// What the game is told there is. The card's block takes what is left beside the first block and the heap.
+const ALL: u64 = 5056 << 20;
+/// Addresses the card's descriptions can hold (40 bits), where nothing of the system's lies.
+const PLACES: [usize; 4] = [0x20_0000_0000, 0x30_0000_0000, 0x40_0000_0000, 0x50_0000_0000];
+
+/// One of the engine's blocks: size, a number of the PS4's, where it lies.
+#[repr(C)]
+struct Block {
+    size: u64,
+    number: u64,
+    at: u64,
+}
+
+// SAFETY, for all of these: the engine's own objects and pieces.
+for_game! {
+    fn take_block(b: *mut Block, size: u64, _kind: u32, _access: u32) -> bool {
+        let b = unsafe { &mut *b };
+        if b.at != 0 {
+            return true;
+        }
+        let n = memory::pages(size as usize);
+        // (Filled with zeroes where it is first touched: what the game never uses costs nothing.)
+        let Some(at) = PLACES.iter().find_map(|p| memory::take(*p, n)) else { return false };
+        if !memory::fill(at, n, Access::Write) {
+            crate::say!("there isn't enough memory for a block of {} MB", n >> 20);
+            return false;
+        }
+        crate::say!("a block of {} MB at {at:#x}", n >> 20);
+        *b = Block { size: n as u64, number: 0, at: at as u64 };
+        true
+    }
+    fn give_block_back(b: *mut Block) {
+        let b = unsafe { &mut *b };
+        if b.at != 0 {
+            memory::give_back(b.at as usize, b.size as usize);
+        }
+        *b = Block { size: 0, number: 0, at: 0 };
+    }
+    fn the_heap() -> usize {
+        host::at(0x1d20c50)
+    }
+    fn heap_take(_heap: usize, size: usize, align: usize) -> *mut u8 {
+        heap::take(size, align)
+    }
+    fn heap_resize(_heap: usize, piece: *mut u8, size: usize, align: usize) -> *mut u8 {
+        unsafe { heap::resize(piece, size, align) }
+    }
+    fn heap_give(_heap: usize, piece: *mut u8) {
+        unsafe { heap::give(piece) }
+    }
+    fn sceKernelGetDirectMemorySize() -> u64 {
+        ALL
+    }
+}
+ours! {
+    take_block: 0x2ff4b0, fn(*mut Block, u64, u32, u32) -> bool, take_block;
+    give_block_back: 0x2ff540, fn(*mut Block), give_block_back;
+    the_heap: 0x2ff6e0, fn() -> usize, the_heap;
+    heap_take: 0x2ff690, fn(usize, usize, usize) -> *mut u8, heap_take;
+    heap_resize: 0x2ff6b0, fn(usize, *mut u8, usize, usize) -> *mut u8, heap_resize;
+    heap_give: 0x2ff6d0, fn(usize, *mut u8), heap_give;
+}
+crate::system! {
+    sceKernelGetDirectMemorySize,
+}

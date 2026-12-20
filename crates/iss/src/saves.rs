@@ -1,0 +1,195 @@
+//! The game's saves: a folder for each in the port's own, with the game's file, its picture and what it says about itself. Ours
+//! stand where the engine looks for them, lists them and opens one; it reads and writes the file itself, at the path we name.
+
+use crate::{places, say};
+use clib::string;
+use host::{for_game, ours, theirs};
+use std::path::{Path, PathBuf};
+
+/// The engine's errors for these.
+const NOT_FOUND: i32 = 0x809f_0008u32 as i32;
+const CANT_WRITE: i32 = 0x809f_000au32 as i32;
+/// Where the engine finds an opened save.
+const ROOT: &str = "/save/";
+/// While one is written it has this behind its name, and takes the place of the one before only when it is whole.
+const NEW: &str = ".new";
+
+const NAME: usize = 32;
+/// The engine's list of saves: names, and how many.
+#[repr(C)]
+struct List {
+    names: [[u8; NAME]; 14],
+    n: i32,
+}
+/// The engine's object for an opened one.
+#[repr(C)]
+struct Opened {
+    number: i32,
+    _a: i32,
+    /// Its path.
+    at: [u8; NAME],
+    _b: [u8; NAME],
+    error: i32,
+}
+/// The engine's texts: a count of their users, then the text.
+#[repr(C)]
+struct Text {
+    users: u16,
+    text: [u8; 0],
+}
+
+theirs! {
+    /// Its number, by its name; -1: not one of the game's.
+    number_of: 0x1e50a0, fn(*const u8) -> i32;
+}
+
+/// The kinds by number: the player's own from 2 on, two by the game itself, two for settings.
+fn name_of(number: i32) -> String {
+    match number {
+        0..=1 => format!("infamousssAuto{number}"),
+        2..=11 => format!("infamousssUser{}", number - 2),
+        12..=13 => format!("infamousssDpref{}", number - 12),
+        n => format!("infamousssNil{n}"),
+    }
+}
+fn folder() -> PathBuf {
+    places::get().own.join("saves")
+}
+/// Where the engine's path for an opened save lies.
+pub fn place(rest: &str) -> PathBuf {
+    folder().join(rest)
+}
+fn whole(p: &Path) -> bool {
+    p.join("dis.dat").is_file()
+}
+fn put(to: &mut [u8; NAME], s: &str) {
+    *to = [0; NAME];
+    let n = s.len().min(NAME - 1);
+    to[..n].copy_from_slice(&s.as_bytes()[..n]);
+}
+/// One of the engine's texts.
+unsafe fn text(t: *const *const Text) -> String {
+    // SAFETY: the caller's word.
+    unsafe { if t.is_null() || (*t).is_null() { String::new() } else { string((&raw const (**t).text).cast()) } }
+}
+
+/// Makes the folder a save is written into, with the files it has already.
+fn begin(name: &str, title: &str, detail: &str) -> std::io::Result<String> {
+    let (old, new) = (folder().join(name), folder().join(format!("{name}{NEW}")));
+    let _ = std::fs::remove_dir_all(&new);
+    std::fs::create_dir_all(&new)?;
+    if let Ok(d) = std::fs::read_dir(&old) {
+        for f in d.flatten().filter(|f| f.path().is_file()) {
+            std::fs::copy(f.path(), new.join(f.file_name()))?;
+        }
+    }
+    std::fs::write(new.join("about.txt"), format!("{title}\n{detail}\n"))?;
+    // SAFETY: the game's picture for its saves, loaded at its start.
+    let icon = unsafe {
+        let (p, n) = (*(host::at(0xf1b7e8) as *const *const u8), *(host::at(0xf1b7e0) as *const i32));
+        if p.is_null() || n <= 0 { &[] } else { std::slice::from_raw_parts(p, n as usize) }
+    };
+    if !icon.is_empty() {
+        std::fs::write(new.join("icon.png"), icon)?;
+    }
+    Ok(format!("{ROOT}{name}{NEW}"))
+}
+/// A save that was written takes its place.
+fn finish(path: &str) -> std::io::Result<()> {
+    let Some(name) = path.strip_prefix(ROOT).and_then(|n| n.strip_suffix(NEW)) else { return Ok(()) };
+    let (new, at, before) = (folder().join(format!("{name}{NEW}")), folder().join(name), folder().join(format!("{name}.before")));
+    if !whole(&new) {
+        return Err(std::io::Error::other("it has no data"));
+    }
+    if at.exists() {
+        let _ = std::fs::remove_dir_all(&before);
+        std::fs::rename(&at, &before)?;
+    }
+    std::fs::rename(&new, &at)?;
+    let _ = std::fs::remove_dir_all(&before);
+    Ok(())
+}
+/// After a stop in the middle of `finish` the one before may still lie beside its place.
+pub fn start() {
+    let Ok(d) = std::fs::read_dir(folder()) else { return };
+    for p in d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "before")) {
+        let at = p.with_extension("");
+        if whole(&at) {
+            let _ = std::fs::remove_dir_all(&p);
+        } else if std::fs::rename(&p, &at).is_ok() {
+            say!("a save was only half written the last time; the one before it is back");
+        }
+    }
+}
+
+// SAFETY, for all of these: the engine's own objects.
+for_game! {
+    fn there(name: *const u8) -> bool {
+        whole(&folder().join(unsafe { string(name) }))
+    }
+    /// All of one kind (0: the player's own, 1: the game's own, 2: settings, 3: the player's and the game's; else all).
+    fn list(to: *mut List, kind: u32) {
+        let (from, until) = match kind {
+            0 => (2, 12),
+            1 => (0, 2),
+            2 => (12, 14),
+            3 => (0, 12),
+            _ => (0, 14),
+        };
+        let l = unsafe { &mut *to };
+        (l.names, l.n) = ([[0; NAME]; 14], 0);
+        let mut all: Vec<(i32, String)> = std::fs::read_dir(folder()).into_iter().flatten().flatten()
+            .filter(|e| whole(&e.path()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter_map(|n| std::ffi::CString::new(n.as_str()).ok().map(|c| (theirs::number_of()(c.as_ptr().cast()), n)))
+            .filter(|(i, n)| (from..until).contains(i) && *n == name_of(*i))
+            .collect();
+        all.sort();
+        for (_, n) in all.iter().take(14) {
+            put(&mut l.names[l.n as usize], n);
+            l.n += 1;
+        }
+    }
+    /// Opens one to read it, or with a title to write it.
+    fn open(to: *mut Opened, number: i32, title: *const *const Text, detail: *const *const Text) {
+        let o = unsafe { &mut *to };
+        (o.number, o.at, o._b) = (number, [0; NAME], [0; NAME]);
+        let (name, title) = (name_of(number), unsafe { text(title) });
+        let at = if title.is_empty() {
+            if whole(&folder().join(&name)) { Ok(format!("{ROOT}{name}")) } else { Err(NOT_FOUND) }
+        } else {
+            begin(&name, &title, &unsafe { text(detail) }).map_err(|e| {
+                say!("the save {name} can't be written: {e}");
+                CANT_WRITE
+            })
+        };
+        o.error = match at {
+            Ok(a) => {
+                put(&mut o.at, &a);
+                // (The engine counts those that are open.)
+                unsafe { *(host::at(0xf1b800) as *mut i32) += 1 };
+                0
+            }
+            Err(e) => e,
+        };
+    }
+    fn close(at: *const u8) -> i32 {
+        let path = unsafe { string(at) };
+        match finish(&path) {
+            Ok(()) => 0,
+            Err(e) => {
+                say!("the save {path} isn't kept: {e}");
+                CANT_WRITE
+            }
+        }
+    }
+}
+ours! {
+    save_is_there: 0x1e51f0, fn(*const u8) -> bool, there;
+    list_saves: 0x1e52a0, fn(*mut List, u32), list;
+    open_save: 0x1e78f0, fn(*mut Opened, i32, *const *const Text, *const *const Text), open;
+}
+crate::system! {
+    sceSaveDataUmount = close as *const () as usize,
+}
+const _: () = assert!(std::mem::offset_of!(Opened, at) == 8 && std::mem::offset_of!(Opened, error) == 0x48 && std::mem::offset_of!(List, n) == 0x1c0 && std::mem::offset_of!(Text, text) == 2);

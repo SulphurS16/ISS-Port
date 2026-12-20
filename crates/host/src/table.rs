@@ -1,0 +1,101 @@
+//! The table of the program's functions that ours stand in for, and a way to call those that stay.
+
+use std::sync::atomic::AtomicUsize;
+
+/// One of the program's functions and ours.
+pub struct Replace {
+    /// Offset in the program.
+    pub at: u32,
+    pub name: &'static str,
+    pub ours: usize,
+    /// Where the program's own can still be called; None: replaced for good.
+    pub own: Option<&'static AtomicUsize>,
+}
+
+/// Functions of the program that ours stand in for: `name: offset, fn(types) -> type, ours;`. Makes `table()`, and for those marked
+/// `also`, whose own function ours go on to, `own::<name>()`.
+#[macro_export]
+macro_rules! ours {
+    ($($name:ident $(($also:ident))?: $at:literal, fn($($t:ty),* $(,)?) $(-> $r:ty)?, $ours:path;)*) => {
+        #[allow(non_upper_case_globals, dead_code, unused_imports)]
+        pub mod own {
+            use super::*;
+            pub mod at {
+                $(pub static $name: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);)*
+            }
+            $($crate::ours_own!([$($also)?] $name fn($($t),*) $(-> $r)?);)*
+        }
+        pub fn table() -> Vec<$crate::Replace> {
+            vec![$($crate::Replace {
+                at: $at,
+                name: stringify!($name),
+                ours: $ours as $crate::game_fn!(fn($($t),*) $(-> $r)?) as usize,
+                own: $crate::ours_place!([$($also)?] $name),
+            }),*]
+        }
+    };
+}
+#[doc(hidden)]
+#[macro_export]
+macro_rules! ours_own {
+    ([] $($rest:tt)*) => {};
+    ([also] $name:ident fn($($t:ty),*) $(-> $r:ty)?) => {
+        pub fn $name() -> $crate::game_fn!(fn($($t),*) $(-> $r)?) {
+            let a = at::$name.load(std::sync::atomic::Ordering::Relaxed);
+            debug_assert!(a != 0, "not loaded yet");
+            // SAFETY: the way to the program's own that was made when ours was put in its place.
+            unsafe { std::mem::transmute::<usize, $crate::game_fn!(fn($($t),*) $(-> $r)?)>(a) }
+        }
+    };
+}
+#[doc(hidden)]
+#[macro_export]
+macro_rules! ours_place {
+    ([] $name:ident) => { None };
+    ([also] $name:ident) => { Some(&own::at::$name) };
+}
+
+/// Functions of the program that ours call: `name: offset, fn(types) -> type;`. Each becomes `theirs::<name>()`.
+#[macro_export]
+macro_rules! theirs {
+    ($($(#[$m:meta])* $name:ident: $at:literal, fn($($t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
+        #[allow(dead_code, unused_imports)]
+        pub mod theirs {
+            use super::*;
+            $($(#[$m])* #[inline]
+            pub fn $name() -> $crate::game_fn!(fn($($t),*) $(-> $r)?) {
+                debug_assert!($crate::base() != 0, "not loaded yet");
+                // SAFETY: a function of the program, with the arguments read from its code.
+                unsafe { std::mem::transmute::<usize, $crate::game_fn!(fn($($t),*) $(-> $r)?)>($crate::at($at)) }
+            })*
+        }
+    };
+}
+
+/// The type of a function that follows the program's calling convention.
+#[cfg(target_arch = "x86_64")]
+#[macro_export]
+macro_rules! game_fn {
+    (fn($($t:ty),*) $(-> $r:ty)?) => { extern "sysv64" fn($($t),*) $(-> $r)? };
+}
+#[cfg(not(target_arch = "x86_64"))]
+#[macro_export]
+macro_rules! game_fn {
+    (fn($($t:ty),*) $(-> $r:ty)?) => { extern "C" fn($($t),*) $(-> $r)? };
+}
+
+/// Defines functions the program calls: ordinary Rust functions with its calling convention.
+#[cfg(target_arch = "x86_64")]
+#[macro_export]
+macro_rules! for_game {
+    ($($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $b:block)*) => {
+        $($(#[$m])* #[allow(clippy::not_unsafe_ptr_arg_deref)] $v extern "sysv64" fn $name($($a: $t),*) $(-> $r)? $b)*
+    };
+}
+#[cfg(not(target_arch = "x86_64"))]
+#[macro_export]
+macro_rules! for_game {
+    ($($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $b:block)*) => {
+        $($(#[$m])* #[allow(clippy::not_unsafe_ptr_arg_deref)] $v extern "C" fn $name($($a: $t),*) $(-> $r)? $b)*
+    };
+}

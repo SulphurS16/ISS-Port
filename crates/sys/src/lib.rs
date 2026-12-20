@@ -1,0 +1,285 @@
+//! What differs between systems, and nothing else: memory, threads, the word a game's thread finds its data through, and a report
+//! when the program faults. One part per system with the same functions in each, so that a new system needs only its part. No other
+//! crate of the port asks which system it runs on (windows, controllers and sound devices are SDL's).
+
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod own;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod own;
+
+/// What may be done with memory.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    None,
+    Read,
+    Write,
+    Run,
+}
+
+/// Memory in pieces of `PAGE`: address space is taken first, and filled where it is used.
+pub mod memory {
+    use super::{Access, own};
+
+    /// All places and sizes here are multiples of this (the largest of the systems' own: Apple's).
+    pub const PAGE: usize = 0x4000;
+    pub const fn pages(size: usize) -> usize {
+        (size + PAGE - 1) & !(PAGE - 1)
+    }
+    /// Address space with nothing in it: exactly there, or anywhere for 0. None: something lies there already.
+    pub fn take(at: usize, size: usize) -> Option<usize> {
+        own::take(at, pages(size))
+    }
+    /// Puts memory into address space taken before: zeroes, and only as much of it as is touched costs anything.
+    pub fn fill(at: usize, size: usize, access: Access) -> bool {
+        own::fill(at, pages(size), access)
+    }
+    pub fn set_access(at: usize, size: usize, access: Access) -> bool {
+        own::set_access(at, pages(size), access)
+    }
+    /// Gives the memory back; the address space stays taken.
+    pub fn empty(at: usize, size: usize) -> bool {
+        own::empty(at, pages(size))
+    }
+    /// Gives back all that `take` took there.
+    pub fn give_back(at: usize, size: usize) -> bool {
+        own::give_back(at, pages(size))
+    }
+    /// To be called after code was written, before it runs.
+    pub fn code_written(at: usize, size: usize) {
+        own::code_written(at, size)
+    }
+}
+
+pub mod file {
+    /// Reads from a place in a file, whoever else reads from it; how much came (nothing: its end).
+    pub fn read_at(f: &std::fs::File, to: &mut [u8], at: u64) -> std::io::Result<usize> {
+        #[cfg(unix)]
+        return std::os::unix::fs::FileExt::read_at(f, to, at);
+        #[cfg(windows)]
+        // (Windows tells the end by an error when nothing is left.)
+        return match std::os::windows::fs::FileExt::seek_read(f, to, at) {
+            Err(e) if e.raw_os_error() == Some(38) => Ok(0),
+            r => r,
+        };
+    }
+}
+
+/// Libraries that lie beside the program, loaded when they are needed and never let go.
+pub mod library {
+    use super::own;
+    use std::path::Path;
+
+    pub struct Library(pub(crate) usize);
+    pub fn open(file: &Path) -> Result<Library, String> {
+        own::open_library(file).map(Library)
+    }
+    impl Library {
+        /// The address of something of its.
+        pub fn get(&self, name: &str) -> Option<usize> {
+            let name = std::ffi::CString::new(name).ok()?;
+            own::in_library(self.0, &name)
+        }
+    }
+}
+
+pub mod thread {
+    use super::own;
+
+    /// Whose turn it is when there are more threads than processors.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Rank {
+        /// Work that can wait.
+        Behind,
+        Same,
+        /// Others wait for it.
+        First,
+        /// Must never be late, and needs little (sound).
+        OnTime,
+    }
+    /// Starts a thread whose whole stack can be used at once: a game's code goes down its stack without asking.
+    pub fn start(name: &str, stack: usize, run: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+        own::start(name, stack, run)
+    }
+    pub fn set_rank(rank: Rank) {
+        own::set_rank(rank)
+    }
+
+    /// Where the calling thread's stack lies: its lowest and its highest address.
+    pub fn stack() -> (usize, usize) {
+        own::stack()
+    }
+
+    /// The calling thread's word: a game's code reads it with one instruction, `mov <register>, gs:[word_place()]`, where its own
+    /// system has the thread's data. None: this processor has no such way (Apple's).
+    pub fn word_place() -> Option<u32> {
+        own::word_place()
+    }
+    pub fn set_word(v: usize) {
+        own::set_word(v)
+    }
+    pub fn word() -> usize {
+        own::word()
+    }
+}
+
+/// Faults aren't a way of working here: they are told, and then the program ends.
+pub mod fault {
+    use super::own;
+    use std::sync::OnceLock;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Kind {
+        Reading(u64),
+        Writing(u64),
+        Running(u64),
+        Instruction,
+        Breakpoint,
+        Division,
+        Stack,
+        Other(u32),
+    }
+    #[derive(Clone, Copy, Debug)]
+    pub struct Fault {
+        pub kind: Kind,
+        /// Where the code was.
+        pub at: u64,
+        /// rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8 to r15 (zeroes on other processors).
+        pub registers: [u64; 16],
+    }
+    pub(crate) static TELL: OnceLock<fn(&Fault)> = OnceLock::new();
+    pub(crate) static CODE: OnceLock<(u64, u64)> = OnceLock::new();
+
+    /// Calls `tell` on the thread that faulted, once, before the program ends.
+    pub fn tell(tell: fn(&Fault)) {
+        if TELL.set(tell).is_ok() {
+            own::watch_faults();
+        }
+    }
+    /// The game's code, from where to where: faults in it are told at once. (Elsewhere a library may have its own way with them.)
+    pub fn code(from: u64, to: u64) {
+        let _ = CODE.set((from, to));
+    }
+}
+
+/// Ends the program at once, whatever its threads are doing: a game's go on until the last moment, and what they use must not be
+/// taken away from under them. (Nothing is tidied up: files that matter have to be written before.)
+pub fn leave(code: i32) -> ! {
+    own::leave(code)
+}
+
+/// How many times a second the processor's own counter counts, measured against the system's clock.
+pub fn counter_frequency() -> u64 {
+    static F: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        let pair = || {
+            // The closest of several: something may come between the two.
+            (0..32)
+                .map(|_| {
+                    let (a, t, b) = (counter(), std::time::Instant::now(), counter());
+                    (b - a, t, a + (b - a) / 2)
+                })
+                .min_by_key(|p| p.0)
+                .map(|p| (p.1, p.2))
+                .unwrap()
+        };
+        let (t0, c0) = pair();
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        let (t1, c1) = pair();
+        ((c1 - c0) as f64 / (t1 - t0).as_secs_f64()) as u64
+    })
+}
+/// The processor's own counter, as the game's code reads it.
+pub fn counter() -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: every x86-64 processor has it.
+    unsafe {
+        std::arch::x86_64::_rdtsc()
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        let v: u64;
+        // SAFETY: readable by programs on all systems.
+        unsafe { std::arch::asm!("mrs {}, cntvct_el0", out(reg) v) };
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_is_taken_filled_and_given_back() {
+        let n = 8 * memory::PAGE;
+        let at = memory::take(0, n).unwrap();
+        assert!(memory::take(at, n).is_none());
+        assert!(memory::fill(at + memory::PAGE, memory::PAGE, Access::Write));
+        let p = (at + memory::PAGE) as *mut u64;
+        // SAFETY: filled above.
+        unsafe {
+            assert_eq!(p.read(), 0);
+            p.write(7);
+        }
+        assert!(memory::set_access(at + memory::PAGE, memory::PAGE, Access::Read));
+        assert_eq!(unsafe { p.read() }, 7);
+        assert!(memory::empty(at + memory::PAGE, memory::PAGE));
+        assert!(memory::fill(at + memory::PAGE, memory::PAGE, Access::Write));
+        assert_eq!(unsafe { p.read() }, 0);
+        assert!(memory::give_back(at, n));
+    }
+
+    #[test]
+    fn threads_use_all_of_their_stack_and_have_their_own_word() {
+        thread::set_word(1);
+        let (a, b) = std::sync::mpsc::channel();
+        thread::start(
+            "test",
+            4 << 20,
+            Box::new(move || {
+                thread::set_word(2);
+                let here = 0u8;
+                // SAFETY: three megabytes down a stack of four, without touching what lies between.
+                unsafe { ((&raw const here as usize - (3 << 20)) as *mut u8).write_volatile(1) };
+                a.send(read_word()).unwrap();
+            }),
+        )
+        .unwrap();
+        assert_eq!(b.recv().unwrap(), 2);
+        assert_eq!(read_word(), 1);
+    }
+    #[test]
+    fn a_thread_knows_its_stack() {
+        let go = || {
+            let here = 0u8;
+            let ((low, high), at) = (thread::stack(), &raw const here as usize);
+            assert!((low..high).contains(&at), "{low:#x} {at:#x} {high:#x}");
+            // SAFETY: the highest word of the stack is memory.
+            unsafe { ((high - 8) as *const u64).read_volatile() };
+        };
+        go();
+        std::thread::spawn(go).join().unwrap();
+    }
+    /// As the game's code reads it.
+    fn read_word() -> usize {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(d) = thread::word_place() {
+            let v: usize;
+            // SAFETY: the place `word_place` names.
+            unsafe { std::arch::asm!("mov {v}, gs:[{d}]", v = out(reg) v, d = in(reg) d as u64) };
+            assert_eq!(v, thread::word());
+            return v;
+        }
+        thread::word()
+    }
+
+    #[test]
+    fn the_counter_runs_evenly() {
+        let f = counter_frequency();
+        let (t, c) = (std::time::Instant::now(), counter());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let (dt, dc) = (t.elapsed().as_secs_f64(), counter() - c);
+        assert!((dc as f64 / f as f64 - dt).abs() < 0.002, "{f} {dc} {dt}");
+    }
+}

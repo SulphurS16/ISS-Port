@@ -1,0 +1,19 @@
+[package]
+name = "iss"
+version.workspace = true
+description = "A native PC port of inFAMOUS Second Son"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+audio = { path = "../audio", default-features = false }
+clib = { path = "../clib" }
+host = { path = "../host" }
+sys = { path = "../sys" }
+video = { path = "../video" }
+miniz_oxide = "0.8"
+
+[features]
+default = ["build-sdl"]
+build-sdl = ["audio/build-sdl"]
