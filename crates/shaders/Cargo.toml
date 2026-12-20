@@ -1,0 +1,11 @@
+[package]
+name = "shaders"
+version = "0.1.0"
+description = "PS4 shader programs to SPIR-V: one translation per program"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gcn = { path = "../gcn" }
+rspirv = "0.13"
