@@ -30,6 +30,16 @@ static ASKED: Mutex<Option<String>> = Mutex::new(None);
 /// Every how many frames the hero's place goes into the log.
 pub static FOLLOW: AtomicU32 = AtomicU32::new(0);
 
+/// A piece of the two blocks of memory was taken: for `frame::census`, by whom.
+pub fn note_piece(at: u64, size: u64, pool: usize) {
+    if crate::files::KEEP.load(Relaxed) {
+        let here = 0u64;
+        PIECES.lock().unwrap().push((at, size, pool as u64, crate::report::callers(&raw const here as u64, 5)));
+    }
+}
+/// Pieces of the blocks: where, how long, out of which pool, for whom (the callers).
+pub static PIECES: Mutex<Vec<(u64, u64, u64, Vec<u64>)>> = Mutex::new(Vec::new());
+
 /// Reads a word of the game's. (Only used on the game's main thread, between its scripts, on what its own code follows there too.)
 unsafe fn word(a: u64) -> u64 {
     // SAFETY: the caller's word for it.
@@ -362,6 +372,7 @@ for_game! {
         EVENT.store(before, Relaxed);
     }
     fn run_all() {
+        crate::probe::frame();
         if let Some(n) = ASKED.lock().unwrap().take() {
             // SAFETY: on the game's main thread, before its scripts run.
             write(&n, &unsafe { threads() });

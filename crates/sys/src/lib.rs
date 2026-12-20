@@ -46,6 +46,18 @@ pub mod memory {
     pub fn give_back(at: usize, size: usize) -> bool {
         own::give_back(at, pages(size))
     }
+    /// For tests: the same as `take` and `fill` in one, and from then on the system notes which pages the processor writes to.
+    pub fn take_noted(at: usize, size: usize) -> Option<usize> {
+        own::take_noted(at, pages(size))
+    }
+    /// The pages (4 KB) of such memory written to since it was asked last. Empty: none, or not possible here.
+    pub fn written(at: usize, size: usize) -> Vec<usize> {
+        own::written(at, pages(size))
+    }
+    /// Copies what lies there, if all of it may be read: false, not a fault, if not.
+    pub fn peek(at: usize, to: &mut [u8]) -> bool {
+        own::peek(at, to)
+    }
     /// To be called after code was written, before it runs.
     pub fn code_written(at: usize, size: usize) {
         own::code_written(at, size)
@@ -131,6 +143,30 @@ pub mod thread {
     }
     pub fn word() -> usize {
         own::word()
+    }
+}
+
+/// For tests: where the threads of this program are, looked at again and again.
+pub mod sample {
+    use super::own;
+    use std::time::Duration;
+
+    /// One way through the code a thread was found at: its name, whether it was running (else it waited), the places from the
+    /// innermost out, and how often.
+    pub struct Found {
+        pub thread: String,
+        pub running: bool,
+        pub places: Vec<u64>,
+        pub times: u32,
+    }
+    /// `always`: threads looked at while they wait too; all others only where they ran since the last look. `code`: where a game's code
+    /// lies, whose functions keep their frames in the old way. How many looks there were, and what they found (nothing: not possible here).
+    pub fn run(long: Duration, every: Duration, always: &[&str], code: (u64, u64)) -> (u32, Vec<Found>) {
+        own::sample(long, every, always, code)
+    }
+    /// The module and function a place lies in, as far as the system knows it.
+    pub fn called(at: u64) -> Option<String> {
+        own::called(at)
     }
 }
 
@@ -238,6 +274,9 @@ mod tests {
             assert_eq!(p.read(), 0);
             p.write(7);
         }
+        let mut b = [0; 8];
+        assert!(memory::peek(p as usize, &mut b) && b == 7u64.to_ne_bytes());
+        assert!(!memory::peek(at, &mut b) && !memory::peek(at + 2 * memory::PAGE - 4, &mut b) && !memory::peek(8, &mut b));
         assert!(memory::set_access(at + memory::PAGE, memory::PAGE, Access::Read));
         assert_eq!(unsafe { p.read() }, 7);
         assert!(memory::empty(at + memory::PAGE, memory::PAGE));

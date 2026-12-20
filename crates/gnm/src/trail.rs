@@ -138,10 +138,69 @@ pub fn take_whole(g: &Gpu) -> Vec<Vec<(f64, String)>> {
     }
     out
 }
+// --- Who draws a pixel ---------------------------------------------------------------------------------------------------------------
+
+/// For looking for faults: while this names a pixel (x | y << 16, and the highest bit), draws to targets of the screen's size touch
+/// nothing but it, and the card counts for each whether it did.
+pub static PICK: AtomicU32 = AtomicU32::new(0);
+/// A draw counted: the question, what it was, its programs with their registers.
+pub struct Picked {
+    pub question: u32,
+    pub what: String,
+    pub programs: Vec<(String, [u32; 16])>,
+}
+static PICKED: Mutex<Vec<Picked>> = Mutex::new(Vec::new());
+#[inline]
+pub(crate) fn picked() -> Option<(i32, i32)> {
+    let v = PICK.load(Relaxed);
+    (v >> 31 != 0).then_some(((v & 0xffff) as i32, (v >> 16 & 0x7fff) as i32))
+}
+pub(crate) fn pick(p: Picked) {
+    PICKED.lock().push(p);
+}
+/// The draws since the last time.
+pub fn take_picked() -> Vec<Picked> {
+    std::mem::take(&mut *PICKED.lock())
+}
+
+// --- What a frame's programs reach for ---------------------------------------------------------------------------------------------
+
+/// For looking for what costs: every stretch of the game's memory a frame's steps touch, as far as it can be told.
+pub static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TOUCHED: Mutex<Vec<(String, u64, u64, char)>> = Mutex::new(Vec::new());
+#[inline]
+pub fn counting() -> bool {
+    COUNTING.load(Relaxed)
+}
+/// What a step with these programs (each with its registers) reads (r) and writes (w), and its indices (i).
+pub(crate) fn touched(core: &crate::Core, of: &[(&crate::programs::Program, &[u32])], indices: Option<(u64, u64)>) {
+    let mut out = vec![];
+    for (p, words) in of {
+        let Some(s) = core.programs.shader(p) else { continue };
+        let mut l = vec![];
+        let all = s.reach.look(&words[..(p.registers as usize).clamp(1, 16)], &|a| core.space.read(a), &mut l);
+        for t in l {
+            if let shaders::Touch::Memory { from, to, how } = t {
+                out.push((p.name.clone(), from, to, if how == shaders::How::Read { 'r' } else { 'w' }));
+            }
+        }
+        if !all {
+            out.push((p.name.clone(), 0, 0, '?'));
+        }
+    }
+    if let Some((from, to)) = indices {
+        out.push((of.first().map_or(String::new(), |p| p.0.name.clone()), from, to, 'i'));
+    }
+    TOUCHED.lock().extend(out);
+}
+pub fn take_touched() -> Vec<(String, u64, u64, char)> {
+    std::mem::take(&mut *TOUCHED.lock())
+}
+
 // --- What each step of a frame leaves ---------------------------------------------------------------------------------------------
 
 /// Small pictures of what every pass draws to and every compute step writes, in their order: lists begun while this is on
-/// take them.
+/// take them, and they count once such a list becomes the card's commands.
 pub static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub struct Look {
     pub what: String,
@@ -151,16 +210,21 @@ pub struct Look {
     pub depth: bool,
 }
 static LOOKS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
+static ASKED: AtomicU32 = AtomicU32::new(0);
 /// Only of the parts of a frame with these names, and then in their full size (empty: of all, small).
 pub static ONLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const WIDEST: u32 = 400;
-const MOST: usize = 1500;
+const MOST: u32 = 3000;
 #[inline]
 pub fn looking() -> bool {
     LOOKING.load(Relaxed)
 }
+/// Those of the frames built since the last time.
 pub fn take_looks() -> Vec<Look> {
-    std::mem::take(&mut *LOOKS.lock())
+    ASKED.store(0, Relaxed);
+    let mut l = std::mem::take(&mut *LOOKS.lock());
+    l.sort_by(|a, b| a.what.cmp(&b.what));
+    l
 }
 /// The commands that take one. None: not of this one.
 pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part: &str, what: String) -> Option<impl Fn(&mut Commands) + Send + Sync + 'static> {
@@ -173,7 +237,7 @@ pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part
         }
         !l.is_empty()
     };
-    if crate::programs::whole(d.format) && !t.is_depth() || LOOKS.lock().len() >= MOST {
+    if crate::programs::whole(d.format) && !t.is_depth() || ASKED.fetch_add(1, Relaxed) >= MOST {
         return None;
     }
     let (w, h) = ((d.width >> mip).max(1), (d.height >> mip).max(1));
@@ -182,9 +246,9 @@ pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part
     let small = ImageDesc { kind: ImageKind::D2, format: if depth { d.format } else { Format(10) }, width: sw, height: sh, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED | if depth { usage::DEPTH } else { 0 }, cube: false };
     let small = Arc::new(g.image(&small).ok()?);
     let b = Arc::new(g.readback_buffer((sw * sh * if depth { 5 } else { 8 }) as u64).ok()?);
-    LOOKS.lock().push(Look { what, buffer: b.clone(), size: (sw, sh), depth });
     let (t, deep) = (t.clone(), d.kind == ImageKind::D3);
     Some(move |c: &mut Commands| {
+        LOOKS.lock().push(Look { what: what.clone(), buffer: b.clone(), size: (sw, sh), depth });
         let from = Region { mip, layer: if deep { 0 } else { layer }, layers: 1, offset: [0; 3], size: [w, h, 1] };
         let to = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [sw, sh, 1] };
         c.buffers(Access::All, Access::CopyFrom);
@@ -206,10 +270,15 @@ pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part
 /// Whether the names of a frame's parts are wanted.
 #[inline]
 pub fn naming() -> bool {
-    tracing() || looking() || timing() || WHOLE.load(Relaxed) > 0 || on().is_some()
+    tracing() || looking() || timing() || PICK.load(Relaxed) != 0 || WHOLE.load(Relaxed) > 0 || on().is_some()
+}
+
+fn tell_report() {
+    on().into_iter().flat_map(|t| t.report()).for_each(|l| gpu::say(2, &l));
 }
 
 pub fn start(g: &'static Gpu) {
+    gpu::TELL_MORE.set(tell_report).ok();
     let on = std::env::var("PORT_TRAIL").is_ok_and(|v| v == "1");
     TRAIL.set(on.then(|| g.readback_buffer(MARKS as u64 * 4).ok()).flatten().map(|buffer| Trail { buffer, next: AtomicU32::new(1), steps: Default::default() })).ok();
 }

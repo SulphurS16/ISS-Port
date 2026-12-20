@@ -12,6 +12,15 @@ pub struct Replace {
     pub own: Option<&'static AtomicUsize>,
 }
 
+/// One call in the program's code that goes to a function of ours instead.
+pub struct Call {
+    /// Offset of the call.
+    pub at: u32,
+    /// What it calls in the program.
+    pub from: u32,
+    pub ours: usize,
+}
+
 /// Functions of the program that ours stand in for: `name: offset, fn(types) -> type, ours;`. Makes `table()`, and for those marked
 /// `also`, whose own function ours go on to, `own::<name>()`.
 #[macro_export]

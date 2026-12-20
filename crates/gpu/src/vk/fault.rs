@@ -7,6 +7,9 @@ use parking_lot::Mutex;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering::*};
 
+/// Called once when the device is lost: whoever recorded its work may know more.
+pub static TELL_MORE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 #[derive(Default)]
 pub(crate) struct Fault {
     get: Option<vk::PFN_vkGetDeviceFaultInfoEXT>,
@@ -28,6 +31,11 @@ pub(crate) fn call(image: u64, name: &str) {
     if !PLACES.lock().is_empty() {
         NAMES.lock().insert(format!("IMAGE {image:#x}"), name.into());
     }
+}
+
+static PIPELINES: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
+pub(crate) fn call_pipeline(raw: u64, name: String) {
+    PIPELINES.lock().insert(raw, name);
 }
 
 /// The device tells that something got a place, or lost it.
@@ -99,6 +107,9 @@ impl Gpu {
         if self.fault.said.swap(true, Relaxed) {
             return;
         }
+        if let Some(f) = TELL_MORE.get() {
+            f();
+        }
         let Some(get) = self.fault.get else { return gpu_log!(2, "the device is lost; it doesn't say why") };
         let mut n = vk::DeviceFaultCountsEXT::default();
         // SAFETY: the extension's two-step question, with room for as much as it says.
@@ -116,6 +127,16 @@ impl Gpu {
                 let program = [T::INSTRUCTION_POINTER_UNKNOWN, T::INSTRUCTION_POINTER_INVALID, T::INSTRUCTION_POINTER_FAULT].contains(&a.address_type);
                 let what = if program { "a place in a program".into() } else { self.fault.what(a.reported_address) + &place(a.reported_address) };
                 gpu_log!(2, "  {:?} at {:#x} (to {:#x}): {what}", a.address_type, a.reported_address, a.address_precision);
+            }
+            // (The last program each of the queue's stages had begun or was done with.)
+            if let Some(m) = &self.marks {
+                let queue = *self.queue.lock();
+                let mut l = vec![vk::CheckpointDataNV::default(); m.get_queue_checkpoint_data_len(queue)];
+                m.get_queue_checkpoint_data(queue, &mut l);
+                for x in &l {
+                    let p = x.p_checkpoint_marker as u64;
+                    gpu_log!(2, "  {:?} was at {}", x.stage, PIPELINES.lock().get(&p).map_or(format!("pipeline {p:#x}"), |n| n.clone()));
+                }
             }
             for v in own.iter().take(n.vendor_info_count as usize) {
                 gpu_log!(2, "  {} ({:#x}, {:#x})", std::ffi::CStr::from_ptr(v.description.as_ptr()).to_string_lossy(), v.vendor_fault_code, v.vendor_fault_data);

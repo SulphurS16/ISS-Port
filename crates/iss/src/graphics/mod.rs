@@ -1,9 +1,11 @@
 //! The game's drawing, done natively: its calls to Sony's library recorded by `gnm` (`calls`), its textures and targets as pictures
-//! of the card's (`pictures`), its frames handed over (`frame`) and shown (`screen`).
+//! of the card's (`pictures`), the rest of its data where the card has it near (`placement`), its frames handed over (`frame`) and shown
+//! (`screen`).
 
 pub mod calls;
 pub mod frame;
 pub mod pictures;
+pub mod placement;
 pub mod screen;
 
 use crate::say;

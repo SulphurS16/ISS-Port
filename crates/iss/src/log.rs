@@ -53,6 +53,15 @@ static KEPT: Mutex<Option<VecDeque<String>>> = Mutex::new(None);
 static NEW: Condvar = Condvar::new();
 pub fn keep() {
     *KEPT.lock().unwrap() = Some(VecDeque::new());
+    // (Onto the disk itself every second, so that the lines are there even when the whole PC goes down.)
+    let go = || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let f = LOG.get().and_then(|l| l.file.lock().ok()?.as_ref()?.try_clone().ok());
+        if let Some(f) = f {
+            let _ = f.sync_data();
+        }
+    };
+    let _ = std::thread::Builder::new().name("log".into()).spawn(go);
 }
 /// Waits until a line has a text, so long at most. It may have come already, if after the line that was waited for last.
 /// False: it didn't come.

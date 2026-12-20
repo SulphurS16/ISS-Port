@@ -35,7 +35,7 @@ static TARGETS: Mutex<Option<(String, Vec<u64>)>> = Mutex::new(None);
 /// those, in full size.
 pub fn look(name: &str, passes: &[&str]) {
     *gnm::trail::ONLY.lock() = passes.iter().map(|p| format!("pass {p}")).collect();
-    *LOOKED.lock().unwrap() = Some((name.into(), 2));
+    *LOOKED.lock().unwrap() = Some((name.into(), 3));
 }
 /// What is asked for, and how many frames it still takes.
 static LOOKED: Mutex<Option<(String, u32)>> = Mutex::new(None);
@@ -44,9 +44,11 @@ fn looked(submission: u64) {
     let mut l = LOOKED.lock().unwrap();
     let Some((name, left)) = l.as_mut() else { return };
     *left -= 1;
-    LOOKING.store(*left == 1, Relaxed);
+    // (Some lists of the next frame are recorded before this one is handed over: the one after it is the first to be whole.)
+    LOOKING.store(*left > 0, Relaxed);
+    let all = take_looks();
     if *left == 0 {
-        let all = take_looks().into_iter().map(|x| (x.what, x.buffer, x.size.0, x.size.1, x.depth)).collect();
+        let all = all.into_iter().map(|x| (x.what, x.buffer, x.size.0, x.size.1, x.depth)).collect();
         save_targets(name, all, submission);
         *l = None;
     }
@@ -78,6 +80,136 @@ fn traced() {
             *t = None;
         }
     }
+}
+
+/// Asks which draws of a frame leave something at a pixel, and what they are given: `<own folder>/<name>.txt`.
+pub fn pick(name: &str, x: u32, y: u32) {
+    *PICKED.lock().unwrap() = Some((name.into(), 3));
+    gnm::trail::PICK.store(1 << 31 | y << 16 | x, Relaxed);
+}
+static PICKED: Mutex<Option<(String, u32)>> = Mutex::new(None);
+fn picked(submission: u64) {
+    use gnm::trail::{PICK, take_picked};
+    let mut p = PICKED.lock().unwrap();
+    let Some((name, left)) = p.as_mut() else { return };
+    *left -= 1;
+    let (c, l) = (core(), take_picked());
+    c.g.wait(submission);
+    let mut out = String::new();
+    for x in &l {
+        let n = c.g.answer(gnm::gpu::Query::Samples, x.question).unwrap_or(0);
+        if n > 0 && *left == 0 {
+            out += &format!("=== {n} of the pixel: {}\n", x.what);
+            for (name, user) in &x.programs {
+                out += &format!("--- {name}: registers {user:x?}\n");
+                // (Still as it was: the engine turns its rings only after this.)
+                gnm::watch::tables(c, user, 96).iter().for_each(|t| out += &format!("{t}\n"));
+            }
+        }
+    }
+    if *left > 0 {
+        return;
+    }
+    PICK.store(0, Relaxed);
+    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), out);
+    say!("{} draws looked at for {name}", l.len());
+    *p = None;
+}
+
+/// Asks for what memory a frame's steps reach for: `<own folder>/<name>.txt`: a line for each stretch, with how many of its 4 KB are
+/// still as they came out of a file (`files::KEEP`), changed since, or never came from one.
+pub fn census(name: &str) {
+    *COUNTED.lock().unwrap() = Some((name.into(), 3));
+}
+static COUNTED: Mutex<Option<(String, u32)>> = Mutex::new(None);
+fn counted() {
+    use gnm::trail::{COUNTING, take_touched};
+    let mut c = COUNTED.lock().unwrap();
+    let Some((name, left)) = c.as_mut() else { return };
+    *left -= 1;
+    COUNTING.store(*left > 0, Relaxed);
+    let l = take_touched();
+    if *left == 1 {
+        // (All that was written since the start and didn't come from a file, or was changed after; what is noted next is from here on.)
+        let mut out = String::new();
+        for (at, size) in crate::memory::BLOCKS.lock().unwrap().iter() {
+            for a in sys::memory::written(*at, *size) {
+                match crate::files::as_read(a as u64) {
+                    Some(true) => {}
+                    s => out += &format!("{a:x} {}\n", if s.is_some() { "changed" } else { "new" }),
+                }
+            }
+        }
+        let _ = std::fs::write(places::get().own.join(format!("{name}-ever.txt")), out);
+    }
+    if *left > 0 {
+        return;
+    }
+    let mut out = String::new();
+    for (at, size, pool, by) in crate::scripts::PIECES.lock().unwrap().iter() {
+        out += &format!("piece {at:x} {size:x} {:x} 0 0 {}\n", pool - host::base() as u64, by.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(","));
+    }
+    // (And what the processor wrote to since the last frame's end, where that is noted.)
+    for (at, size) in crate::memory::BLOCKS.lock().unwrap().iter() {
+        let mut l = sys::memory::written(*at, *size).into_iter().peekable();
+        while let Some(a) = l.next() {
+            let mut b = a + 4096;
+            while l.next_if(|x| *x == b).is_some() {
+                b += 4096;
+            }
+            let new = (a as u64 >> 12..b as u64 >> 12).filter(|p| crate::files::as_read(p << 12).is_some()).count();
+            out += &format!("cpu {a:x} {b:x} {new} 0 0 -\n");
+        }
+    }
+    for (what, from, to, how) in &l {
+        let (mut same, mut changed, mut other) = (0, 0, 0);
+        for p in from >> 12..to.saturating_sub(1).max(*from).min(from + (64 << 20)) >> 12 {
+            match crate::files::as_read(p << 12) {
+                Some(true) => same += 1,
+                Some(false) => changed += 1,
+                None => other += 1,
+            }
+        }
+        out += &format!("{how} {from:x} {to:x} {same} {changed} {other} {what}\n");
+    }
+    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), out);
+    say!("{} stretches in {name}", l.len());
+    *c = None;
+}
+
+/// Asks for how long the card takes for each part of the next frames: `<own folder>/<name>.txt`.
+pub fn times(name: &str, frames: u32) {
+    // (Every submission counts as one there, the compute queue's small ones too: frames are counted here.)
+    *TIMED.lock().unwrap() = Some((name.into(), frames, frames));
+    gnm::trail::WHOLE.store(u32::MAX, Relaxed);
+}
+static TIMED: Mutex<Option<(String, u32, u32)>> = Mutex::new(None);
+fn timed(submission: u64) {
+    let mut t = TIMED.lock().unwrap();
+    let Some((name, frames, left)) = t.as_mut() else { return };
+    *left -= 1;
+    if *left > 0 {
+        return;
+    }
+    gnm::trail::WHOLE.store(0, Relaxed);
+    core().g.wait(submission);
+    let all = gnm::trail::take_whole(core().g);
+    let n = *frames as f64;
+    let mut sums: Vec<(String, f64, u32)> = vec![];
+    let mut at = std::collections::HashMap::new();
+    for (t, what) in all.iter().flatten() {
+        let i = *at.entry(what.clone()).or_insert_with(|| {
+            sums.push((what.clone(), 0.0, 0));
+            sums.len() - 1
+        });
+        (sums[i].1, sums[i].2) = (sums[i].1 + t, sums[i].2 + 1);
+    }
+    let total: f64 = sums.iter().map(|s| s.1).sum::<f64>() / n / 1e6;
+    sums.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let l: Vec<String> = sums.iter().map(|(w, t, k)| format!("{:8.3} ms {:6.1} times  {w}", t / n / 1e6, *k as f64 / n)).collect();
+    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), format!("{total:.2} ms a frame, over {frames} frames in {} submissions\n{}\n", all.len(), l.join("\n")));
+    say!("{frames} frames' times in {name}: {total:.2} ms each, {} submissions", all.len());
+    *t = None;
 }
 
 fn whole(c: &mut Context) -> Tape {
@@ -118,6 +250,7 @@ pub fn wait_for(number: u32) {
 pub fn submit(shown: Option<u32>) {
     let c = core();
     pictures::flush();
+    super::placement::send_rings();
     let mut l = build(std::mem::take(&mut *LISTS.lock().unwrap()));
     let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
     let mut taken = None;
@@ -149,6 +282,9 @@ pub fn submit(shown: Option<u32>) {
     if shown.is_some() {
         looked(n);
         traced();
+        counted();
+        picked(n);
+        timed(n);
         tell();
         display::shown();
     }

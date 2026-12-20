@@ -88,6 +88,10 @@ impl Drop for Buffer {
 }
 impl Drop for Slots {
     fn drop(&mut self) {
+        // (At once, while the image is still there: a program may go on with a number it read long ago. What starts from now on reads
+        // nothing there, what runs already is done before the image goes. The entry must never name memory given back: reading that
+        // costs the whole device.)
+        self.gpu.empty_slots(self.first, self.count);
         self.gpu.retire(Garbage::Slots(self.first, self.count));
     }
 }
@@ -135,6 +139,7 @@ const STORAGE_ARRAYS: u32 = 5;
 const COUNTERS: u32 = 6;
 /// Bytes of the uniform buffer every program sees.
 pub const GLOBALS_BYTES: u64 = 4096;
+/// (As many as the programs' mask for their numbers lets through.)
 const MAX_SAMPLERS: u32 = 2048;
 
 /// Free runs of entries by size, and the end of those ever used.
@@ -170,6 +175,10 @@ impl Table {
             let pool = err("table pool", dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes).flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND), None))?;
             let layouts = [layout];
             let set = err("table", dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts)))?[0];
+            // (A number nobody gave out leads to a plain sampler.)
+            let plain = err("sampler", dev.create_sampler(&vk::SamplerCreateInfo::default().max_lod(vk::LOD_CLAMP_NONE), None))?;
+            let all = vec![vk::DescriptorImageInfo::default().sampler(plain); MAX_SAMPLERS as usize];
+            dev.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(SAMPLERS).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&all)], &[]);
             Ok(Table { layout, set, images: Mutex::new(Places { next: 0, max: n, free: HashMap::new() }), samplers: Mutex::new((0, HashMap::new())), size: n })
         }
     }

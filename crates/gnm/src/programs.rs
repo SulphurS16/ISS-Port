@@ -510,7 +510,9 @@ impl Programs {
                 };
                 let s = self.shader(p)?;
                 self.made.fetch_add(1, Relaxed);
-                self.g.compute(m, if s.wave64 { 64 } else { self.options.subgroup_size }).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()
+                let x = self.g.compute(m, if s.wave64 { 64 } else { self.options.subgroup_size }).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
+                self.g.call_pipeline(&x, || p.name.clone());
+                Some(x)
             })
             .as_ref();
         self.note(t);
@@ -710,7 +712,8 @@ impl Programs {
         }
         self.made.fetch_add(1, Relaxed);
         let r = if self.g.caps.parts { self.join(&d) } else { self.g.graphics(&d) };
-        if r.is_ok() {
+        if let Ok(x) = &r {
+            self.g.call_pipeline(x, || format!("{} with {}", v.name, p.map_or("no pixel program", |p| &p.name)));
             self.kept(k);
         }
         r.map_err(|e| format!("{} with {}: {e}", v.name, p.map_or("no pixel program", |p| &p.name)))

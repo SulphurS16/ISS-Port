@@ -12,6 +12,13 @@
 //!   catch [watch] (the hero's body in the physics: its last steps once its place goes wild; with watch every write to it)
 //!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
 //!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
+//!   peek <place> [<kind>] [<how many>]   poke <place> <kind> <values>   call <function> <arguments>   (the game's numbers and functions:
+//!   places, kinds and arguments as `probe` says)        track <every frames> <place> [<kind>] [<how many>] (into the log; 0: no more)
+//!   tasks <name> (the game's missions and checkpoints with their state: <own folder>/<name>.txt)
+//!   profile <name> [<seconds>] (where all threads are, a thousand times a second: <own folder>/<name>.txt, for tools/profile.py)
+//!   times <name> [<frames>] (how long the card takes for each part of a frame: <own folder>/<name>.txt)
+//!   census <name> (what memory one frame's steps reach for: <own folder>/<name>.txt; with ISS_CENSUS=1 also what came from files)
+//!   pick <name> <x> <y> (which draws of one frame leave something at that pixel, and what they are given: <own folder>/<name>.txt)
 //!   targets <name> [<address>...] (a folder with pictures of all the engine's targets at a frame's end; with addresses only
 //!   those, in full size)
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
@@ -213,6 +220,18 @@ impl Driver {
                 crate::scripts::CATCH.store(true, Relaxed);
                 crate::scripts::WATCHING.store(rest == "watch", Relaxed);
             }
+            "peek" => crate::probe::peek(w.first().ok_or("which place?")?, w.get(1).unwrap_or(&"x"), number(2, Some(1.0))? as u32)?,
+            "poke" => crate::probe::poke(w.first().ok_or("which place?")?, w.get(1).ok_or("which kind?")?, w.get(2..).unwrap_or_default())?,
+            "call" => crate::probe::call(w.first().ok_or("which function?")?, w.get(1..).unwrap_or_default())?,
+            "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
+            "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
+            "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
+            "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),
+            "pick" => {
+                let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);
+                done(&format!("looked at for {}", w.first().unwrap_or(&"")), 60, || frame::pick(w.first().unwrap_or(&"pick"), x, y));
+            }
+            "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
             "calls" if rest == "on" => crate::scripts::count(),
             "calls" => crate::scripts::told(rest),
@@ -232,6 +251,31 @@ impl Driver {
     }
 }
 
+/// Looks where the threads are for so many seconds: a line for each way through the code, the places from the innermost out; the
+/// game's own as its offsets.
+fn profile(name: &str, seconds: f32) {
+    use std::collections::HashMap;
+    let code = (host::base() as u64, host::base() as u64 + 0x900_0000);
+    let begin = display::SHOWN.load(Relaxed);
+    let (looks, found) = sys::sample::run(Duration::from_secs_f32(seconds), Duration::from_millis(1), &["Main", "JobWorker1"], code);
+    let frames = display::SHOWN.load(Relaxed) - begin;
+    let mut names: HashMap<u64, String> = HashMap::new();
+    let mut out = format!("{looks} looks, {frames} frames, {seconds} s\n");
+    for f in &found {
+        let mut l = vec![];
+        for (i, &p) in f.places.iter().enumerate() {
+            // (All but the innermost are places to go back to: what called is right before.)
+            let p = p - (i > 0) as u64;
+            l.push(names.entry(p).or_insert_with(|| if (code.0..code.1).contains(&p) { format!("g:{:x}", p - code.0) } else { sys::sample::called(p).unwrap_or(format!("?{p:x}")) }).replace(';', ","));
+        }
+        out += &format!("{}|{}|{}|{}\n", f.thread, if f.running { "runs" } else { "waits" }, f.times, l.join(";"));
+    }
+    match std::fs::write(crate::places::get().own.join(format!("{name}.txt")), out) {
+        Ok(()) => say!("{looks} looks at the threads in {name}, {frames} frames"),
+        Err(e) => say!("{name} can't be written: {e}"),
+    }
+}
+
 /// Asks for something and waits for the log to say that it's there.
 fn done(text: &str, most: u64, ask: impl FnOnce()) {
     if !crate::log::wait_for(text, Duration::from_secs(most), ask) {
@@ -241,6 +285,7 @@ fn done(text: &str, most: u64, ask: impl FnOnce()) {
 
 pub fn start(file: PathBuf) {
     crate::log::keep();
+    crate::files::KEEP.store(std::env::var("ISS_CENSUS").is_ok_and(|v| v == "1"), Relaxed);
     let run = move || {
         let (mut at, mut d) = (0, Driver::default());
         loop {

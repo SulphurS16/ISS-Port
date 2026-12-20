@@ -332,6 +332,10 @@ impl Commands {
     }
 
     pub fn pipeline(&mut self, p: &Pipeline) {
+        if let Some(m) = &self.gpu.marks {
+            // SAFETY: recording; the mark is only a number to tell it by.
+            unsafe { m.cmd_set_checkpoint(self.cmd, ash::vk::Handle::as_raw(p.raw) as *const _) };
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_bind_pipeline(self.cmd, if p.compute { vk::PipelineBindPoint::COMPUTE } else { vk::PipelineBindPoint::GRAPHICS }, p.raw) };
     }

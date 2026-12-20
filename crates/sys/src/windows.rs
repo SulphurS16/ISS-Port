@@ -9,6 +9,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::*;
 use windows_sys::Win32::System::LibraryLoader::*;
 use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 
 fn protection(a: Access) -> u32 {
     match a {
@@ -46,6 +47,30 @@ pub fn empty(at: usize, size: usize) -> bool {
 pub fn give_back(at: usize, _size: usize) -> bool {
     // SAFETY: as above.
     unsafe { VirtualFree(at as *mut c_void, 0, MEM_RELEASE) != 0 }
+}
+/// (MEM_WRITE_WATCH and WRITE_WATCH_FLAG_RESET, which the bindings leave out.)
+const NOTED: u32 = 0x0020_0000;
+const FROM_NOW_ON: u32 = 1;
+pub fn take_noted(at: usize, size: usize) -> Option<usize> {
+    // SAFETY: as `take`.
+    let p = unsafe { VirtualAlloc(at as *const c_void, size, MEM_RESERVE | MEM_COMMIT | NOTED, PAGE_READWRITE) } as usize;
+    (p != 0).then_some(p)
+}
+pub fn written(at: usize, size: usize) -> Vec<usize> {
+    let mut l: Vec<*mut c_void> = vec![std::ptr::null_mut(); size / 4096];
+    let (mut n, mut page) = (l.len(), 0);
+    // SAFETY: memory taken above, with room for every page of it.
+    let r = unsafe { GetWriteWatch(FROM_NOW_ON, at as *const c_void, size, l.as_mut_ptr(), &mut n, &mut page) };
+    if r != 0 {
+        return vec![];
+    }
+    l.truncate(n);
+    l.into_iter().map(|p| p as usize).collect()
+}
+pub fn peek(at: usize, to: &mut [u8]) -> bool {
+    let mut n = 0;
+    // SAFETY: the system itself looks whether it can be read.
+    unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const c_void, to.as_mut_ptr().cast(), to.len(), &mut n) != 0 && n == to.len() }
 }
 pub fn code_written(at: usize, size: usize) {
     // SAFETY: no effect but on what the processor remembers of the code.
@@ -147,7 +172,6 @@ pub fn watch_faults() {
 static WATCHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static HEARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
     if cfg!(not(target_arch = "x86_64")) {
         return false;
     }
@@ -155,22 +179,8 @@ pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
     WATCHED.store(at, std::sync::atomic::Ordering::SeqCst);
     // (From a thread of its own: each of the others has to stand still for it.)
     let all = std::thread::spawn(move || {
-        let mut ids = Vec::new();
-        // SAFETY: a list of the system's threads, read as it says.
-        unsafe {
-            let l = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() };
-            let mut more = Thread32First(l, &mut t);
-            while more != 0 {
-                if t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != GetCurrentThreadId() {
-                    ids.push(t.th32ThreadID);
-                }
-                more = Thread32Next(l, &mut t);
-            }
-            CloseHandle(l);
-        }
         let mut n = 0;
-        for id in ids {
+        for id in others() {
             // SAFETY: threads of this process, stopped for the moment their state is changed; nothing is allocated meanwhile.
             unsafe {
                 let h = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, 0, id);
@@ -193,6 +203,162 @@ pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
     });
     all.join().is_ok_and(|n| n > 0)
 }
+/// The program's other threads.
+fn others() -> Vec<u32> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    let mut ids = Vec::new();
+    // SAFETY: a list of the system's threads, read as it says.
+    unsafe {
+        let l = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        let mut t = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() };
+        let mut more = Thread32First(l, &mut t);
+        while more != 0 {
+            if t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != GetCurrentThreadId() {
+                ids.push(t.th32ThreadID);
+            }
+            more = Thread32Next(l, &mut t);
+        }
+        CloseHandle(l);
+    }
+    ids
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn sample(_: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
+    (0, vec![])
+}
+#[cfg(target_arch = "x86_64")]
+pub fn sample(long: std::time::Duration, every: std::time::Duration, always: &[&str], code: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
+    use std::collections::HashMap;
+    const DEEP: usize = 64;
+    struct Looked {
+        thread: HANDLE,
+        name: String,
+        always: bool,
+        /// Where its stack ends, and what it had run when it was looked at last.
+        high: u64,
+        ran: u64,
+        found: HashMap<(bool, Vec<u64>), u32>,
+    }
+    /// From the innermost place out. Nothing may be allocated here: the thread stands still, whatever it holds.
+    unsafe fn walk(c: &mut CONTEXT, high: u64, code: (u64, u64), out: &mut [u64; DEEP]) -> usize {
+        // SAFETY: only the stopped thread's own stack is read, between where it is and its end.
+        unsafe {
+            let read = |a: u64, low: u64| (a >= low && a + 8 <= high && a & 7 == 0).then(|| *(a as *const u64));
+            let mut n = 0;
+            while n < DEEP && c.Rip != 0 {
+                out[n] = c.Rip;
+                n += 1;
+                let low = c.Rsp;
+                if (code.0..code.1).contains(&c.Rip) {
+                    let (Some(next), Some(at)) = (read(c.Rbp, low), read(c.Rbp.wrapping_add(8), low)) else { break };
+                    (c.Rsp, c.Rbp, c.Rip) = (c.Rbp + 16, next, at);
+                    continue;
+                }
+                let mut base = 0;
+                let f = RtlLookupFunctionEntry(c.Rip, &mut base, std::ptr::null_mut());
+                if f.is_null() {
+                    let Some(at) = read(c.Rsp, low) else { break };
+                    (c.Rsp, c.Rip) = (c.Rsp + 8, at);
+                } else {
+                    let (mut data, mut frame) = (std::ptr::null_mut(), 0);
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, c, &mut data, &mut frame, std::ptr::null_mut());
+                }
+                if c.Rsp < low || c.Rsp > high {
+                    break;
+                }
+            }
+            n
+        }
+    }
+    let mut all: Vec<Looked> = vec![];
+    for id in others() {
+        // SAFETY: threads of this process; what the system hands out is given back.
+        unsafe {
+            let h = OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, 0, id);
+            if h.is_null() {
+                continue;
+            }
+            let mut name = std::ptr::null_mut();
+            let mut n = String::new();
+            if GetThreadDescription(h, &mut name) >= 0 && !name.is_null() {
+                n = String::from_utf16_lossy(std::slice::from_raw_parts(name, (0..).position(|i| *name.add(i) == 0).unwrap_or(0)));
+                LocalFree(name.cast());
+            }
+            let name = if n.is_empty() { format!("thread {id}") } else { n };
+            let mut l = Looked { thread: h, always: always.contains(&name.as_str()), name, high: 0, ran: 0, found: HashMap::new() };
+            QueryThreadCycleTime(h, &mut l.ran);
+            all.push(l);
+        }
+    }
+    let (begin, mut looks, mut places) = (std::time::Instant::now(), 0, [0; DEEP]);
+    while begin.elapsed() < long {
+        std::thread::sleep(every);
+        looks += 1;
+        for l in &mut all {
+            // SAFETY: each thread stands still only while its way is read, and goes on in any case.
+            unsafe {
+                let mut ran = 0;
+                QueryThreadCycleTime(l.thread, &mut ran);
+                let running = ran != l.ran;
+                l.ran = ran;
+                if !running && !l.always || SuspendThread(l.thread) == u32::MAX {
+                    continue;
+                }
+                let mut c: Box16<CONTEXT> = Box16(std::mem::zeroed());
+                c.0.ContextFlags = CONTEXT_FULL_AMD64;
+                let mut n = 0;
+                if GetThreadContext(l.thread, &mut c.0) != 0 {
+                    if l.high == 0 {
+                        let mut m: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+                        VirtualQuery(c.0.Rsp as *const c_void, &mut m, size_of::<MEMORY_BASIC_INFORMATION>());
+                        l.high = m.BaseAddress as u64 + m.RegionSize as u64;
+                    }
+                    n = walk(&mut c.0, l.high, code, &mut places);
+                }
+                ResumeThread(l.thread);
+                if n > 0 {
+                    *l.found.entry((running, places[..n].to_vec())).or_default() += 1;
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    for l in all {
+        // SAFETY: opened above.
+        unsafe { CloseHandle(l.thread) };
+        out.extend(l.found.into_iter().map(|((running, places), times)| crate::sample::Found { thread: l.name.clone(), running, places, times }));
+    }
+    (looks, out)
+}
+pub fn called(at: u64) -> Option<String> {
+    // (The system's library for names takes one question at a time.)
+    static READY: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let mut ready = READY.lock().unwrap();
+    #[repr(C, align(8))]
+    struct Room(SYMBOL_INFO, [i8; 512]);
+    // SAFETY: the library's own calls, with room for the name behind the structure as it wants it.
+    unsafe {
+        let p = GetCurrentProcess();
+        if !*ready {
+            SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+            SymInitialize(p, std::ptr::null(), 1);
+            *ready = true;
+        }
+        let mut m: IMAGEHLP_MODULE64 = std::mem::zeroed();
+        m.SizeOfStruct = size_of::<IMAGEHLP_MODULE64>() as u32;
+        if SymGetModuleInfo64(p, at, &mut m) == 0 {
+            return None;
+        }
+        let text = |t: &[i8]| t.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect::<String>();
+        let mut r = Room(std::mem::zeroed(), [0; 512]);
+        (r.0.SizeOfStruct, r.0.MaxNameLen) = (size_of::<SYMBOL_INFO>() as u32, 500);
+        let mut off = 0;
+        let name = if SymFromAddr(p, at, &mut off, &mut r.0) != 0 { text(std::slice::from_raw_parts(r.0.Name.as_ptr(), 512)) } else { String::new() };
+        Some(format!("{}!{name}", text(&m.ModuleName)))
+    }
+}
+
 /// (The system wants a thread's state at a multiple of 16.)
 #[repr(align(16))]
 struct Box16<T>(T);

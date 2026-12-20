@@ -8,7 +8,7 @@ mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
-pub use table::Replace;
+pub use table::{Call, Replace};
 
 use sce_elf::{Module, reloc};
 use sha2::{Digest, Sha256};
@@ -100,8 +100,8 @@ fn broken<T>(e: impl Into<String>) -> Result<T> {
 const NEAR: usize = 1 << 20;
 
 /// Loads the program: checks it, places it at the first of `places` that is free, gives it `imports` and puts `table` in.
-/// `missing` is called with the name of a function nobody has, should the program call it.
-pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], missing: fn(&str) -> !) -> Result<&'static Program> {
+/// `calls`: single calls that go to ours. `missing` is called with the name of a function nobody has, should the program call it.
+pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], missing: fn(&str) -> !) -> Result<&'static Program> {
     let sum = sha256(&file);
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     if sum != known.sha256 {
@@ -183,6 +183,9 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     x.sse4a(known.sse4a)?;
     for r in table {
         x.replace(r)?;
+    }
+    for c in calls {
+        x.redirect(c)?;
     }
 
     for p in &m.phdrs {
@@ -266,6 +269,9 @@ impl<'a> Writer<'a> {
         Ok(())
     }
     fn replace(&mut self, _: &Replace) -> Result<()> {
+        Ok(())
+    }
+    fn redirect(&mut self, _: &Call) -> Result<()> {
         Ok(())
     }
 }

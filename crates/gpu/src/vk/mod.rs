@@ -9,6 +9,7 @@ mod resources;
 mod swapchain;
 
 pub use commands::{Commands, Pass, Submission};
+pub use fault::TELL_MORE;
 pub use memory::{MappedRange, Memory};
 pub use pipeline::{Module, Part, Pipeline};
 pub use query::Query;
@@ -37,6 +38,8 @@ pub struct Gpu {
     pub(crate) surface: khr::surface::Instance,
     debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
     pub(crate) debug_dev: Option<ash::ext::debug_utils::Device>,
+    /// The card keeps a mark of the last program each of its stages came by (`GPU_ADDRESSES`).
+    pub(crate) marks: Option<ash::nv::device_diagnostic_checkpoints::Device>,
     queue: Mutex<vk::Queue>,
     pub(crate) family: u32,
     pub caps: Caps,
@@ -494,6 +497,11 @@ impl Gpu {
                 names.push(ash::ext::device_address_binding_report::NAME.as_ptr());
                 info = info.push_next(&mut w_places);
             }
+            // (And which programs it was at.)
+            let marks = addresses && dhas(ash::nv::device_diagnostic_checkpoints::NAME);
+            if marks {
+                names.push(ash::nv::device_diagnostic_checkpoints::NAME.as_ptr());
+            }
             // (What the vendors' libraries ask for beyond that, where the device has it.)
             let more: Vec<CString> = extras.map(|e| e.device(instance.handle(), pdev)).unwrap_or_default();
             for e in &more {
@@ -530,6 +538,7 @@ impl Gpu {
                 host_memory: if host { instance.get_device_proc_addr(dev.handle(), c"vkGetMemoryHostPointerPropertiesEXT".as_ptr()).map(|f| HostMemory { device: dev.handle(), get: std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkGetMemoryHostPointerPropertiesEXT>(f) }) } else { None },
                 dynamic: ash::ext::extended_dynamic_state3::Device::new(&instance, &dev),
                 surface: khr::surface::Instance::new(&entry, &instance),
+                marks: marks.then(|| ash::nv::device_diagnostic_checkpoints::Device::new(&instance, &dev)),
                 debug_dev: debug.as_ref().map(|_| ash::ext::debug_utils::Device::new(&instance, &dev)),
                 debug,
                 memory: memory::Allocator::new(mem_props, true, caps.direct_memory),
@@ -568,6 +577,13 @@ impl Gpu {
     pub fn call(&self, i: &Image, name: &str) {
         use ash::vk::Handle;
         fault::call(i.raw.as_raw(), name);
+    }
+
+    /// What a pipeline is called, for the same.
+    pub fn call_pipeline(&self, p: &Pipeline, name: impl FnOnce() -> String) {
+        if self.marks.is_some() {
+            fault::call_pipeline(ash::vk::Handle::as_raw(p.raw), name());
+        }
     }
 
     /// The pipeline cache, to keep for the next run.

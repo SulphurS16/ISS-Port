@@ -18,7 +18,7 @@ impl Own {
         self.made
             .get_or_init(|| {
                 let words: Vec<u32> = self.spirv.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
-                g.module(&words).and_then(|m| g.compute(&m, 0)).map_err(|e| gpu::say(2, &format!("our program {}: {e}", self.name))).ok()
+                g.module(&words).and_then(|m| g.compute(&m, 0)).inspect(|p| g.call_pipeline(p, || format!("our program {}", self.name))).map_err(|e| gpu::say(2, &format!("our program {}: {e}", self.name))).ok()
             })
             .as_ref()
     }

@@ -10,6 +10,13 @@ const ALL: u64 = 5056 << 20;
 /// Addresses the card's descriptions can hold (40 bits), where nothing of the system's lies.
 const PLACES: [usize; 4] = [0x20_0000_0000, 0x30_0000_0000, 0x40_0000_0000, 0x50_0000_0000];
 
+/// The kind of the block the card works with, and what the other one gets besides.
+const CARDS: u32 = 3;
+const MORE: usize = 128 << 20;
+
+/// Those taken so far: where, how long.
+pub static BLOCKS: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
 /// One of the engine's blocks: size, a number of the PS4's, where it lies.
 #[repr(C)]
 struct Block {
@@ -20,22 +27,32 @@ struct Block {
 
 // SAFETY, for all of these: the engine's own objects and pieces.
 for_game! {
-    fn take_block(b: *mut Block, size: u64, _kind: u32, _access: u32) -> bool {
+    fn take_block(b: *mut Block, size: u64, kind: u32, _access: u32) -> bool {
         let b = unsafe { &mut *b };
         if b.at != 0 {
             return true;
         }
-        let n = memory::pages(size as usize);
+        // (The first block gets some more: pieces of the other come here too, `graphics::placement`.)
+        let cards = kind == CARDS;
+        let n = memory::pages(size as usize) + if cards { 0 } else { MORE };
         // (Filled with zeroes where it is first touched: what the game never uses costs nothing.)
-        let Some(at) = PLACES.iter().find_map(|p| memory::take(*p, n)) else { return false };
-        if !memory::fill(at, n, Access::Write) {
+        let noted = crate::files::KEEP.load(std::sync::atomic::Ordering::Relaxed);
+        let Some(at) = PLACES.iter().find_map(|p| if noted { memory::take_noted(*p, n) } else { memory::take(*p, n) }) else { return false };
+        BLOCKS.lock().unwrap().push((at, n));
+        if !noted && !memory::fill(at, n, Access::Write) {
             crate::say!("there isn't enough memory for a block of {} MB", n >> 20);
             return false;
         }
         crate::say!("a block of {} MB at {at:#x}", n >> 20);
         // SAFETY: filled just now; the game gives its blocks back only at its end.
-        if let Err(e) = unsafe { crate::graphics::show_memory(at as u64, n as u64) } {
+        if cards && crate::graphics::placement::card_block(at, n) {
+            crate::say!("  it lies on the card");
+        } else if let Err(e) = unsafe { crate::graphics::show_memory(at as u64, n as u64) } {
             crate::end(Err(&format!("the card can't be shown the game's memory: {e}")));
+        }
+        if noted {
+            // (The card's driver touches all of it.)
+            memory::written(at, n);
         }
         *b = Block { size: n as u64, number: 0, at: at as u64 };
         true

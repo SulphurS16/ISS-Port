@@ -147,6 +147,23 @@ impl<T> Numbers<T> {
         self.next
     }
 }
+/// For looking for what costs (`frame::census`): what came out of files, by its 4 KB, as a sum of its bytes.
+pub static KEEP: AtomicBool = AtomicBool::new(false);
+static READ: Mutex<Option<HashMap<u64, u64>>> = Mutex::new(None);
+fn sum(page: u64) -> u64 {
+    // SAFETY: a page of the game's memory.
+    let w = unsafe { std::slice::from_raw_parts(page as *const u64, 512) };
+    w.iter().fold(0xCBF2_9CE4_8422_2325, |h: u64, v| (h ^ v).wrapping_mul(0x100_0000_01B3).rotate_left(23))
+}
+fn note_read(at: u64, n: u64) {
+    let l: Vec<_> = (at.div_ceil(4096)..(at + n) / 4096).map(|p| (p * 4096, sum(p * 4096))).collect();
+    READ.lock().unwrap().get_or_insert_default().extend(l);
+}
+/// Whether a page is as it was read from a file; None: none came there.
+pub fn as_read(page: u64) -> Option<bool> {
+    READ.lock().unwrap().as_ref()?.get(&page).map(|s| *s == sum(page))
+}
+
 static OPEN: RwLock<Option<Numbers<Arc<Open>>>> = RwLock::new(None);
 /// Archives whose files lie under a path of the game's: the number, the path, the archive.
 static MOUNTED: RwLock<Vec<(i32, String, Arc<Archive>)>> = RwLock::new(Vec::new());
@@ -476,7 +493,14 @@ for_game! {
                 }
                 let Some(f) = get_open(file) else { return (BAD_NUMBER, 0) };
                 match f.read(std::slice::from_raw_parts_mut(to.get(), n.max(0) as usize), from as u64) {
-                    Ok(n) => (0, n as i64),
+                    Ok(n) => {
+                        // SAFETY: just read, and the engine looks at it only once it is told.
+                        crate::graphics::placement::told(to.get() as u64, n as u64);
+                        if KEEP.load(Relaxed) {
+                            note_read(to.get() as u64, n as u64);
+                        }
+                        (0, n as i64)
+                    }
                     Err(e) => {
                         say!("a file can't be read: {e}");
                         (CANT_READ, 0)

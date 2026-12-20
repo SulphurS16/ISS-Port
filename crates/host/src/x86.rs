@@ -1,7 +1,7 @@
 //! All that writes x86 code: jumps to our functions, the way to the program's own where ours go on with it, the place of the thread's
 //! data, and AMD's SSE4a for processors that don't have it.
 
-use crate::{Error, Replace, Result, broken};
+use crate::{Call, Error, Replace, Result, broken};
 use iced_x86::code_asm::*;
 use iced_x86::{BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction, InstructionBlock, Mnemonic, OpKind};
 use std::sync::atomic::Ordering::*;
@@ -48,6 +48,18 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// Has one call go elsewhere.
+    pub fn redirect(&mut self, c: &Call) -> Result<()> {
+        let at = c.at as usize;
+        let there = self.image.get(at..at + 5).is_some_and(|i| i[0] == 0xE8 && at as i64 + 5 + i32::from_le_bytes(i[1..5].try_into().unwrap()) as i64 == c.from as i64);
+        if !there {
+            return broken(format!("there is no call of {:#x} at {at:#x}", c.from));
+        }
+        let hop = self.hop(c.ours)?;
+        let rel = i32::try_from(hop as i64 - (self.base + at + 5) as i64).map_err(no)?;
+        self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+        Ok(())
+    }
     pub fn replace(&mut self, r: &Replace) -> Result<()> {
         let why = |e: Error| Error::Broken(format!("{} (+{:#x}) can't be replaced: {e}", r.name, r.at));
         let at = r.at as usize;

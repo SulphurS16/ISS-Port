@@ -666,6 +666,31 @@ impl Context {
         format!("{} {} to {}{d};{depth}{stencil}{cull} {}{offset} view {}x{} at {} {} depth {}..{}", name(VERTEX), name(PIXEL), t.join(" "), if r.front_ccw { "ccw" } else { "cw" }, v.width, v.height, v.x, v.y, v.min, v.max)
     }
 
+    /// For `trail::COUNTING`: what the draw just recorded reaches for.
+    #[inline]
+    fn count_touched(&self, indices: Option<(u32, u32)>) {
+        if crate::trail::counting() {
+            let of: Vec<_> = [VERTEX, PIXEL].iter().filter_map(|s| self.stages[*s].program.map(|p| (p, &self.stages[*s].user[..]))).collect();
+            let size = if self.wide { 4 } else { 2 };
+            let i = indices.filter(|_| self.index & TURNED == 0 && self.index != OF_QUADS).map(|(first, n)| (self.index + first as u64 * size, self.index + (first + n) as u64 * size));
+            crate::trail::touched(self.core, &of, i);
+        }
+    }
+
+    /// For `trail::PICK`: the card counts what the next draw leaves.
+    fn count_from(&mut self) -> Option<u32> {
+        crate::trail::picked().filter(|_| self.area.0 >= 1920)?;
+        let q = self.core.g.query(gpu::Query::Samples)?;
+        self.tape.other(move |c| c.count_samples(q, true));
+        Some(q)
+    }
+    fn count_to(&mut self, q: Option<u32>, what: &str) {
+        let Some(q) = q else { return };
+        self.tape.other(move |c| c.count_samples(q, false));
+        let programs = [VERTEX, PIXEL].iter().filter_map(|s| self.stages[*s].program.map(|p| (p.name.clone(), self.stages[*s].user))).collect();
+        crate::trail::pick(crate::trail::Picked { question: q, what: format!("{} | {what} {}", self.part.join(" / "), self.drawn_with()), programs });
+    }
+
     /// Clears asked for and not yet part of a pass.
     fn settle_clears(&mut self) {
         if !self.in_pass && (self.clear_colors.iter().any(|c| c.is_some()) || self.clear_depth.is_some() || self.clear_stencil.is_some()) {
@@ -887,7 +912,11 @@ impl Context {
         let s = if self.scissor_on { self.scissor } else { [0, 0, 16384, 16384] };
         let (x0, y0) = (s[0].max(v.x as i32).max(0), s[1].max(v.y as i32).max(0));
         let (x1, y1) = (s[2].min((v.x + v.width) as i32).min(self.area.0 as i32), s[3].min((v.y + v.height) as i32).min(self.area.1 as i32));
-        let rect = Rect { x: x0, y: y0, width: (x1 - x0).max(0) as u32, height: (y1 - y0).max(0) as u32 };
+        let mut rect = Rect { x: x0, y: y0, width: (x1 - x0).max(0) as u32, height: (y1 - y0).max(0) as u32 };
+        if let Some((x, y)) = crate::trail::picked().filter(|_| self.area.0 >= 1920) {
+            let there = (x0..x1).contains(&x) && (y0..y1).contains(&y);
+            rect = Rect { x, y, width: there as u32, height: there as u32 };
+        }
         let (c, told) = (&mut self.tape, &mut self.told);
         let a = pipeline as *const Planned as usize;
         if told.graphics != a {
@@ -987,7 +1016,10 @@ impl Context {
         let first = self.first_instance();
         self.counts.draws += 1;
         self.step(None, |s| format!("draw {count} x {} with {}", s.instances, s.drawn_with()));
+        self.count_touched(None);
+        let q = self.count_from();
         self.tape.draw(count, self.instances, 0, first);
+        self.count_to(q, &format!("draw {count}"));
         self.stand();
     }
 
@@ -1051,7 +1083,10 @@ impl Context {
         let instance = self.first_instance();
         self.counts.draws += 1;
         self.step(None, |s| format!("draw indexed {count} from {first} x {} with {}", s.instances, s.drawn_with()));
+        self.count_touched(Some((first, count)));
+        let q = self.count_from();
         self.tape.draw_indexed(count, self.instances, first, instance);
+        self.count_to(q, &format!("draw indexed {count} from {first} at {:#x} x {}", self.index, self.instances));
         self.stand();
     }
 
@@ -1213,6 +1248,9 @@ impl Context {
         self.add(Step { pipeline: Some(probed.unwrap_or(pipeline)), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None }, &[]);
         if crate::trail::looking() {
             self.look_at_written(p, &words[..p.registers.clamp(1, 16) as usize]);
+        }
+        if crate::trail::counting() {
+            crate::trail::touched(self.core, &[(p, &words[..])], None);
         }
         true
     }

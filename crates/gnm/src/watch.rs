@@ -69,26 +69,33 @@ fn line(a: u64, at: u32, w: &[u32]) -> String {
 
 /// Says what a program is given, if it is watched.
 pub fn say(core: &Core, what: &str, name: &str, user: &[u32]) {
-    let (wanted, words, _) = &*WANTED.lock();
-    if !name.contains(wanted.as_str()) {
-        return;
-    }
+    let words = {
+        let (wanted, words, _) = &*WANTED.lock();
+        if !name.contains(wanted.as_str()) {
+            return;
+        }
+        *words
+    };
     LEFT.fetch_sub(1, AcqRel);
     gpu::say(0, &format!("watch: {what} {name}: registers {user:x?}"));
-    let mut seen = vec![];
-    // Pointers in the registers, then those in what they lead to.
+    tables(core, user, words).iter().for_each(|l| gpu::say(0, &format!("watch: {l}")));
+}
+/// The memory registers lead to, as the processor sees it now: what the pointers in them name, then what those in that name. `words`:
+/// how much of each.
+pub fn tables(core: &Core, user: &[u32], words: u32) -> Vec<String> {
+    let (mut out, mut seen) = (vec![], vec![]);
     let mut next: Vec<(u64, u32)> = user.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0] as u64 | (c[1] as u64) << 32, 0)).collect();
     while let Some((a, depth)) = next.pop() {
         if a & 3 != 0 || a < 1 << 32 || seen.contains(&a) || core.space.read(a).is_none() {
             continue;
         }
         seen.push(a);
-        let n = if depth == 0 { 32 } else { *words };
+        let n = if depth == 0 { 32 } else { words };
         let w: Vec<u32> = (0..n as u64).map_while(|i| core.space.read(a + i * 4)).collect();
-        gpu::say(0, &format!("watch: at {a:#x} ({depth} steps away)"));
+        out.push(format!("at {a:#x} ({depth} steps away)"));
         for (i, c) in w.chunks(8).enumerate() {
             if c.iter().any(|v| *v != 0) {
-                gpu::say(0, &line(a, i as u32 * 32, c));
+                out.push(line(a, i as u32 * 32, c));
             }
         }
         if depth == 0 {
@@ -98,10 +105,11 @@ pub fn say(core: &Core, what: &str, name: &str, user: &[u32]) {
                 // (44 bits of address; four more say how it is cached.)
                 let b = d[0] as u64 | (d[1] as u64 & 0xFFF) << 32;
                 if b >= 1 << 32 && core.space.read(b).is_some() {
-                    gpu::say(0, &format!("watch: a buffer at {a:#x}+{:#x}: {b:#x}, {} of {} bytes each, format {}/{} (word {:#x})", i * 16, d[2], d[1] >> 16 & 0x3FFF, d[3] >> 15 & 15, d[3] >> 12 & 7, d[3]));
+                    out.push(format!("a buffer at {a:#x}+{:#x}: {b:#x}, {} of {} bytes each, format {}/{} (word {:#x})", i * 16, d[2], d[1] >> 16 & 0x3FFF, d[3] >> 15 & 15, d[3] >> 12 & 7, d[3]));
                     next.push((b, depth + 1));
                 }
             }
         }
     }
+    out
 }

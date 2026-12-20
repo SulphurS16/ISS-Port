@@ -44,6 +44,27 @@ pub fn give_back(at: usize, size: usize) -> bool {
     // SAFETY: as above.
     unsafe { libc::munmap(at as *mut c_void, size) == 0 }
 }
+pub fn take_noted(at: usize, size: usize) -> Option<usize> {
+    take(at, size).filter(|p| fill(*p, size, Access::Write))
+}
+pub fn written(_: usize, _: usize) -> Vec<usize> {
+    vec![]
+}
+pub fn peek(at: usize, to: &mut [u8]) -> bool {
+    let mut p = [0; 2];
+    // SAFETY: the system itself looks whether it can be read: what can't isn't written to the pipe.
+    unsafe {
+        if libc::pipe(p.as_mut_ptr()) != 0 {
+            return false;
+        }
+        let ok = to.chunks_mut(4096).scan(at, |a, c| Some((std::mem::replace(a, *a + c.len()), c))).all(|(a, c)| {
+            libc::write(p[1], a as *const c_void, c.len()) == c.len() as isize && libc::read(p[0], c.as_mut_ptr().cast(), c.len()) == c.len() as isize
+        });
+        libc::close(p[0]);
+        libc::close(p[1]);
+        ok
+    }
+}
 pub fn code_written(at: usize, size: usize) {
     #[cfg(target_os = "macos")]
     {
@@ -145,6 +166,12 @@ pub fn word() -> usize {
 
 pub fn watch_writes(_at: usize, _tell: fn(&crate::fault::Fault) -> bool) -> bool {
     false
+}
+pub fn sample(_: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
+    (0, vec![])
+}
+pub fn called(_: u64) -> Option<String> {
+    None
 }
 pub fn watch_faults() {
     for s in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGTRAP] {

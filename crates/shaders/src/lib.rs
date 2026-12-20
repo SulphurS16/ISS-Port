@@ -35,7 +35,7 @@ pub const RECORD_LOCATION: u32 = 22;
 pub const TEXTURE_WORD: u32 = 7;
 /// Where the sampler's number stands in the S#'s last word.
 pub const SAMPLER_SHIFT: u32 = 12;
-pub const SAMPLER_MASK: u32 = 0xFFF;
+pub const SAMPLER_MASK: u32 = 0x7FF;
 /// Entries for 4 GiB of the game's addresses each, found by the low bits of an address's upper half: words 0 and 1 of an
 /// entry's row are the card's address of where those 4 GiB begin (64 bits); the address's lower half is added. Words 2 and 3:
 /// where what is shown of them ends, 64 bytes early.

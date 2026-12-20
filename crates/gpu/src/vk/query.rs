@@ -15,7 +15,7 @@ pub enum Query {
 }
 
 /// How many of each.
-const COUNTS: [u32; 2] = [512, 16384];
+const COUNTS: [u32; 2] = [16384, 16384];
 
 pub(crate) struct Queries {
     pools: [vk::QueryPool; 2],
@@ -62,7 +62,7 @@ impl Gpu {
 }
 
 impl Commands {
-    /// Starts or ends counting samples. Not within a pass.
+    /// Starts or ends counting samples: both within one pass, or both outside any.
     pub fn count_samples(&mut self, at: u32, start: bool) {
         let (d, pool) = (&self.gpu().dev, self.gpu().queries.pools[0]);
         let exact = if self.gpu().caps.exact_samples { vk::QueryControlFlags::PRECISE } else { vk::QueryControlFlags::empty() };

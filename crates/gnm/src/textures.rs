@@ -229,7 +229,6 @@ impl Textures {
     fn add(&self, name: &str, t: sharp::Texture, image: Arc<Image>, beside: Option<Arc<Image>>, use_: Use, format: Format, stencil: bool) -> Result<u32, String> {
         let (d, (first, layers), read) = Self::reads(&t, &image, use_);
         let slots = self.g.slots(d.mips)?;
-        self.g.empty_slots(slots.first, slots.count);
         let (mut views, mut puts) = (Vec::new(), Vec::new());
         // (Levels above the first one shown may still come, as they are loaded: every level has its entry from the start.)
         let from = if use_ == Use::File { 0 } else { t.first_mip };
