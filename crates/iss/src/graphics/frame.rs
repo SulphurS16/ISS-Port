@@ -30,8 +30,10 @@ pub fn shoot_targets(name: &str) {
 }
 static TARGETS: Mutex<Option<String>> = Mutex::new(None);
 
-/// Asks for small pictures of what every step of the next frame leaves, in order: a folder of them.
-pub fn look(name: &str) {
+/// Asks for small pictures of what every step of the next frame leaves, in order: a folder of them. With passes named: only of
+/// those, in full size.
+pub fn look(name: &str, passes: &[&str]) {
+    *gnm::trail::ONLY.lock() = passes.iter().map(|p| format!("pass {p}")).collect();
     *LOOKED.lock().unwrap() = Some((name.into(), 2));
 }
 /// What is asked for, and how many frames it still takes.

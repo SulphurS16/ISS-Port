@@ -215,6 +215,10 @@ fn shown(tr: &mut T, at: Word) -> R<Word> {
 /// The address, or that of the spot of zeros.
 fn guarded(tr: &mut T, at: Word) -> R<Word> {
     let c = shown(tr, at)?;
+    or_zeros(tr, c, at)
+}
+/// The address if so, else that of the spot of zeros.
+fn or_zeros(tr: &mut T, c: Word, at: Word) -> R<Word> {
     let spot = global(tr, ROW_ZEROS)?;
     let spot = row64(tr, spot)?;
     e(tr.b.select(tr.t.u64, None, c, at, spot))
@@ -344,8 +348,12 @@ pub fn scalar(tr: &mut T, ins: &Inst) -> R<()> {
         }
     };
     let (bt, u) = (tr.t.bool_, tr.t.u32);
-    let (at, k) = if trusted(tr, ins) {
+    let (at, k) = if trusted(tr, ins) && ins.smrd_const_offset().is_some() {
         (at, k)
+    } else if trusted(tr, ins) {
+        // (The place is computed: rubbish where no lane is at work. Past the buffer's end nothing is read at all.)
+        let c = e(tr.b.u_less_than(bt, None, off, bytes))?;
+        (or_zeros(tr, c, at)?, 0)
     } else {
         let b = tr.u(k * 4);
         let at = offset(tr, at, b)?;

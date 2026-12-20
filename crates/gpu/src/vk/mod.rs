@@ -123,6 +123,22 @@ pub(crate) fn err<T>(what: &str, r: Result<T, vk::Result>) -> Result<T, String> 
 
 unsafe extern "system" fn on_message(sev: vk::DebugUtilsMessageSeverityFlagsEXT, _ty: vk::DebugUtilsMessageTypeFlagsEXT, d: *const vk::DebugUtilsMessengerCallbackDataEXT, _u: *mut std::ffi::c_void) -> vk::Bool32 {
     static SEEN: Mutex<Vec<(i32, u32)>> = Mutex::new(Vec::new());
+    // SAFETY: the device's message, valid during the call, with what hangs on it.
+    unsafe {
+        let mut n = (*d).p_next as *const vk::BaseInStructure;
+        while !n.is_null() {
+            if (*n).s_type == vk::StructureType::DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT {
+                let b = &*(n as *const vk::DeviceAddressBindingCallbackDataEXT);
+                let what = if (*d).object_count == 0 { "something".into() } else { format!("{:?} {:#x}", (*(*d).p_objects).object_type, (*(*d).p_objects).object_handle) };
+                fault::placed(b.base_address, b.size, what, b.binding_type == vk::DeviceAddressBindingTypeEXT::BIND);
+                return vk::FALSE;
+            }
+            n = (*n).p_next;
+        }
+    }
+    if !sev.intersects(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING) {
+        return vk::FALSE;
+    }
     // SAFETY: the layer's message, valid during the call.
     let (id, text) = unsafe { ((*d).message_id_number, if (*d).p_message.is_null() { "".into() } else { CStr::from_ptr((*d).p_message).to_string_lossy() }) };
     let mut seen = SEEN.lock();
@@ -163,7 +179,10 @@ impl Gpu {
                     exts.push(n.as_ptr());
                 }
             }
-            let debug = has(ash::ext::debug_utils::NAME) && validate;
+            // (`GPU_ADDRESSES=1`, for looking for faults: where everything lies on the card, so that a lost device can say what it
+            // reached for.)
+            let addresses = std::env::var("GPU_ADDRESSES").is_ok_and(|v| v == "1");
+            let debug = has(ash::ext::debug_utils::NAME) && (validate || addresses);
             if debug {
                 exts.push(ash::ext::debug_utils::NAME.as_ptr());
             }
@@ -187,8 +206,13 @@ impl Gpu {
             let debug = if debug {
                 let d = ash::ext::debug_utils::Instance::new(&entry, &instance);
                 let info = vk::DebugUtilsMessengerCreateInfoEXT::default()
-                    .message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::WARNING | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR)
-                    .message_type(vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION | vk::DebugUtilsMessageTypeFlagsEXT::GENERAL | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE)
+                    .message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::WARNING | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR | if addresses { vk::DebugUtilsMessageSeverityFlagsEXT::INFO } else { Default::default() })
+                    .message_type(
+                        vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
+                            | vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
+                            | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE
+                            | if addresses { vk::DebugUtilsMessageTypeFlagsEXT::DEVICE_ADDRESS_BINDING } else { Default::default() },
+                    )
                     .pfn_user_callback(Some(on_message));
                 d.create_debug_utils_messenger(&info, None).ok().map(|m| (d, m))
             } else {
@@ -465,6 +489,11 @@ impl Gpu {
                 names.push(ash::ext::device_fault::NAME.as_ptr());
                 info = info.push_next(&mut w_fault);
             }
+            let mut w_places = vk::PhysicalDeviceAddressBindingReportFeaturesEXT::default().report_address_binding(true);
+            if addresses && debug.is_some() && dhas(ash::ext::device_address_binding_report::NAME) {
+                names.push(ash::ext::device_address_binding_report::NAME.as_ptr());
+                info = info.push_next(&mut w_places);
+            }
             // (What the vendors' libraries ask for beyond that, where the device has it.)
             let more: Vec<CString> = extras.map(|e| e.device(instance.handle(), pdev)).unwrap_or_default();
             for e in &more {
@@ -533,6 +562,12 @@ impl Gpu {
     /// The device as the vendors' libraries want it; for nothing else.
     pub fn raw(&self) -> Raw<'_> {
         Raw { instance: &self.instance, physical: self.pdev, device: &self.dev }
+    }
+
+    /// What an image is called, for what a lost device tells.
+    pub fn call(&self, i: &Image, name: &str) {
+        use ash::vk::Handle;
+        fault::call(i.raw.as_raw(), name);
     }
 
     /// The pipeline cache, to keep for the next run.

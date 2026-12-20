@@ -207,6 +207,7 @@ impl Textures {
             cube: t.kind == Kind::Cube,
         };
         let image = Arc::new(self.g.image(&d).map_err(|e| format!("{name}: {e}"))?);
+        self.g.call(&image, name);
         let beside = if beside && use_ == Use::Depth { Some(Arc::new(self.g.image(&ImageDesc { format: Format(41), usage: usage::SAMPLED | usage::STORAGE, ..d })?)) } else { None };
         {
             let mut w = self.waiting.lock();

@@ -151,6 +151,8 @@ pub struct Look {
     pub depth: bool,
 }
 static LOOKS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
+/// Only of the parts of a frame with these names, and then in their full size (empty: of all, small).
+pub static ONLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const WIDEST: u32 = 400;
 const MOST: usize = 1500;
 #[inline]
@@ -161,13 +163,20 @@ pub fn take_looks() -> Vec<Look> {
     std::mem::take(&mut *LOOKS.lock())
 }
 /// The commands that take one. None: not of this one.
-pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, what: String) -> Option<impl Fn(&mut Commands) + Send + Sync + 'static> {
+pub(crate) fn look(g: &'static Gpu, t: &Arc<Texture>, mip: u32, layer: u32, part: &str, what: String) -> Option<impl Fn(&mut Commands) + Send + Sync + 'static> {
     let d = t.image.desc;
+    let full = {
+        let l = ONLY.lock();
+        if !l.is_empty() && !l.iter().any(|x| x == part) {
+            return None;
+        }
+        !l.is_empty()
+    };
     if crate::programs::whole(d.format) && !t.is_depth() || LOOKS.lock().len() >= MOST {
         return None;
     }
     let (w, h) = ((d.width >> mip).max(1), (d.height >> mip).max(1));
-    let k = w.div_ceil(WIDEST).max(1);
+    let k = if full { 1 } else { w.div_ceil(WIDEST).max(1) };
     let (sw, sh, depth) = ((w / k).max(1), (h / k).max(1), t.is_depth());
     let small = ImageDesc { kind: ImageKind::D2, format: if depth { d.format } else { Format(10) }, width: sw, height: sh, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED | if depth { usage::DEPTH } else { 0 }, cube: false };
     let small = Arc::new(g.image(&small).ok()?);

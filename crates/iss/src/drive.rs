@@ -4,6 +4,7 @@
 //!   until <seconds at most> <text> (goes on once the log has a line with it, after the one waited for before)
 //!   turn <x> <y> <z> <degrees> (how the controller is held: turned about an axis from lying flat)    shake <seconds>
 //!   aim <right> <up> [<seconds>] (points the controller as it is held so many degrees that way, over that time)
+//!   paint <seconds at most> <text> (R2 held, up and down a stencil in lines until the log has a line with it)
 //!   stick left|right <x> <y> [<seconds>]                  say <text>                       limit <frames a second>
 //!   watch <program's hash> [<runs>] [<words>] (what it is given the next times it runs goes into the log)
 //!   samplers (all the game's so far, into the log)
@@ -12,7 +13,8 @@
 //!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
 //!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
 //!   targets <name> (a folder with pictures of all the engine's targets at a frame's end)
-//!   look <name> (a folder with small pictures of what every pass and compute step of one frame leaves)
+//!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
+//!   named by their number only those, in full size)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
@@ -161,6 +163,25 @@ impl Driver {
                 self.aim = to;
                 self.show();
             }
+            "paint" => {
+                let text = rest.split_once(' ').ok_or("a text is missing")?.1;
+                let (begin, most) = (std::time::Instant::now(), number(0, None)?);
+                self.buttons |= button::R2;
+                let mut there = false;
+                while !there && begin.elapsed().as_secs_f32() < most {
+                    let t = begin.elapsed().as_secs_f32();
+                    // (A line of 30 degrees in 1.2 seconds, 12 lines of two degrees, then from the top again.)
+                    let (line, along) = ((t / 1.2) as i32, (t / 1.2).fract() * 30.0 - 15.0);
+                    self.aim = [if line % 2 == 0 { along } else { -along }, 10.0 - (line % 12) as f32 * 2.0];
+                    self.show();
+                    wait(0.004);
+                    there = crate::log::until(text, Duration::ZERO);
+                }
+                self.buttons &= !button::R2;
+                self.aim = [0.0; 2];
+                self.show();
+                say!("painted for {:.1} s{}", begin.elapsed().as_secs_f32(), if there { "" } else { ", in vain" });
+            }
             "shake" => {
                 // (Along its own long side, six times a second, hard enough for a hand.)
                 let (begin, long) = (std::time::Instant::now(), number(0, None)?);
@@ -194,7 +215,7 @@ impl Driver {
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
             "calls" if rest == "on" => crate::scripts::count(),
             "calls" => crate::scripts::told(rest),
-            "look" => done(&format!("pictures in {rest}"), 120, || frame::look(rest)),
+            "look" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::look(w.first().unwrap_or(&"look"), w.get(1..).unwrap_or_default())),
             "targets" => done(&format!("pictures in {rest}"), 120, || frame::shoot_targets(rest)),
             "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),

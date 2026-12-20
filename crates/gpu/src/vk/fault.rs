@@ -16,6 +16,45 @@ pub(crate) struct Fault {
     said: AtomicBool,
 }
 
+/// Everything's place on the card, where the device tells (`GPU_ADDRESSES`): where, how long, what; the same of what is gone.
+static PLACES: Mutex<BTreeMap<u64, (u64, String)>> = Mutex::new(BTreeMap::new());
+static LEFT: Mutex<VecDeque<(u64, u64, String)>> = Mutex::new(VecDeque::new());
+
+static NAMES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+fn named(what: &str) -> String {
+    NAMES.lock().get(what).map_or(what.into(), |n| format!("{what} ({n})"))
+}
+pub(crate) fn call(image: u64, name: &str) {
+    if !PLACES.lock().is_empty() {
+        NAMES.lock().insert(format!("IMAGE {image:#x}"), name.into());
+    }
+}
+
+/// The device tells that something got a place, or lost it.
+pub(crate) fn placed(address: u64, size: u64, what: String, here: bool) {
+    if here {
+        PLACES.lock().insert(address, (size, what));
+    } else {
+        let what = named(&PLACES.lock().remove(&address).map_or(what, |x| x.1));
+        let mut l = LEFT.lock();
+        l.push_back((address, size, what));
+        if l.len() > 20_000 {
+            l.pop_front();
+        }
+    }
+}
+fn place(a: u64) -> String {
+    let l = PLACES.lock();
+    if l.is_empty() {
+        return String::new();
+    }
+    let here: Vec<_> = l.range(..=a).rev().take(64).filter(|(b, x)| a < *b + x.0).map(|(b, x)| format!("byte {} of {} at {b:#x}", a - b, named(&x.1))).take(4).collect();
+    let gone: Vec<_> = LEFT.lock().iter().rev().enumerate().filter(|(_, x)| (x.0..x.0 + x.1).contains(&a)).map(|(i, x)| format!("byte {} of {} at {:#x}, gone {i} ago", a - x.0, x.2, x.0)).take(4).collect();
+    let near = l.range(..=a).next_back().map(|(b, x)| format!("before it {} at {b:#x}, {} long", x.1, x.0)).into_iter().chain(l.range(a..).next().map(|(b, x)| format!("behind it {} at {b:#x}", x.1)));
+    let all: Vec<String> = if here.is_empty() && gone.is_empty() { near.collect() } else { here.into_iter().chain(gone).collect() };
+    format!("; {}", all.join("; "))
+}
+
 impl Fault {
     /// `known`: the device tells (`VK_EXT_device_fault`).
     pub fn new(instance: &ash::Instance, dev: &ash::Device, known: bool) -> Fault {
@@ -72,7 +111,11 @@ impl Gpu {
             let _ = get(self.dev.handle(), &mut n, &mut info);
             gpu_log!(2, "the device is lost: {}", std::ffi::CStr::from_ptr(info.description.as_ptr()).to_string_lossy());
             for a in at.iter().take(n.address_info_count as usize) {
-                gpu_log!(2, "  {:?} at {:#x} (to {:#x}): {}", a.address_type, a.reported_address, a.address_precision, self.fault.what(a.reported_address));
+                // (Some name the place in a program that did it, not what it wanted to read.)
+                use vk::DeviceFaultAddressTypeEXT as T;
+                let program = [T::INSTRUCTION_POINTER_UNKNOWN, T::INSTRUCTION_POINTER_INVALID, T::INSTRUCTION_POINTER_FAULT].contains(&a.address_type);
+                let what = if program { "a place in a program".into() } else { self.fault.what(a.reported_address) + &place(a.reported_address) };
+                gpu_log!(2, "  {:?} at {:#x} (to {:#x}): {what}", a.address_type, a.reported_address, a.address_precision);
             }
             for v in own.iter().take(n.vendor_info_count as usize) {
                 gpu_log!(2, "  {} ({:#x}, {:#x})", std::ffi::CStr::from_ptr(v.description.as_ptr()).to_string_lossy(), v.vendor_fault_code, v.vendor_fault_data);

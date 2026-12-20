@@ -128,6 +128,8 @@ pub struct Context {
     depth: Option<Target>,
     targets_changed: bool,
     in_pass: bool,
+    /// The pass goes without the depth target that is set: it's smaller, and nothing used it so far.
+    left_out: bool,
     area: (u32, u32, u32),
     clear_colors: [Option<[f32; 4]>; 8],
     clear_depth: Option<f32>,
@@ -208,6 +210,7 @@ impl Context {
             depth: None,
             targets_changed: true,
             in_pass: false,
+            left_out: false,
             area: (0, 0, 1),
             clear_colors: [None; 8],
             clear_depth: None,
@@ -695,8 +698,9 @@ impl Context {
     /// A small picture of a texture as it is at this place of the list (`trail::LOOKING`).
     fn look_at(&mut self, t: &Arc<Texture>, mip: u32, layer: u32, with: &str) {
         self.looks += 1;
-        let what = format!("{}-{:03} {}[{mip} {layer}] {with}", self.part.join(" "), self.looks, t.name);
-        if let Some(f) = crate::trail::look(self.core.g, t, mip, layer, what) {
+        let part = self.part.join(" ");
+        let what = format!("{part}-{:03} {}[{mip} {layer}] {with}", self.looks, t.name);
+        if let Some(f) = crate::trail::look(self.core.g, t, mip, layer, &part, what) {
             self.tape.other(f);
         }
     }
@@ -726,6 +730,10 @@ impl Context {
         self.told = Told::default();
     }
 
+    /// Whether the next draw looks at depth or stencil, or changes them.
+    fn uses_depth(&self) -> bool {
+        self.raster.depth_test || self.raster.depth_write || self.raster.stencil
+    }
     fn begin_pass(&mut self) -> bool {
         if self.in_pass {
             self.tape.end();
@@ -760,7 +768,13 @@ impl Context {
             }
         }
         let mut depth = Format::NONE;
-        if let Some(t) = &self.depth {
+        // (The game leaves old depth targets set. A pass only covers what all its targets have, so a smaller one that nothing uses
+        // would cut the picture; the console takes no notice of it.)
+        self.left_out = self.depth.as_ref().is_some_and(|t| {
+            let s = t.size();
+            p.size.0 != u32::MAX && (s.0 < p.size.0 || s.1 < p.size.1) && self.clear_depth.is_none() && self.clear_stencil.is_none() && !self.uses_depth()
+        });
+        if let Some(t) = self.depth.as_ref().filter(|_| !self.left_out) {
             match t.texture.target(t.mip, t.layer, t.layers, t.format) {
                 Ok(v) => {
                     let d = self.clear_depth.take().map_or(Load::Keep, |d| Load::Clear([d, 0.0, 0.0, 0.0]));
@@ -828,7 +842,7 @@ impl Context {
                 self.key_changed = true;
             }
         }
-        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+        if (self.wait || self.targets_changed || !self.in_pass || self.left_out && self.uses_depth()) && !self.begin_pass() {
             return false;
         }
         if self.key_changed {
@@ -992,7 +1006,7 @@ impl Context {
     /// A draw as it was before, with arguments from memory.
     pub fn draw_again(&mut self, p: &Prepared, arguments: u64) {
         let Some((b, at)) = self.core.space.find(arguments) else { return self.lose("a draw") };
-        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+        if (self.wait || self.targets_changed || !self.in_pass || self.left_out && self.uses_depth()) && !self.begin_pass() {
             return self.lose("a draw");
         }
         self.place(p.pipeline, &p.raster);
@@ -1092,7 +1106,7 @@ impl Context {
     pub fn draw_counted(&mut self, p: &Prepared, d: &Counted) {
         let find = |a: u64| self.core.space.find(a);
         let (Some((b, at)), Some((n, n_at)), Some((r, r_at))) = (find(d.draws), find(d.count), find(d.records)) else { return self.lose("counted draws") };
-        if (self.wait || self.targets_changed || !self.in_pass) && !self.begin_pass() {
+        if (self.wait || self.targets_changed || !self.in_pass || self.left_out && self.uses_depth()) && !self.begin_pass() {
             return self.lose("counted draws");
         }
         self.place(p.pipeline, &p.raster);
