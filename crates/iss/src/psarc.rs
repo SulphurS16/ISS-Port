@@ -16,6 +16,8 @@ pub struct Archive {
     blocks: Vec<u32>,
     entries: Vec<Entry>,
     names: HashMap<String, usize>,
+    /// The archive's own file name, for messages.
+    path: String,
 }
 
 fn bad(e: &str) -> std::io::Error {
@@ -59,7 +61,7 @@ impl Archive {
             _ => 4,
         };
         let blocks = t[count * each..].chunks_exact(w).map(|b| number(b) as u32).collect();
-        let mut a = Archive { file, block, blocks, entries, names: HashMap::new() };
+        let mut a = Archive { file, block, blocks, entries, names: HashMap::new(), path: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
         // The first file is the list of the others' names.
         let mut list = vec![0; a.entries[0].size as usize];
         let k = a.read(0, &mut list, 0)?;
@@ -106,13 +108,19 @@ impl Archive {
             let start = b as u64 * self.block as u64;
             let (skip, put) = ((from.max(start) - start) as usize, (start.max(from) - from) as usize);
             let take = (full - skip).min(want - put);
-            if *n == full && !(data[0] == 0x78 && matches!(data[1], 0x01 | 0x5E | 0x9C | 0xDA)) {
+            let said = |err: std::io::Error| {
+                let name = self.names.iter().find(|x| *x.1 == i).map_or("?", |x| x.0.as_str());
+                bad(&format!("{err}: {} in {}, block {b} of {}, {n} bytes for {full}, beginning {:02x?}", name, self.path, e.size.div_ceil(self.block as u64), &data[..data.len().min(8)]))
+            };
+            // (A block is kept packed only where that makes it smaller: one as large as what it holds is stored as it is, whatever its
+            // first bytes look like.)
+            if *n == full {
                 to[put..put + take].copy_from_slice(&data[skip..skip + take]);
             } else if skip == 0 && take == full {
-                unpack(data, &mut to[put..put + take])?;
+                unpack(data, &mut to[put..put + take]).map_err(said)?;
             } else {
                 whole.resize(full, 0);
-                unpack(data, &mut whole[..full])?;
+                unpack(data, &mut whole[..full]).map_err(said)?;
                 to[put..put + take].copy_from_slice(&whole[skip..skip + take]);
             }
         }
@@ -171,5 +179,34 @@ mod tests {
         }
         drop(a);
         std::fs::remove_file(p).unwrap();
+    }
+
+    /// Every file of every archive of the player's copy (`ISS_GAME`), read whole: `cargo test -p iss --release -- --ignored every_archive`.
+    #[test]
+    #[ignore]
+    fn every_archive_reads_whole() {
+        let game = std::env::var("ISS_GAME").expect("ISS_GAME names the player's copy");
+        let mut stack = vec![std::path::PathBuf::from(game)];
+        let (mut files, mut bad_ones) = (0, Vec::new());
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "psarc") {
+                    let a = Archive::open(&p).unwrap();
+                    for i in 1..a.entries.len() {
+                        let mut v = vec![0; a.size(i) as usize];
+                        files += 1;
+                        if let Err(e) = a.read(i, &mut v, 0) {
+                            bad_ones.push(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        println!("{files} files read, {} not", bad_ones.len());
+        bad_ones.iter().take(20).for_each(|e| println!("{e}"));
+        assert!(bad_ones.is_empty());
     }
 }

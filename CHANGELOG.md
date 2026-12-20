@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- The game no longer stops on some sounds and pieces of music that it took for damaged.
 - Objects lit by the game's per-object light (barrels, crates and the like) no longer flicker with other objects' light.
 - After jumping to another part of the game, the world is no longer cut to a corner of the screen.
 - The game starts and plays from the title through the first graffiti and the longhouse into the first free play, with picture and sound.
