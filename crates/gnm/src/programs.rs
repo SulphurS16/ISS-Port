@@ -143,6 +143,8 @@ pub struct Programs {
     queue: Mutex<VecDeque<&'static Program>>,
     /// Programs read from packages ahead of their first use: made when nothing else waits.
     later: Mutex<VecDeque<&'static Program>>,
+    /// Helpers making programs of `later` now.
+    working_later: AtomicUsize,
     /// Programs used for the first time: made ahead of that, and not.
     pub first_used: (AtomicUsize, AtomicUsize),
     more: Condvar,
@@ -195,6 +197,7 @@ impl Programs {
             variants: Mutex::default(),
             queue: Mutex::default(),
             later: Mutex::default(),
+            working_later: AtomicUsize::new(0),
             first_used: Default::default(),
             more: Condvar::new(),
             known: RwLock::default(),
@@ -318,19 +321,38 @@ impl Programs {
                         break p;
                     }
                     // (Taken in a statement of its own: in a `match` its lock would be held while this helper sleeps.)
-                    let later = self.later.lock().pop_front();
+                    // (At most two helpers at once: the driver makes pipelines largely one after another, and what a frame needs
+                    // mustn't stand in line behind what nobody waits for yet.)
+                    let later = if self.working_later.fetch_add(1, Relaxed) < 2 { self.later.lock().pop_front() } else { None };
+                    if later.is_none() {
+                        self.working_later.fetch_sub(1, Relaxed);
+                    }
                     match later {
-                        Some(p) => break p,
+                        Some(p) => {
+                            // (Behind the game's own threads while it makes what nobody waits for yet.)
+                            drop(q);
+                            let rank = crate::crew::RANK.get();
+                            rank.inspect(|f| f(true));
+                            self.prepare(p);
+                            rank.inspect(|f| f(false));
+                            self.working_later.fetch_sub(1, Relaxed);
+                            q = self.queue.lock();
+                            continue;
+                        }
                         None => self.more.wait(&mut q),
                     }
                 }
             };
-            let _ = match p.source.stage {
-                Stage::Compute => self.compute(p).is_some(),
-                // (The part of its kind made ahead, where pipelines are joined from parts.)
-                s => self.module(p).is_some_and(|m| !self.g.caps.parts || self.part(m, if s == Stage::Pixel { PIXEL_PART } else { FRONT_PART }).is_some()),
-            };
+            self.prepare(p);
         }
+    }
+    /// What can be made of a program before any draw: its compute pipeline, or its module and the part of its kind.
+    fn prepare(&self, p: &'static Program) {
+        let _ = match p.source.stage {
+            Stage::Compute => self.compute(p).is_some(),
+            // (The part of its kind made ahead, where pipelines are joined from parts.)
+            s => self.module(p).is_some_and(|m| !self.g.caps.parts || self.part(m, if s == Stage::Pixel { PIXEL_PART } else { FRONT_PART }).is_some()),
+        };
     }
 
     pub fn waiting(&self) -> usize {

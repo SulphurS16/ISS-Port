@@ -20,6 +20,9 @@ struct Shared {
     over: Condvar,
 }
 
+/// How a helper puts itself behind others while its work can wait, and back again (the port's side: the system's thread ranks).
+pub static RANK: std::sync::OnceLock<fn(bool)> = std::sync::OnceLock::new();
+
 /// What each thread of a crew does first, with its name (the port's side: logs, profilers).
 pub static STARTED: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
