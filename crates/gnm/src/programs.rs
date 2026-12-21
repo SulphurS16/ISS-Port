@@ -120,7 +120,15 @@ impl Planned {
             return x.as_ref();
         }
         let t = std::time::Instant::now();
-        let r = self.made.get_or_init(|| p.make(&self.key).map_err(|e| gpu::say(2, &e)).ok()).as_ref();
+        let r = self
+            .made
+            .get_or_init(|| {
+                if in_frame() {
+                    p.in_frame.1.fetch_add(1, Relaxed);
+                }
+                p.make(&self.key).map_err(|e| gpu::say(2, &e)).ok()
+            })
+            .as_ref();
         p.note(t);
         r
     }
@@ -147,6 +155,8 @@ pub struct Programs {
     working_later: AtomicUsize,
     /// Programs used for the first time: made ahead of that, and not.
     pub first_used: (AtomicUsize, AtomicUsize),
+    /// Pipelines made by a thread that records or builds a frame, not by a helper: compute, drawing.
+    pub in_frame: (AtomicUsize, AtomicUsize),
     more: Condvar,
     /// Programs whose images had to be put right in earlier runs, by their hash; and the file that remembers.
     known: RwLock<(HashMap<u64, Vec<(u32, Shape, Class)>>, Option<std::path::PathBuf>)>,
@@ -165,6 +175,14 @@ pub struct Programs {
     /// Microseconds spent making pipelines: translating and finding modules, making parts; variants translated, and their
     /// microseconds.
     pub spent: [AtomicU64; 7],
+}
+
+thread_local! {
+    /// This thread is one of the helpers (anything else making a pipeline makes a frame wait).
+    static HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+fn in_frame() -> bool {
+    !HELPER.with(|h| h.get())
 }
 
 const PIXEL_PART: u8 = 0;
@@ -199,6 +217,7 @@ impl Programs {
             later: Mutex::default(),
             working_later: AtomicUsize::new(0),
             first_used: Default::default(),
+            in_frame: Default::default(),
             more: Condvar::new(),
             known: RwLock::default(),
             waited: Default::default(),
@@ -220,6 +239,7 @@ impl Programs {
                     if let Some(f) = crate::crew::STARTED.get() {
                         f(&format!("programs {i}"));
                     }
+                    HELPER.with(|h| h.set(true));
                     p.helper()
                 })
                 .ok();
@@ -323,7 +343,8 @@ impl Programs {
                     // (Taken in a statement of its own: in a `match` its lock would be held while this helper sleeps.)
                     // (At most two helpers at once: the driver makes pipelines largely one after another, and what a frame needs
                     // mustn't stand in line behind what nobody waits for yet.)
-                    let later = if self.working_later.fetch_add(1, Relaxed) < 2 { self.later.lock().pop_front() } else { None };
+                    // (The newest first: what the game loaded last is what it is about to use.)
+                    let later = if self.working_later.fetch_add(1, Relaxed) < 2 { self.later.lock().pop_back() } else { None };
                     if later.is_none() {
                         self.working_later.fetch_sub(1, Relaxed);
                     }
@@ -566,6 +587,9 @@ impl Programs {
                 };
                 let s = self.shader(p)?;
                 self.made.fetch_add(1, Relaxed);
+                if in_frame() {
+                    self.in_frame.0.fetch_add(1, Relaxed);
+                }
                 let x = self.g.compute(m, if s.wave64 { 64 } else { self.options.subgroup_size }).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
                 self.g.call_pipeline(&x, || p.name.clone());
                 Some(x)

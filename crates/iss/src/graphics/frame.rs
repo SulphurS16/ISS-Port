@@ -599,6 +599,10 @@ fn tell() {
     if k.0 > 0 {
         say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work", k.0, k.1, k.2, k.3);
     }
+    let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
+    if compute + drawing > 0 {
+        say!("  pipelines a frame made itself: {compute} compute, {drawing} drawing");
+    }
     let (ahead, not) = (p.first_used.0.swap(0, Relaxed), p.first_used.1.swap(0, Relaxed));
     if ahead + not > 0 {
         say!("  programs used for the first time: {ahead} read from their package ahead, {not} not");
