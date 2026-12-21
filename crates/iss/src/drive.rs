@@ -24,6 +24,7 @@
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
 //!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
 //!   steps <name> [<low> <high>] (what goes on by the frame instead of by time, at two pretended rates: <own folder>/<name>.txt)
+//!   find start|fell|rose|same|changed (a number found by how it changes: all floats, then those that did so since; into the log)
 //!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes;
 //!   meanwhile every time in seconds here, `wait`, `press` and `stick` included, is the game's)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
@@ -256,6 +257,7 @@ impl Driver {
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
             "pretend" => crate::steps::pretend(number(0, None)? as u32),
+            "find" => crate::steps::find(rest)?,
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {
                 say!("the script ends the game");

@@ -338,6 +338,82 @@ struct Found {
     high: f64,
 }
 
+/// Numbers found by how they change (`find start`, then `find fell|rose|same|changed`): first a copy of the memory as it was, then
+/// the places left with their last value.
+enum Seen {
+    Copy(Vec<(u64, Vec<u64>)>),
+    Left(Vec<(u64, f32)>),
+}
+static FIND: Mutex<Option<Seen>> = Mutex::new(None);
+
+/// Finds a number by how it changes, between two of the game's frames. `start`: a copy of the game's memory (but the card's blocks);
+/// then each step keeps the floats that fell, rose, stayed or changed since the last (none that are zero). Tells how many are left,
+/// and the first few with their values.
+pub fn find(how: &str) -> Result<(), String> {
+    let how = how.to_string();
+    let told = Arc::new(Mutex::new(String::new()));
+    let out = told.clone();
+    at_frames(Box::new(move || {
+        let ok = |v: f32| v.is_finite() && (1e-3..1e6).contains(&v.abs());
+        let kept = |old: f32, v: f32| {
+            ok(v) && ok(old)
+                && match how.as_str() {
+                    "fell" => v < old,
+                    "rose" => v > old,
+                    "same" => v == old,
+                    _ => v != old,
+                }
+        };
+        let mut g = FIND.lock().unwrap();
+        if how == "start" {
+            let l = spans();
+            let c = spread(l.len(), |i| words(l[i].0, l[i].1).map(|w| (l[i].0, w)).into_iter().collect());
+            *out.lock().unwrap() = format!("{} MB kept to compare with", c.iter().map(|x| x.1.len() * 8).sum::<usize>() >> 20);
+            *g = Some(Seen::Copy(c));
+            return true;
+        }
+        let left: Vec<(u64, f32)> = match g.take() {
+            None => {
+                *out.lock().unwrap() = "find start first".into();
+                return true;
+            }
+            Some(Seen::Copy(c)) => spread(c.len(), |i| {
+                let (at, old) = &c[i];
+                let Some(new) = words(*at, old.len() * 8) else { return vec![] };
+                let mut l = Vec::new();
+                for (k, (o, n)) in old.iter().zip(&new).enumerate() {
+                    for half in 0..2 {
+                        let (a, b) = (f32::from_bits((o >> (32 * half)) as u32), f32::from_bits((n >> (32 * half)) as u32));
+                        if kept(a, b) {
+                            l.push((at + k as u64 * 8 + half * 4, b));
+                        }
+                    }
+                }
+                l
+            }),
+            Some(Seen::Left(mut before)) => {
+                before.sort_unstable_by_key(|x| x.0);
+                let now = now_all(&before.iter().map(|x| x.0 & !7).collect::<Vec<_>>());
+                before
+                    .into_iter()
+                    .zip(now)
+                    .filter_map(|((a, old), w)| {
+                        let v = f32::from_bits((w? >> (8 * (a & 4))) as u32);
+                        kept(old, v).then_some((a, v))
+                    })
+                    .collect()
+            }
+        };
+        let base = host::base() as u64;
+        let some: Vec<String> = left.iter().take(24).map(|(a, v)| if (base..base + 0x900_0000).contains(a) { format!("+{:x}={v}", a - base) } else { format!("{a:x}={v}") }).collect();
+        *out.lock().unwrap() = format!("{} numbers left: {}", left.len(), some.join(" "));
+        *g = Some(Seen::Left(left));
+        true
+    }))?;
+    say!("find: {}", told.lock().unwrap());
+    Ok(())
+}
+
 /// The search at two pretended rates; the answer goes to `<own folder>/<name>.txt`.
 pub fn search(name: &str, low: u32, high: u32) -> Result<(), String> {
     use std::fmt::Write;
