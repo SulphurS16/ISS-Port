@@ -72,7 +72,7 @@ struct About {
 for_game! {
     fn needs(w: *const Wanted, to: *mut Needs) -> i32 {
         let (w, to) = unsafe { (&*w, &mut *to) };
-        (to.memory, to.card_memory, to.picture, to.aligned) = (0, 256, w.width as u64 * w.height as u64 * 3 / 2, 256);
+        (to.memory, to.card_memory, to.picture, to.aligned) = (0, 256, pitch(w.width) as u64 * w.height as u64 * 3 / 2, 256);
         0
     }
     fn create(w: *const Wanted, _needs: *const Needs, to: *mut Handle) -> i32 {
@@ -124,6 +124,11 @@ for_game! {
         picture(m, room, about)
     }
 }
+/// Lines of a picture as the card reads them: the engine shows the pictures as linear textures, whose lines are whole 64 bytes
+/// (the menus' clips of the powers are 544 wide, which isn't).
+fn pitch(width: u32) -> u32 {
+    width.next_multiple_of(64)
+}
 fn picture(m: &mut Movie, room: *const Room, about: *mut About) -> i32 {
     // SAFETY: as above.
     let (room, a) = unsafe { (&*room, &mut *about) };
@@ -133,10 +138,11 @@ fn picture(m: &mut Movie, room: *const Room, about: *mut About) -> i32 {
             // SAFETY: the engine's room for a picture, as long as it says.
             let to = unsafe { std::slice::from_raw_parts_mut(room.at, room.length as usize) };
             // (Coded pictures are whole blocks of sixteen lines: 1088 for 1080. The decoder leaves the rest away.)
-            if !p.write(to, p.width, p.height) {
+            let pitch = pitch(p.width as u32);
+            if !p.write(to, pitch as usize, p.height) {
                 return NO_ROOM;
             }
-            (a.there, a.width, a.pitch, a.height) = (1, p.width as u32, p.width as u32, p.height as u32);
+            (a.there, a.width, a.pitch, a.height) = (1, p.width as u32, pitch, p.height as u32);
             let i = m.times.iter().position(|t| t.0 == p.time);
             a.times = i.and_then(|i| m.times.remove(i)).map_or([0; 3], |t| t.1);
             0

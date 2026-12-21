@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- The clips of the powers in the pause menu play instead of showing stripes.
 - The smallest levels of some textures are read whole.
 - The game no longer stops on some sounds and pieces of music that it took for damaged.
 - Objects lit by the game's per-object light (barrels, crates and the like) no longer flicker with other objects' light.

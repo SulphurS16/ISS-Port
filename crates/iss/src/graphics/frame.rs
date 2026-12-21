@@ -24,6 +24,74 @@ pub fn shoot(name: &str) {
     WANTED.lock().unwrap().push(name.into());
 }
 
+/// Asks for the next frames as files, every one of them: `<own folder>/<name>/<number>.png`, at most `width` wide, with `times.txt`
+/// (when each was handed to the display, in milliseconds from the first). For looking at motion and pacing.
+pub fn film(name: &str, frames: u32, width: u32) {
+    if FILM.lock().unwrap().is_some() {
+        return say!("the film {name} waits for none: one is still under way");
+    }
+    film_done();
+    let dir = places::get().own.join(name);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return say!("the film {name} can't be made: {e}");
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Still>();
+    let n = name.to_string();
+    let go = move || {
+        let mut times = String::new();
+        let mut written = 0;
+        for s in rx {
+            if s.submission == 0 || !core().g.wait(s.submission) {
+                say!("a frame of the film {n} isn't there: the card didn't finish");
+                continue;
+            }
+            // SAFETY: the card is done with the buffer, which holds four bytes for each pixel.
+            let px = unsafe { std::slice::from_raw_parts(s.buffer.ptr(), (s.width * s.height * 4) as usize) };
+            if let Err(e) = std::fs::write(dir.join(format!("{:05}.png", s.number)), png(s.width, s.height, px)) {
+                say!("a frame of the film {n} can't be written: {e}");
+            }
+            times.push_str(&format!("{} {:.3}\n", s.number, s.time));
+            written += 1;
+        }
+        if let Err(e) = std::fs::write(dir.join("times.txt"), times) {
+            say!("the film's times can't be written: {e}");
+        }
+        say!("film {n}: {written} frames");
+    };
+    match std::thread::Builder::new().name("film".into()).spawn(go) {
+        Ok(h) => *WRITER.lock().unwrap() = Some(h),
+        Err(e) => return say!("the film {name} can't be made: {e}"),
+    }
+    *FILM.lock().unwrap() = Some(Film { left: frames, number: 0, width: width.max(64), start: None, to: tx });
+}
+/// A film under way: how many frames it still takes, the next one's number, how wide, since when, and where its frames go.
+struct Film {
+    left: u32,
+    number: u32,
+    width: u32,
+    start: Option<Instant>,
+    to: std::sync::mpsc::Sender<Still>,
+}
+/// One of a film's frames on its way to the disk.
+struct Still {
+    buffer: Buffer,
+    width: u32,
+    height: u32,
+    submission: u64,
+    number: u32,
+    time: f64,
+}
+static FILM: Mutex<Option<Film>> = Mutex::new(None);
+/// The thread writing the latest film.
+static WRITER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+/// Ends a film under way where it is and waits until all of it is on the disk.
+pub fn film_done() {
+    FILM.lock().unwrap().take();
+    if let Some(h) = WRITER.lock().unwrap().take() {
+        let _ = h.join();
+    }
+}
+
 /// Asks for all of the engine's targets as they are at the end of the next frame: a folder of small pictures.
 /// With addresses: only those there, in full size and with the bits they really hold.
 pub fn shoot_targets(name: &str, only: &[&str]) {
@@ -263,6 +331,23 @@ pub fn submit(shown: Option<u32>) {
             Err(e) => say!("the picture can't be taken: {e}"),
         }
     }
+    let mut filmed = None;
+    if let Some(i) = shown {
+        let mut f = FILM.lock().unwrap();
+        if let Some(film) = f.as_mut() {
+            let small = picture(i).ok_or("there is none".to_string()).and_then(|p| {
+                let k = p.desc.width.div_ceil(film.width).max(1);
+                take_sized(&p, (p.desc.width / k).max(1), (p.desc.height / k).max(1))
+            });
+            match small {
+                Ok((s, b, w, h)) => {
+                    l.push(s);
+                    filmed = Some((b, w, h));
+                }
+                Err(e) => say!("a frame of the film can't be taken: {e}"),
+            }
+        }
+    }
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l));
     let n = match &to {
@@ -281,6 +366,20 @@ pub fn submit(shown: Option<u32>) {
     }
     if let Some((b, w, h)) = taken {
         save(b, w, h, n, wanted);
+    }
+    if let Some((buffer, width, height)) = filmed {
+        let mut f = FILM.lock().unwrap();
+        if let Some(film) = f.as_mut() {
+            let start = *film.start.get_or_insert_with(Instant::now);
+            let still = Still { buffer, width, height, submission: n, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0 };
+            film.number += 1;
+            film.left -= 1;
+            let _ = film.to.send(still);
+            if film.left == 0 {
+                // (The writer ends once its last frame is written.)
+                *f = None;
+            }
+        }
     }
     c.frame();
     if shown.is_some() {
@@ -303,16 +402,21 @@ fn picture(i: u32) -> Option<Arc<Image>> {
 
 /// A copy the processor can read, as 8 bits a channel whatever the picture has.
 fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
+    take_sized(p, p.desc.width, p.desc.height)
+}
+/// The picture, made this size.
+fn take_sized(p: &Image, w: u32, h: u32) -> Result<(Submission, Buffer, u32, u32), String> {
     let g = core().g;
-    let (w, h) = (p.desc.width, p.desc.height);
+    let (pw, ph) = (p.desc.width, p.desc.height);
     let to = g.image(&ImageDesc { kind: ImageKind::D2, format: Format(28), width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED, cube: false })?;
     let b = g.readback_buffer((w * h * 4) as u64)?;
     let all = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [w, h, 1] };
+    let whole = Region { size: [pw, ph, 1], ..all };
     let mut c = g.commands()?;
     c.buffers(Access::All, Access::CopyFrom);
     c.image(&to, Access::Nothing, Access::CopyTo);
     c.barriers();
-    c.blit(p, &all, &to, &all, false);
+    c.blit(p, &whole, &to, &all, (pw, ph) != (w, h));
     c.buffers(Access::CopyTo, Access::CopyFrom);
     c.barriers();
     c.copy_from_image(&to, &all, &b, 0, false);

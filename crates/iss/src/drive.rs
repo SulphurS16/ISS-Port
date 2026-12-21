@@ -23,6 +23,7 @@
 //!   those, in full size)
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
 //!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
+//!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
@@ -240,8 +241,10 @@ impl Driver {
             "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
             "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
+            "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {
                 say!("the script ends the game");
+                frame::film_done();
                 audio::stop();
                 crate::graphics::stop();
                 sys::leave(0)
