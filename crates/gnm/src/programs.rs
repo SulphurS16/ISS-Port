@@ -181,6 +181,12 @@ thread_local! {
     /// This thread is one of the helpers (anything else making a pipeline makes a frame wait).
     static HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
+/// How many helpers may make programs read ahead at once (`ISS_AHEAD_HELPERS`, 4: with 2 frames made 70 compute pipelines themselves
+/// after arriving in Seattle, with 4 none; with all, frames waited behind them in the driver).
+fn ahead_helpers() -> usize {
+    static N: OnceLock<usize> = OnceLock::new();
+    *N.get_or_init(|| std::env::var("ISS_AHEAD_HELPERS").ok().and_then(|v| v.parse().ok()).unwrap_or(4).clamp(1, 16))
+}
 fn in_frame() -> bool {
     !HELPER.with(|h| h.get())
 }
@@ -341,21 +347,19 @@ impl Programs {
                         break p;
                     }
                     // (Taken in a statement of its own: in a `match` its lock would be held while this helper sleeps.)
-                    // (At most two helpers at once: the driver makes pipelines largely one after another, and what a frame needs
-                    // mustn't stand in line behind what nobody waits for yet.)
+                    // (Not all helpers at once: the driver makes pipelines largely one after another, and what a frame needs mustn't
+                    // stand in line behind what nobody waits for yet.)
                     // (The newest first: what the game loaded last is what it is about to use.)
-                    let later = if self.working_later.fetch_add(1, Relaxed) < 2 { self.later.lock().pop_back() } else { None };
+                    let later = if self.working_later.fetch_add(1, Relaxed) < ahead_helpers() { self.later.lock().pop_back() } else { None };
                     if later.is_none() {
                         self.working_later.fetch_sub(1, Relaxed);
                     }
                     match later {
                         Some(p) => {
-                            // (Behind the game's own threads while it makes what nobody waits for yet.)
+                            // (At the helpers' usual rank: a frame may come to need this very program and wait for it, and a helper
+                            // put behind other work could keep it waiting for seconds.)
                             drop(q);
-                            let rank = crate::crew::RANK.get();
-                            rank.inspect(|f| f(true));
                             self.prepare(p);
-                            rank.inspect(|f| f(false));
                             self.working_later.fetch_sub(1, Relaxed);
                             q = self.queue.lock();
                             continue;

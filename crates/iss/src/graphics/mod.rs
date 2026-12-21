@@ -28,7 +28,6 @@ const LAST: u64 = 0x5f_ffff_ffff;
 
 /// Opens the card. `own`: the port's folder, where what was made for it is kept.
 pub fn start(own: &Path) -> Result<(), String> {
-    gnm::crew::RANK.get_or_init(|| |behind| sys::thread::set_rank(if behind { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     gnm::gpu::set_log(|level, text| say!("{}{text}", ["", "warning: ", "error: "][level.min(2) as usize]));
     ahead::remember(own.join("fetches.txt"));
     let cache = own.join("pipelines.bin");
