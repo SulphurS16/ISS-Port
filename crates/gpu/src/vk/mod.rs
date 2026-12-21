@@ -452,7 +452,8 @@ impl Gpu {
             }
             // (A second queue where the family has one: the work the game hands its compute queue runs beside drawing there.)
             let two = instance.get_physical_device_queue_family_properties(pdev).get(family as usize).is_some_and(|q| q.queue_count >= 2) && !std::env::var("ISS_SIDE").is_ok_and(|v| v == "0");
-            let prio = [1.0f32, 1.0];
+            // (`ISS_DRAW_PRIORITY`: drawing's queue against the second's 1, for trying.)
+            let prio = [std::env::var("ISS_DRAW_PRIORITY").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.0, 1.0), 1.0];
             let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..if two { 2 } else { 1 }])];
             let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_features(&want).push_next(&mut w11).push_next(&mut w12).push_next(&mut w13);
             if robust {
