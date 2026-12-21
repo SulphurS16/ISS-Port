@@ -277,6 +277,16 @@ pub fn sample(long: std::time::Duration, every: std::time::Duration, always: &[&
                     let Some(at) = read(c.Rsp, low) else { break };
                     (c.Rsp, c.Rip) = (c.Rsp + 8, at);
                 } else {
+                    // A function that keeps a frame register is unwound from that register's value, which, coming out of the
+                    // game's code (which has no tables), may be anything: the system would read wherever it points. Its
+                    // tables' head says which register (the low four bits of the fourth byte, 0: none).
+                    let frame_register = *((base + (*f).Anonymous.UnwindData as u64 + 3) as *const u8) & 15;
+                    if frame_register != 0 {
+                        let r = [c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15][frame_register as usize];
+                        if r < low || r > high {
+                            break;
+                        }
+                    }
                     let (mut data, mut frame) = (std::ptr::null_mut(), 0);
                     RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, c, &mut data, &mut frame, std::ptr::null_mut());
                 }

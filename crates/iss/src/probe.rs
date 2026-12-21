@@ -85,6 +85,14 @@ fn word(at: usize) -> Result<u64, String> {
 pub fn place(text: &str) -> Result<usize, String> {
     let mut at = 0usize;
     let mut rest = text;
+    // (`hero`: the hero's object, as the scripts know it.)
+    if let Some(r) = rest.strip_prefix("hero") {
+        at = crate::scripts::hero() as usize;
+        if at == 0 {
+            return Err("the hero isn't in the world".into());
+        }
+        rest = r;
+    }
     let mut sign = 1isize;
     while !rest.is_empty() {
         if let Some(r) = rest.strip_prefix('*') {

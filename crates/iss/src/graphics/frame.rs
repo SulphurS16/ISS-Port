@@ -574,6 +574,18 @@ fn tell() {
         used >> 20,
         has >> 20
     );
+    let p = c.programs;
+    let ms = |i: usize| p.spent[i].swap(0, Relaxed) / 1000;
+    let (translating, parts, variants, in_variants) = (ms(0), ms(1), p.spent[2].swap(0, Relaxed), ms(3));
+    let (joined, join_ms) = (p.joined.0.swap(0, Relaxed), p.joined.1.swap(0, Relaxed) / 1000);
+    let waited = p.parts_waited.swap(0, Relaxed);
+    let (ahead, not) = (p.first_used.0.swap(0, Relaxed), p.first_used.1.swap(0, Relaxed));
+    if ahead + not > 0 {
+        say!("  programs used for the first time: {ahead} read from their package ahead, {not} not");
+    }
+    if translating + parts + in_variants + join_ms > 0 || waited > 0 {
+        say!("  pipelines since the last line: {translating} ms translating and finding modules, {parts} ms for parts, {variants} variants in {in_variants} ms, {joined} joined in {join_ms} ms; {waited} waited for their parts");
+    }
 }
 
 #[cfg(test)]

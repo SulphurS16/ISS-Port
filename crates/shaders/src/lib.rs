@@ -14,6 +14,7 @@
 //! - push constants: the 16 user registers of the vertex or compute program, then the pixel program's 16.
 
 mod emit;
+pub mod package;
 pub mod program;
 pub use emit::{Class, Shape};
 pub use program::{Parameter, Program, Stage};

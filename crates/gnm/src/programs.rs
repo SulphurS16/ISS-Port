@@ -33,6 +33,8 @@ pub struct Program {
     light: OnceLock<Option<Pipeline>>,
     /// How often its images may still be looked at; 0: settled.
     looks: AtomicU32,
+    /// It was read from a package ahead of its first use, and hasn't been used yet.
+    ahead: std::sync::atomic::AtomicBool,
 }
 
 impl Program {
@@ -139,6 +141,10 @@ pub struct Programs {
     /// of another kind, and those for draws of the card's own making (program, inputs, targets, images, register).
     variants: Mutex<HashMap<(usize, u32, u8, bool, u8, bool, bool), &'static Option<Module>>>,
     queue: Mutex<VecDeque<&'static Program>>,
+    /// Programs read from packages ahead of their first use: made when nothing else waits.
+    later: Mutex<VecDeque<&'static Program>>,
+    /// Programs used for the first time: made ahead of that, and not.
+    pub first_used: (AtomicUsize, AtomicUsize),
     more: Condvar,
     /// Programs whose images had to be put right in earlier runs, by their hash; and the file that remembers.
     known: RwLock<(HashMap<u64, Vec<(u32, Shape, Class)>>, Option<std::path::PathBuf>)>,
@@ -188,6 +194,8 @@ impl Programs {
             ahead: Mutex::default(),
             variants: Mutex::default(),
             queue: Mutex::default(),
+            later: Mutex::default(),
+            first_used: Default::default(),
             more: Condvar::new(),
             known: RwLock::default(),
             waited: Default::default(),
@@ -218,6 +226,13 @@ impl Programs {
 
     /// A program of the game's, translated once however often it comes; helpers begin with it at once.
     pub fn add(&self, name: &str, source: shaders::Program) -> &'static Program {
+        self.put(name, source, false)
+    }
+    /// A program read from a package before the game uses it: helpers make it when nothing else waits.
+    pub fn add_later(&self, name: &str, source: shaders::Program) -> &'static Program {
+        self.put(name, source, true)
+    }
+    fn put(&self, name: &str, source: shaders::Program, later: bool) -> &'static Program {
         // (The same code with other registers or inputs is another program.)
         let mut h = fnv(0xcbf2_9ce4_8422_2325, &source.code);
         h = fnv(h, &source.registers[2..]);
@@ -226,7 +241,13 @@ impl Programs {
         }
         let mut l = self.by_hash.lock();
         if let Some(p) = l.get(&h) {
+            if !later && p.ahead.swap(false, Relaxed) {
+                self.first_used.0.fetch_add(1, Relaxed);
+            }
             return p;
+        }
+        if !later {
+            self.first_used.1.fetch_add(1, Relaxed);
         }
         let code = shaders::program::hash(&source.code);
         let p: &'static Program = Box::leak(Box::new(Program {
@@ -244,6 +265,7 @@ impl Programs {
             degamma: Default::default(),
             light: Default::default(),
             looks: AtomicU32::new(LOOKS),
+            ahead: std::sync::atomic::AtomicBool::new(later),
         }));
         if let Some(k) = self.known.read().0.get(&h) {
             p.images.set(k.clone()).ok();
@@ -252,8 +274,15 @@ impl Programs {
         l.insert(h, p);
         let kept = self.kept_with(h, &l);
         drop(l);
-        self.queue.lock().push_back(p);
-        self.more.notify_one();
+        if later {
+            self.later.lock().push_back(p);
+            // (Under the queue's lock, so that no helper misses it on its way to sleep.)
+            let _q = self.queue.lock();
+            self.more.notify_one();
+        } else {
+            self.queue.lock().push_back(p);
+            self.more.notify_one();
+        }
         for k in kept {
             self.graphics(&k);
         }
@@ -285,7 +314,12 @@ impl Programs {
                         q = self.queue.lock();
                         continue;
                     }
-                    match q.pop_front() {
+                    if let Some(p) = q.pop_front() {
+                        break p;
+                    }
+                    // (Taken in a statement of its own: in a `match` its lock would be held while this helper sleeps.)
+                    let later = self.later.lock().pop_front();
+                    match later {
                         Some(p) => break p,
                         None => self.more.wait(&mut q),
                     }

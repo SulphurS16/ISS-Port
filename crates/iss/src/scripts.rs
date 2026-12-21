@@ -268,6 +268,10 @@ pub static CATCH: AtomicBool = AtomicBool::new(false);
 static PLACE: AtomicU64 = AtomicU64::new(0);
 static EVENT: AtomicU64 = AtomicU64::new(0);
 static WHO: AtomicU64 = AtomicU64::new(0);
+/// The hero's object as the scripts know it (0 before it enters the world): for test places.
+pub fn hero() -> u64 {
+    WHO.load(Relaxed)
+}
 pub static WATCHING: AtomicBool = AtomicBool::new(false);
 fn moved(f: &sys::fault::Fault) -> bool {
     static N: AtomicU32 = AtomicU32::new(0);

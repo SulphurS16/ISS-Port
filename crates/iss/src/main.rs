@@ -27,6 +27,7 @@ mod report;
 mod saves;
 mod scripts;
 mod sound;
+mod stalls;
 mod steps;
 mod system;
 mod texts;
@@ -166,6 +167,7 @@ fn main() {
     words[1] = NAME.as_ptr() as usize;
     let main = clib::threads::start("Main", 4 << 20, sys::thread::Rank::First, p.base + p.entry, words.as_ptr() as usize).unwrap_or_else(|e| cant_start(&format!("A thread can't be started: {e}")));
     if let Some(f) = w.drive {
+        stalls::start();
         drive::start(f);
     }
     let until = w.seconds.map(|n| Instant::now() + Duration::from_secs(n));

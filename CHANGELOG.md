@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Far fewer hitches when new parts of the game are seen for the first time: its shader programs are prepared as soon as their package is loaded.
 - The clips of the powers in the pause menu play instead of showing stripes.
 - The smallest levels of some textures are read whole.
 - The game no longer stops on some sounds and pieces of music that it took for damaged.

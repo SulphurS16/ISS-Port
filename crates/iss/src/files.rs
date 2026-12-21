@@ -175,8 +175,12 @@ fn open(name: &str) -> Result<Open, i32> {
         }
     }
     let path = places::read(name).ok_or(NO_FILE)?;
-    let f = File::open(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { NO_FILE } else { CANT_READ })?;
+    let f = File::open(&path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { NO_FILE } else { CANT_READ })?;
     let n = f.metadata().map_err(|_| CANT_READ)?.len();
+    // (A package's shader programs are made ahead of their first use.)
+    if name.ends_with(".xpps") {
+        crate::graphics::ahead::package(path);
+    }
     Ok(Open::File(f, n))
 }
 fn put_open(o: Open) -> i32 {
