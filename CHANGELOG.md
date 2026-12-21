@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Much higher frame rates in the city: effects' work runs beside drawing on the graphics card, as on the PS4, instead of waiting behind it.
 - Far fewer hitches when new parts of the game are seen for the first time: its shader programs are prepared as soon as their package is loaded.
 - The clips of the powers in the pause menu play instead of showing stripes.
 - The smallest levels of some textures are read whole.

@@ -246,6 +246,13 @@ impl Tape {
         self.counted.push(Counted { b, at, n, n_at, most });
     }
     /// Compute work; `own`: what it touches that its program doesn't say.
+    /// What it holds, for deciding where it may run: steps, steps that touch images, passes, other work (copies, uploads).
+    pub fn kinds(&self) -> (usize, usize, usize, usize) {
+        let images = self.steps.iter().filter(|s| self.touches[s.own.0 as usize..s.own.1 as usize].iter().any(|t| matches!(t, Touch::Image { .. }))).count();
+        let passes = self.ops.iter().filter(|o| matches!(o, Op::Begin(_))).count();
+        let other = self.ops.iter().filter(|o| matches!(o, Op::Other(_) | Op::Carry)).count();
+        (self.steps.len(), images, passes, other)
+    }
     pub fn step(&mut self, mut s: Step, own: &[Touch]) {
         s.own = (self.touches.len() as u32, (self.touches.len() + own.len()) as u32);
         self.touches.extend_from_slice(own);

@@ -301,10 +301,26 @@ fn build(l: Vec<Tape>) -> Vec<Submission> {
     c.build(c.uploads(), f, None)
 }
 
+/// The compute queue's lists since the last line in the log: how many, their steps, those touching images, those with passes or
+/// other work.
+static KINDS: Mutex<(usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 0));
 /// Work of the compute queue, which the engine waits for before the frame is over.
 pub fn submit_now(c: &mut Context, number: u32) {
-    let l = c.front().into_iter().chain([whole(c)]).collect();
-    let n = core().submit(build(l), &[], None);
+    let l: Vec<Tape> = c.front().into_iter().chain([whole(c)]).collect();
+    // (Beside drawing, as on the PS4, where nothing in it uses an image or a pass: images' layouts are followed in one order.)
+    let mut beside = true;
+    {
+        let mut k = KINDS.lock().unwrap();
+        for t in &l {
+            let (steps, images, passes, other) = t.kinds();
+            k.0 += 1;
+            k.1 += steps;
+            k.2 += (images > 0) as usize;
+            k.3 += (passes + other > 0) as usize;
+            beside &= images == 0 && passes == 0;
+        }
+    }
+    let n = if beside { core().submit_beside(build(l)) } else { core().submit(build(l), &[], None) };
     QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
 }
 pub fn wait_for(number: u32) {
@@ -579,6 +595,10 @@ fn tell() {
     let (translating, parts, variants, in_variants) = (ms(0), ms(1), p.spent[2].swap(0, Relaxed), ms(3));
     let (joined, join_ms) = (p.joined.0.swap(0, Relaxed), p.joined.1.swap(0, Relaxed) / 1000);
     let waited = p.parts_waited.swap(0, Relaxed);
+    let k = std::mem::take(&mut *KINDS.lock().unwrap());
+    if k.0 > 0 {
+        say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work", k.0, k.1, k.2, k.3);
+    }
     let (ahead, not) = (p.first_used.0.swap(0, Relaxed), p.first_used.1.swap(0, Relaxed));
     if ahead + not > 0 {
         say!("  programs used for the first time: {ahead} read from their package ahead, {not} not");

@@ -144,9 +144,19 @@ impl Gpu {
     /// names after. Returns the submission's number.
     pub fn submit(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>) -> Result<u64, String> {
         let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
-        let waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).collect();
+        let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).collect();
         let q = self.queue.lock();
-        let n = self.submitted.load(Acquire) + 1;
+        // (What the second queue did before is seen by what follows here.)
+        if let Some((_, s)) = &self.side {
+            let last = self.side_last.0.load(Acquire);
+            if last > self.side_last.1.swap(last, AcqRel) {
+                waits.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS));
+            }
+        }
+        let n = self.submitted.fetch_add(1, AcqRel) + 1;
+        if self.side.is_some() {
+            self.open.lock().0.push_back(n);
+        }
         let mut signals = vec![vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
         if let Some(s) = signal {
             signals.push(vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS));
@@ -158,7 +168,31 @@ impl Gpu {
             self.lost();
         }
         err("submit", r)?;
-        self.submitted.store(n, Release);
+        drop(q);
+        let mut g = self.free_commands.lock();
+        for mut s in l {
+            g.push((n, s.r.take().unwrap()));
+        }
+        Ok(n)
+    }
+
+    /// Submits recordings on the second queue, beside drawing (where there is none: as `submit`). Nothing in them may use an
+    /// image: images' layouts are followed in one order only.
+    pub fn submit_beside(&self, l: Vec<Submission>) -> Result<u64, String> {
+        let Some((queue, s)) = &self.side else { return self.submit(l, &[], None) };
+        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
+        let q = queue.lock();
+        let n = self.submitted.fetch_add(1, AcqRel) + 1;
+        self.open.lock().1.push_back(n);
+        let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+        let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).signal_semaphore_infos(&signals)];
+        // SAFETY: the queue is held; the recordings are finished and submitted once.
+        let r = unsafe { self.dev.queue_submit2(*q, &info, vk::Fence::null()) };
+        if r == Err(vk::Result::ERROR_DEVICE_LOST) {
+            self.lost();
+        }
+        err("submit", r)?;
+        self.side_last.0.fetch_max(n, AcqRel);
         drop(q);
         let mut g = self.free_commands.lock();
         for mut s in l {

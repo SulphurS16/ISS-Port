@@ -144,6 +144,16 @@ impl Core {
     }
 
     /// Submits commands. Returns the submission's number (0: it failed).
+    /// Work that uses no image, beside drawing where the card has a second queue (the PS4's compute queue).
+    pub fn submit_beside(&self, l: Vec<Submission>) -> u64 {
+        if l.is_empty() {
+            return 0;
+        }
+        self.g.submit_beside(l).unwrap_or_else(|e| {
+            gpu::say(2, &e);
+            0
+        })
+    }
     pub fn submit(&self, l: Vec<Submission>, wait: &[Semaphore], signal: Option<Semaphore>) -> u64 {
         if l.is_empty() && wait.is_empty() && signal.is_none() {
             return 0;
