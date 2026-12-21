@@ -305,10 +305,22 @@ fn usual(values: &[u64], n: usize, i: usize, kind: usize) -> Option<f64> {
     (near * 10 >= d.len() * 6).then_some(m)
 }
 
+/// How far a number went a frame on average, from its first reading to its last.
+fn mean(values: &[u64], n: usize, i: usize, kind: usize) -> f64 {
+    let rows = values.len() / n;
+    (value(kind, values[(rows - 1) * n + i]) - value(kind, values[i])) / (rows - 1) as f64
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Pace {
     Frame,
+    /// Moves only on some frames, as far each frame on average at both rates.
+    FrameInSteps,
+    /// Moves at the low rate and not at all at the high one: what it adds may be lost to rounding there.
+    Still,
     Neither,
+    /// Moves only on some frames, but keeps pace with time on average (as what is looked after less often far away).
+    TimeInSteps,
     Time,
 }
 
@@ -336,6 +348,10 @@ pub fn search(name: &str, low: u32, high: u32) -> Result<(), String> {
     pretend(high);
     frames_pass(high)?;
     let b = follow(&at, 160)?;
+    // (Once more at the low rate: what stopped or started meanwhile on its own, a car at a light, isn't taken for the rate's doing.)
+    pretend(low);
+    frames_pass(low)?;
+    let c = follow(&at, 40)?;
     pretend(0);
     let more = high as f64 / low as f64;
     let mut l: Vec<(Pace, Found)> = Vec::new();
@@ -343,15 +359,26 @@ pub fn search(name: &str, low: u32, high: u32) -> Result<(), String> {
         // (One line for a place: the first reading that holds.)
         let Some((kind, low)) = (0..6).filter(|k| u.alive >> k & 1 != 0).find_map(|k| usual(&a, at.len(), i, k).map(|m| (k, m))) else { continue };
         let high = usual(&b, at.len(), i, kind).unwrap_or(0.0);
+        let (ma, mb, mc) = (mean(&a, at.len(), i, kind), mean(&b, at.len(), i, kind), mean(&c, at.len(), i, kind));
+        // (The same at the low rate before and after, or nothing can be said.)
+        let again = usual(&c, at.len(), i, kind).is_some_and(|x| (x / low - 1.0).abs() < 0.12) || (ma != 0.0 && (mc / ma - 1.0).abs() < 0.15);
         let pace = match high / low {
+            _ if !again => Pace::Neither,
             x if (x - 1.0).abs() < 0.12 => Pace::Frame,
             x if (x * more - 1.0).abs() < 0.2 => Pace::Time,
+            _ if ma != 0.0 && mb == 0.0 && b[i] == b[b.len() - at.len() + i] => Pace::Still,
+            _ if ma != 0.0 && (mb / ma * more - 1.0).abs() < 0.25 => Pace::TimeInSteps,
+            _ if ma != 0.0 && (mb / ma - 1.0).abs() < 0.15 => Pace::FrameInSteps,
             _ => Pace::Neither,
         };
         l.push((pace, Found { at: u.at + KIND_AT[kind], kind, value: value(kind, b[b.len() - at.len() + i]), low, high }));
     }
-    let count = |p: Pace| l.iter().filter(|x| x.0 == p).count();
-    let (f, t, n) = (count(Pace::Frame), count(Pace::Time), count(Pace::Neither));
+    let counts: BTreeMap<Pace, usize> = l.iter().fold(BTreeMap::new(), |mut m, x| {
+        *m.entry(x.0).or_default() += 1;
+        m
+    });
+    let count = |p: Pace| counts.get(&p).copied().unwrap_or(0);
+    let (f, t, n) = (count(Pace::Frame) + count(Pace::FrameInSteps), count(Pace::Time) + count(Pace::TimeInSteps), count(Pace::Neither) + count(Pace::Still));
     // The same step in the same reading is most likely the same code's doing.
     let mut groups: BTreeMap<(Pace, usize, String), Vec<Found>> = BTreeMap::new();
     for (p, f) in l {
@@ -360,14 +387,22 @@ pub fn search(name: &str, low: u32, high: u32) -> Result<(), String> {
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by_key(|((p, ..), l)| (*p, std::cmp::Reverse(l.len())));
     let base = host::base() as u64;
-    let mut s = format!("At {low} and at {high} frames a second (pretended). Each line: reading, step a frame at both, how many, a value, where (+offset: in the program).\n");
+    let mut s = format!("At {low}, at {high} and again at {low} frames a second (pretended); only what does the same at {low} both times is sorted. Each line: reading, step a frame at both, how many, a value, where (+offset: in the program).\n");
     let mut last = None;
     for ((p, kind, _), l) in &groups {
         if last != Some(*p) {
             last = Some(*p);
-            let _ = writeln!(s, "\n== {}: {}", match p { Pace::Frame => "by the frame", Pace::Time => "by time", Pace::Neither => "neither" }, match p { Pace::Frame => f, Pace::Time => t, Pace::Neither => n });
+            let name = match p {
+                Pace::Frame => "by the frame",
+                Pace::FrameInSteps => "by the frame, on some frames only",
+                Pace::Still => "standing still at the high rate (lost to rounding?)",
+                Pace::Neither => "neither",
+                Pace::TimeInSteps => "by time, on some frames only",
+                Pace::Time => "by time",
+            };
+            let _ = writeln!(s, "\n== {name}: {}", count(*p));
         }
-        let some = if *p == Pace::Frame { usize::MAX } else { 6 };
+        let some = if matches!(p, Pace::Frame | Pace::FrameInSteps | Pace::Still) { usize::MAX } else { 6 };
         let places: Vec<String> = l.iter().take(some).map(|f| if (base..base + 0x900_0000).contains(&f.at) { format!("+{:#x}", f.at - base) } else { format!("{:#x}", f.at) }).collect();
         let _ = writeln!(s, "{} {:+.6} {:+.6} x{} value {:.5} at {}", KINDS[*kind], l[0].low, l[0].high, l.len(), l[0].value, places.join(" "));
     }
