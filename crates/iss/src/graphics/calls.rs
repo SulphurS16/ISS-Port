@@ -370,6 +370,9 @@ impl Fetching {
             return m.1;
         }
         let from: Option<Vec<(u8, u8)>> = self.source.vertex_inputs.iter().map(|v| l.iter().find(|f| f.to == v.vgpr).map(|f| (f.place, f.by))).collect();
+        if let Some(f) = &from {
+            super::ahead::fetched(super::ahead::key(&self.source), f);
+        }
         let p = from.ok_or_else(|| format!("what fetches its {} inputs, at {address:#x}, gives it {l:?}", self.source.vertex_inputs.len())).and_then(|f| self.source.with_fetch(&f));
         let p = p.map_err(|e| refused(address as usize, &e)).ok().map(|p| add(gnm::shaders::Stage::Vertex, p));
         made.push((l, p));

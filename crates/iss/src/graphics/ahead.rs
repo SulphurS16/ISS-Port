@@ -10,12 +10,54 @@
 use super::core;
 use crate::say;
 use gnm::shaders::Stage;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 
 static TO: Mutex<Option<Sender<PathBuf>>> = Mutex::new(None);
+/// How the vertex programs that fetch their inputs were used in earlier runs: by the program's key, for each fetching program it was
+/// joined with, where each input came from; and the file that keeps them.
+static FETCHES: Mutex<Option<(HashMap<u64, Vec<Vec<(u8, u8)>>>, Option<std::fs::File>)>> = Mutex::new(None);
+
+/// A vertex program's key that is the same in every run: its code, registers but where it lies, and inputs.
+pub fn key(p: &gnm::shaders::Program) -> u64 {
+    let f = |h: u64, w: u32| (h ^ w as u64).wrapping_mul(0x100_0000_01b3);
+    let mut h = p.code.iter().fold(0xcbf2_9ce4_8422_2325, |h, w| f(h, *w));
+    h = p.registers.iter().skip(2).fold(h, |h, w| f(h, *w));
+    p.vertex_inputs.iter().fold(h, |h, v| f(h, v.vgpr as u32))
+}
+/// Reads what earlier runs learned of fetching, and keeps what this one learns there.
+pub fn remember(file: PathBuf) {
+    let mut m: HashMap<u64, Vec<Vec<(u8, u8)>>> = HashMap::new();
+    for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+        let mut w = l.split_whitespace();
+        let Some(k) = w.next().and_then(|k| u64::from_str_radix(k, 16).ok()) else { continue };
+        let from: Option<Vec<(u8, u8)>> = w.map(|x| x.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).collect();
+        if let Some(from) = from {
+            let e = m.entry(k).or_default();
+            if !e.contains(&from) {
+                e.push(from);
+            }
+        }
+    }
+    let f = std::fs::OpenOptions::new().append(true).create(true).open(&file).ok();
+    *FETCHES.lock().unwrap() = Some((m, f));
+}
+/// A vertex program was joined with a fetching program for the first time in this run: kept for the next runs.
+pub fn fetched(key: u64, from: &[(u8, u8)]) {
+    use std::io::Write;
+    let mut g = FETCHES.lock().unwrap();
+    let Some((m, f)) = g.as_mut() else { return };
+    let e = m.entry(key).or_default();
+    if e.iter().any(|x| x == from) {
+        return;
+    }
+    e.push(from.to_vec());
+    if let Some(f) = f {
+        let _ = writeln!(f, "{key:016x} {}", from.iter().map(|(a, b)| format!("{a},{b}")).collect::<Vec<_>>().join(" "));
+    }
+}
 static SEEN: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// The game opened a package: its programs are read on a thread of their own, once a run.
@@ -49,8 +91,16 @@ fn read(path: &std::path::Path) {
     let mut given = 0;
     for (stage, head, code) in &found {
         let Ok(p) = gnm::shaders::Program::new(*stage, head, code) else { continue };
-        // (Vertex programs that fetch their inputs are joined with the fetching program the draw names: not before.)
+        // (Vertex programs that fetch their inputs are joined with the fetching program the draw names: ahead only as earlier runs
+        // saw them joined.)
         if !p.vertex_inputs.is_empty() {
+            let known = FETCHES.lock().unwrap().as_ref().and_then(|(m, _)| m.get(&key(&p)).cloned()).unwrap_or_default();
+            for from in known {
+                if let Ok(j) = p.with_fetch(&from) {
+                    core().programs.add_later("vs", j);
+                    given += 1;
+                }
+            }
             continue;
         }
         let Ok(p) = p.with_fetch(&[]) else { continue };
