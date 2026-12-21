@@ -35,6 +35,10 @@ const PROCESSORS: usize = 0;
 const CARDS: usize = 1;
 const FRAMES_AT: usize = 0x21_0000_0000;
 const FRAMES_SIZE: usize = 160 << 20;
+/// Where the frame's block lies, which the game fills for the card anew each frame (for tests that look through memory).
+pub fn frames_block() -> (usize, usize) {
+    (FRAMES_AT, FRAMES_SIZE)
+}
 
 /// The card's block, where it is the card's: from, to.
 static ON_CARD: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));

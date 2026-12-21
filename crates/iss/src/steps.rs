@@ -125,9 +125,10 @@ fn step(kind: usize, a: u64, b: u64) -> Option<f64> {
     (ok && d != 0.0).then_some(d)
 }
 
-/// The memory to look through: all that may be written, but the two blocks the game fills for the card, in pieces.
+/// The memory to look through: all that may be written, but the blocks the game fills for the card, in pieces.
 fn spans() -> Vec<(u64, usize)> {
-    let blocks = crate::memory::BLOCKS.lock().unwrap().clone();
+    let mut blocks = crate::memory::BLOCKS.lock().unwrap().clone();
+    blocks.push(crate::graphics::placement::frames_block());
     let mut out = Vec::new();
     for (a, n) in sys::memory::writable() {
         if blocks.iter().any(|&(b, m)| a < b + m && b < a + n) {
