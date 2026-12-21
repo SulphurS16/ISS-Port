@@ -342,7 +342,8 @@ struct Found {
 /// the places left with their last value.
 enum Seen {
     Copy(Vec<(u64, Vec<u64>)>),
-    Left(Vec<(u64, f32)>),
+    /// Place (bit 0: read as a whole number), last value's bits.
+    Left(Vec<(u64, u32)>),
 }
 static FIND: Mutex<Option<Seen>> = Mutex::new(None);
 
@@ -354,15 +355,16 @@ pub fn find(how: &str) -> Result<(), String> {
     let told = Arc::new(Mutex::new(String::new()));
     let out = told.clone();
     at_frames(Box::new(move || {
-        let ok = |v: f32| v.is_finite() && (1e-3..1e6).contains(&v.abs());
-        let kept = |old: f32, v: f32| {
-            ok(v) && ok(old)
-                && match how.as_str() {
-                    "fell" => v < old,
-                    "rose" => v > old,
-                    "same" => v == old,
-                    _ => v != old,
-                }
+        // (As floats of a plausible size, and as whole numbers from 1 to a million.)
+        let value = |bits: u32, whole: bool| if whole { Some(bits as i32 as f64).filter(|v| (1.0..1e6).contains(v)) } else { Some(f32::from_bits(bits)).filter(|v| v.is_finite() && (1e-3..1e6).contains(&v.abs())).map(|v| v as f64) };
+        let kept = |old: u32, new: u32, whole: bool| {
+            let (Some(a), Some(b)) = (value(old, whole), value(new, whole)) else { return false };
+            match how.as_str() {
+                "fell" => b < a,
+                "rose" => b > a,
+                "same" => b == a,
+                _ => b != a,
+            }
         };
         let mut g = FIND.lock().unwrap();
         if how == "start" {
@@ -372,7 +374,7 @@ pub fn find(how: &str) -> Result<(), String> {
             *g = Some(Seen::Copy(c));
             return true;
         }
-        let left: Vec<(u64, f32)> = match g.take() {
+        let left: Vec<(u64, u32)> = match g.take() {
             None => {
                 *out.lock().unwrap() = "find start first".into();
                 return true;
@@ -383,9 +385,11 @@ pub fn find(how: &str) -> Result<(), String> {
                 let mut l = Vec::new();
                 for (k, (o, n)) in old.iter().zip(&new).enumerate() {
                     for half in 0..2 {
-                        let (a, b) = (f32::from_bits((o >> (32 * half)) as u32), f32::from_bits((n >> (32 * half)) as u32));
-                        if kept(a, b) {
-                            l.push((at + k as u64 * 8 + half * 4, b));
+                        let (a, b) = ((o >> (32 * half)) as u32, (n >> (32 * half)) as u32);
+                        for whole in [false, true] {
+                            if kept(a, b, whole) {
+                                l.push((at + k as u64 * 8 + half * 4 + whole as u64, b));
+                            }
                         }
                     }
                 }
@@ -398,14 +402,15 @@ pub fn find(how: &str) -> Result<(), String> {
                     .into_iter()
                     .zip(now)
                     .filter_map(|((a, old), w)| {
-                        let v = f32::from_bits((w? >> (8 * (a & 4))) as u32);
-                        kept(old, v).then_some((a, v))
+                        let v = (w? >> (8 * (a & 4))) as u32;
+                        kept(old, v, a & 1 != 0).then_some((a, v))
                     })
                     .collect()
             }
         };
         let base = host::base() as u64;
-        let some: Vec<String> = left.iter().take(24).map(|(a, v)| if (base..base + 0x900_0000).contains(a) { format!("+{:x}={v}", a - base) } else { format!("{a:x}={v}") }).collect();
+        let shown = |a: u64, v: u32| if a & 1 != 0 { format!("{}", v as i32) } else { format!("{}", f32::from_bits(v)) };
+        let some: Vec<String> = left.iter().take(24).map(|&(a, v)| { let p = a & !1; if (base..base + 0x900_0000).contains(&p) { format!("+{:x}={}", p - base, shown(a, v)) } else { format!("{p:x}={}", shown(a, v)) } }).collect();
         *out.lock().unwrap() = format!("{} numbers left: {}", left.len(), some.join(" "));
         *g = Some(Seen::Left(left));
         true
