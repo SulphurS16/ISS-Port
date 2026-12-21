@@ -11,6 +11,8 @@ const NO_ROOM: i32 = 0x80c1_0004u32 as i32;
 
 struct Movie {
     decoder: Decoder,
+    /// Pictures handed out since when, for the log: whether movies keep their speed.
+    counted: (std::time::Instant, u32, u32, u32),
     /// The two times of each coded picture that is inside, and a word of the engine's.
     times: VecDeque<(i64, [u64; 3])>,
     number: i64,
@@ -83,7 +85,7 @@ for_game! {
             return FAILED;
         };
         say!("a movie of at most {}x{} (profile {}, level {}, kind {})", w.width, w.height, w.profile, w.level, w.kind);
-        unsafe { (*to).movie = Box::into_raw(Box::new(Movie { decoder, times: VecDeque::new(), number: 0, said: false })) };
+        unsafe { (*to).movie = Box::into_raw(Box::new(Movie { decoder, counted: (std::time::Instant::now(), 0, w.width, w.height), times: VecDeque::new(), number: 0, said: false })) };
         0
     }
     fn delete(h: *mut Handle) -> i32 {
@@ -143,6 +145,12 @@ fn picture(m: &mut Movie, room: *const Room, about: *mut About) -> i32 {
                 return NO_ROOM;
             }
             (a.there, a.width, a.pitch, a.height) = (1, p.width as u32, pitch, p.height as u32);
+            let c = &mut m.counted;
+            c.1 += 1;
+            if c.0.elapsed().as_secs() >= 10 {
+                say!("a movie of {}x{}: {} pictures in {:.1} s", c.2, c.3, c.1, c.0.elapsed().as_secs_f64());
+                (c.0, c.1) = (std::time::Instant::now(), 0);
+            }
             let i = m.times.iter().position(|t| t.0 == p.time);
             a.times = i.and_then(|i| m.times.remove(i)).map_or([0; 3], |t| t.1);
             0

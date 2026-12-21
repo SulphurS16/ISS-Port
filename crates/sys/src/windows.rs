@@ -72,6 +72,22 @@ pub fn peek(at: usize, to: &mut [u8]) -> bool {
     // SAFETY: the system itself looks whether it can be read.
     unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const c_void, to.as_mut_ptr().cast(), to.len(), &mut n) != 0 && n == to.len() }
 }
+pub fn writable() -> Vec<(usize, usize)> {
+    let (mut out, mut a) = (Vec::new(), 0x10000usize);
+    while a < 0x7fff_ffff_0000 {
+        // SAFETY: only asks about the address.
+        let mut i: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { VirtualQuery(a as *const c_void, &mut i, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
+            break;
+        }
+        let (start, size) = (i.BaseAddress as usize, i.RegionSize);
+        if i.State == MEM_COMMIT && i.Protect == PAGE_READWRITE {
+            out.push((start, size));
+        }
+        a = (start + size).max(a + 0x1000);
+    }
+    out
+}
 pub fn code_written(at: usize, size: usize) {
     // SAFETY: no effect but on what the processor remembers of the code.
     unsafe { FlushInstructionCache(GetCurrentProcess(), at as *const c_void, size) };

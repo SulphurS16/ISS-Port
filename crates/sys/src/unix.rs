@@ -50,6 +50,22 @@ pub fn take_noted(at: usize, size: usize) -> Option<usize> {
 pub fn written(_: usize, _: usize) -> Vec<usize> {
     vec![]
 }
+/// (Linux tells it in `/proc/self/maps`; elsewhere nothing is told yet.)
+pub fn writable() -> Vec<(usize, usize)> {
+    let l = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    l.lines()
+        .filter_map(|line| {
+            let mut w = line.split_whitespace();
+            let (range, access) = (w.next()?, w.next()?);
+            if !access.starts_with("rw") {
+                return None;
+            }
+            let (a, b) = range.split_once('-')?;
+            let (a, b) = (usize::from_str_radix(a, 16).ok()?, usize::from_str_radix(b, 16).ok()?);
+            Some((a, b - a))
+        })
+        .collect()
+}
 pub fn peek(at: usize, to: &mut [u8]) -> bool {
     let mut p = [0; 2];
     // SAFETY: the system itself looks whether it can be read: what can't isn't written to the pipe.

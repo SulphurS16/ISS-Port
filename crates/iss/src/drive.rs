@@ -23,6 +23,8 @@
 //!   those, in full size)
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
 //!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
+//!   steps <name> [<low> <high>] (what goes on by the frame instead of by time, at two pretended rates: <own folder>/<name>.txt)
+//!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
@@ -241,6 +243,8 @@ impl Driver {
             "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
             "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
+            "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
+            "pretend" => crate::steps::pretend(number(0, None)? as u32),
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {
                 say!("the script ends the game");

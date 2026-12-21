@@ -58,6 +58,11 @@ pub mod memory {
     pub fn peek(at: usize, to: &mut [u8]) -> bool {
         own::peek(at, to)
     }
+    /// All of this process's memory that is there and may be read and written as ordinary memory (not write-combined, not
+    /// uncached), as it is now: where, how long. For looking through the game's memory in tests.
+    pub fn writable() -> Vec<(usize, usize)> {
+        own::writable()
+    }
     /// To be called after code was written, before it runs.
     pub fn code_written(at: usize, size: usize) {
         own::code_written(at, size)

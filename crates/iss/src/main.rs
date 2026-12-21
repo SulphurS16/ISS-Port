@@ -27,6 +27,7 @@ mod report;
 mod saves;
 mod scripts;
 mod sound;
+mod steps;
 mod system;
 mod texts;
 mod threads;
@@ -153,7 +154,7 @@ fn main() {
 
     let t = Instant::now();
     let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
-    let tests = if w.drive.is_some() { texts::table().into_iter().chain(scripts::table()).collect() } else { vec![] };
+    let tests = if w.drive.is_some() { texts::table().into_iter().chain(scripts::table()).chain(steps::table()).collect() } else { vec![] };
     let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), memory::table(), saves::table(), sound::table(), system::table(), threads::table(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &graphics::placement::calls(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);

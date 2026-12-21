@@ -25,6 +25,7 @@ static PACE: Mutex<Option<Pace>> = Mutex::new(None);
 /// A frame is done and handed over.
 pub fn shown() {
     SHOWN.fetch_add(1, Relaxed);
+    crate::steps::frame();
     let now = Instant::now();
     let mut p = PACE.lock().unwrap();
     let p = p.get_or_insert(Pace { next: now, since: now, frames: 0, last: now, longest: Duration::ZERO });
