@@ -69,6 +69,11 @@ fn frames_pass(n: u32) -> Result<(), String> {
     }))
 }
 
+/// The rate pretended now, if any.
+pub fn pretended() -> Option<f32> {
+    let p = PRETEND.load(Acquire);
+    (p != 0).then(|| 1.0 / f32::from_bits(p))
+}
 /// Each frame lasts `1/rate` s for the game from now on; 0: as long as it takes.
 pub fn pretend(rate: u32) {
     PRETEND.store(if rate == 0 { 0 } else { (1.0 / rate.clamp(15, 2000) as f32).to_bits() }, Release);

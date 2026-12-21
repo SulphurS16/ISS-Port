@@ -24,7 +24,8 @@
 //!   look <name> [<pass>...] (a folder with small pictures of what every pass and compute step of one frame leaves; of passes
 //!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
 //!   steps <name> [<low> <high>] (what goes on by the frame instead of by time, at two pretended rates: <own folder>/<name>.txt)
-//!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes)
+//!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes;
+//!   meanwhile every time in seconds here, `wait`, `press` and `stick` included, is the game's)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
@@ -99,7 +100,17 @@ impl Driver {
         let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
         let w: Vec<&str> = rest.split_whitespace().collect();
         let number = |i: usize, or: Option<f32>| w.get(i).map_or(or.ok_or("a number is missing".to_string()), |v| v.parse().map_err(|_| format!("{v} isn't a number")));
-        let wait = |s: f32| std::thread::sleep(Duration::from_secs_f32(s.max(0.0)));
+        // (While a rate is pretended, seconds of the game's time: so many frames. Holding a button for real seconds would hold it for
+        // a different time at each rate.)
+        let wait = |s: f32| match crate::steps::pretended() {
+            Some(rate) => {
+                let until = display::SHOWN.load(Relaxed) + (s.max(0.0) * rate).round().max(1.0) as u64;
+                while display::SHOWN.load(Relaxed) < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            None => std::thread::sleep(Duration::from_secs_f32(s.max(0.0))),
+        };
         match what {
             "wait" => wait(number(0, None)?),
             "frames" => {
