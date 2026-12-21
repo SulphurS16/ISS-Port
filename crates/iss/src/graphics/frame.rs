@@ -555,7 +555,7 @@ fn tell() {
     let c = core();
     let (used, has) = c.g.memory_used();
     say!(
-        "the last frame: {} draws, {} dispatches, {} passes, {} waits, {} left out; {} programs ({} refused, {} to translate), {} pipelines; {} pictures ({} read, {} MB of pixels since the last line, {} not to be had), {} of {} MB of the card's",
+        "the last frame: {} draws, {} dispatches, {} passes, {} waits, {} left out; {} programs ({} refused, {} to translate), {} pipelines ({} waited for since the last line, {} ms); {} pictures ({} read, {} MB of pixels since the last line, {} not to be had), {} of {} MB of the card's",
         k.draws,
         k.dispatches,
         k.passes,
@@ -565,6 +565,8 @@ fn tell() {
         calls::REFUSED.load(Relaxed),
         c.programs.waiting(),
         c.programs.made.load(Relaxed),
+        c.programs.waited.0.swap(0, Relaxed),
+        c.programs.waited.1.swap(0, Relaxed) / 1000,
         c.textures.len(),
         pictures::TAKEN.load(Relaxed),
         pictures::SENT.swap(0, Relaxed) >> 20,
