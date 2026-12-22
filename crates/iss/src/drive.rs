@@ -189,21 +189,35 @@ impl Driver {
             "paint" => {
                 let text = rest.split_once(' ').ok_or("a text is missing")?.1;
                 let (begin, most) = (std::time::Instant::now(), number(0, None)?);
+                // (While a rate is pretended, the game's time, counted in frames, as for `wait`.)
+                let (rate, first) = (crate::steps::pretended(), display::SHOWN.load(Relaxed));
+                let elapsed = || match rate {
+                    Some(r) => (display::SHOWN.load(Relaxed) - first) as f32 / r,
+                    None => begin.elapsed().as_secs_f32(),
+                };
                 self.buttons |= button::R2;
                 let mut there = false;
-                while !there && begin.elapsed().as_secs_f32() < most {
-                    let t = begin.elapsed().as_secs_f32();
+                while !there && elapsed() < most {
+                    let t = elapsed();
                     // (A line of 30 degrees in 1.2 seconds, 12 lines of two degrees, then from the top again.)
                     let (line, along) = ((t / 1.2) as i32, (t / 1.2).fract() * 30.0 - 15.0);
                     self.aim = [if line % 2 == 0 { along } else { -along }, 10.0 - (line % 12) as f32 * 2.0];
                     self.show();
-                    wait(0.004);
+                    match rate {
+                        Some(_) => {
+                            let shown = display::SHOWN.load(Relaxed);
+                            while display::SHOWN.load(Relaxed) == shown {
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                        }
+                        None => wait(0.004),
+                    }
                     there = crate::log::until(text, Duration::ZERO);
                 }
                 self.buttons &= !button::R2;
                 self.aim = [0.0; 2];
                 self.show();
-                say!("painted for {:.1} s{}", begin.elapsed().as_secs_f32(), if there { "" } else { ", in vain" });
+                say!("painted for {:.2} s{}{}", elapsed(), if rate.is_some() { " of the game's" } else { "" }, if there { "" } else { ", in vain" });
             }
             "shake" => {
                 // (Along its own long side, six times a second, hard enough for a hand.)
