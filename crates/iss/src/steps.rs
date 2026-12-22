@@ -352,7 +352,9 @@ static FIND: Mutex<Option<Seen>> = Mutex::new(None);
 /// then each step keeps the floats that fell, rose, stayed or changed since the last (none that are zero). Tells how many are left,
 /// and the first few with their values.
 pub fn find(how: &str) -> Result<(), String> {
-    let how = how.to_string();
+    // (`near <number>...`: floats within 2 % of one of them, either sign.)
+    let near: Vec<f64> = how.strip_prefix("near").map(|l| l.split_whitespace().filter_map(|w| w.parse::<f64>().ok()).map(f64::abs).collect()).unwrap_or_default();
+    let how = if near.is_empty() { how.to_string() } else { "near".to_string() };
     let told = Arc::new(Mutex::new(String::new()));
     let out = told.clone();
     at_frames(Box::new(move || {
@@ -364,6 +366,7 @@ pub fn find(how: &str) -> Result<(), String> {
                 "fell" => b < a,
                 "rose" => b > a,
                 "same" => b == a,
+                "near" => !whole && near.iter().any(|n| (b.abs() - n).abs() <= n * 0.02),
                 _ => b != a,
             }
         };
