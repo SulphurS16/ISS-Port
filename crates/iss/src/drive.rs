@@ -25,6 +25,12 @@
 //!   named by their number only those, in full size; 12@3095de0000: only that target of pass 12)
 //!   steps <name> [<low> <high>] (what goes on by the frame instead of by time, at two pretended rates: <own folder>/<name>.txt)
 //!   find start|fell|rose|same|changed (a number found by how it changes: all floats, then those that did so since; into the log)
+//!   objects <table> [<place>...] (every object of a class, by the offset of its table of functions: where it is, those places;
+//!   the nearest to the hero first, `object<n>` in a place is the nth)
+//!   goto <place> [<ahead> [<up>]] (puts the hero so many centimetres in front of an object along its forward axis and higher, facing it;
+//!   from a power source of `sources`, towards where he stands)
+//!   sources [<element>] (every power source in the world, of that element only (1 smoke), nearest to the hero first: what it holds,
+//!   where; `source<n>` in a place is the nth)
 //!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes;
 //!   meanwhile every time in seconds here, `wait`, `press` and `stick` included, is the game's)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
@@ -255,6 +261,7 @@ impl Driver {
             "peek" => crate::probe::peek(w.first().ok_or("which place?")?, w.get(1).unwrap_or(&"x"), number(2, Some(1.0))? as u32)?,
             "poke" => crate::probe::poke(w.first().ok_or("which place?")?, w.get(1).ok_or("which kind?")?, w.get(2..).unwrap_or_default())?,
             "call" => crate::probe::call(w.first().ok_or("which function?")?, w.get(1..).unwrap_or_default())?,
+            "goto" => crate::probe::goto(w.first().ok_or("which place?")?, number(1, Some(200.0))? as f32, number(2, Some(0.0))? as f32)?,
             "writes" => crate::probe::writes(w.first().ok_or("which place?")?, w.get(1) == Some(&"rise"))?,
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
@@ -275,6 +282,8 @@ impl Driver {
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
             "pretend" => crate::steps::pretend(number(0, None)? as u32),
             "find" => crate::steps::find(rest)?,
+            "objects" => crate::steps::objects(rest)?,
+            "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {
                 say!("the script ends the game");

@@ -484,6 +484,67 @@ pub fn find(how: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The objects the last `objects` found, the nearest to the hero first.
+pub static FOUND: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// Objects of one class (`objects <its table> [<place in the object>...]`): every place in the game's memory that begins with the
+/// class's table of functions (its offset in the program, as the class's constructor writes it at +0), with where the object is in the
+/// world (centimetres) and the eight bytes at each place asked for, the nearest to the hero first; into the log and
+/// `<own folder>/objects-<table>.txt`.
+pub fn objects(how: &str) -> Result<(), String> {
+    let w: Vec<u64> = how.split_whitespace().map(|x| u64::from_str_radix(x.trim_start_matches("0x"), 16)).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    let (&table, fields) = w.split_first().ok_or("which class's table?")?;
+    let fields = fields.to_vec();
+    let table = host::base() as u64 + table;
+    let told = Arc::new(Mutex::new(Vec::<String>::new()));
+    let out = told.clone();
+    at_frames(Box::new(move || {
+        let l = spans();
+        let mut found: Vec<u64> = spread(l.len(), |i| {
+            let (at, n) = l[i];
+            words(at, n).map_or(vec![], |w| w.iter().enumerate().filter(|x| *x.1 == table).map(|(k, _)| at + k as u64 * 8).collect())
+        });
+        // (Where it is in the world: through the joint of its parent where it hangs on one; an object whose place says nothing (a grid of
+        // power sources) where its parent is. The nearest to the hero first: `object<n>` in a place is the nth of them.)
+        let at = |o: u64| {
+            let p = crate::probe::in_world(o as usize).ok()?;
+            if p != [0.0; 3] {
+                return Some(p);
+            }
+            let parent = words(o + 0x38, 8)?[0];
+            if parent == 0 { Some(p) } else { crate::probe::in_world(parent as usize).ok() }
+        };
+        let hero = crate::scripts::hero();
+        let me = if hero != 0 { at(hero) } else { None };
+        let far = |o: u64| match (at(o), me) {
+            (Some(p), Some(m)) if p.iter().all(|x| x.is_finite() && x.abs() < 1e7) => p.iter().zip(m).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt(),
+            _ => f32::INFINITY,
+        };
+        found.sort_by(|a, b| far(*a).total_cmp(&far(*b)).then(a.cmp(b)));
+        *FOUND.lock().unwrap() = found.clone();
+        let mut lines = Vec::new();
+        for o in found {
+            let Some(p) = at(o) else { continue };
+            let mut line = format!("{o:x} at {:.1} {:.1} {:.1}, {:.1} m away", p[0], p[1], p[2], far(o) / 100.0);
+            for &k in &fields {
+                if let Some(v) = words(o + k, 8) {
+                    line += &format!(" +{k:x}={:x}", v[0]);
+                }
+            }
+            lines.push(line);
+        }
+        *out.lock().unwrap() = lines;
+        true
+    }))?;
+    let lines = std::mem::take(&mut *told.lock().unwrap());
+    say!("objects: {} with the table {how}", lines.len());
+    for l in lines.iter().take(60) {
+        say!("  {l}");
+    }
+    let _ = std::fs::write(crate::places::get().own.join(format!("objects-{:x}.txt", w[0])), lines.join("\n"));
+    Ok(())
+}
+
 /// The search at two pretended rates; the answer goes to `<own folder>/<name>.txt`.
 pub fn search(name: &str, low: u32, high: u32) -> Result<(), String> {
     use std::fmt::Write;
