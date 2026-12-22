@@ -398,12 +398,14 @@ fn send(l: Vec<Tape>, numbers: &[u32]) {
     SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
     SENDING[1].fetch_add(1, Relaxed);
 }
-/// The compute queue's work is made into commands and sent by a thread of its own, in the order handed over, where it goes
-/// beside drawing (`ISS_SEND_APART=0`: by whoever hands it over, the game's main thread, to compare). The game sees it done only
-/// when it waits for it, and the frame waits until all of it is sent.
+/// With `ISS_SEND_APART=1` the compute queue's work is made into commands and sent by a thread of its own, in the order handed
+/// over, where it goes beside drawing, instead of by whoever hands it over (the game's main thread). The game sees it done only
+/// when it waits for it, and the frame waits until all of it is sent. The game waits a few calls after handing it over, so the
+/// main thread's time saved mostly becomes waiting, and a busy processor can make the hand-over late: in two pairs of runs on this
+/// busy PC one was faster each way (2026-12-22). Off until a card and processor nobody else uses decide.
 fn send_apart() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("ISS_SEND_APART").is_ok_and(|v| v == "0"))
+    *ON.get_or_init(|| std::env::var("ISS_SEND_APART").is_ok_and(|v| v == "1"))
 }
 /// Work waiting for the sender (its lists, the engine's numbers, what goes onto the card first), and whether it is at work.
 #[allow(clippy::type_complexity)]

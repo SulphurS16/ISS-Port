@@ -4,7 +4,6 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Fewer hitches when arriving somewhere new: textures are unpacked by helper threads instead of the game's own main thread.
-- The game's main thread no longer prepares the effects' work for the graphics card itself; a thread of the port's own does.
 - Effects' work beside drawing waits for the data it needs to be on the graphics card first (it could read some too early).
 - Much higher frame rates in the city: effects' work runs beside drawing on the graphics card, as on the PS4, instead of waiting behind it.
 - Far fewer hitches when new parts of the game are seen for the first time: its shader programs are prepared as soon as their package is loaded.
