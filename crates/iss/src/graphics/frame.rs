@@ -300,14 +300,24 @@ fn build(l: Vec<Tape>) -> Vec<Submission> {
     l.into_iter().for_each(|t| f.add(c, t));
     c.build(c.uploads(), f, None)
 }
+/// The same for the second queue, beside drawing.
+fn build_beside(l: Vec<Tape>) -> Vec<Submission> {
+    let c = core();
+    let mut f = Frame::default();
+    f.beside = true;
+    l.into_iter().for_each(|t| f.add(c, t));
+    c.build(c.uploads_beside(), f, None)
+}
 
 /// The compute queue's lists since the last line in the log: how many, their steps, those touching images, those with passes or
-/// other work.
-static KINDS: Mutex<(usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 0));
+/// other work, handings-over that went to drawing's queue.
+static KINDS: Mutex<(usize, usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 0, 0));
 /// Work of the compute queue, which the engine waits for before the frame is over.
 pub fn submit_now(c: &mut Context, number: u32) {
     let l: Vec<Tape> = c.front().into_iter().chain([whole(c)]).collect();
-    // (Beside drawing, as on the PS4, where nothing in it uses an image or a pass: images' layouts are followed in one order.)
+    // (Beside drawing, as on the PS4, where nothing in it uses an image or a pass: images' layouts are followed in one order.
+    // On a queue for compute alone nothing may draw or use an image in other ways either.)
+    let only = core().g.beside_compute_only();
     let mut beside = true;
     {
         let mut k = KINDS.lock().unwrap();
@@ -317,17 +327,88 @@ pub fn submit_now(c: &mut Context, number: u32) {
             k.1 += steps;
             k.2 += (images > 0) as usize;
             k.3 += (passes + other > 0) as usize;
-            beside &= images == 0 && passes == 0;
+            beside &= images == 0 && passes == 0 && !(only && t.needs_drawing());
         }
     }
-    let n = if beside { core().submit_beside(build(l)) } else { core().submit(build(l), &[], None) };
+    KINDS.lock().unwrap().4 += !beside as usize;
+    let n = if beside && compute_timed() {
+        // (The card's clock at the beginning and the end of the work, for `compute_times`.)
+        let g = core().g;
+        let mut s = build_beside(l);
+        let (q0, q1) = (g.query(gnm::gpu::Query::Time), g.query(gnm::gpu::Query::Time));
+        if let (Some(q0), Some(q1), Ok(mut a), Ok(mut b)) = (q0, q1, g.commands_beside(), g.commands_beside()) {
+            a.note_time(q0);
+            b.note_time(q1);
+            s.insert(0, a.finish());
+            s.push(b.finish());
+            let n = core().submit_beside(s);
+            TIMED_WORK.lock().unwrap().0.push((n, Instant::now(), q0, q1));
+            n
+        } else {
+            core().submit_beside(s)
+        }
+    } else if beside {
+        core().submit_beside(build_beside(l))
+    } else {
+        core().submit(build(l), &[], None)
+    };
     QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
 }
 pub fn wait_for(number: u32) {
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
     if n != 0 {
+        if !compute_timed() {
+            core().g.wait(n);
+            return;
+        }
+        let t = Instant::now();
+        let free = core().g.finished() >= n;
         core().g.wait(n);
+        if !free {
+            let mut w = TIMED_WORK.lock().unwrap();
+            let handed = w.0.iter().find(|x| x.0 == n).map(|x| x.1);
+            w.1.push((t.elapsed().as_secs_f64(), handed.map(|h| h.elapsed().as_secs_f64())));
+        }
     }
+}
+
+/// Whether the compute queue's work is timed on the card (`ISS_COMPUTE_TIMES=1`, for tests).
+fn compute_timed() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("ISS_COMPUTE_TIMES").is_ok_and(|v| v == "1"))
+}
+/// Work handed over (its number, when, the questions for the card's clock before and after it), and the main thread's waits
+/// that weren't over at once (how long, and how long since that work was handed over).
+static TIMED_WORK: Mutex<(Vec<(u64, Instant, u32, u32)>, Vec<(f64, Option<f64>)>)> = Mutex::new((Vec::new(), Vec::new()));
+/// The line about it since the last one, where it is timed.
+fn compute_times() -> Option<String> {
+    if !compute_timed() {
+        return None;
+    }
+    let g = core().g;
+    let done = g.finished();
+    let (on_card, waits) = {
+        let mut w = TIMED_WORK.lock().unwrap();
+        let (over, open): (Vec<_>, Vec<_>) = std::mem::take(&mut w.0).into_iter().partition(|x| x.0 <= done);
+        w.0 = open;
+        (over, std::mem::take(&mut w.1))
+    };
+    let ns = g.caps.timestamps_ns;
+    let took: Vec<f64> = on_card.iter().filter_map(|&(_, _, q0, q1)| Some((g.answer(gnm::gpu::Query::Time, q1)?.wrapping_sub(g.answer(gnm::gpu::Query::Time, q0)?)) as f64 * ns / 1e6)).collect();
+    let mean = |l: &[f64]| if l.is_empty() { 0.0 } else { l.iter().sum::<f64>() / l.len() as f64 };
+    let most = |l: &[f64]| l.iter().copied().fold(0.0, f64::max);
+    let waited: Vec<f64> = waits.iter().map(|w| w.0 * 1e3).collect();
+    let since: Vec<f64> = waits.iter().filter_map(|w| w.1).map(|x| x * 1e3).collect();
+    Some(format!(
+        "  the compute queue's work on the card: {} handed over, {:.2} ms each there (at most {:.2}); the main thread waited {} times, {:.2} ms each (at most {:.2}), done {:.2} ms after it was handed over",
+        on_card.len(),
+        mean(&took),
+        most(&took),
+        waits.len(),
+        mean(&waited),
+        most(&waited),
+        mean(&since)
+    ))
 }
 
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
@@ -597,7 +678,10 @@ fn tell() {
     let waited = p.parts_waited.swap(0, Relaxed);
     let k = std::mem::take(&mut *KINDS.lock().unwrap());
     if k.0 > 0 {
-        say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work", k.0, k.1, k.2, k.3);
+        say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work; {} handed over on drawing's queue", k.0, k.1, k.2, k.3, k.4);
+    }
+    if let Some(l) = compute_times() {
+        say!("{l}");
     }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {

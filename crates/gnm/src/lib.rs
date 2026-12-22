@@ -101,12 +101,19 @@ impl Core {
     pub fn uploads(&self) -> Uploads {
         Uploads { frame: self.frames().map(|f| f.copies()).unwrap_or_default(), buffers: self.arena.take_work(), textures: self.textures.take_work() }
     }
+    /// The same for work beside drawing: textures wait for drawing's queue where that one is for compute alone.
+    pub fn uploads_beside(&self) -> Uploads {
+        if !self.g.beside_compute_only() {
+            return self.uploads();
+        }
+        Uploads { frame: self.frames().map(|f| f.copies()).unwrap_or_default(), buffers: self.arena.take_work(), textures: Default::default() }
+    }
 
     /// Commands of a whole frame: its uploads, then its lists in their order (`last`: the one that came with the flip).
     pub fn build(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> Vec<Submission> {
         let mut out = vec![];
         if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {
-            match self.g.commands() {
+            match f.commands(self) {
                 Ok(mut c) => {
                     if let Some(f) = self.frames() {
                         c.buffers(gpu::Access::All, gpu::Access::CopyTo);
@@ -116,7 +123,7 @@ impl Core {
                     }
                     self.arena.work(&self.space, &mut c, &u.buffers);
                     self.textures.work(&mut c, u.textures);
-                    out.push(c.finish());
+                    out.push(c.finish().as_uploads());
                 }
                 Err(e) => gpu::say(2, &format!("recording uploads: {e}")),
             }

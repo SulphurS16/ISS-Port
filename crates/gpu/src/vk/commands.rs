@@ -19,6 +19,8 @@ pub struct Commands {
     images: Vec<vk::ImageMemoryBarrier2<'static>>,
     /// Stages and accesses of memory barriers asked for since the last `barriers`.
     memory: vk::MemoryBarrier2<'static>,
+    /// For the second queue's family, which computes only.
+    pub(crate) compute_only: bool,
 }
 
 // SAFETY: a recording moves between threads only as a whole.
@@ -28,13 +30,25 @@ unsafe impl Send for Commands {}
 pub struct Submission {
     r: Option<Recorder>,
     gpu: &'static Gpu,
+    compute_only: bool,
+    /// Data put onto the card for what follows (`as_uploads`).
+    uploads: bool,
+}
+
+impl Submission {
+    /// Says that this one puts data onto the card that work on either queue may read: submitted first in `submit`, as a
+    /// submission of its own that the second queue waits for.
+    pub fn as_uploads(mut self) -> Submission {
+        self.uploads = true;
+        self
+    }
 }
 unsafe impl Send for Submission {}
 
 impl Drop for Submission {
     fn drop(&mut self) {
         if let Some(r) = self.r.take() {
-            self.gpu.free_commands.lock().push((0, r));
+            self.gpu.free(self.compute_only).lock().push((0, r));
         }
     }
 }
@@ -75,6 +89,15 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
     }
 }
 
+/// Of an access, what a queue for compute alone has: its stages and what they do.
+fn computing((s, a, l): (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
+    use vk::{AccessFlags2 as A, PipelineStageFlags2 as S};
+    let stages = S::COMPUTE_SHADER | S::DRAW_INDIRECT | S::ALL_TRANSFER | S::COPY | S::CLEAR | S::HOST | S::ALL_COMMANDS;
+    let does = A::SHADER_READ | A::SHADER_WRITE | A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::INDIRECT_COMMAND_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | A::HOST_READ | A::HOST_WRITE | A::MEMORY_READ | A::MEMORY_WRITE;
+    let s = s & stages;
+    (s, if s.is_empty() { A::NONE } else { a & does }, l)
+}
+
 const WRITES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
     vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw() | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw() | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw() | vk::AccessFlags2::TRANSFER_WRITE.as_raw() | vk::AccessFlags2::MEMORY_WRITE.as_raw(),
 );
@@ -98,7 +121,26 @@ impl Gpu {
                 self.begin(free)?
             }
         };
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default() })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false })
+    }
+
+    /// A new recording for the second queue (`submit_beside`): of its family where that isn't drawing's.
+    pub fn commands_beside(&'static self) -> Result<Commands, String> {
+        if !self.beside_compute_only() {
+            return self.commands();
+        }
+        let done = self.finished();
+        let free = {
+            let mut g = self.free_beside.lock();
+            g.iter().position(|x| x.0 <= done).map(|i| g.swap_remove(i).1)
+        };
+        let r = self.begin_on(free, self.side_family)?;
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true })
+    }
+
+    /// Where recordings of that kind go once submitted.
+    fn free(&self, compute_only: bool) -> &parking_lot::Mutex<Vec<(u64, Recorder)>> {
+        if compute_only { &self.free_beside } else { &self.free_commands }
     }
 
     /// Begins the recordings the device is done with again, ahead of who needs them.
@@ -118,6 +160,9 @@ impl Gpu {
 
     /// A recording begun: one the device is done with, or a new one.
     fn begin(&self, free: Option<Recorder>) -> Result<Recorder, String> {
+        self.begin_on(free, self.family)
+    }
+    fn begin_on(&self, free: Option<Recorder>, family: u32) -> Result<Recorder, String> {
         // SAFETY: a pool is reset and used only once the device has finished its commands.
         unsafe {
             let r = match free {
@@ -126,14 +171,15 @@ impl Gpu {
                     r
                 }
                 None => {
-                    let pool = err("command pool", self.dev.create_command_pool(&vk::CommandPoolCreateInfo::default().queue_family_index(self.family).flags(vk::CommandPoolCreateFlags::TRANSIENT), None))?;
+                    let pool = err("command pool", self.dev.create_command_pool(&vk::CommandPoolCreateInfo::default().queue_family_index(family).flags(vk::CommandPoolCreateFlags::TRANSIENT), None))?;
                     let raw = err("commands", self.dev.allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(pool).command_buffer_count(1)))?[0];
                     Recorder { pool, raw }
                 }
             };
             err("begin commands", self.dev.begin_command_buffer(r.raw, &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT)))?;
             let cmd = r.raw;
-            for p in [vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] {
+            let points: &[vk::PipelineBindPoint] = if family == self.family { &[vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] } else { &[vk::PipelineBindPoint::COMPUTE] };
+            for &p in points {
                 self.dev.cmd_bind_descriptor_sets(cmd, p, self.layout, 0, &[self.table.set], &[]);
             }
             Ok(r)
@@ -144,48 +190,79 @@ impl Gpu {
     /// names after. Returns the submission's number.
     pub fn submit(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>) -> Result<u64, String> {
         let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
-        let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).collect();
+        let all = vk::PipelineStageFlags2::ALL_COMMANDS;
+        let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all)).collect();
+        let mut before = vec![];
         let q = self.queue.lock();
         // (What the second queue did before is seen by what follows here.)
         if let Some((_, s)) = &self.side {
             let last = self.side_last.0.load(Acquire);
             if last > self.side_last.1.swap(last, AcqRel) {
-                waits.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS));
+                before.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(all));
             }
         }
-        let n = self.submitted.fetch_add(1, AcqRel) + 1;
+        // (Data put onto the card goes first, as a submission of its own, which the second queue waits for: what it reads may
+        // have come that way. Only it waits for the second queue then, the rest for what `wait` names.)
+        let apart = self.side.is_some() && l.len() > 1 && l[0].uploads;
+        let n = self.submitted.fetch_add(1 + apart as u64, AcqRel) + 1;
+        let last = n + apart as u64;
         if self.side.is_some() {
-            self.open.lock().0.push_back(n);
+            self.open.lock().0.extend(n..=last);
         }
-        let mut signals = vec![vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+        let mut signals = vec![vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(last).stage_mask(all)];
         if let Some(s) = signal {
-            signals.push(vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS));
+            signals.push(vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all));
         }
-        let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
-        // SAFETY: the queue is held; the recordings are finished and submitted once.
-        let r = unsafe { self.dev.queue_submit2(*q, &info, vk::Fence::null()) };
+        let first = [vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(n).stage_mask(all)];
+        let r = if apart {
+            let info = [
+                vk::SubmitInfo2::default().command_buffer_infos(&infos[..1]).wait_semaphore_infos(&before).signal_semaphore_infos(&first),
+                vk::SubmitInfo2::default().command_buffer_infos(&infos[1..]).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals),
+            ];
+            // SAFETY: the queue is held; the recordings are finished and submitted once.
+            unsafe { self.dev.queue_submit2(*q, &info, vk::Fence::null()) }
+        } else {
+            waits.extend(before);
+            let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
+            // SAFETY: as above.
+            unsafe { self.dev.queue_submit2(*q, &info, vk::Fence::null()) }
+        };
         if r == Err(vk::Result::ERROR_DEVICE_LOST) {
             self.lost();
         }
         err("submit", r)?;
-        drop(q);
-        let mut g = self.free_commands.lock();
-        for mut s in l {
-            g.push((n, s.r.take().unwrap()));
+        if l.first().is_some_and(|s| s.uploads) {
+            self.uploads_last.fetch_max(n, AcqRel);
         }
-        Ok(n)
+        drop(q);
+        self.keep(l, last);
+        Ok(last)
+    }
+
+    /// The recordings of a submission, to begin again once the device has passed it.
+    fn keep(&self, l: Vec<Submission>, n: u64) {
+        for mut s in l {
+            let r = s.r.take().unwrap();
+            self.free(s.compute_only).lock().push((n, r));
+        }
     }
 
     /// Submits recordings on the second queue, beside drawing (where there is none: as `submit`). Nothing in them may use an
-    /// image: images' layouts are followed in one order only.
+    /// image: images' layouts are followed in one order only. Recorded by `commands_beside`.
     pub fn submit_beside(&self, l: Vec<Submission>) -> Result<u64, String> {
         let Some((queue, s)) = &self.side else { return self.submit(l, &[], None) };
+        if l.iter().any(|s| s.compute_only != self.beside_compute_only()) {
+            return Err("recordings for another queue beside drawing".into());
+        }
         let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
         let q = queue.lock();
+        // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
+        let uploads = self.uploads_last.load(Acquire);
+        let waits: Vec<_> = (uploads > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
         let n = self.submitted.fetch_add(1, AcqRel) + 1;
         self.open.lock().1.push_back(n);
         let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
-        let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).signal_semaphore_infos(&signals)];
+        let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
         // SAFETY: the queue is held; the recordings are finished and submitted once.
         let r = unsafe { self.dev.queue_submit2(*q, &info, vk::Fence::null()) };
         if r == Err(vk::Result::ERROR_DEVICE_LOST) {
@@ -194,10 +271,7 @@ impl Gpu {
         err("submit", r)?;
         self.side_last.0.fetch_max(n, AcqRel);
         drop(q);
-        let mut g = self.free_commands.lock();
-        for mut s in l {
-            g.push((n, s.r.take().unwrap()));
-        }
+        self.keep(l, n);
         Ok(n)
     }
 
@@ -212,7 +286,7 @@ impl Commands {
         self.barriers();
         // SAFETY: the recording was begun by `commands`.
         let _ = unsafe { self.gpu.dev.end_command_buffer(self.cmd) };
-        Submission { r: self.r.take(), gpu: self.gpu }
+        Submission { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, uploads: false }
     }
 
     pub fn gpu(&self) -> &'static Gpu {
@@ -247,7 +321,7 @@ impl Commands {
         if self.images.iter().any(|b| b.image == i.raw && b.subresource_range.level_count == vk::REMAINING_MIP_LEVELS) {
             self.barriers();
         }
-        let ((s0, a0, l0), (s1, a1, l1)) = (of(from), of(to));
+        let ((s0, a0, l0), (s1, a1, l1)) = self.of_both(from, to);
         self.images.push(
             vk::ImageMemoryBarrier2::default()
                 .src_stage_mask(s0)
@@ -273,11 +347,16 @@ impl Commands {
 
     /// Asks for the results of one kind of access to buffers to be seen by another.
     pub fn buffers(&mut self, from: Access, to: Access) {
-        let ((s0, a0, _), (s1, a1, _)) = (of(from), of(to));
+        let ((s0, a0, _), (s1, a1, _)) = self.of_both(from, to);
         self.memory.src_stage_mask |= s0;
         self.memory.src_access_mask |= a0 & WRITES;
         self.memory.dst_stage_mask |= s1;
         self.memory.dst_access_mask |= a1;
+    }
+
+    /// Both accesses, as far as this recording's queue has them.
+    fn of_both(&self, from: Access, to: Access) -> ((vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout), (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)) {
+        if self.compute_only { (computing(of(from)), computing(of(to))) } else { (of(from), of(to)) }
     }
 
     pub fn has_barriers(&self) -> bool {
@@ -375,6 +454,10 @@ impl Commands {
     }
 
     pub fn topology(&mut self, t: Topology) {
+        // (Drawing's state means nothing to a queue for compute alone, which may not be told it: every setter leaves it out.)
+        if self.compute_only {
+            return;
+        }
         let t = super::pipeline::topology(t);
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_set_primitive_topology(self.cmd, t) };
@@ -382,6 +465,9 @@ impl Commands {
 
     /// Viewports and scissors, as many of each. y points up in clip space (Direct3D's way), whatever the interface's own is.
     pub fn viewports(&mut self, v: &[Viewport], s: &[Rect]) {
+        if self.compute_only {
+            return;
+        }
         let mut vs = [vk::Viewport::default(); 16];
         let mut ss = [vk::Rect2D::default(); 16];
         for (i, (v, r)) in v.iter().zip(s).enumerate().take(16) {
@@ -401,6 +487,9 @@ impl Commands {
 
     /// Culling, depth, stencil and bias; what equals `last` isn't recorded again.
     pub fn raster(&mut self, s: &RasterState, last: Option<&RasterState>) {
+        if self.compute_only {
+            return;
+        }
         let d = &self.gpu.dev;
         let c = self.cmd;
         // SAFETY: recording.
@@ -476,11 +565,17 @@ impl Commands {
 
     /// Depth beyond the viewport's range clamped instead of cut off (`Caps::dynamic_clamp`).
     pub fn clamp_depth(&mut self, on: bool) {
+        if self.compute_only {
+            return;
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dynamic.cmd_set_depth_clamp_enable(self.cmd, on) };
     }
 
     pub fn blend_constants(&mut self, c: [f32; 4]) {
+        if self.compute_only {
+            return;
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_set_blend_constants(self.cmd, &c) };
     }
@@ -494,6 +589,9 @@ impl Commands {
     }
 
     pub fn index_buffer(&mut self, b: &Buffer, offset: u64, wide: bool) {
+        if self.compute_only {
+            return;
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_bind_index_buffer(self.cmd, b.raw, offset, if wide { vk::IndexType::UINT32 } else { vk::IndexType::UINT16 }) };
     }

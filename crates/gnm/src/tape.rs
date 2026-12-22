@@ -163,6 +163,8 @@ pub struct Tape {
     /// Where they stand among the entries.
     at: Vec<u32>,
     pub touches: Vec<Touch>,
+    /// Other work that may use images or draw: only for drawing's queue.
+    drawing: u32,
 }
 
 impl Tape {
@@ -178,6 +180,7 @@ impl Tape {
         self.views.clear();
         self.counted.clear();
         self.others.clear();
+        self.drawing = 0;
         self.states.clear();
         self.cuts.clear();
         self.since = 0;
@@ -270,8 +273,17 @@ impl Tape {
     }
     /// Anything else.
     pub fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
+        self.drawing += 1;
+        self.other_anywhere(f);
+    }
+    /// Anything else that only reads and writes buffers: a queue for compute alone may do it.
+    pub fn other_anywhere(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         self.ops.push(Op::Other(self.others.len() as u32));
         self.others.push(Box::new(f));
+    }
+    /// Whether some of its other work is for drawing's queue alone.
+    pub fn needs_drawing(&self) -> bool {
+        self.drawing > 0
     }
 
     /// Whether it is time to say how things stand.
@@ -466,12 +478,18 @@ pub struct Frame {
     made: Vec<(Submission, Times)>,
     /// Entries handed over since commands were last made.
     waiting: usize,
+    /// Recorded for the second queue, beside drawing (`gpu::Gpu::submit_beside`).
+    pub beside: bool,
 }
 
 /// Entries that are worth making commands of before the frame's end: enough for every thread of the crew.
 const BATCH: usize = 8 * SHARE;
 
 impl Frame {
+    /// A recording for the queue these lists go to.
+    pub(crate) fn commands(&self, core: &Core) -> Result<Commands, String> {
+        if self.beside { core.g.commands_beside() } else { core.g.commands() }
+    }
     /// A list handed over.
     pub fn add(&mut self, core: &Core, l: Tape) {
         self.waiting += l.ops.len();
@@ -562,7 +580,7 @@ impl Frame {
         self.made_parts = end;
         let first = self.made.is_empty();
         let made: Vec<parking_lot::Mutex<Option<(Submission, Times)>>> = shares.iter().map(|_| Default::default()).collect();
-        core.crew.run(shares.len(), &|i| match core.g.commands() {
+        core.crew.run(shares.len(), &|i| match self.commands(core) {
             Ok(mut c) => {
                 let mut times = trail::times();
                 if i == 0 && first {
@@ -593,7 +611,7 @@ impl Frame {
         // (Where the frame's work ends on the card, for `trail`'s times.)
         let mut times = trail::times();
         if times.wanted() {
-            if let Ok(mut c) = core.g.commands() {
+            if let Ok(mut c) = self.commands(core) {
                 times.edge(&mut c, || "the frame".to_string());
                 self.made.push((c.finish(), times));
             }

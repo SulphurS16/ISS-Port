@@ -51,12 +51,19 @@ pub struct Gpu {
     /// Counts submissions: its value is the last one the device finished.
     timeline: vk::Semaphore,
     submitted: AtomicU64,
-    /// A second queue of the same family, for work beside drawing (the PS4's compute queue), with its own count; and the
-    /// submissions not finished yet on each queue (the numbers of both queues are one count).
+    /// A second queue, for work beside drawing (the PS4's compute queue), with its own count; and the submissions not finished
+    /// yet on each queue (the numbers of both queues are one count).
     pub(crate) side: Option<(Mutex<vk::Queue>, vk::Semaphore)>,
+    /// The second queue's family: one for compute alone where the device has one, else drawing's own; whether it keeps time.
+    pub(crate) side_family: u32,
+    pub(crate) side_times: bool,
+    /// Recordings of that family where it isn't drawing's, for a submission each (0: none yet).
+    pub(crate) free_beside: Mutex<Vec<(u64, commands::Recorder)>>,
     pub(crate) open: Mutex<(VecDeque<u64>, VecDeque<u64>)>,
     /// The last submission on the second queue, and the last one drawing waited for.
     pub(crate) side_last: (AtomicU64, AtomicU64),
+    /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
+    pub(crate) uploads_last: AtomicU64,
     finished: AtomicU64,
     /// What to free once the device has passed a submission.
     garbage: Mutex<VecDeque<(u64, Garbage)>>,
@@ -450,11 +457,25 @@ impl Gpu {
                     _ => {}
                 }
             }
-            // (A second queue where the family has one: the work the game hands its compute queue runs beside drawing there.)
-            let two = instance.get_physical_device_queue_family_properties(pdev).get(family as usize).is_some_and(|q| q.queue_count >= 2) && !std::env::var("ISS_SIDE").is_ok_and(|v| v == "0");
+            // (A second queue for the work the game hands its compute queue, beside drawing: a second one of drawing's family,
+            // which takes turns with it. One of a family for compute alone runs at the same time as drawing, but on this PC, with
+            // other programs drawing too, its work took two to eight times as long there and the game waited longer for it in
+            // two of three tries (2026-12-22): to be weighed on a card nobody else uses. `ISS_SIDE`: 0 none, `alone` that one.)
+            let families = instance.get_physical_device_queue_family_properties(pdev);
+            let alone = families.iter().position(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE) && !q.queue_flags.contains(vk::QueueFlags::GRAPHICS) && q.queue_count > 0).map(|i| i as u32);
+            let second = (families[family as usize].queue_count >= 2).then_some(family);
+            let side_family = match std::env::var("ISS_SIDE").unwrap_or_default().as_str() {
+                "0" => None,
+                "alone" => alone.or(second),
+                _ => second,
+            };
+            let two = side_family == Some(family);
             // (`ISS_DRAW_PRIORITY`: drawing's queue against the second's 1, for trying.)
             let prio = [std::env::var("ISS_DRAW_PRIORITY").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.0, 1.0), 1.0];
-            let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..if two { 2 } else { 1 }])];
+            let mut queues = vec![vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..if two { 2 } else { 1 }])];
+            if let Some(f) = side_family.filter(|&f| f != family) {
+                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..]));
+            }
             let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_features(&want).push_next(&mut w11).push_next(&mut w12).push_next(&mut w13);
             if robust {
                 names.push(ash::ext::robustness2::NAME.as_ptr());
@@ -527,12 +548,14 @@ impl Gpu {
             let fault = fault::Fault::new(&instance, &dev, faults);
             let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
             let timeline = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
-            let side = if two {
-                let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
-                let s = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
-                Some((Mutex::new(dev.get_device_queue(family, 1)), s))
-            } else {
-                None
+            let side = match side_family {
+                Some(f) => {
+                    let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+                    let s = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
+                    gpu_log!(0, "the compute queue's work beside drawing, on a queue of family {f}{}", if f == family { ", drawing's own" } else { ", for compute alone" });
+                    Some((Mutex::new(dev.get_device_queue(f, if f == family { 1 } else { 0 })), s))
+                }
+                None => None,
             };
             let table = {
                 let i = &p_index;
@@ -572,8 +595,12 @@ impl Gpu {
                 timeline,
                 submitted: AtomicU64::new(0),
                 side,
+                side_family: side_family.unwrap_or(family),
+                side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
+                free_beside: Mutex::new(Vec::new()),
                 open: Mutex::new((VecDeque::new(), VecDeque::new())),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
+                uploads_last: AtomicU64::new(0),
                 finished: AtomicU64::new(0),
                 garbage: Mutex::new(VecDeque::new()),
                 free_commands: Mutex::new(Vec::new()),
@@ -609,6 +636,15 @@ impl Gpu {
     pub fn cache_data(&self) -> Vec<u8> {
         // SAFETY: the device's own cache.
         unsafe { self.dev.get_pipeline_cache_data(self.cache) }.unwrap_or_default()
+    }
+
+    /// Drawing's family and the second queue's, where they differ: buffers are shared by both then.
+    pub(crate) fn families(&self) -> Option<[u32; 2]> {
+        (self.side.is_some() && self.side_family != self.family).then_some([self.family, self.side_family])
+    }
+    /// Whether work beside drawing goes to a queue for compute alone: nothing in it may use an image or draw then.
+    pub fn beside_compute_only(&self) -> bool {
+        self.families().is_some()
     }
 
     /// The number the next submission gets.

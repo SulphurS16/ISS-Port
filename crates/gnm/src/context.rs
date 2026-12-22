@@ -614,7 +614,7 @@ impl Context {
         if let Some(t) = crate::trail::on() {
             let n = format!("{}: {}", self.part.join(" / "), name(self));
             let n = t.number(n, &mut self.steps);
-            self.tape.other(move |c| t.mark(c, n));
+            self.tape.other_anywhere(move |c| t.mark(c, n));
         }
     }
 
@@ -626,7 +626,7 @@ impl Context {
         let name = self.since.iter().map(|(n, k)| if *k > 1 { format!("{n} x {k}") } else { n.clone() }).collect::<Vec<_>>().join(", ");
         if let Some(q) = self.core.g.query(gpu::Query::Time) {
             self.since.clear();
-            self.tape.other(move |c| c.note_time(q));
+            self.tape.other_anywhere(move |c| c.note_time(q));
             self.times.push((q, name));
         }
     }
@@ -752,6 +752,12 @@ impl Context {
     fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         self.worked = true;
         self.outside().other(f);
+        self.told = Told::default();
+    }
+    /// The same, reading and writing buffers only.
+    fn other_anywhere(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
+        self.worked = true;
+        self.outside().other_anywhere(f);
         self.told = Told::default();
     }
 
@@ -1387,7 +1393,7 @@ impl Context {
             },
         };
         self.step(None, |_| format!("copy {bytes} bytes to {to:x?} from {from:x?}"));
-        self.other(move |c| {
+        self.other_anywhere(move |c| {
             c.buffers(Access::All, Access::CopyFrom);
             c.buffers(Access::All, Access::CopyTo);
             c.barriers();
@@ -1433,7 +1439,7 @@ impl Context {
         if self.core.g.validating() {
             self.settle_clears();
             let name = name.to_string();
-            self.tape.other(move |c| c.label(&name));
+            self.tape.other_anywhere(move |c| c.label(&name));
             self.labels += 1;
         }
     }
@@ -1442,7 +1448,7 @@ impl Context {
         if self.labels > 0 {
             self.labels -= 1;
             self.settle_clears();
-            self.tape.other(|c| c.label_end());
+            self.tape.other_anywhere(|c| c.label_end());
         }
     }
 

@@ -78,6 +78,10 @@ impl Commands {
 
     /// Notes when the device has finished all that comes before.
     pub fn note_time(&mut self, at: u32) {
+        // (A queue's family may keep no time: the question stays without an answer then.)
+        if self.compute_only && !self.gpu().side_times {
+            return;
+        }
         // SAFETY: recording.
         unsafe { self.gpu().dev.cmd_write_timestamp2(self.raw(), vk::PipelineStageFlags2::ALL_COMMANDS, self.gpu().queries.pools[1], at) };
     }

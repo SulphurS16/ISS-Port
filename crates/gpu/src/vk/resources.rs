@@ -230,7 +230,8 @@ impl Gpu {
         if !self.sparse {
             return None;
         }
-        let info = vk::BufferCreateInfo::default().size(size).usage(vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS | vk::BufferUsageFlags::STORAGE_BUFFER).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY);
+        let both = self.families();
+        let info = shared(vk::BufferCreateInfo::default().size(size).usage(vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS | vk::BufferUsageFlags::STORAGE_BUFFER).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY), &both);
         // SAFETY: plain object creation; the device reads memory that isn't there as zeros (checked when it was opened).
         let raw = unsafe { self.dev.create_buffer(&info, None) }.ok()?;
         Some(self.made(raw, Memory::NONE, size, "nothing"))
@@ -413,7 +414,8 @@ impl Gpu {
         let size = size.max(16).next_multiple_of(16);
         // SAFETY: as for images.
         unsafe {
-            let raw = err("buffer", self.dev.create_buffer(&vk::BufferCreateInfo::default().size(size).usage(usage), None))?;
+            let both = self.families();
+            let raw = err("buffer", self.dev.create_buffer(&shared(vk::BufferCreateInfo::default().size(size).usage(usage), &both), None))?;
             let req = self.dev.get_buffer_memory_requirements(raw);
             let memory = match self.memory.alloc(&self.dev, req, kind, true) {
                 Ok(m) => m,
@@ -466,7 +468,8 @@ impl Gpu {
             err("memory of the process", f.get_memory_host_pointer_properties(kind, ptr as *const _, &mut p))?;
             let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(kind);
             let usage = U::TRANSFER_DST | U::TRANSFER_SRC | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER | U::INDEX_BUFFER | U::UNIFORM_BUFFER | U::INDIRECT_BUFFER;
-            let raw = err("buffer over the process's memory", self.dev.create_buffer(&vk::BufferCreateInfo::default().size(size).usage(usage).push_next(&mut ext), None))?;
+            let both = self.families();
+            let raw = err("buffer over the process's memory", self.dev.create_buffer(&shared(vk::BufferCreateInfo::default().size(size).usage(usage), &both).push_next(&mut ext), None))?;
             let req = self.dev.get_buffer_memory_requirements(raw);
             let ty = self.memory.shared_type(req.memory_type_bits & p.memory_type_bits).ok_or("no kind of memory fits the process's own")?;
             let mut imp = vk::ImportMemoryHostPointerInfoEXT::default().handle_type(kind).host_pointer(ptr as *mut _);
@@ -501,7 +504,8 @@ impl Gpu {
             err("memory of the process", f.get_memory_host_pointer_properties(kind, ptr as *const _, &mut p))?;
             let usage = U::TRANSFER_DST | U::TRANSFER_SRC | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER | U::INDEX_BUFFER | U::UNIFORM_BUFFER | U::INDIRECT_BUFFER;
             let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(kind);
-            let info = vk::BufferCreateInfo::default().size(size).usage(usage).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY).push_next(&mut ext);
+            let both = self.families();
+            let info = shared(vk::BufferCreateInfo::default().size(size).usage(usage).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY), &both).push_next(&mut ext);
             let raw = err("a buffer with empty parts", self.dev.create_buffer(&info, None))?;
             let req = self.dev.get_buffer_memory_requirements(raw);
             let give_up = |e: String| {
@@ -591,4 +595,12 @@ impl Gpu {
 
 pub(crate) fn compare(c: Compare) -> vk::CompareOp {
     vk::CompareOp::from_raw(c as i32)
+}
+
+/// A buffer both queues use, where they are of different families (images stay with drawing's).
+fn shared<'a>(info: vk::BufferCreateInfo<'a>, both: &'a Option<[u32; 2]>) -> vk::BufferCreateInfo<'a> {
+    match both {
+        Some(f) => info.sharing_mode(vk::SharingMode::CONCURRENT).queue_family_indices(f),
+        None => info,
+    }
 }
