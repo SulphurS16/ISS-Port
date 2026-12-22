@@ -389,7 +389,7 @@ for_game! {
                 let h = WHO.load(Relaxed);
                 if h != 0 {
                     let f = |o: u64| f32::from_bits(half(h + o));
-                    say!("the hero is at {:.1} {:.1} {:.1} (in the world: {}, on something: {:x})", f(0x120), f(0x124), f(0x128), half(h + 0xe4) >> 8 & 0xff, word(h + 0x38));
+                    say!("the hero is at {:.3} {:.3} {:.3} (in the world: {}, on something: {:x})", f(0x120), f(0x124), f(0x128), half(h + 0xe4) >> 8 & 0xff, word(h + 0x38));
                 }
             }
         }
