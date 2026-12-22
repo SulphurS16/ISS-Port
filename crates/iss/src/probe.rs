@@ -85,8 +85,15 @@ fn word(at: usize) -> Result<u64, String> {
 pub fn place(text: &str) -> Result<usize, String> {
     let mut at = 0usize;
     let mut rest = text;
-    // (`hero`: the hero's object, as the scripts know it. `reserve`: the power's reserve last spent from.)
-    if let Some(r) = rest.strip_prefix("hero") {
+    // (`hero`: the hero's object, as the scripts know it. `player`: the object of the hero's states, as his recovery (0x20ab30) is handed it; the hero at
+    // +0x38 of it. `reserve`: the power's reserve last spent from.)
+    if let Some(r) = rest.strip_prefix("player") {
+        at = crate::scripts::PLAYER.load(std::sync::atomic::Ordering::Relaxed) as usize;
+        if at == 0 {
+            return Err("the hero's recovery hasn't come by yet".into());
+        }
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("hero") {
         at = crate::scripts::hero() as usize;
         if at == 0 {
             return Err("the hero isn't in the world".into());

@@ -1,7 +1,7 @@
 //! All that writes x86 code: jumps to our functions, the way to the program's own where ours go on with it, the place of the thread's
 //! data, and AMD's SSE4a for processors that don't have it.
 
-use crate::{Call, Error, Replace, Result, broken};
+use crate::{Call, Error, Replace, Result, Swap, broken};
 use iced_x86::code_asm::*;
 use iced_x86::{BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction, InstructionBlock, Mnemonic, OpKind};
 use std::sync::atomic::Ordering::*;
@@ -58,6 +58,19 @@ impl<'a> Writer<'a> {
         let hop = self.hop(c.ours)?;
         let rel = i32::try_from(hop as i64 - (self.base + at + 5) as i64).map_err(no)?;
         self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+        Ok(())
+    }
+    /// Has a few instructions call ours instead (`Swap`).
+    pub fn swap(&mut self, s: &Swap) -> Result<()> {
+        let (at, len) = (s.at as usize, s.len as usize);
+        if len < 5 || self.image.get(at..at + len).is_none_or(|code| crate::sha256(code) != s.sha256) {
+            return broken(format!("the code at {at:#x} isn't what the port expects there"));
+        }
+        let hop = self.hop(s.ours)?;
+        let rel = i32::try_from(hop as i64 - (self.base + at + 5) as i64).map_err(no)?;
+        self.image[at] = 0xE8;
+        self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+        self.image[at + 5..at + len].fill(0x90);
         Ok(())
     }
     pub fn replace(&mut self, r: &Replace) -> Result<()> {
@@ -431,6 +444,33 @@ mod tests {
         // SAFETY: the function at the start, which is ours now.
         let f: extern "sysv64" fn(u64) -> u64 = unsafe { std::mem::transmute(at) };
         assert_eq!(f(5), 12_000);
+        memory::give_back(at, size);
+    }
+
+    #[test]
+    fn instructions_become_a_call_of_ours() {
+        #[unsafe(naked)]
+        extern "sysv64" fn ours() {
+            core::arch::naked_asm!("mov edx, 40", "ret");
+        }
+        let size = 2 * memory::PAGE;
+        let at = memory::take(0, size).unwrap();
+        assert!(memory::fill(at, size, Access::Write));
+        // SAFETY: taken just now.
+        let (image, near) = unsafe { std::slice::from_raw_parts_mut(at as *mut u8, size) }.split_at_mut(memory::PAGE);
+        // mov edx, 7; add edx, 1 (the ones swapped); lea eax, [rdx+2]; ret
+        const CODE: [u8; 12] = [0xBA, 7, 0, 0, 0, 0x83, 0xC2, 1, 0x8D, 0x42, 2, 0xC3];
+        image[..12].copy_from_slice(&CODE);
+        let mut w = Writer::new(at, image, near);
+        let swap = |sha256| Swap { at: 0, len: 8, sha256, ours: ours as *const () as usize };
+        assert!(w.swap(&swap("00")).is_err());
+        assert!(w.swap(&Swap { len: 4, ..swap("00") }).is_err());
+        w.swap(&swap(Box::leak(crate::sha256(&CODE[..8]).into_boxed_str()))).unwrap();
+        assert_eq!(&w.image[5..8], &[0x90; 3]);
+        assert!(memory::set_access(at, size, Access::Run));
+        // SAFETY: the code at the start, with the call of ours in it.
+        let f: extern "sysv64" fn() -> u32 = unsafe { std::mem::transmute(at) };
+        assert_eq!(f(), 42);
         memory::give_back(at, size);
     }
 

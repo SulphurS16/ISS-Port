@@ -21,6 +21,20 @@ pub struct Call {
     pub ours: usize,
 }
 
+/// A few instructions in the program's code that become a call of a function of ours: the call where they began, the rest of their
+/// bytes nothing (`nop`). Ours is reached with every register as those instructions found them and must leave them, and the flags, as
+/// those instructions would have. They must lie in a function that calls others: one that calls nothing may keep things just below the
+/// top of the stack, where the call puts its return address.
+pub struct Swap {
+    /// Offset of the first instruction.
+    pub at: u32,
+    /// How many bytes the instructions take, at least 5; nothing in the program may jump in between.
+    pub len: u32,
+    /// The SHA-256 of those bytes as the program has them, so that nothing else is written over.
+    pub sha256: &'static str,
+    pub ours: usize,
+}
+
 /// Functions of the program that ours stand in for: `name: offset, fn(types) -> type, ours;`. Makes `table()`, and for those marked
 /// `also`, whose own function ours go on to, `own::<name>()`.
 #[macro_export]

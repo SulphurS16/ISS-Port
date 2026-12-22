@@ -146,6 +146,54 @@ pub fn unswept_report() -> Option<String> {
     (!lines.is_empty()).then(|| format!("  moves without a sweep, by whom:\n{}", lines.join("\n")))
 }
 
+/// A wait the game holds still (`ticks.rs`): for how many frames and how many of the clock's ticks so far, how far ahead of the game's
+/// time its time was in the first frame and in the last, and what the object was doing then.
+struct Hold {
+    frames: u32,
+    ticks: i64,
+    first: i32,
+    last: i32,
+    what: String,
+}
+/// Those being held now, by place, object and field; and how many lines each place has written.
+static HOLDS: Mutex<Option<(HashMap<(&'static str, u64, u64), Hold>, HashMap<&'static str, u32>)>> = Mutex::new(None);
+/// A time on the game's clock that is no time.
+const NO_TIME: i32 = -14400;
+/// A field of an object holding a time on the game's clock, after the game's function that holds it still while `holding` (the game's own
+/// test, made before): a line in the log once it no longer is (at most 200 for each place).
+fn held(place: &'static str, object: u64, field: u64, holding: bool, after: i32, what: impl FnOnce() -> String) {
+    // SAFETY: the game's clock, read on its own thread.
+    let now = unsafe { half(host::at(NOW) as u64) } as i32;
+    let mut g = HOLDS.lock().unwrap();
+    let (holds, lines) = g.get_or_insert_with(Default::default);
+    let key = (place, object, field);
+    if holding && after != NO_TIME {
+        let h = holds.entry(key).or_insert_with(|| Hold { frames: 0, ticks: 0, first: after - now, last: 0, what: what() });
+        h.frames += 1;
+        h.ticks += crate::ticks::added() as i64;
+        h.last = after - now;
+    } else if let Some(h) = holds.remove(&key) {
+        let n = lines.entry(place).or_default();
+        *n += 1;
+        if *n <= 200 {
+            say!(
+                "{place}: {object:x}+{field:x} held for {} frames, {:.3} s of the game's ({}): {} ticks ahead of the game's time at first, {} at last",
+                h.frames,
+                h.ticks as f64 / 1440.0,
+                h.what,
+                h.first,
+                h.last
+            );
+        }
+    }
+}
+/// The object of the hero's states, as the game hands it to his recovery (0x20ab30): `player` in test scripts' places.
+pub static PLAYER: AtomicU64 = AtomicU64::new(0);
+host::theirs! {
+    /// Whether the hero is in play (0x266d90 holds its deadline while he isn't).
+    in_play: 0x211420, fn(u64) -> u8;
+}
+
 /// A tandem (0x521160...: several objects play one scene together): what it does, and how far each is.
 unsafe fn tandem(o: u64) -> String {
     let mut s = String::new();
@@ -564,6 +612,61 @@ for_game! {
         say!("{character:x} back to full health from {hp} ({:.3} s of the game's after its last damage), called from {}", (now - hit) as f32 / 1440.0, by.join(" "));
         own::full_health()(character);
     }
+    /// The hero's recovery after a hit (0x20ab30): whether it held his deadline (`ticks.rs`), and in which state and action. The first
+    /// time each of these is seen goes into the log as well (at most 150), to tell them apart.
+    fn recovery(hero: u64) {
+        // SAFETY: the hero, as the game hands him over: his state at 0x17b8, his actions at 0x18e8 and 0x18f0 (their kind at 0x18), the
+        // deadline at 0x1ee94.
+        let (state, kind, before) = unsafe {
+            let action = [word(hero + 0x18e8), word(hero + 0x18f0)].into_iter().find(|&a| a != 0);
+            (half(hero + 0x17b8), action.map_or(u32::MAX, |a| half(a + 0x18)), half(hero + 0x1ee94) as i32)
+        };
+        static SEEN: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+        let mut seen = SEEN.lock().unwrap();
+        if !seen.contains(&(state, kind)) && seen.len() < 150 {
+            seen.push((state, kind));
+            // SAFETY: the game's clock, read on its own thread.
+            let now = unsafe { half(host::at(NOW) as u64) } as i32;
+            say!("the hero first in state {state:x} with an action of kind {kind:x} at {:.3} s of the game's", now as f64 / 1440.0);
+        }
+        drop(seen);
+        PLAYER.store(hero, Relaxed);
+        // (As 0x20ab30 decides: by his action's kind, or his state.)
+        let holding = before != NO_TIME && ([0x25, 0x55, 0x99, 0xc6].contains(&kind) || state == 0x12);
+        own::recovery()(hero);
+        // SAFETY: as above.
+        let after = unsafe { half(hero + 0x1ee94) } as i32;
+        held("the hero's recovery", hero, 0x1ee94, holding, after, || format!("state {state:x}, action of kind {kind:x}"));
+    }
+    /// 0x266d90's deadline at 0x38, which it holds while the hero (at 0x18) isn't in play (`ticks.rs`).
+    fn expiry(o: u64) {
+        // SAFETY: its object, as the game hands it over; the hero's state at 0x17b8 of him.
+        let (before, hero) = unsafe { (half(o + 0x38) as i32, word(o + 0x18)) };
+        // SAFETY: as above.
+        let state = unsafe { half(hero + 0x17b8) };
+        let holding = before != NO_TIME && before != i32::MAX && theirs::in_play()(hero) == 0;
+        own::expiry()(o);
+        // SAFETY: as above.
+        let after = unsafe { half(o + 0x38) } as i32;
+        held("0x266d90's deadline", o, 0x38, holding, after, || format!("the hero in state {state:x}"));
+    }
+    /// 0x51cf0's two times at 0xe8 and 0xec, which it holds while its 0xf0 is set (`ticks.rs`).
+    fn timer(o: u64) {
+        let here = 0u64;
+        // SAFETY: its object, as the game hands it over: its state at 0x40 (3: nothing done), the flag at 0xf0.
+        let (before, holding) = unsafe { ([half(o + 0xe8) as i32, half(o + 0xec) as i32], half(o + 0x40) != 3 && *((o + 0xf0) as *const u8) != 0) };
+        own::timer()(o);
+        // SAFETY: as above.
+        let after = unsafe { [half(o + 0xe8) as i32, half(o + 0xec) as i32] };
+        for (i, field) in [0xe8, 0xec].into_iter().enumerate() {
+            held("0x51cf0's times", o, field, holding && before[i] != NO_TIME, after[i], || {
+                // SAFETY: as above.
+                let state = unsafe { half(o + 0x40) } as i32;
+                let by: Vec<_> = crate::report::callers(&raw const here as u64, 4).iter().map(|a| format!("{a:x}")).collect();
+                format!("its state {state}, called from {}", by.join(" "))
+            });
+        }
+    }
     /// The physics tells of something: its kind is the second half of the event's first word.
     fn event(to: usize, e: u64) {
         let before = EVENT.swap(e, Relaxed);
@@ -611,5 +714,8 @@ ours! {
     body_sync(also): 0x5b30b0, fn(u64), body_sync;
     movement(also): 0x4f1ac0, fn(u64, u64), movement;
     full_health(also): 0x4f4650, fn(u64), full_health;
+    recovery(also): 0x20ab30, fn(u64), recovery;
+    expiry(also): 0x266d90, fn(u64), expiry;
+    timer(also): 0x51cf0, fn(u64), timer;
     enter(also): 0x475e10, fn(u64), enter;
 }

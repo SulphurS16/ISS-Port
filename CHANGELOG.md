@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- The wait before Delsin's health comes back stands still while he dashes, as on the PS4, at every frame rate: at frame rates such as 165, 300 or 450 it crept on or back a little with every dash. Two more waits the game holds still were fixed the same way.
 - Delsin and the people around him stop and start at the same pace at every frame rate: at very high frame rates a stop from a run was up to a fifth too quick. The same now holds for every way the game moves a character: climbing over things, Delsin's dash, characters in scenes and characters on something that moves.
 - Fewer hitches when arriving somewhere new: textures are unpacked by helper threads instead of the game's own main thread.
 - Effects' work beside drawing waits for the data it needs to be on the graphics card first (it could read some too early).

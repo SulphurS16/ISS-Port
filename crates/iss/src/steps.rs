@@ -80,7 +80,6 @@ pub fn pretend(rate: u32) {
 }
 
 ours! {
-    clock_update(also): 0x12a160, fn(*mut u8), clock_update_;
     spend(also): 0x3dd680, fn(f32, usize) -> f32, spend_;
     juice_of(also): 0x2e5860, fn(usize) -> f32, juice_of_;
 }
@@ -137,19 +136,14 @@ host::for_game! {
         juice_of(source)
     }
 }
-/// The clock's step is the counter's distance from its last reading (+0x1b0); pretending puts that reading so far back.
-fn clock_update(clock: *mut u8) {
+/// Before the game's clock is updated (0x12a160, `ticks.rs`): its step is the counter's distance from its last reading (+0x1b0);
+/// pretending puts that reading so far back.
+pub fn pretending(clock: *mut u8) {
     let p = PRETEND.load(Acquire);
     if p != 0 {
         let back = (f32::from_bits(p) as f64 * sys::counter_frequency() as f64) as u64;
-        // SAFETY: the clock's own object, which this function is handed each frame.
+        // SAFETY: the clock's own object, which the game's update is handed each frame.
         unsafe { (clock.add(0x1b0) as *mut u64).write(sys::counter().wrapping_sub(back)) };
-    }
-    own::clock_update()(clock)
-}
-host::for_game! {
-    fn clock_update_(clock: *mut u8) {
-        clock_update(clock)
     }
 }
 
