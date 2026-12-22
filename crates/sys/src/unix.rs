@@ -183,6 +183,9 @@ pub fn word() -> usize {
 pub fn watch_writes(_at: usize, _tell: fn(&crate::fault::Fault) -> bool) -> bool {
     false
 }
+pub fn watch_access(_at: usize, _tell: fn(&crate::fault::Fault) -> bool) -> bool {
+    false
+}
 pub fn sample(_: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
     (0, vec![])
 }

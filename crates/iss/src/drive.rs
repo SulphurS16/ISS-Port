@@ -248,6 +248,9 @@ impl Driver {
             "catch" => {
                 crate::scripts::CATCH.store(true, Relaxed);
                 crate::scripts::WATCHING.store(rest == "watch", Relaxed);
+                crate::scripts::WATCH_SPEED.store(rest == "speed", Relaxed);
+                crate::scripts::NUDGE.store(rest == "nudge", Relaxed);
+                crate::scripts::WATCH_READS.store(rest.strip_prefix("reads ").and_then(|h| u64::from_str_radix(h.trim(), 16).ok()).unwrap_or(0), Relaxed);
             }
             "peek" => crate::probe::peek(w.first().ok_or("which place?")?, w.get(1).unwrap_or(&"x"), number(2, Some(1.0))? as u32)?,
             "poke" => crate::probe::poke(w.first().ok_or("which place?")?, w.get(1).ok_or("which kind?")?, w.get(2..).unwrap_or_default())?,

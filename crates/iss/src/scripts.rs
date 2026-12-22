@@ -273,6 +273,37 @@ pub fn hero() -> u64 {
     WHO.load(Relaxed)
 }
 pub static WATCHING: AtomicBool = AtomicBool::new(false);
+/// `catch speed`: who writes the hero's speed in the physics, each writer once.
+pub static WATCH_SPEED: AtomicBool = AtomicBool::new(false);
+static SPEED_AT: AtomicU64 = AtomicU64::new(0);
+/// The hero's body's number in the physics (while followed).
+static HERO_BODY: AtomicU32 = AtomicU32::new(u32::MAX);
+/// `catch nudge`: while the hero slows down (50 to 880 cm/s), the speed his object keeps (0x210, copied to 0x1f0) is 5 cm/s less each frame:
+/// does the next frame start from it?
+pub static NUDGE: AtomicBool = AtomicBool::new(false);
+/// `catch reads <offset>`: who reads or writes eight bytes of the hero's object there (0x250: the speed it gives its body), each place once.
+pub static WATCH_READS: AtomicU64 = AtomicU64::new(0);
+fn read_by(f: &sys::fault::Fault) -> bool {
+    static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap();
+    if !seen.contains(&f.at) {
+        seen.push(f.at);
+        say!("the hero's object's watched place is used before {}; called from {}", crate::report::place(f.at), crate::report::callers(f.registers[4], 16).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+    }
+    seen.len() < 24
+}
+fn sped(f: &sys::fault::Fault) -> bool {
+    static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap();
+    if !seen.contains(&f.at) {
+        seen.push(f.at);
+        let at = SPEED_AT.load(Relaxed);
+        // SAFETY: the hero's speed, just written.
+        let v: [f32; 3] = std::array::from_fn(|i| f32::from_bits(unsafe { half(at + i as u64 * 4) }));
+        say!("the hero's speed is written {v:?} before {}; called from {}", crate::report::place(f.at), crate::report::callers(f.registers[4], 24).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+    }
+    seen.len() < 16
+}
 fn moved(f: &sys::fault::Fault) -> bool {
     static N: AtomicU32 = AtomicU32::new(0);
     let (at, n) = (PLACE.load(Relaxed), N.fetch_add(1, Relaxed));
@@ -328,13 +359,17 @@ for_game! {
     fn physics(p: u64) {
         // SAFETY: the world's bodies, as the game reads them behind the step.
         let found = unsafe {
-            let (who, world) = (if CATCH.load(Relaxed) { WHO.load(Relaxed) } else { 0 }, word(p + 0x401b8));
+            let (who, world) = (if CATCH.load(Relaxed) || FOLLOW.load(Relaxed) != 0 { WHO.load(Relaxed) } else { 0 }, word(p + 0x401b8));
             let body = if who == 0 || world == 0 { None } else { (0..0x1000u64).map(|i| word(world + 0x20) + i * 0x90).find(|b| word(b + 0x88) == who) };
             body.map(|b| (b, world))
         };
         let Some((b, world)) = found else { return own::physics()(p) };
         // (The motion a body belongs to: 0x80 bytes each at 0xe0 in the world, its number in the body.)
         let m = unsafe { word(world + 0xe0) + half(b + 0x68) as u64 * 0x80 };
+        HERO_BODY.store(((b - unsafe { word(world + 0x20) }) / 0x90) as u32, Relaxed);
+        if WATCH_SPEED.load(Relaxed) && SPEED_AT.swap(m + 0x40, Relaxed) != m + 0x40 {
+            say!("the hero's speed in the physics is at {:x}; watched: {}", m + 0x40, sys::fault::watch_writes((m + 0x40) as usize, sped));
+        }
         if PLACE.swap(b + 0x30, Relaxed) != b + 0x30 {
             say!("the hero's motion is at {m:x}, his body at {b:x}; watched: {}", WATCHING.load(Relaxed) && sys::fault::watch_writes((b + 0x30) as usize, moved));
         }
@@ -355,9 +390,72 @@ for_game! {
                 }
             }
         };
+        // (A motion's speed in metres a second at 0x40, the step before's at 0x60.)
+        let speed = |at: u64| -> [f32; 3] { std::array::from_fn(|i| f32::from_bits(unsafe { half(at + i as u64 * 4) })) };
+        let (given, last) = (speed(m + 0x40), speed(m + 0x60));
         keep("before");
         own::physics()(p);
         keep("after");
+        if FOLLOW.load(Relaxed) != 0 {
+            // SAFETY: the clock's step, a float the game keeps in its data.
+            let step = f32::from_bits(unsafe { half(host::at(0xe16298) as u64) });
+            let (now, prior) = (speed(m + 0x40), speed(m + 0x60));
+            say!(
+                "the physics' step of {step:.6} s: the hero's speed given {:.4} {:.4} {:.4}, left {:.4} {:.4} {:.4} (the step before's {:.4} {:.4} {:.4}, then {:.4} {:.4} {:.4})",
+                given[0], given[1], given[2], now[0], now[1], now[2], last[0], last[1], last[2], prior[0], prior[1], prior[2]
+            );
+        }
+    }
+    /// An object's body brought up to date before the physics' step: the object's function at 0x178 says the speed it wants (at 0x250,
+    /// its turning at 0x260), which goes to the physics; its body's number at 0x294.
+    fn body_sync(o: u64) {
+        own::body_sync()(o);
+        // SAFETY: the game's object, just brought up to date on this thread.
+        unsafe {
+            if FOLLOW.load(Relaxed) != 0 && half(o + 0x294) == HERO_BODY.load(Relaxed) {
+                static TOLD: AtomicBool = AtomicBool::new(false);
+                let vt = word(o);
+                if !TOLD.swap(true, Relaxed) {
+                    say!("the hero's body is brought up to date for {o:x}: its functions at {}, the one at 0x178 {}", crate::report::place(vt), crate::report::place(word(vt + 0x178)));
+                    let at = WATCH_READS.load(Relaxed);
+                    if at != 0 {
+                        say!("its {at:x} watched: {}", sys::fault::watch_access((o + at) as usize, read_by));
+                    }
+                }
+                let f = |k: u64| f32::from_bits(half(o + k));
+                if NUDGE.load(Relaxed) {
+                    let (x, y) = (f(0x210), f(0x214));
+                    let v = x.hypot(y);
+                    if v > 50.0 && v < 880.0 {
+                        let k = (v - 5.0) / v;
+                        for at in [0x210, 0x1f0] {
+                            *((o + at) as *mut f32) = x * k;
+                            *((o + at + 4) as *mut f32) = y * k;
+                        }
+                    }
+                }
+                say!(
+                    "the hero's object wants {:.4} {:.4} {:.4} cm/s (state {}), given beside {:.4} {:.4} {:.4}, at {:.5} {:.5} {:.5}",
+                    f(0x250), f(0x254), f(0x258), half(o + 0x270), f(0x1f0), f(0x1f4), f(0x1f8), f(0x120), f(0x124), f(0x128)
+                );
+            }
+        }
+    }
+    /// A character's move for the frame (its object first in the block it is given); for the hero, what the block holds afterwards.
+    fn movement(block: u64, how: u64) {
+        own::movement()(block, how);
+        // SAFETY: the block on the caller's stack and its object, just used.
+        unsafe {
+            let o = word(block);
+            if FOLLOW.load(Relaxed) != 0 && o == WHO.load(Relaxed) && o != 0 {
+                let f = |a: u64| f32::from_bits(half(a));
+                let v = |a: u64| format!("{:.5} {:.5} {:.5}", f(a), f(a + 4), f(a + 8));
+                say!(
+                    "the hero's move: block 20 {}, 40 {}, 70 {}; to go {}, standing at {}",
+                    v(block + 0x20), v(block + 0x40), v(block + 0x70), v(o + 0x230), v(o + 0x120)
+                );
+            }
+        }
     }
     /// The physics tells of something: its kind is the second half of the event's first word.
     fn event(to: usize, e: u64) {
@@ -403,5 +501,7 @@ ours! {
     leave(also): 0x476050, fn(u64), leave;
     event(also): 0x796010, fn(usize, u64), event;
     physics(also): 0x3a9770, fn(u64), physics;
+    body_sync(also): 0x5b30b0, fn(u64), body_sync;
+    movement(also): 0x4f1ac0, fn(u64, u64), movement;
     enter(also): 0x475e10, fn(u64), enter;
 }

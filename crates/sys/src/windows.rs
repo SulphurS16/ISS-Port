@@ -187,7 +187,17 @@ pub fn watch_faults() {
 /// What is watched, and who hears of it.
 static WATCHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static HEARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// What the processor's watch reacts to: 1 writes, 3 reads and writes.
+static WATCH_KIND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+pub fn watch_access(at: usize, tell: fn(&Fault) -> bool) -> bool {
+    WATCH_KIND.store(3, std::sync::atomic::Ordering::SeqCst);
+    watch_with(at, tell)
+}
 pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
+    WATCH_KIND.store(1, std::sync::atomic::Ordering::SeqCst);
+    watch_with(at, tell)
+}
+fn watch_with(at: usize, tell: fn(&Fault) -> bool) -> bool {
     if cfg!(not(target_arch = "x86_64")) {
         return false;
     }
@@ -393,8 +403,8 @@ const DEBUG_PART: u32 = 0x0010_0010;
 #[cfg(target_arch = "x86_64")]
 fn set_watch(c: &mut CONTEXT, at: u64) {
     c.Dr0 = at;
-    // (The first place, in this thread only; writes; eight bytes.)
-    c.Dr7 = 1 | 1 << 16 | 2 << 18;
+    // (The first place, in this thread only; writes, or reads and writes; eight bytes.)
+    c.Dr7 = 1 | WATCH_KIND.load(std::sync::atomic::Ordering::SeqCst) << 16 | 2 << 18;
     c.ContextFlags = DEBUG_PART;
 }
 #[cfg(not(target_arch = "x86_64"))]

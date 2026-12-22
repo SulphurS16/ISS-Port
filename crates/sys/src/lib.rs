@@ -214,6 +214,10 @@ pub mod fault {
     pub fn watch_writes(at: usize, tell: fn(&Fault) -> bool) -> bool {
         own::watch_writes(at, tell)
     }
+    /// As `watch_writes`, but reads are told too (as `Kind::Writing`, the processor doesn't say which).
+    pub fn watch_access(at: usize, tell: fn(&Fault) -> bool) -> bool {
+        own::watch_access(at, tell)
+    }
     /// The game's code, from where to where: faults in it are told at once. (Elsewhere a library may have its own way with them.)
     pub fn code(from: u64, to: u64) {
         let _ = CODE.set((from, to));
