@@ -415,8 +415,10 @@ impl All {
         Some((k.id, k.use_, mip, layer, k.levels[mip as usize].slice_bytes))
     }
 }
-/// Gives a picture back, with all looks at it.
+/// Gives a picture back, with all looks at it. (Helpers may still be unpacking its pixels, and its number may be given to the
+/// next picture made: what is on its way is waited for first.)
 fn drop_picture(k: &Known) {
+    unpacked();
     k.looks.iter().for_each(|x| core().textures.drop(x.1));
     core().textures.drop(k.id);
 }

@@ -407,8 +407,15 @@ static FIND: Mutex<Option<Seen>> = Mutex::new(None);
 /// then each step keeps the floats that fell, rose, stayed or changed since the last (none that are zero). Tells how many are left,
 /// and the first few with their values.
 pub fn find(how: &str) -> Result<(), String> {
-    // (`near <number>...`: floats within 2 % of one of them, either sign.)
-    let near: Vec<f64> = how.strip_prefix("near").map(|l| l.split_whitespace().filter_map(|w| w.parse::<f64>().ok()).map(f64::abs).collect()).unwrap_or_default();
+    // (`near <number>...`: floats within 2 % of one of them, either sign; `near %5 <number>...` within 5 %.)
+    let (within, near): (f64, Vec<f64>) = match how.strip_prefix("near") {
+        Some(l) => {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let within = w.first().and_then(|x| x.strip_prefix('%')).and_then(|x| x.parse::<f64>().ok()).map_or(0.02, |p| p / 100.0);
+            (within, w.iter().filter_map(|x| x.parse::<f64>().ok()).map(f64::abs).collect())
+        }
+        None => (0.02, Vec::new()),
+    };
     let how = if near.is_empty() { how.to_string() } else { "near".to_string() };
     let told = Arc::new(Mutex::new(String::new()));
     let out = told.clone();
@@ -421,7 +428,7 @@ pub fn find(how: &str) -> Result<(), String> {
                 "fell" => b < a,
                 "rose" => b > a,
                 "same" => b == a,
-                "near" => !whole && near.iter().any(|n| (b.abs() - n).abs() <= n * 0.02),
+                "near" => !whole && near.iter().any(|n| (b.abs() - n).abs() <= n * within),
                 _ => b != a,
             }
         };
@@ -471,6 +478,11 @@ pub fn find(how: &str) -> Result<(), String> {
         let shown = |a: u64, v: u32| if a & 1 != 0 { format!("{}", v as i32) } else { format!("{}", f32::from_bits(v)) };
         let some: Vec<String> = left.iter().take(24).map(|&(a, v)| { let p = a & !1; if (base..base + 0x900_0000).contains(&p) { format!("+{:x}={}", p - base, shown(a, v)) } else { format!("{p:x}={}", shown(a, v)) } }).collect();
         *out.lock().unwrap() = format!("{} numbers left: {}", left.len(), some.join(" "));
+        // (When few are left, all of them into `<own folder>/find.txt`.)
+        if left.len() <= 5000 {
+            let all: Vec<String> = left.iter().map(|&(a, v)| { let p = a & !1; if (base..base + 0x900_0000).contains(&p) { format!("+{:x}={}", p - base, shown(a, v)) } else { format!("{p:x}={}", shown(a, v)) } }).collect();
+            let _ = std::fs::write(crate::places::get().own.join("find.txt"), all.join("\n"));
+        }
         *g = Some(Seen::Left(left));
         true
     }))?;
