@@ -92,6 +92,12 @@ pub fn place(text: &str) -> Result<usize, String> {
             return Err("the hero isn't in the world".into());
         }
         rest = r;
+    } else if let Some(r) = rest.strip_prefix("source") {
+        at = crate::steps::SOURCE.load(std::sync::atomic::Ordering::Relaxed);
+        if at == 0 {
+            return Err("no power source was asked about yet".into());
+        }
+        rest = r;
     } else if let Some(r) = rest.strip_prefix("reserve") {
         at = crate::steps::RESERVE.load(std::sync::atomic::Ordering::Relaxed);
         if at == 0 {

@@ -81,13 +81,31 @@ pub fn pretend(rate: u32) {
 
 ours! {
     clock_update(also): 0x12a160, fn(*mut u8), clock_update_;
-    spend(also): 0x3dd680, fn(f32, usize) -> u64, spend_;
+    spend(also): 0x3dd680, fn(f32, usize) -> f32, spend_;
+    juice_of(also): 0x2e5860, fn(usize) -> f32, juice_of_;
 }
+/// A power source is asked how much it holds (test runs): the first ones go into the log with where they stand, and the last
+/// one is `source` for places (`docs/ENGINE.md`, power sources and reserves).
+fn juice_of(source: usize) -> f32 {
+    let j = own::juice_of()(source);
+    SOURCE.store(source, std::sync::atomic::Ordering::Relaxed);
+    static SAID: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    let mut l = SAID.lock().unwrap();
+    if !l.contains(&source) && l.len() < 40 {
+        l.push(source);
+        // SAFETY: the game's own power source, handed over just now; its place at +0x120, full at +0x4ec.
+        let (p, full) = unsafe { (((source + 0x120) as *const [f32; 3]).read_unaligned(), ((source + 0x4ec) as *const f32).read()) };
+        crate::say!("a power source at {source:#x}: {j} of {full}, standing at {} {} {}", p[0], p[1], p[2]);
+    }
+    j
+}
+/// The power source last asked about, for test scripts (`source` in a place).
+pub static SOURCE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// The reserve last spent from, for test scripts (`reserve` in a place).
 pub static RESERVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// A power's reserve is spent from (test runs): which one, how much, what is left of how much (`docs/ENGINE.md`, power sources
 /// and reserves). The first ones of each reserve go into the log.
-fn spend(amount: f32, entry: usize) -> u64 {
+fn spend(amount: f32, entry: usize) -> f32 {
     // SAFETY: the reserve's entry the game hands over; its definition stands at +0x28.
     let (before, full) = unsafe { (((entry + 0x40) as *const f32).read(), (*((entry + 0x28) as *const *const u8)).is_null().then_some(0.0).unwrap_or_else(|| ((*((entry + 0x28) as *const usize) + 0x2c) as *const f32).read())) };
     let r = own::spend()(amount, entry);
@@ -112,8 +130,11 @@ fn spend(amount: f32, entry: usize) -> u64 {
     r
 }
 host::for_game! {
-    fn spend_(amount: f32, entry: usize) -> u64 {
+    fn spend_(amount: f32, entry: usize) -> f32 {
         spend(amount, entry)
+    }
+    fn juice_of_(source: usize) -> f32 {
+        juice_of(source)
     }
 }
 /// The clock's step is the counter's distance from its last reading (+0x1b0); pretending puts that reading so far back.

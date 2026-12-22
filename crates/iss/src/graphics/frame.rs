@@ -5,8 +5,9 @@ use crate::{display, places, say};
 use gnm::gpu::{Access, Buffer, Format, Image, ImageDesc, ImageKind, Region, Submission, usage};
 use gnm::tape::{Frame, Tape};
 use gnm::{Context, Counts};
+use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -303,12 +304,12 @@ fn build(l: Vec<Tape>) -> Vec<Submission> {
     c.build(c.uploads(), f, None)
 }
 /// The same for the second queue, beside drawing.
-fn build_beside(l: Vec<Tape>) -> Vec<Submission> {
+fn build_beside(l: Vec<Tape>, u: gnm::Uploads) -> Vec<Submission> {
     let c = core();
     let mut f = Frame::default();
     f.beside = true;
     l.into_iter().for_each(|t| f.add(c, t));
-    c.build(c.uploads_beside(), f, None)
+    c.build(u, f, None)
 }
 
 /// The compute queue's lists since the last line in the log: how many, their steps, those touching images, those with passes or
@@ -369,27 +370,103 @@ host::for_game! {
         particles_counted(effects)
     }
 }
+/// Microseconds the threads that hand the compute queue's work over spent making and sending it, and how many times.
+static SENDING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 fn send(l: Vec<Tape>, numbers: &[u32]) {
-    // (Beside drawing, as on the PS4, where nothing in it uses an image or a pass: images' layouts are followed in one order.
-    // On a queue for compute alone nothing may draw or use an image in other ways either.)
-    let only = core().g.beside_compute_only();
-    let mut beside = true;
-    {
-        let mut k = KINDS.lock().unwrap();
-        for t in &l {
-            let (steps, images, passes, other) = t.kinds();
-            k.0 += 1;
-            k.1 += steps;
-            k.2 += (images > 0) as usize;
-            k.3 += (passes + other > 0) as usize;
-            beside &= images == 0 && passes == 0 && !(only && t.needs_drawing());
+    let beside = beside_of(&l);
+    if beside && send_apart() {
+        // (What the frame's memory holds so far is taken here, while the game's other threads don't write it yet; the commands
+        // are made by the sender meanwhile.)
+        let u = core().uploads_beside();
+        static START: std::sync::Once = std::sync::Once::new();
+        START.call_once(|| {
+            let _ = std::thread::Builder::new().name("sender".into()).spawn(sender);
+        });
+        let mut q = SENDER.lock().unwrap();
+        q.0.push_back((l, numbers.to_vec(), u));
+        SENT_ALL.notify_all();
+        return;
+    }
+    all_sent();
+    let t = Instant::now();
+    if beside {
+        record_beside(l, numbers, core().uploads_beside());
+    } else {
+        let n = core().submit(build(l), &[], None);
+        numbered(numbers, n);
+    }
+    SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+    SENDING[1].fetch_add(1, Relaxed);
+}
+/// The compute queue's work is made into commands and sent by a thread of its own, in the order handed over, where it goes
+/// beside drawing (`ISS_SEND_APART=0`: by whoever hands it over, the game's main thread, to compare). The game sees it done only
+/// when it waits for it, and the frame waits until all of it is sent.
+fn send_apart() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("ISS_SEND_APART").is_ok_and(|v| v == "0"))
+}
+/// Work waiting for the sender (its lists, the engine's numbers, what goes onto the card first), and whether it is at work.
+#[allow(clippy::type_complexity)]
+static SENDER: Mutex<(VecDeque<(Vec<Tape>, Vec<u32>, gnm::Uploads)>, bool)> = Mutex::new((VecDeque::new(), false));
+static SENT_ALL: Condvar = Condvar::new();
+fn sender() {
+    loop {
+        let (l, numbers, u) = {
+            let mut q = SENDER.lock().unwrap();
+            loop {
+                if let Some(j) = q.0.pop_front() {
+                    q.1 = true;
+                    break j;
+                }
+                q = SENT_ALL.wait(q).unwrap();
+            }
+        };
+        let t = Instant::now();
+        record_beside(l, &numbers, u);
+        SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+        SENDING[1].fetch_add(1, Relaxed);
+        let mut q = SENDER.lock().unwrap();
+        q.1 = false;
+        if q.0.is_empty() {
+            SENT_ALL.notify_all();
         }
     }
-    KINDS.lock().unwrap().4 += !beside as usize;
-    let n = if beside && compute_timed() {
+}
+/// Waits until all the compute queue's work handed over is sent.
+pub fn all_sent() {
+    let mut q = SENDER.lock().unwrap();
+    while !q.0.is_empty() || q.1 {
+        q = SENT_ALL.wait(q).unwrap();
+    }
+}
+/// Whether lists go beside drawing (as on the PS4, where nothing in them uses an image or a pass: images' layouts are followed
+/// in one order; on a queue for compute alone nothing may draw or use an image in other ways either), and their kinds counted.
+fn beside_of(l: &[Tape]) -> bool {
+    let only = core().g.beside_compute_only();
+    let mut beside = true;
+    let mut k = KINDS.lock().unwrap();
+    for t in l {
+        let (steps, images, passes, other) = t.kinds();
+        k.0 += 1;
+        k.1 += steps;
+        k.2 += (images > 0) as usize;
+        k.3 += (passes + other > 0) as usize;
+        beside &= images == 0 && passes == 0 && !(only && t.needs_drawing());
+    }
+    k.4 += !beside as usize;
+    beside
+}
+fn numbered(numbers: &[u32], n: u64) {
+    for &number in numbers {
+        QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+    }
+}
+/// Makes lists for beside drawing into commands and sends them.
+fn record_beside(l: Vec<Tape>, numbers: &[u32], u: gnm::Uploads) {
+    let n = if compute_timed() {
         // (The card's clock at the beginning and the end of the work, for `compute_times`.)
         let g = core().g;
-        let mut s = build_beside(l);
+        let mut s = build_beside(l, u);
         let (q0, q1) = (g.query(gnm::gpu::Query::Time), g.query(gnm::gpu::Query::Time));
         if let (Some(q0), Some(q1), Ok(mut a), Ok(mut b)) = (q0, q1, g.commands_beside(), g.commands_beside()) {
             a.note_time(q0);
@@ -402,17 +479,14 @@ fn send(l: Vec<Tape>, numbers: &[u32]) {
         } else {
             core().submit_beside(s)
         }
-    } else if beside {
-        core().submit_beside(build_beside(l))
     } else {
-        core().submit(build(l), &[], None)
+        core().submit_beside(build_beside(l, u))
     };
-    for &number in numbers {
-        QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
-    }
+    numbered(numbers, n);
 }
 pub fn wait_for(number: u32) {
     send_held();
+    all_sent();
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
     if n != 0 {
         if !compute_timed() {
@@ -491,6 +565,7 @@ fn compute_times() -> Option<String> {
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
     send_held();
+    all_sent();
     let c = core();
     pictures::flush();
     super::placement::send_rings();
@@ -760,6 +835,10 @@ fn tell() {
     }
     if let Some(l) = compute_times() {
         say!("{l}");
+    }
+    let (sent_us, sends) = (SENDING[0].swap(0, Relaxed), SENDING[1].swap(0, Relaxed));
+    if sends > 0 {
+        say!("  the compute queue's work made and sent: {sends} times, {} ms in all", sent_us / 1000);
     }
     let (unpacked, unpack_waited) = (pictures::UNPACK_COUNTS[0].swap(0, Relaxed), pictures::UNPACK_COUNTS[1].swap(0, Relaxed));
     if unpacked > 0 {
