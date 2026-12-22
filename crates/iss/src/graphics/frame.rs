@@ -853,6 +853,9 @@ fn tell() {
     if let Some(l) = crate::moves::report() {
         say!("{l}");
     }
+    if let Some(l) = crate::scripts::unswept_report() {
+        say!("{l}");
+    }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {
         say!("  pipelines a frame made itself: {compute} compute, {drawing} drawing");

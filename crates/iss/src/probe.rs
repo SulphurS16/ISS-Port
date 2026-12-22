@@ -164,18 +164,33 @@ pub fn peek(at: &str, kind: &str, n: u32) -> Result<(), String> {
     Ok(())
 }
 /// Has the processor tell every write to a place (8 bytes), with who wrote it: the first 40 and then every 100th.
-pub fn writes(at: &str) -> Result<(), String> {
+/// `writes <place> [rise]`: every write there is told (the first 40, then every hundredth), or with `rise` only those that make the
+/// float there greater (what heals, fills up).
+pub fn writes(at: &str, rise: bool) -> Result<(), String> {
     let a = place(at)?;
     WRITTEN.store(a as u64, std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: the place to be watched, which `place` found.
+    RISE.store(if rise { (unsafe { (a as *const u32).read_unaligned() }) as u64 | 1 << 32 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     let on = sys::fault::watch_writes(a, written);
-    say!("writes to {a:#x} are watched: {on}");
+    say!("writes to {a:#x} are watched: {on}{}", if rise { " (those that make it greater)" } else { "" });
     Ok(())
 }
 static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// With `rise`: the float there before the last write, and bit 32.
+static RISE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn written(f: &sys::fault::Fault) -> bool {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if n < 40 || n % 100 == 0 {
+    let rise = RISE.load(std::sync::atomic::Ordering::Relaxed);
+    let told = if rise >> 32 != 0 {
+        // SAFETY: the place watched, just written.
+        let now = unsafe { (WRITTEN.load(std::sync::atomic::Ordering::Relaxed) as *const u32).read_unaligned() };
+        RISE.store(now as u64 | 1 << 32, std::sync::atomic::Ordering::Relaxed);
+        f32::from_bits(now) > f32::from_bits(rise as u32)
+    } else {
+        n < 40 || n % 100 == 0
+    };
+    if told {
         let a = WRITTEN.load(std::sync::atomic::Ordering::Relaxed);
         // SAFETY: the place watched, just written.
         let v = unsafe { (a as *const u64).read_unaligned() };

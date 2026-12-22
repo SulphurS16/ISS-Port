@@ -100,14 +100,50 @@ unsafe fn object(o: u64) -> String {
         if !own(table) {
             return format!("{o:x}");
         }
-        let class = std::mem::transmute::<usize, game_fn!(fn(u64) -> u32)>(word(table + 0x28) as usize)(o);
-        let class = if class < 0x402 { string(word(host::at(CLASS_NAMES + class * 8) as u64) as *const u8) } else { format!("class {class:x}") };
+        let class = class_of(o);
         // (Not all have one; the place holds an address in those that do.)
         let a = word(o + 0x30);
         let b = if a & 7 == 0 && a >> 36 != 0 && a >> 47 == 0 { word(a + 0x28) } else { 0 };
         let number = if b & 7 == 0 && b >> 36 != 0 && b >> 47 == 0 { format!(" {:016x}", word(b + 0x18)) } else { String::new() };
         format!("{class}{number}")
     }
+}
+
+/// An object's class by name.
+///
+/// # Safety
+/// `o` is an object of the game's whose class table is the program's own.
+unsafe fn class_of(o: u64) -> String {
+    // SAFETY: as the caller says; the sixth function of the class table tells its class's number, as the interpreter asks it.
+    unsafe {
+        let class = std::mem::transmute::<usize, game_fn!(fn(u64) -> u32)>(word(word(o) + 0x28) as usize)(o);
+        if class < 0x402 { string(word(host::at(CLASS_NAMES + class * 8) as u64) as *const u8) } else { format!("class {class:x}") }
+    }
+}
+
+/// Whose moves went without the game's sweep (`moves.rs`), since the last report: by class, how they were asked (0x4f1ac0's second
+/// argument), whether the count at 0x5a0 of the object held the sweep back, and who asked (0x4f1ac0's caller and its caller); how often,
+/// and by how many objects.
+type Unswept = HashMap<(String, u64, bool, [u64; 2]), (u64, std::collections::HashSet<u64>, u64, f32)>;
+static UNSWEPT: Mutex<Option<Unswept>> = Mutex::new(None);
+/// For the log's lines every five seconds (test runs only): the most frequent of them.
+pub fn unswept_report() -> Option<String> {
+    let l = UNSWEPT.lock().unwrap().take()?;
+    let mut l: Vec<_> = l.into_iter().collect();
+    l.sort_by_key(|(_, (n, ..))| std::cmp::Reverse(*n));
+    let lines: Vec<_> = l
+        .iter()
+        .take(8)
+        .map(|((class, how, held, by), (n, objects, moving, most))| {
+            format!(
+                "    {n} by {} {class} (asked {how:x}{}), from {:x}: {moving} of them moved, at most {most:.4} cm a frame",
+                objects.len(),
+                if *held { ", held back at 5a0" } else { "" },
+                by[0]
+            )
+        })
+        .collect();
+    (!lines.is_empty()).then(|| format!("  moves without a sweep, by whom:\n{}", lines.join("\n")))
 }
 
 /// A tandem (0x521160...: several objects play one scene together): what it does, and how far each is.
@@ -459,7 +495,55 @@ for_game! {
         } else {
             None
         };
+        let _ = crate::moves::last();
+        // SAFETY: as above: the count 0x4f1ac0 itself reads before it sweeps.
+        let held = o != 0 && unsafe { half(o + 0x5a0) } as i32 > 0;
         own::movement()(block, how);
+        if o != 0 && matches!(crate::moves::last(), 4 | 6) {
+            // (Who called 0x4f1ac0: the last return into the game's code between here and the block, which lies in the caller's frame;
+            // below its frame only what was left by calls before can lie.)
+            let here = 0u64;
+            let (base, code) = (host::base() as u64, host::program().code.1 as u64);
+            let mut by = 0;
+            let mut at = (&raw const here as u64 + 7) & !7;
+            while at < block && at < &raw const here as u64 + 0x4000 {
+                // SAFETY: this thread's stack, between this frame and the caller's.
+                let v = unsafe { word(at) };
+                // SAFETY: the game's code, when it is there.
+                if v > base + 8 && v < base + code && unsafe { *((v - 5) as *const u8) } == 0xE8 {
+                    by = v - base;
+                }
+                at += 8;
+            }
+            // SAFETY: the object just moved; what 0x4f1ac0 left in it (the place to go to at 0x230, the place at 0x120, the speed kept at 0x210).
+            let class = unsafe { class_of(o) };
+            // (How far it went this frame, sideways.)
+            let moved = (f(o + 0x230) - f(o + 0x120)).abs().max((f(o + 0x234) - f(o + 0x124)).abs());
+            static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+            let mut seen = SEEN.lock().unwrap();
+            if moved > 0.0 && seen.len() < 40 && !seen.contains(&o) {
+                seen.push(o);
+                let h = WHO.load(Relaxed);
+                // SAFETY: as above, and the hero's object as the scripts know it.
+                let hero = if h != 0 { unsafe { class_of(h) } } else { "not there".into() };
+                say!(
+                    "a move without a sweep: {o:x} ({class}; the hero {hero}), asked {how:x} by {by:x}{}, at {}, to go {}, speed kept {}",
+                    if held { ", held back at 5a0" } else { "" },
+                    v(o + 0x120),
+                    v(o + 0x230),
+                    v(o + 0x210)
+                );
+            }
+            drop(seen);
+            let mut l = UNSWEPT.lock().unwrap();
+            let e = l.get_or_insert_with(HashMap::new).entry((class, how, held, [by, 0])).or_default();
+            e.0 += 1;
+            e.1.insert(o);
+            if moved > 0.0 {
+                e.2 += 1;
+                e.3 = e.3.max(moved);
+            }
+        }
         if let Some(h) = handed {
             say!("{h}");
             say!(
@@ -467,6 +551,18 @@ for_game! {
                 v(block + 0x20), v(block + 0x40), v(block + 0x70), v(o + 0x230), v(o + 0x120), v(o + 0x210)
             );
         }
+    }
+    /// A character's hit points go back to full (0x4f4650, from the hero's handling of message 0x11): who asked, for finding what
+    /// times it.
+    fn full_health(character: u64) {
+        let here = 0u64;
+        let by: Vec<_> = crate::report::callers(&raw const here as u64, 10).iter().map(|a| format!("{a:x}")).collect();
+        // SAFETY: the character about to be healed; its hit points at 0xc04, the game's time at the last damage at 0xc18.
+        let (hp, hit) = unsafe { (f32::from_bits(half(character + 0xc04)), half(character + 0xc18) as i32) };
+        // SAFETY: the game's clock, read on its own thread.
+        let now = unsafe { half(host::at(NOW) as u64) } as i32;
+        say!("{character:x} back to full health from {hp} ({:.3} s of the game's after its last damage), called from {}", (now - hit) as f32 / 1440.0, by.join(" "));
+        own::full_health()(character);
     }
     /// The physics tells of something: its kind is the second half of the event's first word.
     fn event(to: usize, e: u64) {
@@ -514,5 +610,6 @@ ours! {
     physics(also): 0x3a9770, fn(u64), physics;
     body_sync(also): 0x5b30b0, fn(u64), body_sync;
     movement(also): 0x4f1ac0, fn(u64, u64), movement;
+    full_health(also): 0x4f4650, fn(u64), full_health;
     enter(also): 0x475e10, fn(u64), enter;
 }
