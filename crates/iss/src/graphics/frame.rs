@@ -295,6 +295,8 @@ pub fn add(c: &mut Context) {
     l.push(t);
 }
 fn build(l: Vec<Tape>) -> Vec<Submission> {
+    // (Lists for drawing's queue may use textures the helpers are still unpacking.)
+    pictures::unpacked();
     let c = core();
     let mut f = Frame::default();
     l.into_iter().for_each(|t| f.add(c, t));
@@ -758,6 +760,10 @@ fn tell() {
     }
     if let Some(l) = compute_times() {
         say!("{l}");
+    }
+    let (unpacked, unpack_waited) = (pictures::UNPACK_COUNTS[0].swap(0, Relaxed), pictures::UNPACK_COUNTS[1].swap(0, Relaxed));
+    if unpacked > 0 {
+        say!("  textures unpacked by helpers: {unpacked}; waited for them {} ms", unpack_waited / 1000);
     }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {

@@ -18,7 +18,8 @@ use gnm::tiling::MipLevel;
 use gnm::Context;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 struct Known {
     id: u32,
@@ -99,6 +100,80 @@ fn all() -> MutexGuard<'static, Option<All>> {
 }
 /// Textures taken out of the game's memory, and those that couldn't be; bytes of pixels sent to the card.
 pub static TAKEN: AtomicU32 = AtomicU32::new(0);
+
+/// Textures of the files are unpacked by helpers, not by whoever names them first (the game's main thread, mostly): their
+/// number is given at once, their pixels follow before the next lists that may use them (`unpacked`). `ISS_UNPACK_AHEAD=0`: on
+/// the spot, to compare.
+struct Unpacking {
+    jobs: VecDeque<(u32, sharp::Texture, &'static str)>,
+    /// Handed over and not done yet.
+    open: usize,
+}
+static UNPACKING: Mutex<Unpacking> = Mutex::new(Unpacking { jobs: VecDeque::new(), open: 0 });
+/// Wakes the helpers for new work, and those waiting for all of it to be done.
+static UNPACKED: Condvar = Condvar::new();
+const HELPERS: usize = 4;
+/// Textures the helpers unpacked, and microseconds others waited for them, since this was last asked.
+pub static UNPACK_COUNTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+fn unpack_ahead() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("ISS_UNPACK_AHEAD").is_ok_and(|v| v == "0"))
+}
+/// A texture's pixels to unpack and send.
+///
+/// # Safety
+/// Its memory stays readable until `unpacked` returns (the game gives a package's memory back only after its textures left,
+/// and `left` waits for that).
+unsafe fn unpack_later(id: u32, t: sharp::Texture, why: &'static str) {
+    if !unpack_ahead() {
+        // SAFETY: the caller's word.
+        unsafe { send(id, &t, why) };
+        return;
+    }
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        for i in 0..HELPERS {
+            let _ = std::thread::Builder::new().name(format!("unpack{i}")).spawn(unpacking);
+        }
+    });
+    let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+    u.jobs.push_back((id, t, why));
+    u.open += 1;
+    UNPACKED.notify_all();
+}
+fn unpacking() {
+    loop {
+        let (id, t, why) = {
+            let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(j) = u.jobs.pop_front() {
+                    break j;
+                }
+                u = UNPACKED.wait(u).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        // SAFETY: `unpack_later`'s word.
+        unsafe { send(id, &t, why) };
+        UNPACK_COUNTS[0].fetch_add(1, Relaxed);
+        let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+        u.open -= 1;
+        if u.open == 0 {
+            UNPACKED.notify_all();
+        }
+    }
+}
+/// Waits until every texture handed to the helpers is unpacked and on its way to the card.
+pub fn unpacked() {
+    let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
+    if u.open == 0 {
+        return;
+    }
+    let t = std::time::Instant::now();
+    while u.open > 0 {
+        u = UNPACKED.wait(u).unwrap_or_else(|e| e.into_inner());
+    }
+    UNPACK_COUNTS[1].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+}
 pub static SENT: AtomicU64 = AtomicU64::new(0);
 pub static LOST: AtomicU32 = AtomicU32::new(0);
 
@@ -272,6 +347,8 @@ impl All {
         if let Some((k, mip, layer)) = self.at(t.address, fits) {
             if k.stale {
                 k.stale = false;
+                // (What is on its way for it may not come after what is sent now.)
+                unpacked();
                 // SAFETY: it was read from there before.
                 unsafe { send(k.id, &k.t, "new ones of a texture") };
                 let id = k.id;
@@ -314,8 +391,8 @@ impl All {
         let use_ = if written { Use::Written } else if made { Self::for_copies(&t) } else { Use::File };
         let Some(id) = self.make("a texture", t, use_) else { return 0 };
         if !written {
-            // SAFETY: within the game's memory, looked up above.
-            unsafe { send(id, &t, if made { "of a texture made while running" } else { "of a texture" }) };
+            // SAFETY: within the game's memory, looked up above; it stays until the texture leaves (`left`).
+            unsafe { unpack_later(id, t, if made { "of a texture made while running" } else { "of a texture" }) };
             TAKEN.fetch_add(1, Relaxed);
         }
         c.textures.number_for(id) + least
@@ -460,6 +537,8 @@ pub unsafe fn left(object: usize) {
     if t.address == 0 {
         return;
     }
+    // (Its pixels may still be read by a helper; the game gives the memory back after this.)
+    unpacked();
     let mut g = all();
     let a = g.as_mut().expect("made above");
     let Some(l) = a.known.get_mut(&t.address) else { return };

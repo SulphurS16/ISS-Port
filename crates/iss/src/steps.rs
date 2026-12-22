@@ -81,6 +81,40 @@ pub fn pretend(rate: u32) {
 
 ours! {
     clock_update(also): 0x12a160, fn(*mut u8), clock_update_;
+    spend(also): 0x3dd680, fn(f32, usize) -> u64, spend_;
+}
+/// The reserve last spent from, for test scripts (`reserve` in a place).
+pub static RESERVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// A power's reserve is spent from (test runs): which one, how much, what is left of how much (`docs/ENGINE.md`, power sources
+/// and reserves). The first ones of each reserve go into the log.
+fn spend(amount: f32, entry: usize) -> u64 {
+    // SAFETY: the reserve's entry the game hands over; its definition stands at +0x28.
+    let (before, full) = unsafe { (((entry + 0x40) as *const f32).read(), (*((entry + 0x28) as *const *const u8)).is_null().then_some(0.0).unwrap_or_else(|| ((*((entry + 0x28) as *const usize) + 0x2c) as *const f32).read())) };
+    let r = own::spend()(amount, entry);
+    RESERVE.store(entry, std::sync::atomic::Ordering::Relaxed);
+    static SAID: std::sync::Mutex<Vec<(usize, u32)>> = std::sync::Mutex::new(Vec::new());
+    let mut l = SAID.lock().unwrap();
+    let n = match l.iter_mut().find(|x| x.0 == entry) {
+        Some(x) => {
+            x.1 += 1;
+            x.1
+        }
+        None => {
+            l.push((entry, 1));
+            1
+        }
+    };
+    if n <= 12 || n % 50 == 0 {
+        // SAFETY: as above.
+        let after = unsafe { ((entry + 0x40) as *const f32).read() };
+        crate::say!("spent {amount} of the reserve at {entry:#x} ({n}): {before} to {after}, full {full}");
+    }
+    r
+}
+host::for_game! {
+    fn spend_(amount: f32, entry: usize) -> u64 {
+        spend(amount, entry)
+    }
 }
 /// The clock's step is the counter's distance from its last reading (+0x1b0); pretending puts that reading so far back.
 fn clock_update(clock: *mut u8) {
