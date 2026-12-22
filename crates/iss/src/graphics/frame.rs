@@ -312,9 +312,62 @@ fn build_beside(l: Vec<Tape>) -> Vec<Submission> {
 /// The compute queue's lists since the last line in the log: how many, their steps, those touching images, those with passes or
 /// other work, handings-over that went to drawing's queue.
 static KINDS: Mutex<(usize, usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 0, 0));
-/// Work of the compute queue, which the engine waits for before the frame is over.
+/// Work of the compute queue, which the engine waits for before the frame is over. Each piece goes to the card at once. With
+/// `ISS_BATCH=1` pieces are held until the engine's step that hands them over one by one is through, the engine waits for them
+/// or the frame ends, then sent as one: about 2 submissions a frame in Seattle instead of 20. On this PC, with other ports
+/// drawing, one pair of runs was faster that way and one slower (2026-12-22): to be weighed on a card nobody else uses.
 pub fn submit_now(c: &mut Context, number: u32) {
     let l: Vec<Tape> = c.front().into_iter().chain([whole(c)]).collect();
+    if batching() {
+        let mut h = HELD.lock().unwrap();
+        h.0.extend(l);
+        h.1.push(number);
+        // (Never too much at once, should a step hand over more than usual.)
+        if h.0.len() < 512 {
+            return;
+        }
+        let (l, numbers) = std::mem::take(&mut *h);
+        drop(h);
+        return send(l, &numbers);
+    }
+    send(l, &[number]);
+}
+/// Sends what is held of the compute queue's work.
+pub fn send_held() {
+    let (l, numbers) = std::mem::take(&mut *HELD.lock().unwrap());
+    if !l.is_empty() {
+        send(l, &numbers);
+    }
+}
+/// The compute queue's lists handed over but not sent yet, and the engine's numbers for them.
+static HELD: Mutex<(Vec<Tape>, Vec<u32>)> = Mutex::new((Vec::new(), Vec::new()));
+fn batching() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("ISS_BATCH").is_ok_and(|v| v == "1"))
+}
+host::ours! {
+    particles_begin(also): 0x3ee7d0, fn(usize, usize), particles_begin_;
+    particles_counted(also): 0x3edef0, fn(usize), particles_counted_;
+}
+/// The engine's step that starts the frame's particles hands their work over effect by effect; the one that reads their counts
+/// hands over copies effect by effect. What they handed over goes to the card when each is through.
+fn particles_begin(effects: usize, x: usize) {
+    own::particles_begin()(effects, x);
+    send_held();
+}
+fn particles_counted(effects: usize) {
+    own::particles_counted()(effects);
+    send_held();
+}
+host::for_game! {
+    fn particles_begin_(effects: usize, x: usize) {
+        particles_begin(effects, x)
+    }
+    fn particles_counted_(effects: usize) {
+        particles_counted(effects)
+    }
+}
+fn send(l: Vec<Tape>, numbers: &[u32]) {
     // (Beside drawing, as on the PS4, where nothing in it uses an image or a pass: images' layouts are followed in one order.
     // On a queue for compute alone nothing may draw or use an image in other ways either.)
     let only = core().g.beside_compute_only();
@@ -352,9 +405,12 @@ pub fn submit_now(c: &mut Context, number: u32) {
     } else {
         core().submit(build(l), &[], None)
     };
-    QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+    for &number in numbers {
+        QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+    }
 }
 pub fn wait_for(number: u32) {
+    send_held();
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
     if n != 0 {
         if !compute_timed() {
@@ -369,6 +425,21 @@ pub fn wait_for(number: u32) {
             let handed = w.0.iter().find(|x| x.0 == n).map(|x| x.1);
             w.1.push((t.elapsed().as_secs_f64(), handed.map(|h| h.elapsed().as_secs_f64())));
         }
+    }
+}
+
+/// Who in the game hands the compute queue's work over (where it is timed): the two innermost callers, how often.
+static SUBMITTERS: Mutex<Vec<((u64, u64), u32)>> = Mutex::new(Vec::new());
+pub fn submitted_by(sp: u64) {
+    if !compute_timed() {
+        return;
+    }
+    let c = crate::report::callers(sp, 2);
+    let k = (c.first().copied().unwrap_or(0), c.get(1).copied().unwrap_or(0));
+    let mut l = SUBMITTERS.lock().unwrap();
+    match l.iter_mut().find(|x| x.0 == k) {
+        Some(x) => x.1 += 1,
+        None => l.push((k, 1)),
     }
 }
 
@@ -399,8 +470,12 @@ fn compute_times() -> Option<String> {
     let most = |l: &[f64]| l.iter().copied().fold(0.0, f64::max);
     let waited: Vec<f64> = waits.iter().map(|w| w.0 * 1e3).collect();
     let since: Vec<f64> = waits.iter().filter_map(|w| w.1).map(|x| x * 1e3).collect();
+    let mut by = std::mem::take(&mut *SUBMITTERS.lock().unwrap());
+    by.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let by: Vec<String> = by.iter().take(6).map(|((a, b), n)| format!("{n} from {a:x} < {b:x}")).collect();
     Some(format!(
-        "  the compute queue's work on the card: {} handed over, {:.2} ms each there (at most {:.2}); the main thread waited {} times, {:.2} ms each (at most {:.2}), done {:.2} ms after it was handed over",
+        "  the compute queue's work handed over by: {}\n  the compute queue's work on the card: {} handed over, {:.2} ms each there (at most {:.2}); the main thread waited {} times, {:.2} ms each (at most {:.2}), done {:.2} ms after it was handed over",
+        by.join(", "),
         on_card.len(),
         mean(&took),
         most(&took),
@@ -413,6 +488,7 @@ fn compute_times() -> Option<String> {
 
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
+    send_held();
     let c = core();
     pictures::flush();
     super::placement::send_rings();

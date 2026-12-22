@@ -799,6 +799,7 @@ for_game! {
     }
     /// Hands over what was recorded; its number, by which the engine waits for it.
     fn queue_submit(q: usize) -> u32 {
+        frame::submitted_by(&raw const q as u64);
         unsafe {
             wr(q + queue::BEGAN_ANEW, 0u8);
             let n = rd::<u32>(q + queue::NUMBER) + 1;
@@ -994,6 +995,7 @@ const NOTHING: &[(u32, &str)] = &[
 /// All of the library's functions that ours stand in for.
 pub fn all() -> Vec<Replace> {
     let mut l = table();
+    l.extend(frame::table());
     l.extend(NOTHING.iter().map(|(at, name)| Replace { at: *at, name, ours: nothing as *const () as usize, own: None }));
     l
 }
