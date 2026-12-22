@@ -836,6 +836,10 @@ fn tell() {
     if let Some(l) = compute_times() {
         say!("{l}");
     }
+    let built: Vec<u32> = gnm::tape::BUILT.iter().map(|b| b.swap(0, Relaxed) / 1000).collect();
+    if built.iter().any(|&b| b > 0) {
+        say!("  commands made: {} ms putting compute work in order, {} ms making commands, {} ms after frames' last lists", built[0], built[1], built[2]);
+    }
     let (sent_us, sends) = (SENDING[0].swap(0, Relaxed), SENDING[1].swap(0, Relaxed));
     if sends > 0 {
         say!("  the compute queue's work made and sent: {sends} times, {} ms in all", sent_us / 1000);
