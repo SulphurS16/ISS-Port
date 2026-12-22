@@ -441,20 +441,31 @@ for_game! {
             }
         }
     }
-    /// A character's move for the frame (its object first in the block it is given); for the hero, what the block holds afterwards.
+    /// A character's move for the frame (its object first in the block it is given); for the hero, what the block holds afterwards,
+    /// and what its animation handed over (0x620 of the object at 0x3f0: the move in the character's own frame, 0x630 to 0x650 after it).
     fn movement(block: u64, how: u64) {
+        // SAFETY: the block on the caller's stack and its object, about to be used.
+        let o = unsafe { word(block) };
+        let follow = FOLLOW.load(Relaxed) != 0 && o == WHO.load(Relaxed) && o != 0;
+        let f = |a: u64| f32::from_bits(unsafe { half(a) });
+        let v = |a: u64| format!("{:.6} {:.6} {:.6} {:.6}", f(a), f(a + 4), f(a + 8), f(a + 12));
+        let handed = if follow {
+            // SAFETY: as above; the animation's object stands at 0x3f0.
+            let a = unsafe { word(o + 0x3f0) };
+            Some(format!(
+                "the hero's animation hands over {} (flags {:x}), then {}, {}, {}; kept speed {}, given {}",
+                v(a + 0x620), unsafe { half(a + 0x610) } & 0xffff, v(a + 0x630), v(a + 0x640), v(a + 0x650), v(o + 0x210), v(o + 0x1f0)
+            ))
+        } else {
+            None
+        };
         own::movement()(block, how);
-        // SAFETY: the block on the caller's stack and its object, just used.
-        unsafe {
-            let o = word(block);
-            if FOLLOW.load(Relaxed) != 0 && o == WHO.load(Relaxed) && o != 0 {
-                let f = |a: u64| f32::from_bits(half(a));
-                let v = |a: u64| format!("{:.5} {:.5} {:.5}", f(a), f(a + 4), f(a + 8));
-                say!(
-                    "the hero's move: block 20 {}, 40 {}, 70 {}; to go {}, standing at {}",
-                    v(block + 0x20), v(block + 0x40), v(block + 0x70), v(o + 0x230), v(o + 0x120)
-                );
-            }
+        if let Some(h) = handed {
+            say!("{h}");
+            say!(
+                "the hero's move: block 20 {}, 40 {}, 70 {}; to go {}, standing at {}, speed kept {}",
+                v(block + 0x20), v(block + 0x40), v(block + 0x70), v(o + 0x230), v(o + 0x120), v(o + 0x210)
+            );
         }
     }
     /// The physics tells of something: its kind is the second half of the event's first word.

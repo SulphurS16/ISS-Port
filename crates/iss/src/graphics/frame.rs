@@ -850,6 +850,9 @@ fn tell() {
     if unpacked > 0 {
         say!("  textures unpacked by helpers: {unpacked}; waited for them {} ms", unpack_waited / 1000);
     }
+    if let Some(l) = crate::moves::report() {
+        say!("{l}");
+    }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {
         say!("  pipelines a frame made itself: {compute} compute, {drawing} drawing");

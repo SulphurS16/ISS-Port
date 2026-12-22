@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Delsin and the people around him stop and start at the same pace at every frame rate: at very high frame rates a stop from a run was up to a fifth too quick.
 - Fewer hitches when arriving somewhere new: textures are unpacked by helper threads instead of the game's own main thread.
 - Effects' work beside drawing waits for the data it needs to be on the graphics card first (it could read some too early).
 - Much higher frame rates in the city: effects' work runs beside drawing on the graphics card, as on the PS4, instead of waiting behind it.
