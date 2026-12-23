@@ -43,6 +43,12 @@ pub fn frames_block() -> (usize, usize) {
     (FRAMES_AT, FRAMES_SIZE)
 }
 
+/// Whether an address lies in the renderer's rings: made for one frame, and that frame's alone until the one after the next begins.
+#[inline]
+pub fn in_rings(at: u64) -> bool {
+    at.wrapping_sub(FRAMES_AT as u64) < FRAMES_SIZE as u64
+}
+
 /// The card's block, where it is the card's: from, to.
 static ON_CARD: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
 /// How much of the frame's block is given out.

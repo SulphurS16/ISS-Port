@@ -5,7 +5,8 @@ use super::resources::{Buffer, Image, View, compare};
 use super::{Gpu, Pipeline, err};
 use crate::{Access, Load, RasterState, Rect, Region, Topology, Viewport};
 use ash::vk;
-use std::sync::atomic::Ordering::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::*};
 
 pub(crate) struct Recorder {
     pub pool: vk::CommandPool,
@@ -26,13 +27,20 @@ pub struct Commands {
 // SAFETY: a recording moves between threads only as a whole.
 unsafe impl Send for Commands {}
 
-/// A finished recording, to submit once.
+/// A finished recording, to submit once; one begun by `Gpu::commands_again` as often as wanted. Whoever keeps a copy of it keeps its
+/// commands.
+#[derive(Clone)]
 pub struct Submission {
+    held: Arc<Held>,
+    /// Data put onto the card for what follows (`as_uploads`).
+    uploads: bool,
+}
+struct Held {
     r: Option<Recorder>,
     gpu: &'static Gpu,
     compute_only: bool,
-    /// Data put onto the card for what follows (`as_uploads`).
-    uploads: bool,
+    /// The last submission it was part of.
+    last: AtomicU64,
 }
 
 impl Submission {
@@ -43,12 +51,21 @@ impl Submission {
         self
     }
 }
-unsafe impl Send for Submission {}
+// SAFETY: a finished recording isn't changed any more.
+unsafe impl Send for Held {}
+unsafe impl Sync for Held {}
 
-impl Drop for Submission {
+impl Submission {
+    fn raw(&self) -> vk::CommandBuffer {
+        self.held.r.as_ref().unwrap().raw
+    }
+}
+
+/// Its commands may be begun again once the device has passed the last submission they were in.
+impl Drop for Held {
     fn drop(&mut self) {
         if let Some(r) = self.r.take() {
-            self.gpu.free(self.compute_only).lock().push((0, r));
+            self.gpu.free(self.compute_only).lock().push((self.last.load(Acquire), r));
         }
     }
 }
@@ -124,6 +141,17 @@ impl Gpu {
         Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false })
     }
 
+    /// A new recording that may be submitted more than once.
+    pub fn commands_again(&'static self) -> Result<Commands, String> {
+        let done = self.finished();
+        let free = {
+            let mut g = self.free_commands.lock();
+            g.iter().position(|x| x.0 <= done).map(|i| g.swap_remove(i).1)
+        };
+        let r = self.begin_as(free, self.family, vk::CommandBufferUsageFlags::SIMULTANEOUS_USE)?;
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false })
+    }
+
     /// A new recording for the second queue (`submit_beside`): of its family where that isn't drawing's.
     pub fn commands_beside(&'static self) -> Result<Commands, String> {
         if !self.beside_compute_only() {
@@ -163,6 +191,9 @@ impl Gpu {
         self.begin_on(free, self.family)
     }
     fn begin_on(&self, free: Option<Recorder>, family: u32) -> Result<Recorder, String> {
+        self.begin_as(free, family, vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT)
+    }
+    fn begin_as(&self, free: Option<Recorder>, family: u32, flags: vk::CommandBufferUsageFlags) -> Result<Recorder, String> {
         // SAFETY: a pool is reset and used only once the device has finished its commands.
         unsafe {
             let r = match free {
@@ -176,7 +207,7 @@ impl Gpu {
                     Recorder { pool, raw }
                 }
             };
-            err("begin commands", self.dev.begin_command_buffer(r.raw, &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT)))?;
+            err("begin commands", self.dev.begin_command_buffer(r.raw, &vk::CommandBufferBeginInfo::default().flags(flags)))?;
             let cmd = r.raw;
             let points: &[vk::PipelineBindPoint] = if family == self.family { &[vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] } else { &[vk::PipelineBindPoint::COMPUTE] };
             for &p in points {
@@ -189,7 +220,7 @@ impl Gpu {
     /// Submits recordings in order as one; waits for what `wait` names first (an image to draw on), signals what `signal`
     /// names after. Returns the submission's number.
     pub fn submit(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>) -> Result<u64, String> {
-        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
+        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
         let all = vk::PipelineStageFlags2::ALL_COMMANDS;
         let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all)).collect();
         let mut before = vec![];
@@ -239,22 +270,19 @@ impl Gpu {
         Ok(last)
     }
 
-    /// The recordings of a submission, to begin again once the device has passed it.
+    /// The recordings of a submission: free to begin again once the device has passed it, and nobody keeps them.
     fn keep(&self, l: Vec<Submission>, n: u64) {
-        for mut s in l {
-            let r = s.r.take().unwrap();
-            self.free(s.compute_only).lock().push((n, r));
-        }
+        l.iter().for_each(|s| { s.held.last.fetch_max(n, AcqRel); });
     }
 
     /// Submits recordings on the second queue, beside drawing (where there is none: as `submit`). Nothing in them may use an
     /// image: images' layouts are followed in one order only. Recorded by `commands_beside`.
     pub fn submit_beside(&self, l: Vec<Submission>) -> Result<u64, String> {
         let Some((queue, s)) = &self.side else { return self.submit(l, &[], None) };
-        if l.iter().any(|s| s.compute_only != self.beside_compute_only()) {
+        if l.iter().any(|s| s.held.compute_only != self.beside_compute_only()) {
             return Err("recordings for another queue beside drawing".into());
         }
-        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.r.as_ref().unwrap().raw)).collect();
+        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
         let q = queue.lock();
         // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
         let uploads = self.uploads_last.load(Acquire);
@@ -286,7 +314,7 @@ impl Commands {
         self.barriers();
         // SAFETY: the recording was begun by `commands`.
         let _ = unsafe { self.gpu.dev.end_command_buffer(self.cmd) };
-        Submission { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, uploads: false }
+        Submission { held: Arc::new(Held { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, last: AtomicU64::new(0) }), uploads: false }
     }
 
     pub fn gpu(&self) -> &'static Gpu {

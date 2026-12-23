@@ -647,7 +647,7 @@ pub fn submit(shown: Option<u32>) {
     pictures::flush();
     super::placement::send_rings();
     super::both::frame();
-    let mut l = build(std::mem::take(&mut *LISTS.lock().unwrap()));
+    let mut l = super::between::frame(std::mem::take(&mut *LISTS.lock().unwrap()), shown, build);
     let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
     let mut taken = None;
     if let (Some(i), false) = (shown, wanted.is_empty()) {
@@ -729,6 +729,12 @@ fn picture(i: u32) -> Option<Arc<Image>> {
     pictures::color(&w).map(|t| t.0.image.clone())
 }
 
+/// A copy of the picture for the display as it is behind these commands.
+pub fn take_shown(shown: u32, l: &mut Vec<Submission>) -> Result<(Buffer, u32, u32), String> {
+    let (s, b, w, h) = take(&*picture(shown).ok_or("there is no picture")?)?;
+    l.push(s);
+    Ok((b, w, h))
+}
 /// A copy the processor can read, as 8 bits a channel whatever the picture has.
 fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
     take_sized(p, p.desc.width, p.desc.height)
@@ -753,7 +759,7 @@ fn take_sized(p: &Image, w: u32, h: u32) -> Result<(Submission, Buffer, u32, u32
     Ok((c.finish(), b, w, h))
 }
 /// Copies of all targets, at most 480 wide, with 16-bit floats (depth whole, with 32 bits).
-fn take_targets(l: &mut Vec<Submission>, only: &[u64]) -> Vec<(String, Arc<Buffer>, u32, u32, bool)> {
+pub fn take_targets(l: &mut Vec<Submission>, only: &[u64]) -> Vec<(String, Arc<Buffer>, u32, u32, bool)> {
     let g = core().g;
     let mut out = Vec::new();
     for (at, t) in pictures::targets() {
@@ -792,7 +798,7 @@ fn take_targets(l: &mut Vec<Submission>, only: &[u64]) -> Vec<(String, Arc<Buffe
     }
     out
 }
-fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, submission: u64) {
+pub fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, submission: u64) {
     let folder = places::get().own.join(name);
     let _ = std::fs::create_dir_all(&folder);
     if submission == 0 || !core().g.wait(submission) {
@@ -828,7 +834,7 @@ fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, submi
     }
     say!("{n} pictures in {name}");
 }
-fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
+pub fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
     let go = move || {
         if submission == 0 || !core().g.wait(submission) {
             return say!("the picture isn't there: the card didn't finish");

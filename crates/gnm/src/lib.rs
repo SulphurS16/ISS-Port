@@ -50,6 +50,16 @@ pub struct Core {
     frame: std::sync::atomic::AtomicU64,
     /// Arguments of draws of quads made into ones of triangles, used round and round, and how many there were.
     turned: (gpu::Buffer, std::sync::atomic::AtomicU32),
+    /// Frames are kept to be drawn again. What of them is done again: work whose result has the picture's shape, as the port's part
+    /// says it of a size.
+    pub keeping: std::sync::atomic::AtomicBool,
+    pub again: std::sync::OnceLock<fn(u32, u32) -> bool>,
+}
+/// A frame that can be drawn again: what is handed in once more (and whether something was left out right before it), its lists, which
+/// keep what they draw to.
+pub struct Kept {
+    pub again: Vec<(Submission, bool)>,
+    pub lists: Vec<tape::Tape>,
 }
 /// As many of them as a few frames will never need.
 const TURNED: u32 = 1 << 14;
@@ -85,6 +95,8 @@ impl Core {
             turned_lists: quads::Turned::new(g)?,
             frame: Default::default(),
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
+            again: Default::default(),
+            keeping: Default::default(),
         })))
     }
 
@@ -111,6 +123,11 @@ impl Core {
 
     /// Commands of a whole frame: its uploads, then its lists in their order (`last`: the one that came with the flip).
     pub fn build(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> Vec<Submission> {
+        self.build_kept(u, f, last).0
+    }
+    /// The same; the frame is kept where it says so (`Frame::kept`).
+    pub fn build_kept(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> (Vec<Submission>, Option<Kept>) {
+        let kept = f.kept;
         let mut out = vec![];
         if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {
             match f.commands(self) {
@@ -128,14 +145,30 @@ impl Core {
                 Err(e) => gpu::say(2, &format!("recording uploads: {e}")),
             }
         }
-        let (l, lists) = f.finish(self, last);
+        let (l, lists, again) = f.finish(self, last);
         out.extend(l);
+        if kept {
+            return (out, Some(Kept { again, lists }));
+        }
+        self.give_back(lists);
+        (out, None)
+    }
+    /// Lists nobody needs any more, for their memory.
+    pub fn give_back(&self, lists: Vec<tape::Tape>) {
         let mut t = self.tapes.lock();
         for mut l in lists {
             l.clear();
             t.push(l);
         }
-        out
+    }
+    /// A list of one piece of work, after all before it and before all behind it.
+    pub fn list(&self, f: impl Fn(&mut gpu::Commands) + Send + Sync + 'static) -> tape::Tape {
+        let mut t = self.tape();
+        t.buffers(gpu::Access::All, gpu::Access::All);
+        t.barriers();
+        t.other(f);
+        t.buffers(gpu::Access::All, gpu::Access::All);
+        t
     }
     /// An empty list.
     pub(crate) fn tape(&self) -> tape::Tape {

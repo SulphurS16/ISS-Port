@@ -1,0 +1,872 @@
+//! Where the game's picture is seen from, and what a frame's programs are given that follows from it, made anew for another camera
+//! (`docs/ENGINE.md`, "Where the camera is in a frame's constants").
+//!
+//! Points are rows: a place times a matrix. The engine gives places less the camera's, and matrices from there into the picture; a depth is
+//! 10 over the distance ahead. Most blocks are of a few kinds, known by the slot they are bound to (`kind`). A step's own constants are
+//! looked through for what the old camera would have put there: that can't be anything else, to five digits.
+
+pub type V3 = [f64; 3];
+type M3 = [V3; 3];
+type M4 = [[f64; 4]; 4];
+
+/// Bytes of the engine's main view that are read.
+pub const VIEW: usize = 0x4b0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Camera {
+    /// The game's camera itself: ahead, left, up, and where it stands.
+    pub own: [V3; 4],
+    /// What the picture is drawn from, which sways a little on top of that: to the right, up, ahead, and where it stands.
+    pub right: V3,
+    pub up: V3,
+    pub ahead: V3,
+    pub place: V3,
+    /// One over the tangents of half the angles it sees.
+    pub scale: [f64; 2],
+    /// How far the picture is shifted for the smoothing over two frames, in halves of it.
+    pub shift: [f64; 2],
+    /// The two numbers a depth is made with.
+    pub depth: [f64; 2],
+}
+
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn plus(a: V3, b: V3, k: f64) -> V3 {
+    std::array::from_fn(|i| a[i] + k * b[i])
+}
+fn by(a: V3, k: f64) -> V3 {
+    a.map(|x| x * k)
+}
+fn times(a: &M4, b: &M4) -> M4 {
+    std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| a[r][k] * b[k][c]).sum()))
+}
+/// A row times three rows.
+fn across(v: V3, m: &M3) -> V3 {
+    std::array::from_fn(|c| (0..3).map(|k| v[k] * m[k][c]).sum())
+}
+fn moved(d: V3) -> M4 {
+    std::array::from_fn(|r| std::array::from_fn(|c| if r == 3 && c < 3 { d[c] } else { (r == c) as u32 as f64 }))
+}
+fn back(m: &M4) -> M4 {
+    let mut a: [[f64; 8]; 4] = std::array::from_fn(|r| std::array::from_fn(|c| if c < 4 { m[r][c] } else { (c - 4 == r) as u32 as f64 }));
+    for c in 0..4 {
+        let p = (c..4).max_by(|x, y| a[*x][c].abs().total_cmp(&a[*y][c].abs())).unwrap_or(c);
+        a.swap(c, p);
+        let d = a[c][c];
+        a[c].iter_mut().for_each(|x| *x /= d);
+        let row = a[c];
+        for (r, l) in a.iter_mut().enumerate().filter(|(r, _)| *r != c) {
+            let _ = r;
+            let k = l[c];
+            l.iter_mut().zip(row).for_each(|(x, y)| *x -= k * y);
+        }
+    }
+    std::array::from_fn(|r| std::array::from_fn(|c| a[r][c + 4]))
+}
+fn row(v: &[f32], at: usize) -> V3 {
+    std::array::from_fn(|i| v[at + i] as f64)
+}
+fn matrix(v: &[f32], at: usize) -> M4 {
+    std::array::from_fn(|r| std::array::from_fn(|c| v[at + 4 * r + c] as f64))
+}
+fn put(v: &mut [f32], at: usize, x: &[f64]) {
+    x.iter().enumerate().for_each(|(i, x)| v[at + i] = *x as f32);
+}
+fn put_matrix(v: &mut [f32], at: usize, m: &M4) {
+    m.iter().enumerate().for_each(|(r, l)| put(v, at + 4 * r, l));
+}
+fn near(a: &[f64], b: &[f64], e: f64) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < e)
+}
+fn some(v: &[f32]) -> bool {
+    v.iter().any(|x| *x != 0.0) && v.iter().all(|x| x.is_finite())
+}
+
+impl Camera {
+    /// The engine's main view, as it stands in memory. None: nothing is set there yet.
+    pub fn of(view: &[u8]) -> Option<Camera> {
+        let v: Vec<f32> = view.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let v = v.get(..VIEW / 4)?;
+        let m = matrix(v, 0x470 / 4);
+        let column = |c: usize| -> V3 { std::array::from_fn(|r| m[r][c]) };
+        let scale = [0, 1].map(|c| dot(column(c), column(c)).sqrt());
+        let ahead = column(3);
+        let own = std::array::from_fn(|r| row(v, 0x100 / 4 + 4 * r));
+        let unit = |a: V3| (dot(a, a) - 1.0).abs() < 1e-2;
+        if !(unit(ahead) && (0..3).all(|r| unit(own[r])) && scale.iter().all(|s| (0.05..100.0).contains(s))) {
+            return None;
+        }
+        // (The shift is what the shifted matrix has more, along the way ahead.)
+        let with = matrix(v, 0x430 / 4);
+        let shift = [0, 1].map(|c| (0..3).map(|r| (with[r][c] - m[r][c]) * ahead[r]).sum());
+        Some(Camera { own, right: by(column(0), 1.0 / scale[0]), up: by(column(1), 1.0 / scale[1]), ahead, place: row(v, 0x420 / 4), scale, shift, depth: [v[0x1e8 / 4] as f64, v[0x1f8 / 4] as f64] })
+    }
+    /// From a place less the camera's into the picture.
+    fn matrix(&self, shift: [f64; 2]) -> M4 {
+        std::array::from_fn(|r| {
+            if r == 3 {
+                return [0.0, 0.0, self.depth[1], 0.0];
+            }
+            let a = self.ahead[r];
+            [self.scale[0] * self.right[r] + shift[0] * a, self.scale[1] * self.up[r] + shift[1] * a, self.depth[0] * a, a]
+        })
+    }
+    /// From the picture (across and up from its middle in halves of it, depth, 1) to a place less the camera's, by one over the distance.
+    fn rays(&self, shift: [f64; 2]) -> M4 {
+        let (x, y) = (by(self.right, 1.0 / self.scale[0]), by(self.up, 1.0 / self.scale[1]));
+        let middle = plus(plus(self.ahead, x, -shift[0]), y, -shift[1]);
+        [[x[0], x[1], x[2], 0.0], [y[0], y[1], y[2], 0.0], [0.0, 0.0, 0.0, 1.0 / self.depth[1]], [middle[0], middle[1], middle[2], 0.0]]
+    }
+    /// Where the game's camera itself stands, from where the picture is drawn from.
+    fn eye(&self) -> V3 {
+        plus(self.own[3], self.place, -1.0)
+    }
+    /// Whether these sixteen numbers are its matrix for places less its own.
+    pub fn draws_with(&self, v: &[f32]) -> bool {
+        v.len() >= 16 && matrix(v, 0).iter().zip(&self.matrix(self.shift)).all(|(a, b)| near(a, b, 1e-4))
+    }
+    /// The three ways the picture is drawn along.
+    fn ways(&self) -> M3 {
+        [self.right, self.up, self.ahead]
+    }
+    /// From a point of its picture (in parts of it from the upper left, and depth) to where that was in the frame before's: three rows.
+    fn before(&self, then: &Camera) -> [[f64; 4]; 3] {
+        let to_parts: M4 = [[2.0, 0.0, 0.0, 0.0], [0.0, -2.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [-1.0, 1.0, 0.0, 1.0]];
+        let m = times(&times(&to_parts, &self.rays([0.0; 2])), &times(&moved(plus(self.place, then.place, -1.0)), &then.matrix([0.0; 2])));
+        std::array::from_fn(|r| {
+            std::array::from_fn(|c| match r {
+                0 => 0.5 * m[c][0] + 0.5 * m[c][3],
+                1 => -0.5 * m[c][1] + 0.5 * m[c][3],
+                _ => m[c][3],
+            })
+        })
+    }
+}
+
+/// What a block is, by the slot it is bound to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// The view's constants.
+    View,
+    /// A thing's constants.
+    Thing,
+    /// A list of things drawn at once.
+    Things,
+    /// The same of things drawn for their depth alone.
+    Shapes,
+    /// Boxes with reflections of their own.
+    Boxes,
+    /// Lamps like long rectangles.
+    Panels,
+    /// Lamps that glow in the haze, as points of the picture.
+    Glows,
+    /// Planes around the boxes, in terms of the picture.
+    Planes,
+    /// The light program's constants.
+    Light,
+    /// The sun's shadow map.
+    Shadow,
+    /// A step's own constants, and those of a few other slots.
+    Own,
+    /// Corners the game worked out less the camera's place itself (what hides much else, drawn first).
+    Corners,
+}
+
+/// A block bound as constants (else a buffer).
+pub const CONSTANTS: u32 = 1 << 31;
+/// A list of vertices.
+pub const VERTICES: u32 = 1 << 30;
+/// Of three numbers each, in the first slot of the vertices' stage.
+pub const CORNERS: u32 = VERTICES | 2 << 24 | 12;
+/// What a block noted while it was bound is (`calls::noted`): constants or a buffer, the stage (0 compute, 1 pixels, 2 vertices), the slot,
+/// an entry's size. None: nothing in it follows the camera, or only steps read it that are done once.
+pub fn kind(what: u32, bytes: u32) -> Option<Kind> {
+    if what & VERTICES != 0 {
+        return None;
+    }
+    let (stage, slot, entry) = (what >> 24 & 0x3f, what >> 16 & 0xff, what & 0x3fff);
+    match (what & CONSTANTS != 0, stage, slot, entry, bytes) {
+        (true, 0, 0, _, 0x15c0) => Some(Kind::Light),
+        (true, 0, ..) => None,
+        (true, _, 0, _, 0xf0) => Some(Kind::View),
+        (true, _, 1, _, 0x140) => Some(Kind::Thing),
+        (true, _, 6, _, 0x330) => Some(Kind::Shadow),
+        (true, ..) if bytes % 16 == 0 && bytes <= 0x400 => Some(Kind::Own),
+        (true, ..) => None,
+        (false, 1 | 2, _, 0xd4, _) => Some(Kind::Things),
+        (false, 2, _, 0x48, _) => Some(Kind::Shapes),
+        (false, 0, 12, 0xb0, _) | (false, 1, _, 0xb0, _) => Some(Kind::Boxes),
+        (false, 0, 15, 0x70, _) | (false, 1, _, 0x70, _) => Some(Kind::Panels),
+        (false, 1, 8, 0x18, _) => Some(Kind::Glows),
+        (false, 0, 11, 0x60, _) => Some(Kind::Planes),
+        _ => None,
+    }
+}
+
+/// How strongly the motion is blurred, if a step's own constants (0x60 bytes) say nothing but that.
+pub fn blur(v: &[f32]) -> Option<f32> {
+    (v.len() == 0x18 && v[12] > 0.0 && v.iter().enumerate().all(|(i, x)| i == 12 || *x == 0.0)).then(|| v[12])
+}
+/// A thing's turn, and its place less the camera's, by its constants.
+pub fn stands(v: &[f32]) -> Option<([V3; 3], V3)> {
+    let v = v.get(..0x50).filter(|v| some(&v[..12]) && some(&v[12..15]))?;
+    let turn = [0, 4, 8].map(|r| row(v, r));
+    turn.iter().all(|r| dot(*r, *r) > 0.0).then(|| (turn, row(v, 12)))
+}
+
+/// Everything that takes a frame's blocks from one camera to another.
+pub struct Follow {
+    from: Camera,
+    to: Camera,
+    /// How far the camera moved.
+    d: V3,
+    /// Into the pictures; what there is of a picture's place there; from the old picture's to the new one's.
+    into: [M4; 2],
+    out: M4,
+    across: M4,
+    /// For planes in terms of the picture, in halves of it and in its points.
+    planes: M4,
+    pub points: M4,
+    /// From the view before into this one's terms, old and new, and the way back from the picture to that one's.
+    then: Option<([M4; 2], [[[f64; 4]; 3]; 2])>,
+    /// Where the cameras of the pictures before stood.
+    places: Option<(V3, V3)>,
+    /// The time from the picture before to the frame's, over that to the new one: how much stronger the new one's motion is blurred.
+    pub pace: f64,
+}
+
+impl Follow {
+    /// `before`: the cameras of the pictures before the two. `size`: the picture's, in points.
+    pub fn new(from: &Camera, to: &Camera, before: Option<(&Camera, &Camera)>, size: (u32, u32)) -> Follow {
+        let d = plus(to.place, from.place, -1.0);
+        let into = [from, to].map(|c| c.matrix(c.shift));
+        let out = back(&into[0]);
+        let planes = times(&times(&to.rays(to.shift), &moved(d)), &back(&from.rays(from.shift)));
+        let (w, h) = (size.0.max(1) as f64, size.1.max(1) as f64);
+        let halves: M4 = [[2.0 / w, 0.0, 0.0, 0.0], [0.0, -2.0 / h, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [-1.0, 1.0, 0.0, 1.0]];
+        let then = before.map(|(a, b)| {
+            let seen = |now: &Camera, then: &Camera| times(&moved(plus(now.place, then.place, -1.0)), &then.matrix(now.shift));
+            ([seen(from, a), seen(to, b)], [from.before(a), to.before(b)])
+        });
+        Follow { d, into, out, across: times(&times(&out, &moved(by(d, -1.0))), &into[1]), planes, points: times(&times(&halves, &planes), &back(&halves)), then, places: before.map(|(a, b)| (a.place, b.place)), pace: 1.0, from: from.clone(), to: to.clone() }
+    }
+    pub fn moved(&self) -> V3 {
+        self.d
+    }
+
+    /// Makes a block anew. False: nothing in it changed.
+    pub fn block(&self, k: Kind, v: &mut [f32]) -> bool {
+        let entries = |v: &mut [f32], n: usize, f: &dyn Fn(&mut [f32])| {
+            v.chunks_exact_mut(n).for_each(f);
+            v.len() >= n
+        };
+        match k {
+            Kind::View => self.view(v),
+            Kind::Thing => self.thing(v),
+            Kind::Things => entries(v, 0xd4 / 4, &|v| {
+                if let Some(stands) = self.placed(v, 9) {
+                    self.stood(v, 0x94 / 4, stands);
+                }
+            }),
+            // (Most are for shadow maps, which stay.)
+            Kind::Shapes => {
+                let mut did = false;
+                v.chunks_exact_mut(0x48 / 4).for_each(|v| did |= self.placed(v, 0).is_some());
+                did
+            }
+            Kind::Boxes => entries(v, 0xb0 / 4, &|v| {
+                // (Into the box, its middle, into its inside: turns of three rows of three, with their ways behind them.)
+                self.onward(v, 0, 9);
+                self.less(v, 29, 1.0);
+                self.onward(v, 32, 41);
+            }),
+            Kind::Panels => entries(v, 0x70 / 4, &|v| self.onward(v, 0, 9)),
+            // (How far away they are isn't known: only how fast they fade.)
+            Kind::Glows => entries(v, 0x18 / 4, &|v| {
+                if let Some(at) = self.seen([v[0] as f64, v[1] as f64]) {
+                    put(v, 0, &at);
+                }
+            }),
+            Kind::Planes => entries(v, 4, &|v| {
+                // (Its last number stands on the other side.)
+                let p = [v[0] as f64, v[1] as f64, v[2] as f64, -v[3] as f64];
+                let q: [f64; 4] = std::array::from_fn(|r| (0..4).map(|k| self.points[r][k] * p[k]).sum());
+                put(v, 0, &[q[0], q[1], q[2], -q[3]]);
+            }),
+            Kind::Light => self.light(v),
+            Kind::Shadow => {
+                let turn: M3 = std::array::from_fn(|r| row(v, 0x20 + 4 * r));
+                let way = row(v, 0x2c);
+                if !some(&v[0x20..0x2c]) {
+                    return false;
+                }
+                put(v, 0x2c, &plus(way, across(self.d, &turn), 1.0));
+                true
+            }
+            Kind::Own => self.own(v),
+            Kind::Corners => entries(v, 3, &|v| self.less(v, 0, 1.0)),
+        }
+    }
+    /// A place less the camera's, less what the camera moved (`up`: -1 where the camera is a mirrored one, below the ground).
+    fn less(&self, v: &mut [f32], at: usize, up: f64) {
+        let d = [self.d[0], self.d[1], self.d[2] * up];
+        put(v, at, &plus(row(v, at), d, -1.0));
+    }
+    /// The way of a turn that takes a place less the camera's: longer by what the camera moved.
+    fn onward(&self, v: &mut [f32], turn: usize, way: usize) {
+        let m: M3 = std::array::from_fn(|r| row(v, turn + 3 * r));
+        put(v, way, &plus(row(v, way), across(self.d, &m), 1.0));
+    }
+    /// A matrix from a thing into the picture. Some: it was the camera's (or a mirrored one's); where the thing stood, less the camera's place.
+    fn placed(&self, v: &mut [f32], at: usize) -> Option<V3> {
+        if !some(&v[at..at + 16]) {
+            return None;
+        }
+        let m = matrix(v, at);
+        // Where the thing stands: only if it was the camera's is that a turn and a way.
+        let g = times(&m, &self.out);
+        let size = g.iter().take(3).flatten().fold(1.0f64, |a, x| a.max(x.abs()));
+        if !((0..3).all(|r| g[r][3].abs() < 1e-3 * size) && (g[3][3] - 1.0).abs() < 2e-3) {
+            return None;
+        }
+        put_matrix(v, at, &times(&m, &self.across));
+        Some([g[3][0], g[3][1], g[3][2]])
+    }
+    /// A thing's place less the camera's, by where its matrix says it stood. The answer: -1 for a mirrored camera's, below the ground.
+    fn stood(&self, v: &mut [f32], at: usize, stands: V3) -> f64 {
+        let p = row(v, at);
+        let up = if (stands[2] - p[2]).abs() <= (stands[2] + p[2]).abs() { 1.0 } else { -1.0 };
+        // (Some are still less the place the camera had in the frame before.)
+        let late = |b: &(V3, V3)| near(&plus([p[0], p[1], p[2] * up], stands, -1.0), &plus(self.from.place, b.0, -1.0), 0.05) && !near(&p[..2], &stands[..2], 0.05);
+        match self.places.as_ref().filter(|b| late(b)) {
+            Some(b) => {
+                let d = plus(b.1, b.0, -1.0);
+                put(v, at, &plus(p, [d[0], d[1], d[2] * up], -1.0));
+            }
+            None => self.less(v, at, up),
+        }
+        up
+    }
+    /// Where a point of the picture (in parts of it), far away, is in the new one.
+    fn seen(&self, at: [f64; 2]) -> Option<[f64; 2]> {
+        let (a, b) = (&self.from, &self.to);
+        let ray = plus(plus(a.ahead, a.right, (2.0 * at[0] - 1.0) / a.scale[0]), a.up, (1.0 - 2.0 * at[1]) / a.scale[1]);
+        let z = dot(ray, b.ahead);
+        (z.abs() > 1e-6).then(|| [0.5 + 0.5 * b.scale[0] * dot(ray, b.right) / z, 0.5 - 0.5 * b.scale[1] * dot(ray, b.up) / z])
+    }
+
+    fn view(&self, v: &mut [f32]) -> bool {
+        let turned = self.into_picture(v, 0);
+        let mut did = turned.is_some();
+        if let Some((seen, _)) = &self.then
+            && some(&v[16..32])
+        {
+            let m = matrix(v, 16);
+            if (0..4).all(|r| near(&m[r], &seen[0][r], if r == 3 { 0.1 } else { 1e-3 })) {
+                put_matrix(v, 16, &seen[1]);
+                did = true;
+            }
+        }
+        did |= self.eye(v, 32);
+        let p = row(v, 48);
+        if near(&p, &self.from.place, 0.02) {
+            put(v, 48, &self.to.place);
+            did = true;
+        } else if turned == Some(-1.0) && near(&p[..2], &self.from.place[..2], 0.02) {
+            put(v, 48, &[self.to.place[0], self.to.place[1], p[2] - self.d[2]]);
+            did = true;
+        }
+        did
+    }
+    /// Where the game's camera itself stands: in the world, or from where the picture is drawn from.
+    fn eye(&self, v: &mut [f32], at: usize) -> bool {
+        let p = row(v, at);
+        let new = if near(&p, &self.from.own[3], 0.02) {
+            self.to.own[3]
+        } else if near(&p, &self.from.eye(), 1e-3) && p != [0.0; 3] {
+            self.to.eye()
+        } else {
+            return false;
+        };
+        put(v, at, &new);
+        true
+    }
+    /// The camera's own matrix, for places less its own or as they are in the world, or a mirrored one's. Some: found (-1: mirrored).
+    fn into_picture(&self, v: &mut [f32], at: usize) -> Option<f64> {
+        if !some(&v[at..at + 16]) {
+            return None;
+        }
+        let m = matrix(v, at);
+        for up in [1.0, -1.0] {
+            let flip = |m: &M4| -> M4 { std::array::from_fn(|r| if r == 2 { m[r].map(|x| x * up) } else { m[r] }) };
+            let (old, mut new) = (flip(&self.into[0]), flip(&self.into[1]));
+            if !(0..3).all(|r| near(&m[r], &old[r], 1e-4)) {
+                continue;
+            }
+            if !near(&m[3], &old[3], 1e-2) {
+                // Places as they are in the world: from its last row, where that camera stands.
+                let mut l = m;
+                l[3] = std::array::from_fn(|c| m[3][c] - old[3][c]);
+                let mut turn = old;
+                turn[3] = [0.0, 0.0, 1.0, 0.0];
+                let p: [f64; 4] = {
+                    let b = back(&turn);
+                    std::array::from_fn(|c| (0..4).map(|k| l[3][k] * b[k][c]).sum())
+                };
+                let p = plus([p[0], p[1], p[2]], [self.d[0], self.d[1], self.d[2] * up], -1.0);
+                new = times(&moved(p), &new);
+            }
+            put_matrix(v, at, &new);
+            return Some(up);
+        }
+        None
+    }
+
+    fn thing(&self, v: &mut [f32]) -> bool {
+        let up = match self.placed(v, 0x2c) {
+            Some(stands) if some(&v[0xc..0xf]) => self.stood(v, 0xc, stands),
+            _ => {
+                if some(&v[0xc..0xf]) {
+                    self.less(v, 0xc, 1.0);
+                }
+                1.0
+            }
+        };
+        // Its place before, and from it to the camera.
+        for (at, sign) in [(0x1c, 1.0), (0x48, -1.0)] {
+            if some(&v[at..at + 3]) {
+                let d = [self.d[0], self.d[1], self.d[2] * up];
+                put(v, at, &plus(row(v, at), d, -sign));
+            }
+        }
+        true
+    }
+
+    fn light(&self, v: &mut [f32]) -> bool {
+        self.own(&mut v[..0x120 / 4]);
+        self.eye(v, 0x70 / 4);
+        // The sides of its columns and rows of tiles, planes through where the picture is seen from.
+        let (a, b) = (&self.from, &self.to);
+        for q in v[0x120 / 4..].as_chunks_mut::<4>().0 {
+            let n = row(q, 0);
+            if (dot(n, n) - 1.0).abs() > 1e-2 {
+                continue;
+            }
+            let c = [dot(n, a.right) * b.scale[0] / a.scale[0], dot(n, a.up) * b.scale[1] / a.scale[1], dot(n, a.ahead)];
+            let n = across(c, &b.ways());
+            put(q, 0, &by(n, 1.0 / dot(n, n).sqrt()));
+        }
+        true
+    }
+
+    /// Three rows through the picture: for a step across it, for one down or up, and the one it begins with.
+    fn rays(&self, v: &mut [f32], [x, y, first]: [usize; 3]) -> bool {
+        if !(some(&v[x..x + 3]) && some(&v[y..y + 3]) && some(&v[first..first + 3])) {
+            return false;
+        }
+        let (a, b) = (&self.from, &self.to);
+        let l = [x, y, first].map(|at| row(v, at));
+        // (As they are; mirrored; and the sky's, which is higher than the world.)
+        for bent in [[1.0, 1.0, 1.0], [1.0, 1.0, -1.0], [1.0, 1.55, 1.0], [1.0, 1.55, -1.0]] {
+            let c = l.map(|r| {
+                let r = std::array::from_fn(|i| r[i] / bent[i]);
+                a.ways().map(|w| dot(r, w))
+            });
+            let along = |c: V3, i: usize| (0..3).all(|k| k == i || c[k].abs() < 1e-3 * c[i].abs());
+            if !(along(c[0], 0) && along(c[1], 1) && (c[2][2] - 1.0).abs() < 2e-3) {
+                continue;
+            }
+            let (across, up) = (by(b.right, 1.0 / b.scale[0]), by(b.up, 1.0 / b.scale[1]));
+            let begins = [0, 1].map(|i| c[2][i] * a.scale[i] + a.shift[i] - b.shift[i]);
+            let rows = [by(across, c[0][0] * a.scale[0]), by(up, c[1][1] * a.scale[1]), plus(plus(b.ahead, across, begins[0]), up, begins[1])];
+            for (at, r) in [x, y, first].into_iter().zip(rows) {
+                put(v, at, &std::array::from_fn::<f64, 3, _>(|i| r[i] * bent[i]));
+            }
+            return true;
+        }
+        false
+    }
+
+    fn own(&self, v: &mut [f32]) -> bool {
+        let n = v.len() / 4;
+        let mut done = [false; 0x60];
+        let mut did = false;
+        // Matrices, and rays: four rows, the third for the depth, or three.
+        for q in 0..n.min(0x5c) {
+            if q + 4 <= n && (self.into_picture(v, 4 * q).is_some() || self.placed(v, 4 * q).is_some()) {
+                done[q..q + 4].fill(true);
+            } else if q + 4 <= n && near(&matrix(v, 4 * q)[2], &[0.0, 0.0, 0.0, 0.1], 1e-6) && self.rays(v, [4 * q, 4 * q + 4, 4 * q + 12]) {
+                done[q..q + 4].fill(true);
+            }
+        }
+        for q in 0..n.min(0x5c) {
+            if q + 3 <= n && !done[q..q + 3].contains(&true) && self.rays(v, [4 * q, 4 * q + 4, 4 * q + 8]) {
+                done[q..q + 3].fill(true);
+            }
+        }
+        // Where the camera stands, and the ways it looks along.
+        let (a, b) = (&self.from, &self.to);
+        for q in (0..n.min(0x5c)).filter(|q| !done[*q]) {
+            let p = row(v, 4 * q);
+            if p == [0.0; 3] {
+                continue;
+            }
+            for sign in [1.0, -1.0] {
+                let new = if near(&p, &by(a.place, sign), 0.02) {
+                    Some(b.place)
+                } else {
+                    let ways = a.own[..3].iter().chain(&a.ways()).zip(b.own[..3].iter().chain(&b.ways())).map(|(x, y)| (*x, *y)).collect::<Vec<_>>();
+                    ways.iter().find(|(x, _)| near(&p, &by(*x, sign), 3e-5)).map(|x| x.1)
+                };
+                if let Some(x) = new {
+                    put(v, 4 * q, &by(x, sign));
+                    did = true;
+                }
+            }
+        }
+        did |= done.contains(&true);
+        match v.len() * 4 {
+            0x20 => did | self.sun(v),
+            0x60 | 0xe0 => did | self.since(v),
+            0x70 => did | self.mark(v),
+            0x90 => did | self.flood(v),
+            0xb0 => did | self.eye(v, 0x80 / 4) | self.coarse(v, 0x80 / 4),
+            0x3a0 => did | self.haze(v),
+            _ => did,
+        }
+    }
+    /// Where the sun stands in the picture, for its shafts of light; or a height above the camera.
+    fn sun(&self, v: &mut [f32]) -> bool {
+        if v[0] != 0.0 || v[1] != 0.1 {
+            return false;
+        }
+        if v[6] == 1e6 && some(&v[2..4]) {
+            if let Some(at) = self.seen([v[2] as f64, v[3] as f64]) {
+                put(v, 2, &at);
+            }
+            return true;
+        }
+        let height = v[2..6] == [0.0; 4] && v[6] == 1.0;
+        if height {
+            v[7] += self.d[2] as f32;
+        }
+        height
+    }
+    /// From the picture to where its points were in the frame before.
+    fn since(&self, v: &mut [f32]) -> bool {
+        let Some((_, before)) = &self.then else { return false };
+        let is = |c: &dyn Fn(usize, usize) -> bool| (0..3).all(|r| (0..3).all(|k| c(r, k)));
+        // How strongly it is blurred: by the time from picture to picture.
+        if blur(v).is_some() {
+            v[12] *= self.pace as f32;
+            return true;
+        }
+        if !some(&v[..12]) || !is(&|r, k| (v[4 * r + k] as f64 - before[0][r][k]).abs() < 2e-3) {
+            return false;
+        }
+        // (Some have the picture's shift in them, twice.)
+        for r in 0..3 {
+            for k in 0..4 {
+                let more = v[4 * r + k] as f64 - before[0][r][k];
+                let more = if k < 3 || r == 2 || self.from.shift[r] == 0.0 { 0.0 } else { more * self.to.shift[r] / self.from.shift[r] };
+                v[4 * r + k] = (before[1][r][k] + more) as f32;
+            }
+        }
+        true
+    }
+    /// The same three rows as in `rays`, worked out by the game from points of the world, which is as exact as those are.
+    fn coarse(&self, v: &mut [f32], at: usize) -> bool {
+        let new = |c: &Camera, up: f64| [by(c.right, 1.0 / c.scale[0]), by(c.up, 1.0 / c.scale[1]), c.ahead].map(|r| [r[0], r[1], r[2] * up]);
+        for up in [1.0, -1.0] {
+            if some(&v[at..at + 3]) && new(&self.from, up).iter().enumerate().all(|(r, x)| near(&row(v, at + 4 * r), x, 0.03)) {
+                new(&self.to, up).iter().enumerate().for_each(|(r, x)| put(v, at + 4 * r, x));
+                return true;
+            }
+        }
+        false
+    }
+    /// A lamp's halo, drawn as a round thing that turns its side to the camera: `things` are turns and places less the camera's.
+    pub fn halo(&self, v: &mut [f32], things: &[([V3; 3], V3)]) -> bool {
+        let (first, turned) = (row(v, 0x24), v[0x2b] as f64);
+        let (r, z) = (first[0], first[2]);
+        if v.len() != 0x30 || !(r > 0.0) || first[1].abs() > 1e-2 * r || (v[0x18] as f64 - turned.cos()).abs() > 1e-3 || (v[0x19] as f64 - turned.sin()).abs() > 1e-3 {
+            return false;
+        }
+        // Where the camera is in the thing's own space, from where that stands.
+        let inside = |(turn, place): &([V3; 3], V3), c: &Camera, d: V3| -> V3 {
+            let m: M4 = std::array::from_fn(|r| if r < 3 { [turn[r][0], turn[r][1], turn[r][2], 0.0] } else { [0.0, 0.0, 0.0, 1.0] });
+            let from = plus(plus(c.eye(), *place, -1.0), d, 1.0);
+            let b = back(&m);
+            std::array::from_fn(|c| (0..3).map(|k| from[k] * b[k][c]).sum())
+        };
+        let is = |p: V3| (p[0].hypot(p[1]) - r).abs() < 2e-3 * r && (p[2] - z).abs() < 2e-3 * r && (p[1].atan2(p[0]) - turned).sin().abs() < 5e-3;
+        let Some(thing) = things.iter().find(|t| is(inside(t, &self.from, [0.0; 3]))) else { return false };
+        let p = inside(thing, &self.to, self.d);
+        let (r, a) = (p[0].hypot(p[1]), p[1].atan2(p[0]));
+        let size = (v[0xc] as f64).hypot(v[0xd] as f64);
+        put(v, 0xc, &[size * a.cos(), -size * a.sin()]);
+        put(v, 0x10, &[size * a.sin(), size * a.cos()]);
+        put(v, 0x18, &[a.cos(), a.sin()]);
+        put(v, 0x1c, &[-a.sin(), a.cos()]);
+        put(v, 0x24, &[r, 0.0, p[2]]);
+        v[0x2b] = a as f32;
+        true
+    }
+    /// A mark on a surface: from places into it, and back.
+    fn mark(&self, v: &mut [f32]) -> bool {
+        if !(some(&v[..12]) && some(&v[12..24])) {
+            return false;
+        }
+        let (into, out) = ([0, 4, 8].map(|r| row(v, r)), [12, 16, 20].map(|r| row(v, r)));
+        let whole = (0..3).all(|r| (0..3).all(|c| ((0..3).map(|k| into[r][k] * out[k][c]).sum::<f64>() - (r == c) as u32 as f64).abs() < 2e-2));
+        if whole {
+            for r in 0..3 {
+                v[4 * r + 3] += dot(into[r], self.d) as f32;
+                v[4 * (r + 3) + 3] -= self.d[r] as f32;
+            }
+        }
+        whole
+    }
+    /// A floodlight: where it stands, and from the picture into its own.
+    fn flood(&self, v: &mut [f32]) -> bool {
+        if !(some(&v[4..7]) && some(&v[20..36])) {
+            return false;
+        }
+        let m = matrix(v, 20);
+        let into = times(&back(&self.from.rays(self.from.shift)), &m);
+        let p = row(v, 4);
+        // (Its own picture begins where it stands.)
+        let at = [0, 1, 3].map(|c| {
+            let parts = [p[0] * into[0][c], p[1] * into[1][c], p[2] * into[2][c], into[3][c]];
+            (parts.iter().sum::<f64>(), parts.iter().map(|x| x.abs()).sum::<f64>())
+        });
+        let its = at.iter().all(|(sum, size)| sum.abs() < 1e-2 * size);
+        if its {
+            put_matrix(v, 20, &times(&self.planes, &m));
+            self.less(v, 4, 1.0);
+        }
+        its
+    }
+    /// The haze's own space, which turns with the camera: its columns are ways in the world.
+    fn haze(&self, v: &mut [f32]) -> bool {
+        const AT: usize = 0x360 / 4;
+        if !some(&v[AT..AT + 11]) {
+            return false;
+        }
+        let (a, b) = (self.from.ways(), self.to.ways());
+        let m: M3 = std::array::from_fn(|r| row(v, AT + 4 * r));
+        for c in 0..3 {
+            let way: V3 = std::array::from_fn(|r| m[r][c]);
+            let new = across(a.map(|w| dot(way, w)), &b);
+            (0..3).for_each(|r| v[AT + 4 * r + c] = new[r] as f32);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camera(turned: f64, pitch: f64, place: V3, shift: [f64; 2]) -> Camera {
+        let (s, c, u, l) = (turned.sin(), turned.cos(), pitch.sin(), pitch.cos());
+        let (ahead, right, up) = ([c * l, s * l, u], [s, -c, 0.0], [-c * u, -s * u, l]);
+        Camera { own: [ahead, by(right, -1.0), up, plus(place, up, -1.0)], right, up, ahead, place, scale: [1.429, 2.5405], shift, depth: [-1e-6, 10.00001] }
+    }
+    fn two() -> (Camera, Camera) {
+        (camera(0.4, -0.05, [-88651.9, -59551.2, 2364.5], [2.6e-4, -4.6e-4]), camera(0.43, -0.04, [-88640.3, -59547.9, 2370.5], [-2.6e-4, 4.6e-4]))
+    }
+    fn through(p: V3, m: &M4) -> V3 {
+        let q: [f64; 4] = std::array::from_fn(|c| p[0] * m[0][c] + p[1] * m[1][c] + p[2] * m[2][c] + m[3][c]);
+        [q[0] / q[3], q[1] / q[3], q[2] / q[3]]
+    }
+    fn close(a: &[f64], b: &[f64], e: f64) {
+        assert!(near(a, b, e), "{a:?} is not {b:?}");
+    }
+
+    #[test]
+    fn a_picture_and_the_way_back() {
+        let (a, _) = two();
+        let p = [900.0, 420.0, -60.0];
+        let q = through(p, &a.matrix(a.shift));
+        // (The engine leaves the depth's small first number out on the way back.)
+        close(&through([q[0], q[1], q[2]], &a.rays(a.shift)), &p, 0.1);
+        assert!((q[2] - (10.00001 / dot(p, a.ahead) - 1e-6)).abs() < 1e-9);
+    }
+    #[test]
+    fn the_view_is_read_from_memory() {
+        let (a, _) = two();
+        let mut v = [0f32; VIEW / 4];
+        (0..4).for_each(|r| put(&mut v, 0x40 + 4 * r, &a.own[r]));
+        put(&mut v, 0x420 / 4, &a.place);
+        put_matrix(&mut v, 0x470 / 4, &a.matrix([0.0; 2]));
+        put_matrix(&mut v, 0x430 / 4, &a.matrix(a.shift));
+        (v[0x1e8 / 4], v[0x1f8 / 4]) = (-1e-6, 10.00001);
+        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let c = Camera::of(&b).unwrap();
+        close(&c.right, &a.right, 1e-6);
+        close(&c.up, &a.up, 1e-6);
+        close(&c.shift, &a.shift, 1e-6);
+        close(&c.scale, &a.scale, 1e-5);
+        assert_eq!(Camera::of(&[0; VIEW]), None);
+    }
+    #[test]
+    fn a_thing_is_where_it_stands() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let stands = [-87500.0, -59200.0, 2300.0];
+        for up in [1.0, -1.0] {
+            // (A mirrored camera stands as far below the ground at 2000 as the other stands above it.)
+            let place = |c: &Camera| if up > 0.0 { c.place } else { [c.place[0], c.place[1], 4000.0 - c.place[2]] };
+            let make = |c: &Camera| -> Vec<f32> {
+                let mut m = c.matrix(c.shift);
+                m[2] = m[2].map(|x| x * up);
+                let rel = plus(stands, place(c), -1.0);
+                let turn: M4 = [[0.0, 2.0, 0.0, 0.0], [-2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [rel[0], rel[1], rel[2], 1.0]];
+                let mut v = vec![0f32; 0xd4 / 4];
+                put_matrix(&mut v, 9, &times(&turn, &m));
+                put(&mut v, 0x94 / 4, &rel);
+                v
+            };
+            let (mut v, w) = (make(&a), make(&b));
+            assert!(f.block(Kind::Things, &mut v));
+            for (x, y) in v.iter().zip(&w) {
+                assert!((x - y).abs() < 0.02, "{v:?} is not {w:?}");
+            }
+        }
+    }
+    #[test]
+    fn what_isnt_the_cameras_stays() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        // A shadow map's: straight, not from a point.
+        let m: M4 = [[-1e-4, 0.0, 0.0, 0.0], [0.0, -1e-4, 0.0, 0.0], [0.0, 0.0, 5e-5, 0.0], [-8.3, -6.3, 0.14, 1.0]];
+        let mut v = vec![0f32; 0xf0 / 4];
+        put_matrix(&mut v, 0, &m);
+        let w = v.clone();
+        assert!(!f.block(Kind::View, &mut v));
+        assert_eq!(v, w);
+        assert!(!f.block(Kind::Shapes, &mut v[..0x48 / 4]));
+        assert_eq!(v, w);
+        let mut v = vec![0.7f32; 0x50 / 4];
+        let w = v.clone();
+        assert!(!f.block(Kind::Own, &mut v));
+        assert_eq!(v, w);
+    }
+    #[test]
+    fn matrices_rays_and_places_in_a_steps_own() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let make = |c: &Camera| {
+            let mut v = vec![0f32; 0xf0 / 4];
+            put_matrix(&mut v, 0, &c.matrix(c.shift));
+            put_matrix(&mut v, 16, &c.rays(c.shift));
+            put(&mut v, 32, &by(c.place, -1.0));
+            put(&mut v, 36, &c.own[0]);
+            let world = times(&moved(by(c.place, -1.0)), &c.matrix(c.shift));
+            put_matrix(&mut v, 40, &world);
+            v
+        };
+        let (mut v, w) = (make(&a), make(&b));
+        assert!(f.block(Kind::Own, &mut v));
+        for (i, (x, y)) in v.iter().zip(&w).enumerate() {
+            assert!((x - y).abs() < 2e-6 * y.abs().max(1.0) + if i >= 52 { 0.02 } else { 0.0 }, "{i}: {x} is not {y}");
+        }
+    }
+    #[test]
+    fn planes_follow_the_picture() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        // A plane in the world, in terms of each picture.
+        let (n, at) = ([0.6, 0.64, 0.48], [-87900.0, -59300.0, 2350.0]);
+        let make = |c: &Camera| -> Vec<f32> {
+            let e = -dot(n, plus(at, c.place, -1.0));
+            let u: M4 = [[2.0 / 1920.0, 0.0, 0.0, 0.0], [0.0, -2.0 / 1080.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [-1.0, 1.0, 0.0, 1.0]];
+            let r = times(&u, &c.rays(c.shift));
+            let p: [f64; 4] = std::array::from_fn(|r_| r[r_][0] * n[0] + r[r_][1] * n[1] + r[r_][2] * n[2] + r[r_][3] * e);
+            vec![p[0] as f32, p[1] as f32, p[2] as f32, -p[3] as f32]
+        };
+        let (mut v, w) = (make(&a), make(&b));
+        f.block(Kind::Planes, &mut v);
+        for (x, y) in v.iter().zip(&w) {
+            assert!((x - y).abs() < 1e-5 * y.abs().max(1.0), "{v:?} is not {w:?}");
+        }
+    }
+    #[test]
+    fn a_point_was_somewhere_before() {
+        let (a, b) = two();
+        let m = b.before(&a);
+        let p = [-87900.0, -59300.0, 2350.0];
+        let parts = |c: &Camera| {
+            let q = through(plus(p, c.place, -1.0), &c.matrix([0.0; 2]));
+            [0.5 + 0.5 * q[0], 0.5 - 0.5 * q[1], q[2]]
+        };
+        let (now, then) = (parts(&b), parts(&a));
+        let q: V3 = std::array::from_fn(|r| m[r][0] * now[0] + m[r][1] * now[1] + m[r][2] * now[2] + m[r][3]);
+        close(&[q[0] / q[2], q[1] / q[2]], &then[..2], 1e-6);
+    }
+    #[test]
+    fn a_things_matrix_in_a_steps_own() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let make = |c: &Camera| {
+            let r = plus([-87500.0, -59200.0, 2300.0], c.place, -1.0);
+            let mut v = vec![0f32; 0x40 / 4];
+            put_matrix(&mut v, 0, &times(&[[0.0, 8.0, 0.0, 0.0], [-8.0, 0.0, 0.0, 0.0], [0.0, 0.0, 8.0, 0.0], [r[0], r[1], r[2], 1.0]], &c.matrix(c.shift)));
+            v
+        };
+        let (mut v, w) = (make(&a), make(&b));
+        assert!(f.block(Kind::Own, &mut v));
+        for (x, y) in v.iter().zip(&w) {
+            assert!((x - y).abs() < 0.01, "{v:?} is not {w:?}");
+        }
+    }
+    #[test]
+    fn a_halo_turns_its_side_to_the_camera() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let stands = [-88500.0, -59400.0, 2500.0];
+        let turn = [[0.0, 2.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 0.0, 2.0]];
+        let make = |c: &Camera| {
+            // The camera in the thing's space, whose first axis is the world's second.
+            let e = plus(c.own[3], stands, -1.0);
+            let (x, y, z) = (e[1] / 2.0, -e[0] / 2.0, e[2] / 2.0);
+            let (r, t) = (x.hypot(y), y.atan2(x));
+            let mut v = vec![0f32; 0xc0 / 4];
+            put(&mut v, 0xc, &[0.01 * t.cos(), -0.01 * t.sin()]);
+            put(&mut v, 0x10, &[0.01 * t.sin(), 0.01 * t.cos()]);
+            put(&mut v, 0x18, &[t.cos(), t.sin()]);
+            put(&mut v, 0x1c, &[-t.sin(), t.cos()]);
+            put(&mut v, 0x24, &[r, 0.0, z]);
+            v[0x2b] = t as f32;
+            v
+        };
+        let (mut v, w) = (make(&a), make(&b));
+        assert!(!f.halo(&mut v, &[(turn, [5.0, 6.0, 7.0])]));
+        assert!(f.halo(&mut v, &[(turn, [5.0, 6.0, 7.0]), (turn, plus(stands, a.place, -1.0))]));
+        for (x, y) in v.iter().zip(&w) {
+            assert!((x - y).abs() < 2e-3 * y.abs().max(1.0), "{v:?} is not {w:?}");
+        }
+    }
+    #[test]
+    fn a_blur_lasts_as_long() {
+        let (a, b) = two();
+        let mut f = Follow::new(&a, &b, Some((&a, &a)), (1920, 1080));
+        f.pace = 0.25;
+        let mut v = vec![0f32; 0x60 / 4];
+        v[12] = 0.5;
+        assert!(f.block(Kind::Own, &mut v));
+        assert_eq!(v[12], 0.125);
+    }
+    #[test]
+    fn kinds_by_their_slots() {
+        assert_eq!(kind(CONSTANTS | 2 << 24 | 0x10, 0xf0), Some(Kind::View));
+        assert_eq!(kind(CONSTANTS | 1 << 24 | 1 << 16 | 0x10, 0x140), Some(Kind::Thing));
+        assert_eq!(kind(2 << 24 | 17 << 16 | 0xd4, 0xd4 * 3), Some(Kind::Things));
+        assert_eq!(kind(CONSTANTS | 0x10, 0x15c0), Some(Kind::Light));
+        assert_eq!(kind(CONSTANTS | 0x10, 0x50), None);
+        assert_eq!(kind(2 << 24 | 26 << 16 | 0x48, 0x48), Some(Kind::Shapes));
+        assert_eq!(kind(CORNERS, 0x48), None);
+    }
+}

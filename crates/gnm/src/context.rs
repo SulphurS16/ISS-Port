@@ -184,6 +184,8 @@ pub struct Context {
     /// Times taken (`trail::TIMING`), and what has been done since the last.
     times: Vec<(u32, String)>,
     since: Vec<(String, u32)>,
+    /// Whether what is recorded now is done again when the frame is drawn once more (`Core::keeping`); None: not said yet.
+    kind: Option<bool>,
 }
 
 /// SAFETY: a context moves between threads only as a whole; the addresses in it are the game's.
@@ -266,6 +268,7 @@ impl Context {
             trace: Vec::new(),
             times: Vec::new(),
             since: Vec::new(),
+            kind: None,
         }
     }
 
@@ -768,6 +771,34 @@ impl Context {
         self.tape.barriers();
         &mut self.tape
     }
+    /// Whether a compute step writes something of the picture's shape.
+    fn makes_picture(&self, p: &Program, user: &[u32; 16]) -> bool {
+        let (Some(shape), Some(x)) = (self.core.again.get(), self.core.programs.shader(p)) else { return false };
+        if !x.images.iter().any(|i| i.storage) {
+            return false;
+        }
+        let mut touches = Vec::new();
+        x.reach.look(&user[..(p.registers as usize).clamp(1, 16)], &|a| self.core.space.read(a), &mut touches);
+        touches.iter().any(|t| match t {
+            Touch::Image { number, how } if *how != How::Read => self.core.textures.by_number(*number).is_some_and(|(t, mip)| shape((t.image.desc.width >> mip).max(1), (t.image.desc.height >> mip).max(1))),
+            _ => false,
+        })
+    }
+    /// What follows is done again when the frame is drawn once more, or isn't.
+    fn kind(&mut self, again: bool) {
+        if self.kind != Some(again) {
+            self.kind = Some(again);
+            self.tape.kind(again);
+            self.stands();
+        }
+    }
+    /// Something given to the programs that has to be made anew for that.
+    #[inline]
+    pub fn note(&mut self, m: crate::tape::Mark) {
+        if self.tape.marks.last() != Some(&m) {
+            self.tape.marks.push(m);
+        }
+    }
     /// Something the tape has no entry for, after which the card knows nothing of what it was told.
     fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         self.worked = true;
@@ -853,6 +884,11 @@ impl Context {
             self.drawn_to = self.colors.iter().flatten().chain(&self.depth).map(|t| (t.texture.clone(), t.mip, t.layer)).collect();
         }
         self.counts.passes += 1;
+        if self.core.keeping.load(std::sync::atomic::Ordering::Relaxed)
+            && let Some(shape) = self.core.again.get()
+        {
+            self.kind(shape(p.size.0, p.size.1));
+        }
         self.tape.begin(p);
         self.in_pass = true;
         self.did(|s| {
@@ -985,9 +1021,11 @@ impl Context {
     /// Says on the tape how things stand, when it is time: it can be cut there.
     #[inline]
     fn stand(&mut self) {
-        if !self.tape.due() {
-            return;
+        if self.tape.due() {
+            self.stands();
         }
+    }
+    fn stands(&mut self) {
         let t = &self.told;
         // SAFETY: slots of draws' pipelines are never freed.
         let pipeline = unsafe { (t.graphics as *const Planned).as_ref() };
@@ -1288,6 +1326,14 @@ impl Context {
     fn add(&mut self, mut s: Step, touches: &[Touch]) {
         self.worked = true;
         self.ordered();
+        if self.core.keeping.load(std::sync::atomic::Ordering::Relaxed) {
+            // (Labels tell the processor of the frame's end: once. The port's own small steps go with what they are among.)
+            match (&s.what, s.program) {
+                (What::Write { shared: true, .. }, _) => self.kind(false),
+                (_, Some(p)) => self.kind(self.makes_picture(p, &s.words)),
+                _ => {}
+            }
+        }
         if crate::trail::naming() {
             s.name = Some(self.part.join(" / ").into());
         }

@@ -26,3 +26,5 @@ impl Own {
 
 /// The arguments of an indirect draw of quads -> those of an indexed one of triangles.
 pub static QUADS: Own = Own::new("quads", include_bytes!("../programs/quads.spv"));
+/// A frame's lamps, made anew for another camera.
+pub static LAMPS: Own = Own::new("lamps", include_bytes!("../programs/lamps.spv"));

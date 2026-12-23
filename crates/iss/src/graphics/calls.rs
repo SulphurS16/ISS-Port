@@ -172,6 +172,25 @@ impl Recording {
     }
 }
 
+/// While frames are kept to be drawn again: notes the constants and buffers in the frame's own memory that programs are given (`between`).
+/// What they are: `1 << 31` for constants, `1 << 30` for vertices, the stage from bit 24 on, the slot from bit 16 on, an element's size
+/// in bytes.
+#[inline]
+fn noted(binding: usize, what: u32, first: u32, n: u32, b: *const [u32; 4]) {
+    if !core().keeping.load(Relaxed) {
+        return;
+    }
+    let Some(r) = of((binding - context::BINDING + context::COMMANDS) as Commands) else { return };
+    for i in 0..n {
+        // SAFETY: the descriptions the engine binds.
+        let w = unsafe { *b.add(i as usize) };
+        let at = w[0] as u64 | (w[1] as u64 & 0xFFF) << 32;
+        if super::placement::in_rings(at) {
+            let size = w[1] >> 16 & 0x3FFF;
+            r.c.note(gnm::tape::Mark { what: what | (first + i) << 16 | size, bytes: size.max(1).wrapping_mul(w[2]), at });
+        }
+    }
+}
 /// The recording of the engine's context that has this command buffer.
 #[inline]
 fn of(c: Commands) -> Option<&'static mut Recording> {
@@ -515,6 +534,18 @@ for_game! {
         }
     }
     // Descriptions, as they are bound: each names its picture or sampler from then on.
+    fn constants(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
+        noted(binding, 1 << 31 | stage << 24, first, n, b);
+        own::constants()(binding, stage, first, n, b);
+    }
+    fn buffers(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
+        noted(binding, stage << 24, first, n, b);
+        own::buffers()(binding, stage, first, n, b);
+    }
+    fn vertex_buffers(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
+        noted(binding, 1 << 30 | stage << 24, first, n, b);
+        own::vertex_buffers()(binding, stage, first, n, b);
+    }
     fn textures(binding: usize, stage: u32, first: u32, n: u32, t: *mut [u32; 8]) {
         (0..n as usize).for_each(|i| unsafe { pictures::texture(t.add(i), false) });
         own::textures()(binding, stage, first, n, t);
@@ -878,6 +909,9 @@ ours! {
     word: 0x626490, fn(Commands, u32, u32, u32), word;
     words: 0x626520, fn(Commands, u32, u32, *const u32, u32), words;
     pointer: 0x626400, fn(Commands, u32, u32, u64), pointer;
+    constants(also): 0x169d0, fn(usize, u32, u32, u32, *const [u32; 4]), constants;
+    buffers(also): 0x16b70, fn(usize, u32, u32, u32, *const [u32; 4]), buffers;
+    vertex_buffers(also): 0x16aa0, fn(usize, u32, u32, u32, *const [u32; 4]), vertex_buffers;
     textures(also): 0x16d10, fn(usize, u32, u32, u32, *mut [u32; 8]), textures;
     written_textures(also): 0x16de0, fn(usize, u32, u32, u32, *mut [u32; 8]), written_textures;
     samplers(also): 0x16eb0, fn(usize, u32, u32, u32, *mut [u32; 4]), samplers;

@@ -271,6 +271,11 @@ impl Driver {
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
             "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),
             "constants" => done(&format!("the constants of two frames in {rest}"), 60, || frame::constants(rest)),
+            "again" => {
+                let name = w.first().ok_or("which name?")?;
+                done(&format!("a frame drawn again: {name}"), 60, || crate::graphics::between::again(name, w.get(1) == Some(&"looks")));
+            }
+            "marks" => done(&format!("what two frames give their programs in {rest}"), 60, || crate::graphics::between::marks(rest)),
             "pick" => {
                 let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);
                 done(&format!("looked at for {}", w.first().unwrap_or(&"")), 60, || frame::pick(w.first().unwrap_or(&"pick"), x, y));

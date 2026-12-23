@@ -1,0 +1,43 @@
+#version 460
+// A frame's lamps made anew for another camera: what the engine gives of each is less the camera's place, and four planes around it are
+// in terms of the picture (the port's `graphics::between`).
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Numbers { float n[]; };
+// How far the camera moved; planes from the old picture's terms into the new one's, row by row.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Change { vec4 moved, planes[4]; };
+layout(push_constant) uniform Words { uvec2 lamps, bounds, change; uint count; };
+
+const uint LAMP = 0xb0 / 4, BOUND = 0x50 / 4;
+const int LONG = 3;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    Change c = Change(change);
+    vec3 d = c.moved.xyz;
+    Numbers l = Numbers(lamps), b = Numbers(bounds);
+    uint a = i * LAMP;
+    for (uint k = 0; k < 3; k++) l.n[a + k] -= d[k];
+    // A long one: from places into it (three rows and a way), and back.
+    if (floatBitsToInt(l.n[a + 0x2c / 4]) == LONG) {
+        for (uint k = 0; k < 3; k++) {
+            uint r = a + 0x50 / 4 + 4 * k;
+            l.n[r + 3] += dot(vec3(l.n[r], l.n[r + 1], l.n[r + 2]), d);
+            l.n[a + 0x80 / 4 + 4 * k + 3] -= d[k];
+        }
+    }
+    a = i * BOUND;
+    for (uint k = 0; k < 3; k++) b.n[a + k] -= d[k];
+    for (uint k = 0; k < 4; k++) {
+        uint r = a + 4 + 4 * k;
+        // (The last number stands on the other side.)
+        vec4 p = vec4(b.n[r], b.n[r + 1], b.n[r + 2], -b.n[r + 3]);
+        b.n[r] = dot(c.planes[0], p);
+        b.n[r + 1] = dot(c.planes[1], p);
+        b.n[r + 2] = dot(c.planes[2], p);
+        b.n[r + 3] = -dot(c.planes[3], p);
+    }
+}
