@@ -32,8 +32,8 @@ fn fit(p: (u32, u32), w: (u32, u32)) -> ([i32; 3], [u32; 3]) {
     ([((ww - a) / 2) as i32, ((wh - b) / 2) as i32, 0], [a as u32, b as u32, 1])
 }
 
-/// Puts a picture on the window's next one. None: there is no window to show it in now.
-pub fn draw(p: &Image, l: &mut Vec<Submission>) -> Option<Presented> {
+/// Puts a picture on the window's next one, waiting for that if need be (`patient`). None: there is no window to show it in now, or none free.
+pub fn draw(p: &Image, l: &mut Vec<Submission>, patient: bool) -> Option<Presented> {
     let mut s = SCREEN.lock().unwrap();
     let c = s.as_mut()?;
     if CHANGED.swap(false, Relaxed) {
@@ -48,10 +48,12 @@ pub fn draw(p: &Image, l: &mut Vec<Submission>) -> Option<Presented> {
             }
         }
     }
-    let to = match c.acquire() {
+    let to = match c.acquire(patient) {
         Ok(Some(p)) => p,
         Ok(None) => {
-            CHANGED.store(true, Relaxed);
+            if patient {
+                CHANGED.store(true, Relaxed);
+            }
             return None;
         }
         Err(e) => {

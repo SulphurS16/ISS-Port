@@ -220,13 +220,24 @@ impl Gpu {
     /// Submits recordings in order as one; waits for what `wait` names first (an image to draw on), signals what `signal`
     /// names after. Returns the submission's number.
     pub fn submit(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>) -> Result<u64, String> {
+        self.submit_as(l, wait, signal, true)
+    }
+    /// The same for work that needs nothing of what the second queue did since the last submission: that one still waits for it.
+    pub fn submit_apart(&self, l: Vec<Submission>) -> Result<u64, String> {
+        self.submit_as(l, &[], None, false)
+    }
+    /// The same with an image to draw on.
+    pub fn submit_apart_to(&self, l: Vec<Submission>, wait: vk::Semaphore, signal: vk::Semaphore) -> Result<u64, String> {
+        self.submit_as(l, &[wait], Some(signal), false)
+    }
+    fn submit_as(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>, after_beside: bool) -> Result<u64, String> {
         let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
         let all = vk::PipelineStageFlags2::ALL_COMMANDS;
         let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all)).collect();
         let mut before = vec![];
         let q = self.queue.lock();
         // (What the second queue did before is seen by what follows here.)
-        if let Some((_, s)) = &self.side {
+        if let Some((_, s)) = self.side.as_ref().filter(|_| after_beside) {
             let last = self.side_last.0.load(Acquire);
             if last > self.side_last.1.swap(last, AcqRel) {
                 before.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(all));

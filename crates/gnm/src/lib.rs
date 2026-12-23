@@ -53,6 +53,8 @@ pub struct Core {
     /// Frames are kept to be drawn again. What of them is done again: work whose result has the picture's shape, as the port's part
     /// says it of a size.
     pub keeping: std::sync::atomic::AtomicBool,
+    /// Lists say which targets their passes over the whole picture look at.
+    pub learning: std::sync::atomic::AtomicBool,
     pub again: std::sync::OnceLock<fn(u32, u32) -> bool>,
 }
 /// A frame that can be drawn again: what is handed in once more (and whether something was left out right before it), its lists, which
@@ -97,6 +99,7 @@ impl Core {
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
             again: Default::default(),
             keeping: Default::default(),
+            learning: Default::default(),
         })))
     }
 
@@ -169,6 +172,13 @@ impl Core {
         t.other(f);
         t.buffers(gpu::Access::All, gpu::Access::All);
         t
+    }
+    /// Submits commands of the port's own that have nothing to do with the second queue's work.
+    pub fn submit_apart(&self, l: Vec<Submission>) -> u64 {
+        self.g.submit_apart(l).unwrap_or_else(|e| {
+            gpu::say(2, &e);
+            0
+        })
     }
     /// An empty list.
     pub(crate) fn tape(&self) -> tape::Tape {

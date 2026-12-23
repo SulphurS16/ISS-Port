@@ -771,6 +771,21 @@ impl Context {
         self.tape.barriers();
         &mut self.tape
     }
+    /// The targets the program of a stage writes, and those it reads.
+    fn looked_at(&self, stage: usize) -> (Vec<Arc<Texture>>, Vec<Arc<Texture>>) {
+        let (mut written, mut read) = (vec![], vec![]);
+        let Some((p, x)) = self.stages[stage].program.and_then(|p| Some((p, self.core.programs.shader(p)?))) else { return (written, read) };
+        let mut touches = Vec::new();
+        x.reach.look(&self.stages[stage].user[..(p.registers as usize).clamp(1, 16)], &|a| self.core.space.read(a), &mut touches);
+        let made = self.core.textures.made();
+        for t in touches {
+            let Touch::Image { number, how } = t else { continue };
+            if let Some(t) = made.iter().find(|t| (t.slots.first..t.slots.first + t.slots.count).contains(&number)) {
+                if how == How::Read { read.push(t.clone()) } else { written.push(t.clone()) }
+            }
+        }
+        (written, read)
+    }
     /// Whether a compute step writes something of the picture's shape.
     fn makes_picture(&self, p: &Program, user: &[u32; 16]) -> bool {
         let (Some(shape), Some(x)) = (self.core.again.get(), self.core.programs.shader(p)) else { return false };
@@ -1081,6 +1096,12 @@ impl Context {
         self.counts.draws += 1;
         self.step(None, |s| format!("draw {count} x {} with {}", s.instances, s.drawn_with()));
         self.count_touched(None);
+        if count <= 6 && self.core.learning.load(std::sync::atomic::Ordering::Relaxed) {
+            let (_, read) = self.looked_at(PIXEL);
+            if let Some(p) = self.tape.pictures.last_mut() {
+                p.read.extend(read);
+            }
+        }
         let q = self.count_from();
         self.tape.draw(count, self.instances, 0, first);
         self.count_to(q, &format!("draw {count}"));
@@ -1330,7 +1351,14 @@ impl Context {
             // (Labels tell the processor of the frame's end: once. The port's own small steps go with what they are among.)
             match (&s.what, s.program) {
                 (What::Write { shared: true, .. }, _) => self.kind(false),
-                (_, Some(p)) => self.kind(self.makes_picture(p, &s.words)),
+                (_, Some(p)) => {
+                    let again = self.makes_picture(p, &s.words);
+                    self.kind(again);
+                    if again && self.core.learning.load(std::sync::atomic::Ordering::Relaxed) {
+                        let (written, read) = self.looked_at(COMPUTE);
+                        self.tape.pictures.push(crate::tape::Pictures { again, written, read });
+                    }
+                }
                 _ => {}
             }
         }

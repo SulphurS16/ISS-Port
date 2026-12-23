@@ -130,13 +130,16 @@ impl Swapchain {
         }
     }
 
-    /// The next image to draw on. None: the window changed, `resize` first.
-    pub fn acquire(&mut self) -> Result<Option<Presented>, String> {
-        self.turn = (self.turn + 1) % self.acquired.len();
-        let wait = self.acquired[self.turn];
+    /// The next image to draw on. None: the window changed, `resize` first; or, without patience, none is free now.
+    pub fn acquire(&mut self, patient: bool) -> Result<Option<Presented>, String> {
+        let next = (self.turn + 1) % self.acquired.len();
+        let wait = self.acquired[next];
         // SAFETY: one more semaphore than images, used in turn: this one's last wait is over.
-        match unsafe { self.gpu.swap.acquire_next_image(self.raw, 1_000_000_000, wait, vk::Fence::null()) } {
-            Ok((i, _)) => Ok(Some(Presented { index: i as usize, wait, signal: self.ready[i as usize] })),
+        match unsafe { self.gpu.swap.acquire_next_image(self.raw, if patient { 1_000_000_000 } else { 0 }, wait, vk::Fence::null()) } {
+            Ok((i, _)) => {
+                self.turn = next;
+                Ok(Some(Presented { index: i as usize, wait, signal: self.ready[i as usize] }))
+            }
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR | vk::Result::TIMEOUT | vk::Result::NOT_READY) => Ok(None),
             Err(e) => Err(format!("next image: {e}")),
         }

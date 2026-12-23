@@ -1,5 +1,20 @@
-//! A frame drawn once more from another camera: the steps kept from the first time (`gnm::Kept`) are handed in again; in front of them
-//! what the programs are given is made anew for that camera (`camera`).
+//! Pictures between the game's own frames, and what they are made of: a frame drawn once more from another camera. The steps kept from the
+//! first time (`gnm::Kept`) are handed in again; in front of them what the programs are given is made anew for that camera (`camera`).
+//!
+//! The card is done with a frame long before the game has made the next one, and where the camera goes on to is known early: the game works
+//! it out after the world's update, before anything of the next frame is drawn (`view_set`). So a picture lies exactly between two real ones,
+//! nothing of the camera is guessed, and no frame of the game's comes later for it. A thread of its own (`run`) takes each frame when it was
+//! handed over, waits for that camera, has the pictures drawn, and shows each at its moment.
+//!
+//! What moves by itself goes on as it went from the frame before to this one, that part of the way further: a thing by the two places the
+//! game gives the step that draws how far everything moved (all its other steps have the same matrix, to the last bit), a character by its
+//! bones, which that step gets twice as well.
+//!
+//! A picture follows the one before it, the first the frame itself: for the edges smoothed over two frames, the blur of what moved, the
+//! ambient occlusion. What the next frame looks back at is set aside for them and put back after the last: the game's own frames stay as
+//! they are.
+//!
+//! (The ways found by the owner's Bloodborne and Demon's Souls ports, native/between.rs and render/between.rs: docs/PROVENANCE.md.)
 //!
 //! What a frame has in the renderer's rings is that frame's alone until the one after the next begins, on the processor's side and on the
 //! card's: made anew there, nothing has to be put back. Lamps lie in tables the card works on itself: a small program of ours moves them.
@@ -14,9 +29,10 @@ use gnm::Kept;
 use gnm::gpu::{Access, Buffer, Image, Region, Submission};
 use gnm::tape::{Mark, Tape};
 use gnm::textures::Texture;
-use std::collections::HashMap;
-use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The engine's main view: a pointer to it.
 const MAIN_VIEW: u32 = 0x7f2d2b8;
@@ -37,7 +53,9 @@ fn size() -> (u32, u32) {
 }
 /// Whether something has the picture's shape: it is the picture, or a smaller one of it.
 fn shaped(w: u32, h: u32) -> bool {
-    let (a, b) = size();
+    shaped_like(size(), w, h)
+}
+fn shaped_like((a, b): (u32, u32), w: u32, h: u32) -> bool {
     w <= a && (w as i64 * b as i64 - h as i64 * a as i64).unsigned_abs() * 2 <= 3 * a.max(b) as u64
 }
 
@@ -48,12 +66,30 @@ pub struct Drawn {
     /// The picture's before it.
     pub before: Camera,
     size: (u32, u32),
-    /// What its programs are given that follows the camera: what it is, where, how many numbers.
+    /// What its programs were given, as it was noted; from it (`prepare`): what follows the camera (what it is, where, how many numbers), the
+    /// things that moved, the bones (where they are now, before, how many numbers).
+    marks: Vec<Mark>,
     blocks: Vec<(Kind, u64, usize)>,
+    went: Arc<HashMap<camera::Drawn, camera::Went>>,
+    bones: Vec<(u64, u64, usize)>,
+    /// Where the hero stands.
+    hero: Option<camera::V3>,
     lamps: Lamps,
     /// The camera the lamps are for now.
     lit: Camera,
     apart: Vec<Apart>,
+}
+/// A picture to be made of it.
+pub struct Picture {
+    pub from: Camera,
+    /// The camera of the picture before this one.
+    pub before: Camera,
+    /// The time from the picture before to the frame's own, over that to this one.
+    pub pace: f64,
+    /// How far on their next step things are, in this one and in the one before.
+    pub parts: [f64; 2],
+    /// How far the hero has gone from where the frame has him, in each.
+    pub hero: Option<[camera::V3; 2]>,
 }
 /// The frame's lamps: the two tables, and how many there are.
 #[derive(Clone, Copy, Default)]
@@ -93,10 +129,23 @@ fn like(i: &Image) -> Option<Arc<Image>> {
     let mut c = g.commands().ok()?;
     c.image(&new, Access::Nothing, Access::CopyTo);
     c.barriers();
-    core().submit(vec![c.finish()], &[], None);
+    core().submit_apart(vec![c.finish()]);
     Some(Arc::new(new))
 }
 
+/// Two more pictures like this one, the same from frame to frame.
+fn room_for(t: &Arc<Texture>) -> Option<[Arc<Image>; 2]> {
+    static ROOM: Mutex<Vec<(Arc<Texture>, [Arc<Image>; 2])>> = Mutex::new(Vec::new());
+    let mut r = ROOM.lock().unwrap();
+    if let Some(x) = r.iter().find(|x| Arc::ptr_eq(&x.0, t)) {
+        return Some(x.1.clone());
+    }
+    // (Targets nobody else holds any more were made for another size.)
+    r.retain(|x| Arc::strong_count(&x.0) > 1);
+    let new = [like(&t.image)?, like(&t.image)?];
+    r.push((t.clone(), new.clone()));
+    Some(new)
+}
 /// Pictures drawn once a frame that a later pass of the same frame draws over, though what depends on the camera has read them in between:
 /// a copy goes in front of that pass's list.
 fn keep_apart(lists: &mut Vec<Tape>) -> Vec<Apart> {
@@ -105,12 +154,12 @@ fn keep_apart(lists: &mut Vec<Tape>) -> Vec<Apart> {
     let mut out = Vec::with_capacity(lists.len());
     for t in lists.drain(..) {
         let mut over = vec![];
-        for (again, to) in t.drawn() {
-            if again {
+        for p in &t.pictures {
+            if p.again {
                 once.iter_mut().for_each(|x| x.1 = true);
                 continue;
             }
-            for x in to {
+            for x in &p.written {
                 match once.iter().find(|y| Arc::ptr_eq(&y.0, x)) {
                     Some((_, true)) if !over.iter().any(|y| Arc::ptr_eq(y, x)) => over.push(x.clone()),
                     Some(_) => {}
@@ -122,7 +171,7 @@ fn keep_apart(lists: &mut Vec<Tape>) -> Vec<Apart> {
             if apart.iter().any(|a| Arc::ptr_eq(&a.picture, &x)) {
                 continue;
             }
-            if let (Some(was), Some(is)) = (like(&x.image), like(&x.image)) {
+            if let Some([was, is]) = room_for(&x) {
                 let (from, to) = (x.image.clone(), was.clone());
                 out.push(core().list(move |c| {
                     c.buffers(Access::All, Access::CopyFrom);
@@ -145,63 +194,107 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     let c = core();
     let camera = view().and_then(|v| Camera::of(&v));
     let apart = keep_apart(&mut lists);
-    let marks: Vec<Mark> = lists.iter().flat_map(|t| t.marks.iter().copied()).collect();
-    // SAFETY: the processor's side of the frame's half of the rings.
-    let read = |at: u64, n: usize| unsafe { std::slice::from_raw_parts(at as *const f32, n) };
+    let marks: Vec<Mark> = lists.iter_mut().flat_map(|t| std::mem::take(&mut t.marks)).collect();
+    // (Lists for drawing's queue may use textures the helpers are still unpacking.)
+    super::pictures::unpacked();
     let mut f = gnm::tape::Frame::default();
     f.kept = true;
     lists.into_iter().for_each(|t| f.add(c, t));
     let (l, kept) = c.build_kept(c.uploads(), f, None);
     let (Some(kept), Some(camera)) = (kept, camera) else { return (l, None) };
-    // (Bound again and again: each place once.)
-    let mut blocks: HashMap<u64, (Kind, usize)> = HashMap::new();
-    for m in &marks {
-        if let Some(k) = kind(m.what, m.bytes)
-            && placement::in_rings(m.at + m.bytes as u64)
-        {
-            let n = m.bytes as usize / 4;
-            blocks.entry(m.at).and_modify(|b| b.1 = b.1.max(n)).or_insert((k, n));
-        }
-    }
-    // Corners less the camera's place: those drawn with its matrix, bound right before them.
-    for (i, m) in marks.iter().enumerate().filter(|(_, m)| m.what == camera::CORNERS && placement::in_rings(m.at + m.bytes as u64)) {
-        let with = marks[..i].iter().rev().take(4).find(|c| c.what & !0xffff == camera::CONSTANTS | 2 << 24 | 12 << 16 && c.bytes == 0x40);
-        if with.is_some_and(|c| camera.draws_with(read(c.at, 16))) {
-            blocks.insert(m.at, (Kind::Corners, m.bytes as usize / 4));
-        }
-    }
-    let mut blocks: Vec<(Kind, u64, usize)> = blocks.into_iter().map(|(at, (k, n))| (k, at, n)).collect();
-    blocks.sort_unstable_by_key(|b| b.1);
-    (l, Some(Drawn { kept, lit: camera.clone(), camera, before: before.clone(), size: size(), blocks, lamps: lamps(), apart }))
+    (l, Some(Drawn { kept, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), apart }))
 }
 
+/// The hero's object, and where it stands in the world.
+const HERO: u32 = 0x1d0cfd8;
+const PLACE: usize = 0x120;
+fn hero() -> Option<camera::V3> {
+    // SAFETY: the engine's pointer: set when he is made, cleared when he goes.
+    unsafe {
+        let h = rd::<usize>(host::at(HERO));
+        (h != 0).then(|| rd::<[f32; 3]>(h + PLACE).map(|x| x as f64))
+    }
+}
+
+/// The processor's side of a frame's half of the rings.
+///
+/// # Safety
+/// Only while that half is the frame's: until the one after the next begins.
+unsafe fn read<'a>(at: u64, numbers: usize) -> &'a [f32] {
+    // SAFETY: the caller's word.
+    unsafe { std::slice::from_raw_parts(at as *const f32, numbers) }
+}
+/// Lists of bones, in the two slots of the step that draws how far everything moved: where they are, and where they were.
+const BONES: [u32; 2] = [2 << 24 | 46 << 16 | 0x30, 2 << 24 | 47 << 16 | 0x30];
+
 impl Drawn {
-    /// Its blocks made anew for a camera: each with its place. `before`: the camera of the picture before that one.
-    fn blocks(&self, to: &Camera, before: &Camera, pace: f64) -> Vec<(Kind, u64, Vec<f32>)> {
-        let mut f = Follow::new(&self.camera, to, Some((&self.before, before)), self.size);
-        f.pace = pace;
-        // SAFETY: the processor's side of the frame's half of the rings.
-        let read = |at: u64, n: usize| unsafe { std::slice::from_raw_parts(at as *const f32, n) };
+    /// Finds out what of the noted follows the camera, and what moved.
+    fn prepare(&mut self) {
+        let marks = std::mem::take(&mut self.marks);
+        // (Bound again and again: each place once.)
+        let mut blocks: HashMap<u64, (Kind, usize)> = HashMap::with_capacity(marks.len());
+        let mut last = None;
+        for m in marks.iter().filter(|m| placement::in_rings(m.at + m.bytes as u64)) {
+            let n = m.bytes as usize / 4;
+            if let Some(k) = kind(m.what, m.bytes) {
+                blocks.entry(m.at).and_modify(|b| b.1 = b.1.max(n)).or_insert((k, n));
+            } else if m.what == BONES[0] {
+                last = Some((m.at, n));
+            } else if m.what == BONES[1]
+                && let Some((now, k)) = last.filter(|l| l.1 == n && l.0 != m.at)
+                && !self.bones.iter().any(|b| b.0 == now)
+            {
+                self.bones.push((now, m.at, k));
+            }
+        }
+        // Corners less the camera's place: those drawn with its matrix, bound right before them.
+        for (i, m) in marks.iter().enumerate().filter(|(_, m)| m.what == camera::CORNERS && placement::in_rings(m.at + m.bytes as u64)) {
+            let with = marks[..i].iter().rev().take(4).find(|c| c.what & !0xffff == camera::CONSTANTS | 2 << 24 | 12 << 16 && c.bytes == 0x40);
+            // SAFETY: this frame's half of the rings.
+            if with.is_some_and(|c| self.camera.draws_with(unsafe { read(c.at, 16) })) {
+                blocks.insert(m.at, (Kind::Corners, m.bytes as usize / 4));
+            }
+        }
+        self.blocks = blocks.into_iter().map(|(at, (k, n))| (k, at, n)).collect();
+        self.blocks.sort_unstable_by_key(|b| b.1);
+        // SAFETY: as above.
+        self.went = Arc::new(self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| camera::went(unsafe { read(b.1, b.2) }, &self.camera)).collect());
+    }
+    /// Its blocks made anew for a picture: each with its place.
+    fn blocks(&self, p: &Picture) -> Vec<(Kind, u64, Vec<f32>)> {
+        let mut f = Follow::new(&self.camera, &p.from, Some((&self.before, &p.before)), self.size);
+        (f.pace, f.blurred, f.went, f.parts) = (p.pace, self.blur(), self.went.clone(), p.parts);
+        // SAFETY: this frame's half of the rings.
+        let read = |at: u64, n: usize| unsafe { read(at, n) };
         let things: Vec<_> = self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| camera::stands(read(b.1, b.2))).collect();
         let anew = |&(k, at, n): &(Kind, u64, usize)| {
             let mut v = read(at, n).to_vec();
             let did = f.block(k, &mut v) | (k == Kind::Own && n == 0x30 && f.halo(&mut v, &things));
             did.then_some((k, at, v))
         };
-        self.blocks.iter().filter_map(anew).collect()
+        let mut l: Vec<_> = self.blocks.iter().filter_map(anew).collect();
+        for &(now, before, n) in &self.bones {
+            let (a, b) = (read(now, n), read(before, n));
+            // (The hero's first bone is where he stands. Where he goes is known; what the rest of him does on top of that is foreseen.)
+            let hero = p.hero.filter(|_| self.hero.is_some_and(|h| (0..3).all(|k| (a[4 * k + 3] as f64 - h[k]).abs() < 0.5)));
+            for (at, k) in [(now, 0), (before, 1)] {
+                l.push((Kind::Own, at, camera::bones_on(a, b, p.parts[k] as f32, hero.map(|h| h[k]))));
+            }
+        }
+        l
     }
     /// How strongly its motion is blurred: for a sixtieth of a second, of the time since the frame before.
     fn blur(&self) -> Option<f32> {
         // SAFETY: as above.
-        let read = |at: u64, n: usize| unsafe { std::slice::from_raw_parts(at as *const f32, n) };
-        self.blocks.iter().filter(|b| b.0 == Kind::Own).find_map(|b| camera::blur(read(b.1, b.2)))
+        self.blocks.iter().filter(|b| b.0 == Kind::Own).find_map(|b| camera::blur(unsafe { read(b.1, b.2) }))
     }
-    /// The commands that draw it once more, from this camera. `before`: that of the picture before this one. `pace`: the time from the
-    /// picture before to the frame's own, over that to this one.
-    pub fn again(&mut self, to: &Camera, before: &Camera, pace: f64) -> Result<Vec<Submission>, String> {
+    /// The commands that draw it once more.
+    pub fn again(&mut self, p: &Picture) -> Result<Vec<Submission>, String> {
         let core = core();
-        let g = core.g;
-        let blocks = self.blocks(to, before, pace);
+        let (g, to) = (core.g, &p.from);
+        let t = Instant::now();
+        let blocks = self.blocks(p);
+        count(BLOCKS_US, t.elapsed().as_micros() as u64);
         let from_lamps = Follow::new(&self.lit, to, None, self.size);
         let size = blocks.iter().map(|b| b.2.len() as u64 * 4).sum::<u64>() + 256;
         let staging = g.staging_buffer(size)?;
@@ -255,9 +348,7 @@ impl Drawn {
         for (k, (s, gap)) in self.kept.again.iter().enumerate() {
             if *gap && k > 0 {
                 // (What was left out may have ended in the wait this goes on from.)
-                let mut c = g.commands()?;
-                c.buffers(Access::All, Access::All);
-                out.push(c.finish());
+                out.push(wait_for_all()?);
             }
             out.push(s.clone());
         }
@@ -275,6 +366,562 @@ impl Drawn {
     pub fn done(self) {
         core().give_back(self.kept.lists);
     }
+}
+/// Everything before it is done, and seen by everything behind it.
+fn wait_for_all() -> Result<Submission, String> {
+    static WAIT: OnceLock<Submission> = OnceLock::new();
+    if let Some(s) = WAIT.get() {
+        return Ok(s.clone());
+    }
+    let mut c = core().g.commands_again()?;
+    c.buffers(Access::All, Access::All);
+    Ok(WAIT.get_or_init(|| c.finish()).clone())
+}
+
+// --- What a frame looks back at -----------------------------------------------------------------------------------------------------------
+
+/// Targets a frame's repeated steps read before anything in the frame has written them: what the frame before left there. Found once for a
+/// size of the picture, by lists that say what they look at.
+struct Back {
+    size: (u32, u32),
+    targets: Vec<(Arc<Texture>, Arc<Image>)>,
+}
+static BACK: Mutex<Option<Back>> = Mutex::new(None);
+
+/// Makes sure it is known. False: not yet.
+fn know_back(lists: &[Tape]) -> bool {
+    /// Frames since lists say what they look at. (Some of a frame's may have been begun before the last one was handed over.)
+    static SINCE: AtomicU32 = AtomicU32::new(0);
+    let mut b = BACK.lock().unwrap();
+    if b.as_ref().is_some_and(|b| b.size == size()) {
+        return true;
+    }
+    core().learning.store(true, Relaxed);
+    if SINCE.fetch_add(1, Relaxed) < 2 {
+        return false;
+    }
+    SINCE.store(0, Relaxed);
+    let ours = |l: &[Arc<Texture>], x: &Arc<Texture>| l.iter().any(|y| Arc::ptr_eq(x, y));
+    let all = || lists.iter().flat_map(|t| &t.pictures);
+    let mut written: Vec<Arc<Texture>> = vec![];
+    let mut back: Vec<Arc<Texture>> = vec![];
+    for p in all() {
+        for x in p.read.iter().filter(|_| p.again) {
+            if !ours(&written, x) && !ours(&back, x) && all().any(|q| q.again && ours(&q.written, x)) {
+                back.push(x.clone());
+            }
+        }
+        written.extend(p.written.iter().filter(|x| !ours(&written, x)).cloned().collect::<Vec<_>>());
+    }
+    core().learning.store(false, Relaxed);
+    let targets: Vec<_> = back.into_iter().filter_map(|t| Some((t.clone(), room_for(&t)?[0].clone()))).collect();
+    say!("a frame looks back at: {}", targets.iter().map(|t| t.0.name.as_str()).collect::<Vec<_>>().join(", "));
+    *b = Some(Back { size: size(), targets });
+    true
+}
+/// Commands that set that aside, or put it back.
+fn aside(back: bool) -> Result<Submission, String> {
+    let mut c = core().g.commands()?;
+    c.buffers(Access::All, Access::All);
+    c.barriers();
+    if let Some(b) = BACK.lock().unwrap().as_ref() {
+        for (t, i) in &b.targets {
+            if back { copy(&mut c, i, &t.image) } else { copy(&mut c, &t.image, i) }
+        }
+    }
+    c.buffers(Access::CopyTo, Access::All);
+    Ok(c.finish())
+}
+
+// --- The pictures between ------------------------------------------------------------------------------------------------------------------
+
+/// How many pictures between two frames: 0 none, up to `MOST` that many, `AUTO` as many as there is room for (`Room`).
+static MODE: AtomicU32 = AtomicU32::new(0);
+pub const MOST: u32 = 3;
+pub const AUTO: u32 = 9;
+/// Further than this from one frame to the next (centimetres, degrees), the camera was put somewhere else: nothing lies between.
+const APART: (f64, f64) = (300.0, 20.0);
+
+pub fn set(n: u32) {
+    let n = if n == AUTO { n } else { n.min(MOST) };
+    if MODE.swap(n, Relaxed) != n {
+        say!("{} pictures between two frames from now on", if n == AUTO { "as many as there is room for".into() } else { n.to_string() });
+    }
+}
+/// (`ISS_BETWEEN=1` to 3, or 9 for as many as there is room for, for tests: from the start.)
+pub fn start() {
+    if let Some(n) = std::env::var("ISS_BETWEEN").ok().and_then(|v| v.parse().ok()) {
+        set(n);
+    }
+}
+fn on() -> bool {
+    MODE.load(Relaxed) > 0
+}
+
+// --- How many ------------------------------------------------------------------------------------------------------------------------------
+
+/// How long the last frames took, and how many pictures there is room for. (The rule is the owner's Bloodborne and Demon's Souls ports',
+/// `Room`, `own_time` and `room` in their between.rs.)
+#[derive(Default)]
+struct Room {
+    /// For each of the last frames: when it was over, the milliseconds the card had worked on frames and on pictures between them by then, how many
+    /// of these there were.
+    past: VecDeque<(Instant, f64, f64, u64)>,
+    done: (f64, f64, u64),
+    /// So many now, and since when another number would have been right.
+    number: u32,
+    other: Option<Instant>,
+    /// Milliseconds the game takes for a frame where the card doesn't hold it up; what the card takes for a frame, and for a picture between.
+    own: f64,
+    work: (f64, f64),
+}
+/// Frames looked back over.
+const PAST: usize = 24;
+impl Room {
+    /// The card has done a frame in so many milliseconds, or a picture between.
+    fn worked(&mut self, frame: Option<f64>, picture: Option<f64>) {
+        self.done.0 += frame.unwrap_or(0.0);
+        self.done.1 += picture.unwrap_or(0.0);
+        self.done.2 += picture.is_some() as u64;
+    }
+    /// A frame is over: how many pictures after it, at most `limit` a second in all.
+    fn frame(&mut self, limit: f64) -> u32 {
+        let now = (Instant::now(), self.done.0, self.done.1, self.done.2);
+        // (Something was loaded, or it stood still: counted anew.)
+        if self.past.back().is_some_and(|p| now.0 - p.0 > Duration::from_millis(100)) {
+            self.past.clear();
+        }
+        self.past.push_back(now);
+        if self.past.len() <= PAST {
+            return self.number;
+        }
+        let Some(old) = self.past.pop_front() else { return self.number };
+        let n = PAST as f64;
+        let each = (now.0 - old.0).as_secs_f64() * 1e3 / n;
+        let card = (now.1 - old.1) / n;
+        // (Where none was made lately: as long as a frame takes.)
+        let made = now.3 - old.3;
+        let more = if made > 4 { (now.2 - old.2) / made as f64 } else { card };
+        self.own = own_time(self.own, card + (now.2 - old.2) / n, each);
+        self.work = (card, more);
+        let right = room(self.number, self.own, self.work, limit);
+        // (Soon fewer, more only after a while: the number is to stay the same while the player looks about.)
+        if right == self.number {
+            self.other = None;
+        } else if self.other.get_or_insert(now.0).elapsed().as_millis() >= if right > self.number { 500 } else { 150 } {
+            (self.number, self.other) = (right, None);
+        }
+        self.number
+    }
+}
+/// What the game takes for a frame by itself, from what was held for it so far: a frame came every `each` milliseconds with the card at work for
+/// `busy` of them. Told only while the card has room to spare: near its limit it is what holds the frames up, and the pictures between with it.
+fn own_time(own: f64, busy: f64, each: f64) -> f64 {
+    if own == 0.0 {
+        each
+    } else if busy < 0.7 * each {
+        own * 0.9 + each * 0.1
+    } else {
+        own.min(each)
+    }
+}
+/// How many pictures to put in between. The game takes `own` milliseconds for a frame by itself, the card `work` for it and for each one between,
+/// and no more than `limit` a second are shown. One more is right where nearly a third more pictures are shown with it, and where neither the
+/// card's work for it nor the limit's share hold the game's own frames up much (an eighth longer at most), or they still come sixty times a
+/// second. What there is `now` stays where it wouldn't come: the number is not to change all the time.
+fn room(now: u32, own: f64, work: (f64, f64), limit: f64) -> u32 {
+    let own = own.max(work.0);
+    // The game's own frame with so many between: by the card's work, and held for the limit; what is shown then.
+    let with = |n: u32| own.max(work.0 + n as f64 * work.1).max((n + 1) as f64 * 1e3 / limit);
+    let shown = |n: u32| (n + 1) as f64 / with(n);
+    let right = |n: u32| {
+        let (more, longer, least) = if n > now { (1.3, 1.12, 16.9) } else { (1.12, 1.3, 17.6) };
+        with(n) <= (own * longer).max(least) && shown(n) >= shown(n - 1) * more
+    };
+    (1..=MOST).take_while(|n| right(*n)).last().unwrap_or(0)
+}
+/// Pictures shown from one of the game's frames to the next, that one among them, where their number goes by the room there is: a limit is theirs
+/// together.
+static SHARE: AtomicU32 = AtomicU32::new(1);
+pub fn share() -> u32 {
+    SHARE.load(Relaxed)
+}
+/// When the card reached the beginning and the end of some work.
+type Took = Option<[u32; 2]>;
+/// Has the card note that, around these commands.
+fn timed(l: &mut Vec<Submission>) -> Took {
+    let g = core().g;
+    let ask = || g.query(gnm::gpu::Query::Time);
+    let (a, b) = (ask()?, ask()?);
+    let (Ok(mut first), Ok(mut last)) = (g.commands(), g.commands()) else { return None };
+    first.note_time(a);
+    last.note_time(b);
+    // (What puts data onto the card stays in front: `Submission::as_uploads`.)
+    l.insert(1.min(l.len()), first.finish());
+    l.push(last.finish());
+    Some([a, b])
+}
+/// How many milliseconds it took. Only once the card is done with it.
+fn took(t: Took) -> Option<f64> {
+    let g = core().g;
+    let [a, b] = t?.map(|q| g.answer(gnm::gpu::Query::Time, q));
+    Some(b?.wrapping_sub(a?) as f64 * g.caps.timestamps_ns / 1e6)
+}
+
+// --- The view's edges ----------------------------------------------------------------------------------------------------------------------
+
+/// Where the main view has the planes around what it sees: six, each a way inwards and how far along that it lies from the world's middle. The first four are
+/// its sides.
+const PLANES: usize = 0x4f0;
+/// The game leaves out what this frame doesn't see before the next camera is known. So it is taken to go on as it went, somewhat faster, and the
+/// frame is told to see that much more to every side, in degrees: nothing is missing then along the edge a turning camera uncovers. (The rule is the
+/// Demon's Souls port's, `wider`; something two metres away goes by at the side as fast as the way says.)
+fn wider(far: f64, turned: f64) -> f64 {
+    if far > APART.0 || turned > APART.1 { 0.0 } else { 0.3 + 1.25 * turned + (far / 200.0).atan().to_degrees() }
+}
+/// Opens the main view's sides by so many degrees.
+fn open(degrees: f64) {
+    // SAFETY: the engine's main view, which nobody reads before it is set.
+    unsafe {
+        let v = rd::<usize>(host::at(MAIN_VIEW));
+        if v == 0 {
+            return;
+        }
+        let p = std::slice::from_raw_parts_mut((v + PLANES) as *mut [f32; 4], 4);
+        let matrix = std::slice::from_raw_parts((v + 0x470) as *const f32, 16);
+        let place = std::slice::from_raw_parts((v + 0x420) as *const f32, 3);
+        camera::open(p, [matrix[3], matrix[7], matrix[11]], [place[0], place[1], place[2]], degrees);
+    }
+}
+
+// --- From frame to frame -------------------------------------------------------------------------------------------------------------------
+
+/// A frame that was handed over, and what is known of the next.
+struct Handed {
+    drawn: Drawn,
+    /// The game's own time from the frame before to it, in seconds; what the card took.
+    step: f32,
+    took: Took,
+    /// Which of the two pictures for the display it was drawn to, its number, its submission.
+    shown: u32,
+    number: u64,
+    submission: u64,
+}
+/// The next frame, before anything of it is drawn: its camera, the game's time since the last in seconds, where the hero stands.
+#[derive(Clone)]
+struct Next {
+    camera: Camera,
+    step: f32,
+    hero: Option<camera::V3>,
+}
+#[derive(Default)]
+struct State {
+    /// Built, not handed over yet.
+    built: Option<(Drawn, u32, Took)>,
+    frame: Option<Handed>,
+    /// What is known of the next frame early, and which frame it is the next of.
+    next: Option<(u64, Next)>,
+    /// The camera of the frame before.
+    last: Option<Camera>,
+    /// Frames handed over, the last one no pictures are made of any more, and since how many of them lists are kept.
+    number: u64,
+    closed: u64,
+    kept: u32,
+    /// When the last frame was handed over, the time from one to the next.
+    at: Option<Instant>,
+    each: Duration,
+}
+static STATE: Mutex<State> = Mutex::new(State { built: None, frame: None, next: None, last: None, number: 0, closed: 0, kept: 0, at: None, each: Duration::ZERO });
+static WAKE: Condvar = Condvar::new();
+/// Held while a frame's memory is read for its pictures.
+static MAKING: Mutex<()> = Mutex::new(());
+/// The newest frame that goes to the window: nothing older is shown after it.
+static NEWEST: Mutex<u64> = Mutex::new(0);
+
+/// Frames a camera was known for; pictures made, shown, too late for their moment, without a window's image; cuts; faults; microseconds to
+/// make them, and the time from a frame's hand-over until its next camera was known.
+/// (Then: microseconds for finding out what follows, for the blocks alone.)
+static COUNTS: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
+const KNOWN: usize = 0;
+const MADE: usize = 1;
+const SHOWN: usize = 2;
+const LATE: usize = 3;
+const NO_IMAGE: usize = 4;
+const CUT: usize = 5;
+const FAULT: usize = 6;
+const MAKING_US: usize = 7;
+const KNOWN_US: usize = 8;
+const FOUND_US: usize = 9;
+const BLOCKS_US: usize = 10;
+fn count(i: usize, n: u64) {
+    COUNTS[i].fetch_add(n, Relaxed);
+}
+
+/// The game's clock: its step now, in seconds.
+const STEP: u32 = 0xe16298;
+fn step() -> f32 {
+    // SAFETY: the engine's clock.
+    unsafe { rd(host::at(STEP)) }
+}
+host::for_game! {
+    /// The engine sets the main view up for a frame's drawing: from here on its camera is known.
+    fn view_set(renderer: usize) {
+        own::view_set()(renderer);
+        if !on() {
+            return;
+        }
+        let Some(c) = view().and_then(|v| Camera::of(&v)) else { return };
+        let mut s = STATE.lock().unwrap();
+        if let Some(t) = s.at {
+            count(KNOWN, 1);
+            count(KNOWN_US, t.elapsed().as_micros() as u64);
+        }
+        let went = s.last.as_ref().map(|l| l.apart(&c));
+        s.next = Some((s.number, Next { camera: c, step: step(), hero: hero() }));
+        drop(s);
+        WAKE.notify_all();
+        if let Some((far, turned)) = went {
+            open(wider(far, turned));
+        }
+    }
+}
+host::ours! {
+    view_set(also): 0x472810, fn(usize), view_set;
+}
+
+/// A frame's lists, all of them, made into commands, and kept for the pictures behind it.
+fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
+    // (Its pictures come before this frame on the card, or not at all; and what is read for them is written anew from the next one on.)
+    let none = {
+        let mut s = STATE.lock().unwrap();
+        s.closed = s.number;
+        s.frame.take()
+    };
+    WAKE.notify_all();
+    drop(MAKING.lock().unwrap());
+    if let Some(f) = none {
+        f.drawn.done();
+    }
+    core().again.get_or_init(|| shaped);
+    let before = {
+        let mut s = STATE.lock().unwrap();
+        s.kept = if core().keeping.swap(true, Relaxed) { s.kept + 1 } else { 0 };
+        let whole = s.kept >= 2;
+        let now = view().and_then(|v| Camera::of(&v));
+        let last = std::mem::replace(&mut s.last, now);
+        last.filter(|_| know_back(&lists) && whole)
+    };
+    let Some(before) = before else { return plain(lists) };
+    let (mut l, drawn) = build(lists, &before);
+    let took = timed(&mut l);
+    STATE.lock().unwrap().built = drawn.map(|d| (d, shown, took));
+    l
+}
+/// The commands of the next frame are about to be handed in: from here on it is the newest.
+pub fn newest() {
+    if on() {
+        *NEWEST.lock().unwrap() += 1;
+    }
+}
+/// They were handed in as this submission.
+pub fn handed_over(submission: u64) {
+    if !on() {
+        // (Switched off: nothing is kept any more.)
+        if core().keeping.load(Relaxed) && MARKED.lock().unwrap().is_none() && AGAIN.lock().unwrap().is_none() {
+            core().keeping.store(false, Relaxed);
+        }
+        return;
+    }
+    static THREAD: std::sync::Once = std::sync::Once::new();
+    THREAD.call_once(|| {
+        let _ = std::thread::Builder::new().name("between".into()).spawn(run);
+    });
+    let now = Instant::now();
+    let mut s = STATE.lock().unwrap();
+    if let Some(l) = s.at.replace(now) {
+        let gap = now - l;
+        // (Something was loaded, or it stood still: counted anew.)
+        s.each = if gap > Duration::from_millis(100) || s.each.is_zero() { gap.min(Duration::from_millis(50)) } else { (s.each * 7 + gap) / 8 };
+    }
+    s.number += 1;
+    let number = s.number;
+    *NEWEST.lock().unwrap() = number;
+    s.frame = s.built.take().map(|(drawn, shown, took)| Handed { drawn, step: step(), took, shown, number, submission });
+    drop(s);
+    WAKE.notify_all();
+}
+
+/// The thread that makes them and shows them.
+fn run() {
+    let mut room = Room::default();
+    // (Pictures handed in: what the card took for each is known once the next frame is done.)
+    let mut pictures: Vec<Took> = vec![];
+    loop {
+        let (frame, each) = {
+            let mut s = STATE.lock().unwrap();
+            loop {
+                if let Some(f) = s.frame.take() {
+                    break (f, s.each);
+                }
+                s = WAKE.wait(s).unwrap();
+            }
+        };
+        let n = frame.number;
+        let l = {
+            let mut f = frame;
+            // (Whoever hands the next frame over waits for this: until then this one's memory is as it was.)
+            let making = MAKING.lock().unwrap();
+            // (While there is no room for any, nothing is made ready: the first come a frame later.)
+            let ready = STATE.lock().unwrap().closed < n && (MODE.load(Relaxed) != AUTO || room.number > 0);
+            if ready {
+                let t = Instant::now();
+                f.drawn.prepare();
+                count(FOUND_US, t.elapsed().as_micros() as u64);
+            }
+            drop(making);
+            core().g.wait(f.submission);
+            let done = Instant::now();
+            room.worked(took(f.took.take()), None);
+            pictures.drain(..).for_each(|t| room.worked(None, took(t).or(Some(0.0))));
+            let limit = match crate::display::LIMIT.load(Relaxed) {
+                0 => f64::MAX,
+                l => l as f64,
+            };
+            let fits = room.frame(limit);
+            let many = match MODE.load(Relaxed) {
+                AUTO => fits,
+                m => m,
+            };
+            SHARE.store(if MODE.load(Relaxed) == AUTO { 1 + many } else { 1 }, Relaxed);
+            let many = if ready { many } else { 0 };
+            let next = {
+                let s = STATE.lock().unwrap();
+                let s = WAKE.wait_while(s, |s| s.closed < n && s.next.as_ref().is_none_or(|x| x.0 != n)).unwrap();
+                s.next.clone().filter(|x| x.0 == n)
+            };
+            let making = MAKING.lock().unwrap();
+            let open = STATE.lock().unwrap().closed < n;
+            let t = Instant::now();
+            let l = match next.filter(|_| open) {
+                Some((_, next)) if many > 0 => make(&mut f, &next, many, &mut pictures).unwrap_or_else(|e| {
+                    if COUNTS[FAULT].fetch_add(1, Relaxed) < 8 {
+                        say!("no pictures between two frames: {e}");
+                    }
+                    vec![]
+                }),
+                _ => vec![],
+            };
+            count(MAKING_US, t.elapsed().as_micros() as u64);
+            f.drawn.done();
+            drop(making);
+            let share = |k: usize, of: usize| done + each.mul_f64((k + 1) as f64 / (of + 1) as f64);
+            let of = l.len();
+            l.into_iter().enumerate().map(|(k, i)| (i, share(k, of))).collect::<Vec<_>>()
+        };
+        for (i, when) in l {
+            show(&i, n, when);
+        }
+    }
+}
+
+/// The pictures between a frame and the next one, handed to the card: each as an image of its own.
+fn make(f: &mut Handed, next: &Next, n: u32, pictures: &mut Vec<Took>) -> Result<Vec<Arc<Image>>, String> {
+    let d = &mut f.drawn;
+    // How the next step goes to the last: things go on by that.
+    let pace = if f.step > 0.0 { (next.step / f.step).clamp(0.0, 3.0) as f64 } else { 0.0 };
+    let (far, turned) = d.camera.apart(&next.camera);
+    // (Further than that in one frame, he was put somewhere else.)
+    let went = d.hero.zip(next.hero).map(|(a, b)| std::array::from_fn::<f64, 3, _>(|k| b[k] - a[k])).filter(|w| w.iter().all(|x| x.abs() < APART.0));
+    if far > APART.0 || turned > APART.1 {
+        count(CUT, 1);
+        return Ok(vec![]);
+    }
+    let (first, mut before) = (d.camera.clone(), d.camera.clone());
+    let mut out = vec![];
+    for k in 1..=n {
+        let part = k as f64 / (n + 1) as f64;
+        // (The picture's shift goes the other way each time, as from frame to frame.)
+        let from = first.between(&next.camera, part, before.shift.map(|x| -x));
+        let parts = [part, (k - 1) as f64 / (n + 1) as f64];
+        let p = Picture { from, before: before.clone(), pace: ((n + 1) as f64 / pace.max(0.01)).min(30.0), parts: parts.map(|x| x * pace), hero: went.map(|w| parts.map(|x| w.map(|v| v * x))) };
+        let mut l = vec![];
+        if k == 1 {
+            l.push(aside(false)?);
+        }
+        l.extend(d.again(&p)?);
+        let picture = super::frame::picture(f.shown).ok_or("there is no picture")?;
+        let i = image(k as usize - 1, &picture)?;
+        let mut c = core().g.commands()?;
+        c.buffers(Access::All, Access::All);
+        c.barriers();
+        copy(&mut c, &picture, &i);
+        c.buffers(Access::CopyTo, Access::All);
+        l.push(c.finish());
+        let film = super::frame::film_picture(&i, &mut l);
+        if k == n {
+            l.push(aside(true)?);
+        }
+        pictures.push(timed(&mut l));
+        let sent = core().submit_apart(l);
+        if let Some(b) = film {
+            super::frame::filmed(b, sent, true);
+        }
+        count(MADE, 1);
+        out.push(i);
+        before = p.from;
+    }
+    Ok(out)
+}
+/// An image for the k-th of them, like the picture for the display.
+fn image(k: usize, like_: &Image) -> Result<Arc<Image>, String> {
+    static IMAGES: Mutex<Vec<Arc<Image>>> = Mutex::new(Vec::new());
+    let mut l = IMAGES.lock().unwrap();
+    if l.first().is_some_and(|i| i.desc != like_.desc) {
+        l.clear();
+    }
+    while l.len() <= k {
+        l.push(like(like_).ok_or("no room for a picture")?);
+    }
+    Ok(l[k].clone())
+}
+
+/// Shows a picture at its moment, if no newer frame is there by then.
+fn show(i: &Image, frame: u64, when: Instant) {
+    let left = when.saturating_duration_since(Instant::now());
+    if left > Duration::from_micros(300) {
+        std::thread::sleep(left - Duration::from_micros(200));
+    }
+    while Instant::now() < when {
+        std::hint::spin_loop();
+    }
+    let newest = NEWEST.lock().unwrap();
+    if *newest != frame {
+        return count(LATE, 1);
+    }
+    let mut l = vec![];
+    match super::screen::draw(i, &mut l, false) {
+        Some(p) => {
+            if core().g.submit_apart_to(l, p.wait, p.signal).is_ok() {
+                super::screen::present(p);
+                count(SHOWN, 1);
+            }
+        }
+        None => count(NO_IMAGE, 1),
+    }
+    drop(newest);
+}
+
+/// What there was of them since this was last asked, for the log.
+pub fn report() -> Option<String> {
+    let c: Vec<u64> = COUNTS.iter().map(|c| c.swap(0, Relaxed)).collect();
+    if c[KNOWN] == 0 {
+        return None;
+    }
+    let ms = |us: u64, n: u64| us as f64 / 1e3 / n.max(1) as f64;
+    Some(format!(
+        "  between {} frames: {} pictures made ({:.2} ms for each frame's, {:.2} of them for the blocks, and {:.2} before that to find out what follows), {} shown at their moment, {} too late, {} without an image of the window's, {} cuts, {} faults; the next camera known after {:.2} ms",
+        c[KNOWN], c[MADE], ms(c[MAKING_US], c[KNOWN]), ms(c[BLOCKS_US], c[KNOWN]), ms(c[FOUND_US], c[KNOWN]), c[SHOWN], c[LATE], c[NO_IMAGE], c[CUT], c[FAULT], ms(c[KNOWN_US], c[KNOWN])
+    ))
 }
 
 // --- Tests ------------------------------------------------------------------------------------------------------------------------------
@@ -337,15 +984,16 @@ struct Again {
     last: Option<Camera>,
 }
 static AGAIN: Mutex<Option<Again>> = Mutex::new(None);
-/// What looks back at the frame before: the smoothing over two frames (picture, motion), the ambient occlusion.
-const LOOKED_BACK_AT: [u64; 3] = [0x30_9365_0000, 0x30_93e4_8000, 0x30_94d2_0000];
 
 /// A frame's lists, all of them, made into commands. `shown`: which of the two pictures for the display it was drawn to.
 pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     let Some(shown) = shown else { return plain(lists) };
     write_asked_marks(&lists);
     let mut a = AGAIN.lock().unwrap();
-    let Some(t) = a.as_mut() else { return plain(lists) };
+    let Some(t) = a.as_mut() else {
+        drop(a);
+        return if on() { kept(lists, shown, plain) } else { plain(lists) };
+    };
     core().again.get_or_init(|| shaped);
     core().keeping.store(true, Relaxed);
     t.left -= 1;
@@ -353,6 +1001,7 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
         gnm::trail::LOOKING.store(t.left > 0, Relaxed);
     }
     let now = view().and_then(|v| Camera::of(&v));
+    know_back(&lists);
     match t.left {
         1 => {
             let Some(before) = &t.last else {
@@ -368,7 +1017,10 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
             let looks = gnm::trail::take_looks();
             super::frame::shoot(&format!("{}-first", t.name));
             super::frame::shoot_targets(&format!("{}-first", t.name), &[]);
-            t.drawn = drawn.map(|d| (d, shown, looks));
+            t.drawn = drawn.map(|mut d| {
+                d.prepare();
+                (d, shown, looks)
+            });
             l
         }
         0 => {
@@ -377,9 +1029,10 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
             if let (Some((mut d, first, ours_looks)), Some(now)) = (t.drawn.take(), now) {
                 let theirs = marked(&lists).filter(|m| kind(m.0, m.2.len() as u32) == Some(Kind::Own)).find_map(|m| camera::blur(&m.2.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect::<Vec<_>>()));
                 let pace = d.blur().zip(theirs).map_or(1.0, |(a, b)| (b / a) as f64);
-                let ours: Vec<_> = d.blocks(&now, &d.camera, pace).into_iter().map(|(k, at, v)| (k as u32, at, v.iter().flat_map(|x| x.to_le_bytes()).collect())).collect();
+                let p = Picture { from: now, before: d.camera.clone(), pace, parts: [0.0; 2], hero: None };
+                let ours: Vec<_> = d.blocks(&p).into_iter().map(|(k, at, v)| (k as u32, at, v.iter().flat_map(|x| x.to_le_bytes()).collect())).collect();
                 write_marks(&format!("{}-ours", t.name), ours.into_iter());
-                match draw_again(&mut d, first, &now, pace, &t.name) {
+                match draw_again(&mut d, first, &p, &t.name) {
                     Ok(n) if t.looks => save_looks(&format!("{}-ours-looks", t.name), ours_looks, n),
                     Ok(_) => {}
                     Err(e) => say!("the frame can't be drawn again: {e}"),
@@ -410,30 +1063,63 @@ fn save_looks(name: &str, l: Vec<gnm::trail::Look>, submission: u64) {
     super::frame::save_targets(name, l.into_iter().map(|x| (x.what, x.buffer, x.size.0, x.size.1, x.depth)).collect(), submission);
 }
 /// The test's frame drawn again, in front of the next: what that one looks back at is put back behind it.
-fn draw_again(d: &mut Drawn, shown: u32, now: &Camera, pace: f64, name: &str) -> Result<u64, String> {
-    let g = core().g;
+fn draw_again(d: &mut Drawn, shown: u32, p: &Picture, name: &str) -> Result<u64, String> {
     let old = d.camera.clone();
-    say!("a frame of {} blocks, {} lamps, {} pieces, {} pictures kept apart; the camera moves by {:.3?}, its motion blurred {pace:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.again.len(), d.apart.len(), Follow::new(&old, now, None, d.size).moved());
-    let back: Vec<(Arc<Texture>, Arc<Image>)> = super::pictures::targets().into_iter().filter(|t| LOOKED_BACK_AT.contains(&t.0)).filter_map(|t| Some((t.1.clone(), like(&t.1.image)?))).collect();
-    let mut l = vec![];
-    let mut c = g.commands()?;
-    c.buffers(Access::All, Access::All);
-    c.barriers();
-    back.iter().for_each(|(t, i)| copy(&mut c, &t.image, i));
-    c.buffers(Access::CopyTo, Access::All);
-    l.push(c.finish());
-    l.extend(d.again(now, &old, pace)?);
+    say!("a frame of {} blocks, {} lamps, {} pieces, {} pictures kept apart; the camera moves by {:.3?}, its motion blurred {:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.again.len(), d.apart.len(), Follow::new(&old, &p.from, None, d.size).moved(), p.pace);
+    let mut l = vec![aside(false)?];
+    l.extend(d.again(p)?);
     let taken = super::frame::take_shown(shown, &mut l);
     let targets = super::frame::take_targets(&mut l, &[]);
-    let mut c = g.commands()?;
-    c.buffers(Access::All, Access::All);
-    c.barriers();
-    back.iter().for_each(|(t, i)| copy(&mut c, i, &t.image));
-    c.buffers(Access::CopyTo, Access::All);
-    l.push(c.finish());
+    l.push(aside(true)?);
     let n = core().submit(l, &[], None);
     let (b, w, h) = taken?;
     super::frame::save(b, w, h, n, vec![format!("{name}-ours")]);
     super::frame::save_targets(&format!("{name}-ours"), targets, n);
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{own_time, room, shaped_like, wider};
+
+    #[test]
+    fn only_what_there_is_room_for() {
+        let none = f64::MAX;
+        // Seattle on a 4090 by itself (2026-12-23): 11 ms of the game's, some 4.5 of the card's, about as much for a picture.
+        assert_eq!(room(0, 11.0, (4.5, 4.2), none), 1);
+        // The card is what holds the game up: none.
+        assert_eq!(room(1, 11.0, (13.0, 8.0), none), 0);
+        // A quick card: never more than three.
+        assert_eq!(room(0, 16.0, (1.0, 1.0), none), 3);
+        // Under a limit: one the game fills by itself has none.
+        assert_eq!([60.0, 120.0, 144.0, 165.0].map(|l| room(0, 11.0, (4.0, 3.0), l)), [0, 1, 1, 1]);
+        assert_eq!(room(0, 8.0, (4.0, 3.0), 120.0), 0);
+        // What there is stays where it wouldn't come.
+        assert_eq!([0, 1].map(|now| room(now, 15.0, (9.0, 8.2), none)), [0, 1]);
+    }
+    #[test]
+    fn pictures_between_dont_make_room_for_more() {
+        // Beside other ports: the game takes 34 ms by itself, the card 16.4 for a frame and 16.3 for a picture between.
+        let (mut own, mut n) = (0.0, 0);
+        for _ in 0..200 {
+            let busy = 16.4 + n as f64 * 16.3;
+            own = own_time(own, busy, 34f64.max(busy * 1.15));
+            n = room(n, own, (16.4, 16.3), 165.0);
+        }
+        assert!(n == 1 && (own - 34.0).abs() < 1.0, "{n} {own}");
+        // A game that gets slower by itself is seen to.
+        (0..60).for_each(|_| own = own_time(own, 30.0, 60.0));
+        assert!((own - 60.0).abs() < 1.0);
+    }
+    #[test]
+    fn a_wider_view_while_it_turns() {
+        assert!((wider(0.0, 0.0) - 0.3).abs() < 1e-9 && wider(5.0, 3.0) > 5.0);
+        assert_eq!([wider(1000.0, 0.0), wider(0.0, 90.0)], [0.0; 2]);
+    }
+    #[test]
+    fn what_has_the_pictures_shape() {
+        let is = |w, h| shaped_like((1920, 1080), w, h);
+        assert!(is(1920, 1080) && is(960, 540) && is(120, 67) && is(60, 33) && is(30, 16) && is(48, 27));
+        assert!(!is(1024, 1024) && !is(768, 768) && !is(2048, 2048) && !is(3840, 2160) && !is(512, 256));
+    }
 }

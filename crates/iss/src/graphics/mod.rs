@@ -46,6 +46,7 @@ pub fn start(own: &Path) -> Result<(), String> {
     c.programs.remember(own.join("images.txt"));
     c.programs.keep_pipelines(own.join("pipelines.txt"));
     let _ = CACHE.set(cache);
+    between::start();
     Ok(())
 }
 /// Keeps what was made for the card for the next start.

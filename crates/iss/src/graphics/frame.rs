@@ -26,7 +26,7 @@ pub fn shoot(name: &str) {
 }
 
 /// Asks for the next frames as files, every one of them: `<own folder>/<name>/<number>.png`, at most `width` wide, with `times.txt`
-/// (when each was handed to the display, in milliseconds from the first). For looking at motion and pacing.
+/// (when each was handed to the display, in milliseconds from the first, and which are pictures between the game's). For looking at motion and pacing.
 pub fn film(name: &str, frames: u32, width: u32) {
     if FILM.lock().unwrap().is_some() {
         return say!("the film {name} waits for none: one is still under way");
@@ -51,7 +51,7 @@ pub fn film(name: &str, frames: u32, width: u32) {
             if let Err(e) = std::fs::write(dir.join(format!("{:05}.png", s.number)), png(s.width, s.height, px)) {
                 say!("a frame of the film {n} can't be written: {e}");
             }
-            times.push_str(&format!("{} {:.3}\n", s.number, s.time));
+            times.push_str(&format!("{} {:.3}{}\n", s.number, s.time, if s.between { " between" } else { "" }));
             written += 1;
         }
         if let Err(e) = std::fs::write(dir.join("times.txt"), times) {
@@ -81,6 +81,7 @@ struct Still {
     submission: u64,
     number: u32,
     time: f64,
+    between: bool,
 }
 static FILM: Mutex<Option<Film>> = Mutex::new(None);
 /// The thread writing the latest film.
@@ -659,25 +660,12 @@ pub fn submit(shown: Option<u32>) {
             Err(e) => say!("the picture can't be taken: {e}"),
         }
     }
-    let mut filmed = None;
-    if let Some(i) = shown {
-        let mut f = FILM.lock().unwrap();
-        if let Some(film) = f.as_mut() {
-            let small = picture(i).ok_or("there is none".to_string()).and_then(|p| {
-                let k = p.desc.width.div_ceil(film.width).max(1);
-                take_sized(&p, (p.desc.width / k).max(1), (p.desc.height / k).max(1))
-            });
-            match small {
-                Ok((s, b, w, h)) => {
-                    l.push(s);
-                    filmed = Some((b, w, h));
-                }
-                Err(e) => say!("a frame of the film can't be taken: {e}"),
-            }
-        }
-    }
+    let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
-    let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l));
+    let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l, true));
+    if shown.is_some() {
+        super::between::newest();
+    }
     let n = match &to {
         Some(t) => c.submit(l, &[t.wait], Some(t.signal)),
         None => c.submit(l, &[], None),
@@ -695,19 +683,8 @@ pub fn submit(shown: Option<u32>) {
     if let Some((b, w, h)) = taken {
         save(b, w, h, n, wanted);
     }
-    if let Some((buffer, width, height)) = filmed {
-        let mut f = FILM.lock().unwrap();
-        if let Some(film) = f.as_mut() {
-            let start = *film.start.get_or_insert_with(Instant::now);
-            let still = Still { buffer, width, height, submission: n, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0 };
-            film.number += 1;
-            film.left -= 1;
-            let _ = film.to.send(still);
-            if film.left == 0 {
-                // (The writer ends once its last frame is written.)
-                *f = None;
-            }
-        }
+    if let Some(b) = film {
+        filmed(b, n, false);
     }
     c.frame();
     if shown.is_some() {
@@ -717,13 +694,44 @@ pub fn submit(shown: Option<u32>) {
         given();
         picked(n);
         timed(n);
+        super::between::handed_over(n);
         tell();
         display::shown();
     }
 }
 
+/// While a film is under way: a copy of this picture for it.
+pub fn film_picture(p: &Image, l: &mut Vec<Submission>) -> Option<(Buffer, u32, u32)> {
+    let f = FILM.lock().unwrap();
+    let k = p.desc.width.div_ceil(f.as_ref()?.width).max(1);
+    match take_sized(p, (p.desc.width / k).max(1), (p.desc.height / k).max(1)) {
+        Ok((s, b, w, h)) => {
+            l.push(s);
+            Some((b, w, h))
+        }
+        Err(e) => {
+            say!("a frame of the film can't be taken: {e}");
+            None
+        }
+    }
+}
+/// It was handed in with this submission.
+pub fn filmed((buffer, width, height): (Buffer, u32, u32), submission: u64, between: bool) {
+    let mut f = FILM.lock().unwrap();
+    let Some(film) = f.as_mut() else { return };
+    let start = *film.start.get_or_insert_with(Instant::now);
+    let still = Still { buffer, width, height, submission, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0, between };
+    film.number += 1;
+    film.left -= 1;
+    let _ = film.to.send(still);
+    if film.left == 0 {
+        // (The writer ends once its last frame is written.)
+        *f = None;
+    }
+}
+
 /// The picture for the display: the engine keeps two sets of targets for it.
-fn picture(i: u32) -> Option<Arc<Image>> {
+pub fn picture(i: u32) -> Option<Arc<Image>> {
     // SAFETY: the engine's renderer object: the two sets, 0x78c bytes each.
     let w: [u32; 16] = unsafe { calls::rd(host::at(0xf1bcd0) + 0x8c4 + i as usize * 0x78c + 0x28) };
     pictures::color(&w).map(|t| t.0.image.clone())
@@ -917,6 +925,9 @@ fn tell() {
     let k = std::mem::take(&mut *KINDS.lock().unwrap());
     if k.0 > 0 {
         say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work; {} handed over on drawing's queue", k.0, k.1, k.2, k.3, k.4);
+    }
+    if let Some(l) = super::between::report() {
+        say!("{l}");
     }
     if let Some(l) = compute_times() {
         say!("{l}");

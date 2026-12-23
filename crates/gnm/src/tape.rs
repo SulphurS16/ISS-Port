@@ -179,8 +179,15 @@ pub struct Tape {
     /// Where among the entries work begins that a frame drawn again does again, or doesn't.
     kinds: Vec<(u32, bool)>,
     pub marks: Vec<Mark>,
-    /// Of each pass whether a frame drawn again does it again.
-    passes_again: Vec<bool>,
+    /// While frames are kept: what each pass and each compute step that makes pictures draws to and, while that is asked
+    /// (`Core::learning`), looks at, in order.
+    pub pictures: Vec<Pictures>,
+}
+/// A pass or a compute step: whether a frame drawn again does it again, the pictures it writes and reads.
+pub struct Pictures {
+    pub again: bool,
+    pub written: Vec<Arc<Texture>>,
+    pub read: Vec<Arc<Texture>>,
 }
 
 impl Tape {
@@ -205,7 +212,7 @@ impl Tape {
         self.touches.clear();
         self.kinds.clear();
         self.marks.clear();
-        self.passes_again.clear();
+        self.pictures.clear();
     }
     /// From here on it is work that a frame drawn again does `again`, or that is done once a frame. A list for draws says right after it how
     /// things stand (`state`): there it can be cut.
@@ -220,12 +227,10 @@ impl Tape {
 
     pub fn begin(&mut self, b: Begun) {
         self.ops.push(Op::Begin(self.passes.len() as u32));
+        if let Some((_, again)) = self.kinds.last() {
+            self.pictures.push(Pictures { again: *again, written: b.keep.clone(), read: Vec::new() });
+        }
         self.passes.push(b);
-        self.passes_again.push(self.kinds.last().is_some_and(|k| k.1));
-    }
-    /// Its passes in order: whether a frame drawn again does each again, and what it draws to.
-    pub fn drawn(&self) -> impl Iterator<Item = (bool, &[Arc<Texture>])> {
-        self.passes_again.iter().zip(&self.passes).map(|(a, p)| (*a, &p.keep[..]))
     }
     pub fn end(&mut self) {
         self.ops.push(Op::End);

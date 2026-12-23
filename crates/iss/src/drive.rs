@@ -32,6 +32,7 @@
 //!   the nearest to the hero first, `object<n>` in a place is the nth)
 //!   goto <place> [<ahead> [<up>]] (puts the hero so many centimetres in front of an object along its forward axis and higher, facing it;
 //!   from a power source of `sources`, towards where he stands)
+//!   holds <place> [<within>] (which fixed places of the program's data hold that address, or one up to so many bytes behind it)
 //!   sources [<element>] (every power source in the world, of that element only (1 smoke), nearest to the hero first: what it holds,
 //!   where; `source<n>` in a place is the nth)
 //!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes;
@@ -275,6 +276,7 @@ impl Driver {
                 let name = w.first().ok_or("which name?")?;
                 done(&format!("a frame drawn again: {name}"), 60, || crate::graphics::between::again(name, w.get(1) == Some(&"looks")));
             }
+            "between" => crate::graphics::between::set(number(0, None)? as u32),
             "marks" => done(&format!("what two frames give their programs in {rest}"), 60, || crate::graphics::between::marks(rest)),
             "pick" => {
                 let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);
@@ -301,6 +303,7 @@ impl Driver {
             "pretend" => crate::steps::pretend(number(0, None)? as u32),
             "find" => crate::steps::find(rest)?,
             "objects" => crate::steps::objects(rest)?,
+            "holds" => crate::probe::holds(w.first().ok_or("which place?")?, number(1, Some(0.0))? as u64)?,
             "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {

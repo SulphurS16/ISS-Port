@@ -147,6 +147,11 @@ impl Textures {
         }
     }
 
+    /// All that isn't out of a file: targets, and what compute programs write.
+    pub fn made(&self) -> Vec<Arc<Texture>> {
+        self.all.read().iter().flatten().filter(|t| t.use_ != Use::File).cloned().collect()
+    }
+
     fn keep(&self, t: Texture) -> u32 {
         let mut all = self.all.write();
         let mut free = self.free.lock();

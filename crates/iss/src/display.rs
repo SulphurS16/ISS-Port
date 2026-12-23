@@ -40,8 +40,8 @@ pub fn shown() {
     if limit == 0 {
         return;
     }
-    // (Behind by more than a frame: from here on again, no catching up.)
-    let step = Duration::from_secs(1) / limit;
+    // (Behind by more than a frame: from here on again, no catching up. Pictures between frames share the limit with them.)
+    let step = Duration::from_secs(1) * crate::graphics::between::share() / limit;
     p.next = if p.next + step < now { now } else { p.next + step };
     let until = p.next;
     let left = until.saturating_duration_since(Instant::now());

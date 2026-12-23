@@ -409,3 +409,18 @@ pub fn call(function: &str, arguments: &[&str]) -> Result<(), String> {
     say!("{function} gives {whole:x} or {float}");
     Ok(())
 }
+
+/// `holds <place>`: the fixed places of the program's own data that hold this address (or one up to `within` bytes behind it, told with how far).
+pub fn holds(at: &str, within: u64) -> Result<(), String> {
+    let a = at.to_string();
+    let l = there(move || -> Result<Vec<String>, String> {
+        let a = place(&a)? as u64;
+        // SAFETY: the program's own memory from the end of its code on, there as long as it runs.
+        let p = host::program();
+        let from = (p.base + p.code.1).next_multiple_of(4096);
+        let words = unsafe { std::slice::from_raw_parts(from as *const u64, (p.base + p.size - from) / 8) };
+        Ok(words.iter().enumerate().filter(|(_, w)| w.wrapping_sub(a) <= within).take(40).map(|(i, w)| format!("{:x}{}", from + 8 * i - host::base(), if *w > a { format!(" (+{:x})", *w - a) } else { String::new() })).collect())
+    })??;
+    say!("{at} is held at: {}", l.join(", "));
+    Ok(())
+}
