@@ -272,6 +272,7 @@ impl Driver {
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
+            "work" => done(&format!("work in {rest}"), 60, || frame::work(rest)),
             "compare" => done(&format!("compared in {rest}"), 60, || frame::compare(rest)),
             "fleeting" => done(&format!("handed over: {rest}"), 60, || frame::fleeting(rest)),
             "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),

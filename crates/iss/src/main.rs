@@ -163,9 +163,7 @@ fn main() {
     if let Err(e) = graphics::start(&places::get().own) {
         cant_start(&e);
     }
-    if !prepare::done() {
-        say!("the game's shader programs weren't all made for this card, driver and port yet: what is used for the first time may wait for them (--prepare)");
-    }
+    prepare::behind();
 
     let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(&e)));
 

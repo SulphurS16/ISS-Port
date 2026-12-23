@@ -142,6 +142,27 @@ pub fn take_whole(g: &Gpu) -> Vec<Vec<(f64, String)>> {
     }
     out
 }
+/// While it is on, every pass counts its work. (Counts, unlike times, are the same whatever else is on the card.)
+pub static WORK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WORKS: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+/// Within a pass that has just begun.
+pub(crate) fn begin_work(c: &mut Commands) -> Option<u32> {
+    let q = if WORK.load(Relaxed) { c.gpu().query(gpu::Query::Work)? } else { return None };
+    c.count_work(q, true);
+    Some(q)
+}
+/// Before that pass ends.
+pub(crate) fn end_work(c: &mut Commands, q: Option<u32>, what: impl FnOnce() -> String) {
+    if let Some(q) = q {
+        c.count_work(q, false);
+        WORKS.lock().push((q, what()));
+    }
+}
+/// The passes counted, and what each had to do. The card must have done them.
+pub fn take_work(g: &Gpu) -> Vec<(String, gpu::Work)> {
+    std::mem::take(&mut *WORKS.lock()).into_iter().filter_map(|(q, name)| Some((name, g.answer_work(q)?))).collect()
+}
+
 // --- Who draws a pixel ---------------------------------------------------------------------------------------------------------------
 
 /// For looking for faults: while this names a pixel (x | y << 16, and the highest bit), draws to targets of the screen's size touch

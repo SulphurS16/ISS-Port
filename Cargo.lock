@@ -136,7 +136,9 @@ name = "gpu"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "miniz_oxide",
  "parking_lot",
+ "ruzstd",
  "windows-sys",
 ]
 
@@ -268,6 +270,12 @@ name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
+
+[[package]]
+name = "ruzstd"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 
 [[package]]
 name = "sce-elf"

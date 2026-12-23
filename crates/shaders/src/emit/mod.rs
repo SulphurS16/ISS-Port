@@ -10,6 +10,7 @@ mod alu;
 mod cfg;
 pub(crate) mod handed;
 mod images;
+mod kept;
 mod lanes;
 mod memory;
 pub(crate) mod moves;

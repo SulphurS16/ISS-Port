@@ -9,7 +9,7 @@ use gcn::{Enc, Inst};
 #[derive(Clone, Debug)]
 pub struct Source {
     pub image: ImageUse,
-    words: [Prov; 2],
+    pub(super) words: [Prov; 2],
 }
 
 pub(super) fn of(plan: &Plan, images: &[ImageUse]) -> Vec<Source> {
@@ -21,8 +21,8 @@ pub const DEGAMMA: u32 = 1 << 20;
 /// Where a sampler's first word comes from, and the number (the last word) and first level (word 3) of each image it is used on.
 #[derive(Clone, Debug)]
 pub struct SamplerSource {
-    word: Prov,
-    images: Vec<[Prov; 2]>,
+    pub(super) word: Prov,
+    pub(super) images: Vec<[Prov; 2]>,
 }
 pub(super) fn samplers(plan: &Plan, code: &[Inst]) -> Vec<SamplerSource> {
     let mut l: Vec<(usize, Vec<usize>)> = Vec::new();

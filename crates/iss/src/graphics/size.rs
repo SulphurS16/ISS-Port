@@ -295,6 +295,7 @@ host::for_game! {
     }
     /// The engine begins a frame's passes, one after another.
     fn passes(frame: usize, context: usize) {
+        core().programs.plays();
         let s = wished();
         *SHOWN.lock().unwrap() = None;
         if s.0 == s.1 && BOTH.lock().unwrap().is_none() {

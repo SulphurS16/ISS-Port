@@ -1324,13 +1324,16 @@ impl Context {
         if self.light[COMPUTE] {
             self.core.programs.light(p, &self.stages[COMPUTE].user, &self.core.space, &self.core.textures);
         }
-        let Some(pipeline) = self.core.programs.compute(p) else { return false };
+        let pipeline = match self.core.programs.compute_there(p) {
+            Some(None) => return false,
+            x => x.flatten(),
+        };
         let probed = if crate::watch::PROBING.load(std::sync::atomic::Ordering::Relaxed) { crate::watch::probed(self.core, p) } else { None };
         if crate::watch::on() {
             crate::watch::say(self.core, "dispatch", &p.name, &self.stages[COMPUTE].user);
         }
         let words = self.stages[COMPUTE].user;
-        self.add(Step { pipeline: Some(probed.unwrap_or(pipeline)), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None }, &[]);
+        self.add(Step { pipeline: probed.or(pipeline), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None }, &[]);
         if crate::trail::looking() {
             self.look_at_written(p, &words[..p.registers.clamp(1, 16) as usize]);
         }

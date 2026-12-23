@@ -159,7 +159,10 @@ impl Program {
     /// The same in every run, and another for the same code with other registers or inputs: that is another program.
     pub fn key(&self) -> u64 {
         let fnv = |h: u64, w: &[u32]| w.iter().fold(h, |h, w| (h ^ *w as u64).wrapping_mul(0x100_0000_01b3).rotate_left(23));
-        let h = fnv(fnv(0xcbf2_9ce4_8422_2325, &self.code), &self.registers[2..]);
+        // (When a pixel program that kills or writes depth is tested makes no difference to it. The engine binds some with "again after it", 2, that its
+        // packages hold with "before it, else after", 1: the same program.)
+        let tests = |i: usize, w: u32| if self.stage == Stage::Pixel && i == 10 && w & 0x41 != 0 { w & !0x30 | 0x10 } else { w };
+        let h = self.registers.iter().enumerate().skip(2).fold(fnv(0xcbf2_9ce4_8422_2325, &self.code), |h, (i, w)| fnv(h, &[tests(i, *w)]));
         self.pixel_inputs.iter().chain(&self.exports).fold(h, |h, p| {
             fnv(h, &[p.semantic as u32 | (p.index as u32) << 8 | (p.flat as u32) << 16 | (p.custom as u32) << 17 | (p.linear as u32) << 18 | (p.default as u32) << 20])
         })

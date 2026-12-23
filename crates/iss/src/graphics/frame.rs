@@ -456,6 +456,43 @@ pub fn times(name: &str, frames: u32) {
     *TIMED.lock().unwrap() = Some((name.into(), frames, Vec::new()));
     gnm::trail::WHOLE.store(u32::MAX, Relaxed);
 }
+/// What every pass of a frame has to do: how many triangles, runs of vertex programs, triangles left, and pixels worked out, in pictures' worth of the scene's size
+/// (the mean of ten frames; nothing else on the card changes it).
+pub fn work(name: &str) {
+    *WORK.lock().unwrap() = Some((name.into(), 0));
+}
+static WORK: Mutex<Option<(String, u32)>> = Mutex::new(None);
+fn worked(submission: u64) {
+    const FRAMES: u32 = 10;
+    let mut w = WORK.lock().unwrap();
+    let Some((name, n)) = w.as_mut() else { return };
+    gnm::trail::WORK.store(*n < FRAMES, Relaxed);
+    *n += 1;
+    // (A few frames later nothing recorded with it is left.)
+    if *n < FRAMES + 4 {
+        return;
+    }
+    core().g.wait(submission);
+    let mut l: std::collections::HashMap<String, (u32, [f64; 4])> = Default::default();
+    for (what, k) in gnm::trail::take_work(core().g) {
+        let e = l.entry(what).or_default();
+        e.0 += 1;
+        e.1.iter_mut().zip(k).for_each(|(a, b)| *a += b as f64);
+    }
+    let picture = { let s = super::size::wished().1; s.0 as f64 * s.1 as f64 };
+    let f = FRAMES as f64;
+    let mut l: Vec<_> = l.into_iter().collect();
+    l.sort_by(|a, b| b.1.1[3].total_cmp(&a.1.1[3]));
+    let line = |n: f64, w: [f64; 4], what: &str| format!("{:6.1} {:9.1} {:9.1} {:9.1} {:8.3}  {what}", n / f, w[0] / f / 1e3, w[1] / f / 1e3, w[2] / f / 1e3, w[3] / f / picture);
+    let all = l.iter().fold((0.0, [0.0; 4]), |s, x| (s.0 + x.1.0 as f64, std::array::from_fn(|i| s.1[i] + x.1.1[i])));
+    let head = "pieces  thousand triangles, vertices, triangles left;  pixels worked out, in pictures";
+    let text = std::iter::once(head.to_string()).chain([line(all.0, all.1, "all")]).chain(l.iter().map(|x| line(x.1.0 as f64, x.1.1, &x.0))).collect::<Vec<_>>().join("\n");
+    say!("work {name}: {}", line(all.0, all.1, "in all"));
+    if let Err(e) = std::fs::write(crate::places::get().own.join(format!("{name}-work.txt")), text) {
+        say!("the work can't be written: {e}");
+    }
+    *w = None;
+}
 /// What is asked for, how many frames, and how many submissions had been timed at each one's end.
 static TIMED: Mutex<Option<(String, u32, Vec<usize>)>> = Mutex::new(None);
 /// A part's name for the list: a pass by its targets, however many recordings it is cut into; compute work by its program where a
@@ -869,6 +906,7 @@ pub fn submit(shown: Option<u32>) {
         given();
         picked(n);
         timed(n);
+        worked(n);
         super::between::handed_over(n);
         tell();
         display::shown();

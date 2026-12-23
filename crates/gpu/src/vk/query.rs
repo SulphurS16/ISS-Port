@@ -12,26 +12,36 @@ pub enum Query {
     Samples,
     /// The device's clock, in its own units (`Caps::timestamps_ns`).
     Time,
+    /// What a pass had to do (`Work`); only with `Caps::counts`.
+    Work,
 }
+/// Triangles, runs of vertex programs, triangles that weren't cut off, runs of pixel programs.
+pub type Work = [u64; 4];
 
 /// How many of each.
-const COUNTS: [u32; 2] = [16384, 16384];
+const COUNTS: [u32; 3] = [16384, 16384, 4096];
 
 pub(crate) struct Queries {
-    pools: [vk::QueryPool; 2],
+    pools: [vk::QueryPool; 3],
     /// Those longest out of use are taken first.
-    free: Mutex<[VecDeque<u32>; 2]>,
+    free: Mutex<[VecDeque<u32>; 3]>,
 }
 
 impl Queries {
-    pub fn new(dev: &ash::Device) -> Result<Queries, String> {
+    pub fn new(dev: &ash::Device, counts: bool) -> Result<Queries, String> {
         let make = |ty, n| err("queries", unsafe { dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(ty).query_count(n), None) });
-        let pools = [make(vk::QueryType::OCCLUSION, COUNTS[0])?, make(vk::QueryType::TIMESTAMP, COUNTS[1])?];
-        for (p, n) in pools.iter().zip(COUNTS) {
+        use vk::QueryPipelineStatisticFlags as P;
+        let what = P::INPUT_ASSEMBLY_PRIMITIVES | P::VERTEX_SHADER_INVOCATIONS | P::CLIPPING_PRIMITIVES | P::FRAGMENT_SHADER_INVOCATIONS;
+        let info = vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(COUNTS[2]).pipeline_statistics(what);
+        // SAFETY: plain object creation.
+        let work = if counts { err("queries", unsafe { dev.create_query_pool(&info, None) })? } else { vk::QueryPool::null() };
+        let pools = [make(vk::QueryType::OCCLUSION, COUNTS[0])?, make(vk::QueryType::TIMESTAMP, COUNTS[1])?, work];
+        for (p, n) in pools.iter().zip(COUNTS).filter(|p| *p.0 != vk::QueryPool::null()) {
             // SAFETY: new pools, unused.
             unsafe { dev.reset_query_pool(*p, 0, n) };
         }
-        Ok(Queries { pools, free: Mutex::new(COUNTS.map(|n| (0..n).collect())) })
+        let free = [COUNTS[0], COUNTS[1], if counts { COUNTS[2] } else { 0 }];
+        Ok(Queries { pools, free: Mutex::new(free.map(|n| (0..n).collect())) })
     }
 }
 
@@ -55,6 +65,14 @@ impl Gpu {
 }
 
 impl Gpu {
+    /// `answer`, for a pass' work.
+    pub fn answer_work(&self, at: u32) -> Option<Work> {
+        let mut v = [[0u64; 4]; 1];
+        // SAFETY: plain query; `at` came from `query`.
+        unsafe { self.dev.get_query_pool_results(self.queries.pools[Query::Work as usize], at, &mut v, vk::QueryResultFlags::TYPE_64) }.ok()?;
+        self.forget(Query::Work, at);
+        Some(v[0])
+    }
     /// A question that was never put into a recording.
     pub fn forget(&self, q: Query, at: u32) {
         self.queries.free.lock()[q as usize].push_back(at);
@@ -62,6 +80,12 @@ impl Gpu {
 }
 
 impl Commands {
+    /// Starts or ends counting a pass' work: within it.
+    pub fn count_work(&mut self, at: u32, start: bool) {
+        let (d, pool) = (&self.gpu().dev, self.gpu().queries.pools[Query::Work as usize]);
+        // SAFETY: recording.
+        unsafe { if start { d.cmd_begin_query(self.raw(), pool, at, vk::QueryControlFlags::empty()) } else { d.cmd_end_query(self.raw(), pool, at) } };
+    }
     /// Starts or ends counting samples: both within one pass, or both outside any.
     pub fn count_samples(&mut self, at: u32, start: bool) {
         let (d, pool) = (&self.gpu().dev, self.gpu().queries.pools[0]);

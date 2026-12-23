@@ -63,6 +63,7 @@ pub struct State {
 
 /// One piece of compute work, with all it needs.
 pub struct Step {
+    /// None beside a program: it wasn't made yet as this was recorded; helpers are at it, and whoever makes the commands waits for it.
     pub pipeline: Option<&'static Pipeline>,
     /// The game's program; None: one of ours, or no program.
     pub program: Option<&'static Program>,
@@ -87,17 +88,22 @@ pub enum What {
 impl Step {
     /// Where its program lies: steps with the same are best done together.
     pub fn place(&self) -> usize {
-        self.pipeline.map_or(0, |p| p as *const Pipeline as usize)
+        self.pipeline.map_or(self.program.map_or(0, |p| p as *const Program as usize), |p| p as *const Pipeline as usize)
     }
-    fn play(&self, c: &mut Commands, last: &mut usize) {
+    fn play(&self, c: &mut Commands, last: &mut usize, programs: &Programs) {
         c.barriers();
         let words = &self.words[..self.count as usize];
         if let What::Write { b, at, .. } = self.what {
             return c.write_buffer(b, at, words);
         }
-        if let Some(p) = self.pipeline.filter(|_| self.place() != *last) {
+        if self.place() != *last {
+            match self.pipeline.or_else(|| programs.compute(self.program?)) {
+                Some(p) => c.pipeline(p),
+                // (It can't be made: said there.)
+                None if self.program.is_some() => return,
+                None => {}
+            }
             *last = self.place();
-            c.pipeline(p);
         }
         c.words(0, words);
         match self.what {
@@ -340,7 +346,7 @@ impl Tape {
     /// Makes commands of a part of the list, from where `state` stands (none: its beginning).
     fn play(&self, part: Range<usize>, state: Option<u32>, c: &mut Commands, times: &mut Times, programs: &Programs) {
         let mut raster: Option<RasterState> = None;
-        let mut inside = None;
+        let (mut inside, mut work) = (None, None);
         // (Whether the pipeline in place could be made: draws without one are left out.)
         let mut drawable = true;
         if c.gpu().caps.dynamic_clamp {
@@ -350,7 +356,7 @@ impl Tape {
         if let Some(s) = state.map(|i| &self.states[i as usize]) {
             if let Some(p) = s.pass {
                 self.passes[p as usize].begin(c, true);
-                inside = Some(p);
+                (inside, work) = (Some(p), crate::trail::begin_work(c));
             }
             if let Some(p) = s.pipeline {
                 match p.get(programs) {
@@ -382,9 +388,10 @@ impl Tape {
             match op {
                 Op::Begin(p) => {
                     self.passes[*p as usize].begin(c, false);
-                    inside = Some(*p);
+                    (inside, work) = (Some(*p), crate::trail::begin_work(c));
                 }
                 Op::End => {
+                    crate::trail::end_work(c, work.take(), || self.title(inside));
                     c.end();
                     times.note(c, || self.title(inside));
                     inside = None;
@@ -417,7 +424,7 @@ impl Tape {
                     c.draw_counted(d.b, d.at, d.n, d.n_at, d.most, 20);
                 }
                 Op::Step(i) => {
-                    self.steps[*i as usize].play(c, &mut 0);
+                    self.steps[*i as usize].play(c, &mut 0, programs);
                     times.note(c, || self.steps[*i as usize].title());
                 }
                 Op::Order(a, b) => c.buffers(*a, *b),
@@ -433,6 +440,7 @@ impl Tape {
         }
         // The pass goes on in the next list of commands.
         if inside.is_some() {
+            crate::trail::end_work(c, work.take(), || self.title(inside));
             c.end();
             times.note(c, || format!("{}, its first part", self.title(inside)));
             c.buffers(Access::Color, Access::Color);
@@ -452,7 +460,7 @@ enum Part {
 }
 
 /// Compute work in its new order.
-fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times: &mut Times) {
+fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times: &mut Times, programs: &Programs) {
     let l = &r.placed;
     if part.start == 0 {
         c.buffers(Access::All, Access::Compute);
@@ -476,7 +484,7 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
             (level, first) = (on, i);
             c.buffers(Access::Compute, Access::Compute);
         }
-        lists[t as usize].steps[s as usize].play(c, &mut last);
+        lists[t as usize].steps[s as usize].play(c, &mut last, programs);
     }
     times.note(c, || format!("level {level}: {}", title(first..part.end)));
     if part.end == l.len() {
@@ -638,7 +646,7 @@ impl Frame {
                 for p in &shares[i].0 {
                     match p {
                         Part::Entries(t, r, state) => lists[*t].play(r.clone(), *state, &mut c, &mut times, core.programs),
-                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times),
+                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core.programs),
                     }
                 }
                 *made[i].lock() = Some((c.finish(), times));

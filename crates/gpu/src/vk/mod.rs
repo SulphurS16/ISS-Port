@@ -1,5 +1,6 @@
 //! The layer on Vulkan 1.3.
 
+mod binary;
 mod commands;
 mod fault;
 mod memory;
@@ -13,7 +14,7 @@ pub use commands::{Commands, Pass, Submission};
 pub use fault::TELL_MORE;
 pub use memory::{MappedRange, Memory};
 pub use pipeline::{Module, Part, Pipeline};
-pub use query::Query;
+pub use query::{Query, Work};
 /// What one piece of work on the device signals and another waits for.
 pub type Semaphore = vk::Semaphore;
 pub use resources::{Buffer, GLOBALS_BYTES, Image, Slots, View};
@@ -48,6 +49,8 @@ pub struct Gpu {
     pub(crate) table: resources::Table,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) cache: vk::PipelineCache,
+    /// Compiled pipelines kept by the port (`binary`), where the device can.
+    pub(crate) binaries: Option<binary::Binaries>,
     pub(crate) queries: query::Queries,
     /// Counts submissions: its value is the last one the device finished.
     timeline: vk::Semaphore,
@@ -117,6 +120,9 @@ pub(crate) enum Garbage {
     Pipeline(vk::Pipeline, Vec<std::sync::Arc<Part>>),
     Swapchain(vk::SwapchainKHR, Vec<vk::Semaphore>),
 }
+
+/// Where the compiled pipelines are kept (`binary`), and whether this program may add to them (no two may at once); set before `Gpu::new`. None: not kept.
+pub static BINARIES: Mutex<Option<(std::path::PathBuf, bool)>> = Mutex::new(None);
 
 /// A structure with one switch, for extensions newer than the bindings.
 #[repr(C)]
@@ -298,6 +304,9 @@ impl Gpu {
             const MEET: &CStr = c"VK_KHR_shader_maximal_reconvergence";
             const LAYOUT: &CStr = c"VK_KHR_unified_image_layouts";
             let (meet, layout) = (dhas(MEET) && !without("reconverge"), dhas(LAYOUT) && !without("layout"));
+            // (`GPU_COLD=1` tries a first start: nothing kept is used.)
+            let keep = dhas(binary::NAME) && dhas(khr::maintenance5::NAME) && BINARIES.lock().is_some() && !without("binaries") && !std::env::var("GPU_COLD").is_ok_and(|v| v == "1");
+            let (mut f_binary, mut f_m5) = (Switch::new(binary::FEATURES), Switch::new(1000470000));
             // (Structures this version of the bindings doesn't know: put in front of the chain by hand.)
             let mut chain = f2.p_next;
             if meet {
@@ -307,6 +316,11 @@ impl Gpu {
             if layout {
                 f_layout.next = chain;
                 chain = &raw mut f_layout as *mut _;
+            }
+            if keep {
+                f_binary.next = chain;
+                f_m5.next = &raw mut f_binary as *mut _;
+                chain = &raw mut f_m5 as *mut _;
             }
             f2.p_next = chain;
             instance.get_physical_device_features2(pdev, &mut f2);
@@ -326,8 +340,16 @@ impl Gpu {
             if parts {
                 p2 = p2.push_next(&mut p_parts);
             }
+            let mut p_binary = binary::Properties::new();
+            if keep {
+                p_binary.next = p2.p_next;
+                p2.p_next = &raw mut p_binary as *mut _;
+            }
             instance.get_physical_device_properties2(pdev, &mut p2);
             let limits = p2.properties.limits;
+            // (Which driver and card compiled what: the mark of the store of compiled pipelines.)
+            let p = &p2.properties;
+            let identity = [&p.vendor_id.to_le_bytes()[..], &p.device_id.to_le_bytes(), &p.driver_version.to_le_bytes(), &p.pipeline_cache_uuid].concat();
             let sparse = f.sparse_binding != 0 && f.sparse_residency_buffer != 0 && p2.properties.sparse_properties.residency_non_resident_strict != 0 && !without("sparse");
             let name = p2.properties.device_name_as_c_str().unwrap_or(c"?").to_string_lossy().into_owned();
             let missing: Vec<&str> = [
@@ -376,6 +398,7 @@ impl Gpu {
                 discrete: instance.get_physical_device_properties(pdev).device_type == vk::PhysicalDeviceType::DISCRETE_GPU,
                 timestamps_ns: limits.timestamp_period as f64,
                 exact_samples: f.occlusion_query_precise != 0,
+                counts: f.pipeline_statistics_query != 0,
                 parts: parts && f_parts.graphics_pipeline_library != 0 && p_parts.graphics_pipeline_library_fast_linking != 0 && p_parts.graphics_pipeline_library_independent_interpolation_decoration != 0,
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
@@ -402,6 +425,7 @@ impl Gpu {
                 sampler_anisotropy: f.sampler_anisotropy,
                 texture_compression_bc: 1,
                 occlusion_query_precise: f.occlusion_query_precise,
+                pipeline_statistics_query: f.pipeline_statistics_query,
                 vertex_pipeline_stores_and_atomics: f.vertex_pipeline_stores_and_atomics,
                 fragment_stores_and_atomics: f.fragment_stores_and_atomics,
                 shader_image_gather_extended: f.shader_image_gather_extended,
@@ -503,7 +527,16 @@ impl Gpu {
                 names.push(ash::ext::external_memory_host::NAME.as_ptr());
             }
             let (mut w_meet, mut w_layout) = (Switch::new(1000434000), Switch::new(1000527000));
-            for (on, name, w) in [(caps.reconverge, MEET, &mut w_meet), (caps.one_layout, LAYOUT, &mut w_layout)] {
+            let (mut w_binary, mut w_m5) = (Switch::new(binary::FEATURES), Switch::new(1000470000));
+            let keep = keep && f_binary.on != 0 && f_m5.on != 0;
+            // (The driver's own cache isn't needed beside it.)
+            let mut w_cache = Switch::new(binary::INTERNAL_CACHE);
+            if keep && p_binary.control != 0 {
+                w_cache.on = 1;
+                w_cache.next = info.p_next as *mut _;
+                info.p_next = &raw const w_cache as *const _;
+            }
+            for (on, name, w) in [(caps.reconverge, MEET, &mut w_meet), (caps.one_layout, LAYOUT, &mut w_layout), (keep, khr::maintenance5::NAME, &mut w_m5), (keep, binary::NAME, &mut w_binary)] {
                 if on {
                     names.push(name.as_ptr());
                     w.on = 1;
@@ -545,6 +578,11 @@ impl Gpu {
             let info = info.enabled_extension_names(&names);
             let dev = instance.create_device(pdev, &info, None).map_err(|e| format!("device: {e}"))?;
             let queue = dev.get_device_queue(family, 0);
+            let binaries = if keep { binary::Binaries::new(&instance, &dev, BINARIES.lock().clone(), &identity) } else { None };
+            if let Some(b) = &binaries {
+                let (n, bytes) = b.held();
+                gpu_log!(0, "compiled pipelines kept by the port: {n} ({} MiB)", bytes >> 20);
+            }
             let fault = fault::Fault::new(&instance, &dev, faults);
             let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
             let timeline = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
@@ -563,7 +601,7 @@ impl Gpu {
                 let written = i.max_descriptor_set_update_after_bind_storage_images.min(i.max_per_stage_descriptor_update_after_bind_storage_images);
                 resources::Table::new(&dev, read, written, i.max_per_stage_update_after_bind_resources.min(i.max_update_after_bind_descriptors_in_all_pools))?
             };
-            let queries = query::Queries::new(&dev)?;
+            let queries = query::Queries::new(&dev, caps.counts)?;
             let sets = [table.layout];
             let pc = [vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::ALL).size(128)];
             let layout = err("pipeline layout", dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&sets).push_constant_ranges(&pc), None))?;
@@ -591,6 +629,7 @@ impl Gpu {
                 table,
                 layout,
                 cache,
+                binaries,
                 queries,
                 timeline,
                 open: open::Open::default(),
@@ -611,6 +650,21 @@ impl Gpu {
             std::thread::Builder::new().name("cleaner".into()).spawn(move || g.cleaner()).map_err(|e| e.to_string())?;
             Ok(g)
         }
+    }
+
+    /// Pipelines made from binaries the port kept, compiled and kept, compiled and not kept (`binary`); None without them.
+    pub fn binaries(&self) -> Option<[u64; 3]> {
+        self.binaries.as_ref().map(|b| b.counts.each_ref().map(|c| c.load(Relaxed)))
+    }
+
+    /// Milliseconds making them from binaries took all threads together: reading, unpacking, the driver's binaries, its pipelines.
+    pub fn binaries_times(&self) -> [u64; 4] {
+        self.binaries.as_ref().map_or([0; 4], |b| b.times.each_ref().map(|c| c.load(Relaxed) / 1000))
+    }
+
+    /// Whether the store has the finished form of that name (`Pipeline::name`).
+    pub fn is_kept(&self, name: &[u8]) -> bool {
+        self.binaries.as_ref().is_some_and(|b| b.has(name))
     }
 
     /// The device as the vendors' libraries want it; for nothing else.

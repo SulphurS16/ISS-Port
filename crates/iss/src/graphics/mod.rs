@@ -46,6 +46,8 @@ pub fn start(own: &Path) -> Result<(), String> {
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("upscalers")));
     upscale::set_folders(std::env::var_os("ISS_UPSCALERS").map(PathBuf::from).into_iter().chain(beside).chain([own.join("upscalers")]).collect(), own.join("ngx"));
     let made = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
+    let (kept, first) = crate::prepare::store();
+    *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
     let g = Gpu::new(&made, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
     upscale::attach(g);
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
@@ -55,8 +57,11 @@ pub fn start(own: &Path) -> Result<(), String> {
     let window = |a: u64| (a >> 32) as usize % gnm::shaders::WINDOWS as usize;
     let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
     CORE.set(c).map_err(|_| "the card is opened twice")?;
-    c.programs.remember(own.join("images.txt"));
+    c.programs.keep_made(&kept.join("programs.kept"), *first);
+    c.programs.remember(own.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
+    c.programs.keep_used(&own.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
     c.programs.keep_pipelines(own.join("pipelines.txt"));
+    let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     let _ = CACHE.set(cache);
     size::start();
     watching::start();
@@ -68,6 +73,11 @@ pub fn start(own: &Path) -> Result<(), String> {
 pub fn stop() {
     watching::finish();
     let (Some(c), Some(f)) = (CORE.get(), CACHE.get()) else { return };
+    if let Some([taken, compiled, unkept]) = c.g.binaries() {
+        let [read, unpacked, given, made] = c.g.binaries_times();
+        say!("pipelines: {taken} out of the store ({read} ms reading, {unpacked} unpacking, {given} handing over, {made} the driver's; all threads together), {compiled} compiled and kept there, {unkept} compiled and not kept; {} programs translated", c.programs.translated.load(std::sync::atomic::Ordering::Relaxed));
+        return;
+    }
     if crate::prepare::driver_keeps() {
         let _ = std::fs::remove_file(f);
     } else if let Err(e) = std::fs::write(f, c.g.cache_data()) {

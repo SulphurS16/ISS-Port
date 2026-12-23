@@ -9,6 +9,9 @@ rust-version.workspace = true
 [dependencies]
 ash = { version = "0.38", default-features = false, features = ["std", "loaded", "debug"] }
 parking_lot = "0.12"
+miniz_oxide = "0.8"
+# (Only to unpack what NVIDIA's driver packed with a dictionary: `vk/binary.rs`.)
+ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Memory", "Win32_Foundation"] }

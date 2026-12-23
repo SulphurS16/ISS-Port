@@ -9,8 +9,9 @@ mod format;
 mod vk;
 
 pub use format::{Format, FormatClass};
+pub use vk::BINARIES;
 pub use vk::{
-    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, MappedRange, Memory, Module, Part, Pass, Pipeline, Present, Presented, Query, Raw, Semaphore, Slots, Submission, Surface, Swapchain, View, TELL_MORE,
+    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, MappedRange, Memory, Module, Part, Pass, Pipeline, Present, Presented, Query, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, View, TELL_MORE,
 };
 
 /// What a device can do beyond the base path.
@@ -36,6 +37,8 @@ pub struct Caps {
     pub timestamps_ns: f64,
     /// Counts of samples are exact, not just whether there were any.
     pub exact_samples: bool,
+    /// It counts what a pass has to do (`Query::Work`).
+    pub counts: bool,
     /// Pipelines can be joined from parts made ahead, at once (`Gpu::join`).
     pub parts: bool,
     /// Whether depth is clamped instead of clipped is set while recording (`Commands::clamp_depth`), not in the pipeline.

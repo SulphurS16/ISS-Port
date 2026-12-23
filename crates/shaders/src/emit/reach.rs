@@ -17,23 +17,23 @@ pub enum How {
 }
 
 #[derive(Clone, Debug)]
-struct Memory {
-    base: [Prov; 2],
-    records: Prov,
+pub(super) struct Memory {
+    pub(super) base: [Prov; 2],
+    pub(super) records: Prov,
     /// Where the program reads at offsets that stand in its code: the first byte and the one after the last.
-    part: Option<(u32, u32)>,
-    how: How,
+    pub(super) part: Option<(u32, u32)>,
+    pub(super) how: How,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Reach {
-    buffers: Vec<Memory>,
+    pub(super) buffers: Vec<Memory>,
     /// The word of each image's T# that names it, and whether it is written.
-    images: Vec<(Prov, How)>,
+    pub(super) images: Vec<(Prov, How)>,
     /// Tables read: from where, the bytes in them.
-    tables: Vec<(Ptr, u32, u32)>,
+    pub(super) tables: Vec<(Ptr, u32, u32)>,
     /// Something is written in a way nobody can follow here.
-    unknown: bool,
+    pub(super) unknown: bool,
 }
 
 /// A thing a dispatch touches.
