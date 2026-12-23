@@ -29,6 +29,9 @@ static CALLS: Mutex<Option<Calls>> = Mutex::new(None);
 static ASKED: Mutex<Option<String>> = Mutex::new(None);
 /// Every how many frames the hero's place goes into the log.
 pub static FOLLOW: AtomicU32 = AtomicU32::new(0);
+/// For test runs: the characters whose every move goes into the log (`moves`), a line each: how it went by `moves::last` (1 kept whole
+/// after its sweep, 2 a sweep something stopped, ...) and the move, x, y and height.
+pub static MOVES_OF: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// A piece of the two blocks of memory was taken: for `frame::census`, by whom.
 pub fn note_piece(at: u64, size: u64, pool: usize) {
@@ -543,11 +546,37 @@ for_game! {
         } else {
             None
         };
+        let watched = o != 0 && MOVES_OF.lock().unwrap().contains(&o);
+        // (For those: how far its body in the physics stands from its place as the frame begins, both as the last frame left them: the
+        // body's place in metres at 0x30 of its transform (bodies of 0x90 bytes at 0x20 of the physics' world, its number at 0x294 of the
+        // object), in centimetres as 0x5b4f80 compares it, which makes it the place when they are more than 1 mm apart.)
+        let drift = watched.then(|| {
+            // SAFETY: the physics' world and the object's body in it, as 0x5b4f80 reads them, on the thread that moves the object.
+            unsafe {
+                let world = word(host::at(0x7f76e70) as u64);
+                let bodies = if world != 0 { word(world + 0x20) } else { 0 };
+                let n = half(o + 0x294) as i32;
+                if bodies == 0 || n < 0 {
+                    return [f32::NAN; 3];
+                }
+                let b = bodies + n as u64 * 0x90 + 0x30;
+                [f(b) * 100.0 - f(o + 0x120), f(b + 4) * 100.0 - f(o + 0x124), f(b + 8) * 100.0 - f(o + 0x128)]
+            }
+        });
         let _ = crate::moves::last();
         // SAFETY: as above: the count 0x4f1ac0 itself reads before it sweeps.
         let held = o != 0 && unsafe { half(o + 0x5a0) } as i32 > 0;
         own::movement()(block, how);
-        if o != 0 && matches!(crate::moves::last(), 4 | 6) {
+        let came = if o != 0 { crate::moves::last() } else { 0 };
+        if let Some(d) = drift {
+            // (What `moves::last` says of it, and the move: the place to go to, 0x230, minus the place, 0x120, which is made the place
+            // to go to later in the frame.)
+            say!(
+                "moved {o:x}: {came} {:.5} {:.5} {:.5} body off by {:.5} {:.5} {:.5}",
+                f(o + 0x230) - f(o + 0x120), f(o + 0x234) - f(o + 0x124), f(o + 0x238) - f(o + 0x128), d[0], d[1], d[2]
+            );
+        }
+        if o != 0 && matches!(came, 4 | 6) {
             // (Who called 0x4f1ac0: the last return into the game's code between here and the block, which lies in the caller's frame;
             // below its frame only what was left by calls before can lie.)
             let here = 0u64;

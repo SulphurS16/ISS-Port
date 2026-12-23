@@ -218,9 +218,19 @@ fn written(f: &sys::fault::Fault) -> bool {
     }
     true
 }
+/// `objects+<steps>`: the same for each of what the last `objects` found, by its address (`<address>+<steps> = ...` in the log), so that
+/// what another `objects` finds afterwards changes nothing here.
 pub fn track(every: u32, at: &str, kind: &str, n: u32) {
     let mut l = TRACKED.lock().unwrap();
-    if every == 0 { l.clear() } else { l.push((every, at.into(), kind.into(), n)) }
+    if every == 0 {
+        l.clear()
+    } else if let Some(rest) = at.strip_prefix("objects") {
+        for o in crate::steps::FOUND.lock().unwrap().iter() {
+            l.push((every, format!("{o:x}{rest}"), kind.into(), n));
+        }
+    } else {
+        l.push((every, at.into(), kind.into(), n))
+    }
 }
 pub fn poke(at: &str, kind: &str, values: &[&str]) -> Result<(), String> {
     let mut b = vec![];
@@ -253,17 +263,20 @@ fn float(at: usize) -> Result<f32, String> {
 }
 /// Where an object is in the world, as the game's own getter of its place works it out (0x5acc80): its place (+0x120), through its
 /// parent's joint where it hangs on one.
+/// (Whatever `o` is: a word taken for an object may be anything, so the sums wrap and what can't be read says so.)
 pub fn in_world(o: usize) -> Result<[f32; 3], String> {
-    let local = [float(o + 0x120)?, float(o + 0x124)?, float(o + 0x128)?];
-    let parent = word(o + 0x38)? as usize;
-    if parent == 0 || word(o + 0xf0)? as u8 == 0 {
+    let at = |d: usize| o.wrapping_add(d);
+    let local = [float(at(0x120))?, float(at(0x124))?, float(at(0x128))?];
+    let parent = word(at(0x38))? as usize;
+    if parent == 0 || word(at(0xf0))? as u8 == 0 {
         return Ok(local);
     }
-    let joint = (word(o + 0xe8)? >> 32) as u32 as i32 as isize;
-    let m = (word(parent + 0x288)? as usize).wrapping_add_signed(joint * 64);
+    let joint = (word(at(0xe8))? >> 32) as u32 as i32 as isize;
+    let m = (word(parent.wrapping_add(0x288))? as usize).wrapping_add_signed(joint.wrapping_mul(64));
     let mut p = [0.0; 3];
     for (k, x) in p.iter_mut().enumerate() {
-        *x = local[0] * float(m + 0x40 + 4 * k)? + local[1] * float(m + 0x50 + 4 * k)? + local[2] * float(m + 0x60 + 4 * k)? + float(m + 0x70 + 4 * k)?;
+        let row = |r: usize| float(m.wrapping_add(r + 4 * k));
+        *x = local[0] * row(0x40)? + local[1] * row(0x50)? + local[2] * row(0x60)? + row(0x70)?;
     }
     Ok(p)
 }

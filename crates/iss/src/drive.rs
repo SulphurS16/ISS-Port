@@ -11,6 +11,8 @@
 //!   scripts <name> (all the game's script threads and what each waits for: <own folder>/<name>.txt)
 //!   catch [watch] (the hero's body in the physics: its last steps once its place goes wild; with watch every write to it)
 //!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
+//!   moves objects|<place>|off (every move of those characters into the log, `moved <object>: <how it went> <x> <y> <height>`: of what the
+//!     last `objects` found, of the object at the place; no more)
 //!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
 //!   peek <place> [<kind>] [<how many>]   poke <place> <kind> <values>   call <function> <arguments>   (the game's numbers and functions:
 //!   places, kinds and arguments as `probe` says)        track <every frames> <place> [<kind>] [<how many>] (into the log; 0: no more)
@@ -273,6 +275,14 @@ impl Driver {
             }
             "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
+            "moves" => {
+                let mut l = crate::scripts::MOVES_OF.lock().unwrap();
+                match rest {
+                    "off" => l.clear(),
+                    "objects" => l.extend(crate::steps::FOUND.lock().unwrap().iter()),
+                    _ => l.push(crate::probe::place(rest)? as u64),
+                }
+            }
             "calls" if rest == "on" => crate::scripts::count(),
             "calls" => crate::scripts::told(rest),
             "look" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::look(w.first().unwrap_or(&"look"), w.get(1..).unwrap_or_default())),
