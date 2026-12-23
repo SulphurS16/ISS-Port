@@ -1,0 +1,367 @@
+//! Edges smoothed by NVIDIA's DLSS, AMD's FSR or Intel's XeSS in place of the game's own smoothing over two frames, at the picture's own size.
+//!
+//! They keep a memory of the pictures before and want each drawn from a slightly different place. So the camera is shifted by up to half a point,
+//! another way every time (`shifted`; the game's own shift is a quarter point, two ways in turns, for its own smoothing, which rests). Their work
+//! goes in where everything is lit and nothing is blurred yet: behind the game's pass 29 (how far everything moved), in front of 30 (depth of
+//! field, blur). They get the lit picture as it is, its depth, and where each point was in the picture before (`programs/resolve.comp`); what they
+//! make goes in place of the lit picture, and the rest of the frame goes on from there.
+//!
+//! **Pictures between frames** (`between`) have the same step, one after another: all pictures shown are one line, the game's and those between, and
+//! each is told how far everything went since the one before it, whichever that was. So the memory goes on through all of them.
+//!
+//! A frame without motion (a screen without a world) has nothing for it: from the next one on the camera isn't shifted and the game smooths, until one
+//! has. The engine settles its own smoothing anew each frame, so that comes back by itself.
+//!
+//! The vendors' libraries are the crate `upscale`'s (from the owner's other ports). Where one is missing, or doesn't suit the card, it says why and
+//! the game smooths its edges itself.
+
+use super::camera::Camera;
+use super::calls::rd;
+use super::core;
+use crate::say;
+use gnm::gpu::{Access, Format, Image, ImageDesc, ImageKind, Slots, Submission, View, ViewDesc, ViewKind, usage};
+use gnm::own::Own;
+use gnm::textures::Texture;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+pub use upscale::Method;
+use upscale::{Backend, Frame, Img, Key};
+
+static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
+static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
+
+/// What is chosen, by its number.
+static CHOSEN: AtomicU32 = AtomicU32::new(0);
+/// Whether the frame at hand is smoothed that way: settled when its view is set.
+static NOW: AtomicBool = AtomicBool::new(false);
+/// Whether the upscaler is there, and whether the last frame had what it takes. (Screens without a world have no motion: nothing is shifted there.)
+static READY: AtomicBool = AtomicBool::new(false);
+static FED: AtomicBool = AtomicBool::new(true);
+
+pub fn method() -> Method {
+    [Method::Off, Method::Dlss, Method::Fsr, Method::Xess][CHOSEN.load(Relaxed) as usize & 3]
+}
+pub fn choose(m: Method) {
+    if CHOSEN.swap(m as u32, Relaxed) != m as u32 {
+        say!("edges are smoothed by {}", if m == Method::Off { "the game itself" } else { m.name() });
+    }
+}
+/// (`ISS_UPSCALE=dlss`, `fsr` or `xess`, for tests: from the start.)
+pub fn start() {
+    if let Some(m) = std::env::var("ISS_UPSCALE").ok().and_then(|v| Method::parse(&v)) {
+        choose(m);
+    }
+}
+/// Whether the frame at hand is.
+pub fn on() -> bool {
+    NOW.load(Relaxed)
+}
+
+/// Whether it would be, if the frame has what it takes.
+pub fn wanted() -> bool {
+    READY.load(Relaxed)
+}
+/// The frame has what it takes, or not.
+pub fn fed(yes: bool) {
+    static TOLD: AtomicU32 = AtomicU32::new(0);
+    if FED.swap(yes, Relaxed) != yes && TOLD.fetch_add(1, Relaxed) < 20 {
+        say!("{} {}", method().name(), if yes { "goes on" } else { "rests: the picture has no motion of its own" });
+    }
+}
+
+/// An image of the port's own, read and written by its programs.
+struct Ours {
+    image: Image,
+    view: View,
+    slots: Slots,
+}
+impl Ours {
+    fn new(format: Format, (w, h): (u32, u32)) -> Result<Ours, String> {
+        let g = core().g;
+        let use_ = usage::SAMPLED | usage::STORAGE;
+        let image = g.image(&ImageDesc { kind: ImageKind::D2, format, width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: use_, cube: false })?;
+        let view = g.view(&image, &ViewDesc { kind: ViewKind::D2, format, mip: 0, mips: 1, layer: 0, layers: 1, stencil: false, swizzle: gnm::gpu::IDENTITY, usage: use_ })?;
+        let slots = g.slots(1)?;
+        g.put(&[(slots.first, &view, false), (slots.first, &view, true)]);
+        Ok(Ours { image, view, slots })
+    }
+    fn img(&self) -> Img {
+        Img::of(&self.image, &self.view)
+    }
+}
+struct Made {
+    method: Method,
+    key: Key,
+    backend: Box<dyn Backend>,
+    depth: Ours,
+    motion: Ours,
+    output: Ours,
+    /// Nothing went through it yet.
+    fresh: bool,
+}
+struct Making {
+    method: Method,
+    key: Key,
+    thread: JoinHandle<Result<Box<dyn Backend>, String>>,
+}
+#[derive(Default)]
+struct State {
+    made: Option<Made>,
+    making: Option<Making>,
+    /// Those that rest, until the card is done with them.
+    old: Vec<(u64, Made)>,
+    /// Views of the lit pictures it was given.
+    views: Vec<(Arc<Texture>, View)>,
+}
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// The upscaler for a picture of this size, made on a thread of its own when it is first asked for (that takes a while). False: not there yet.
+fn ready(size: (u32, u32)) -> bool {
+    let m = method();
+    let mut s = STATE.lock().unwrap();
+    let s = s.get_or_insert_default();
+    let g = core().g;
+    let done = g.finished();
+    s.old.retain(|o| o.0 > done);
+    if m == Method::Off {
+        if let Some(x) = s.made.take() {
+            s.old.push((g.next_submission() + 8, x));
+        }
+        return false;
+    }
+    let key = Key { render: size, output: size, ldr: false, exposed: false, masked: false, preset: 0 };
+    if s.made.as_ref().is_some_and(|x| (x.method, x.key) == (m, key)) {
+        return true;
+    }
+    if let Some(x) = s.made.take() {
+        s.old.push((g.next_submission() + 8, x));
+    }
+    let making = match s.making.take() {
+        Some(x) if (x.method, x.key) == (m, key) => x,
+        other => {
+            // (One of another kind or size still under way: let go once it is there.)
+            if let Some(x) = other {
+                std::thread::spawn(move || drop(x.thread.join()));
+            }
+            let make = move || {
+                upscale::available(m)?;
+                upscale::make(m, key)
+            };
+            match std::thread::Builder::new().name("upscaler".into()).spawn(make) {
+                Ok(thread) => Making { method: m, key, thread },
+                Err(e) => return fails(m, &e.to_string()),
+            }
+        }
+    };
+    if !making.thread.is_finished() {
+        s.making = Some(making);
+        return false;
+    }
+    let backend = match making.thread.join() {
+        Ok(Ok(b)) => b,
+        Ok(Err(e)) => return fails(m, &e),
+        Err(_) => return fails(m, "its making ended early"),
+    };
+    let ours = || Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, Ours::new(Format::RGBA16F, size)?));
+    match ours() {
+        Ok((depth, motion, output)) => {
+            say!("{} is ready for {}x{}", m.name(), size.0, size.1);
+            s.made = Some(Made { method: m, key, backend, depth, motion, output, fresh: true });
+            true
+        }
+        Err(e) => fails(m, &e),
+    }
+}
+fn fails(m: Method, why: &str) -> bool {
+    say!("{} can't smooth the edges: {why}; the game does it itself", m.vendor_name());
+    CHOSEN.store(Method::Off as u32, Relaxed);
+    false
+}
+
+// --- The camera's shift ----------------------------------------------------------------------------------------------------------------------
+
+/// Whether the engine smooths over two frames (a byte): off while an upscaler does the work.
+const OVER_TWO: u32 = 0xda07f9;
+/// Two numbers of the picture's evenly spread ones, in parts of a point around its middle, another pair each time.
+pub fn shift(size: (u32, u32)) -> [f64; 2] {
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    let [x, y] = spread(TURN.fetch_add(1, Relaxed));
+    [2.0 * x / size.0.max(1) as f64, -2.0 * y / size.1.max(1) as f64]
+}
+/// Halton's row for 2 and 3, sixteen of it round and round, from -0.5 to 0.5.
+fn spread(turn: u32) -> [f64; 2] {
+    let row = |mut i: u32, base: u32| {
+        let (mut f, mut r) = (1.0, 0.0);
+        while i > 0 {
+            f /= base as f64;
+            r += f * (i % base) as f64;
+            i /= base;
+        }
+        r
+    };
+    let i = turn % 16 + 1;
+    [row(i, 2) - 0.5, row(i, 3) - 0.5]
+}
+host::theirs! {
+    /// Sets the main view's bounds (left, bottom, right, top, in halves of the picture) and what follows from them.
+    set_bounds: 0x581a50, fn(usize, *const [f32; 4]);
+    /// Has the card note when it gets here, for one of the engine's own measures.
+    note: 0x196ea0, fn(usize, usize);
+    /// Draws how far the camera took every point (the renderer, the frame's context, the view); then the next target; how depth is tested.
+    by_camera: 0x1936d0, fn(usize, usize, usize);
+    draw_to: 0x11f910, fn(usize, usize, usize);
+    depth_state: 0x622bb0, fn(usize, u32);
+}
+host::for_game! {
+    /// Whether things draw how far they moved: the engine asks for that where it smooths over two frames or blurs what moves. An upscaler needs it too.
+    fn wants_motion() -> u8 {
+        if on() { 1 } else { own::wants_motion()() }
+    }
+    /// The step in front of that, which asks the same: for an upscaler it is done in any case, as the engine has it.
+    fn motion(context: usize) {
+        if !on() {
+            return own::motion()(context);
+        }
+        /// Tested against (nearer or as near), not written.
+        const DEPTH: u32 = 6 << 4 | 2;
+        // SAFETY: the engine's own objects and functions, in its own order; the context's depth state and the mark that it was set.
+        unsafe {
+            if rd::<i32>(host::at(0x7d3f7b0)) < 1 {
+                theirs::note()(host::at(0x7d3f7b8), context);
+            }
+            theirs::by_camera()(host::at(0xe682b0), context, rd(host::at(0x7f2d2b8)));
+            theirs::draw_to()(context, host::at(0xe77444), 0);
+            *((context + 0xde58) as *mut u32) = DEPTH;
+            *((context + 0xde60) as *mut u8) |= 0x10;
+            theirs::depth_state()(context + 8, DEPTH);
+        }
+    }
+}
+host::ours! {
+    wants_motion(also): 0x193690, fn() -> u8, wants_motion;
+    motion(also): 0x193d00, fn(usize), motion;
+}
+/// The engine has set the main view up for a frame. Where an upscaler smooths it, its shift is ours. (`view`: the view's object.)
+///
+/// # Safety
+/// On the engine's main thread, right behind its own function.
+pub unsafe fn view_set(view: usize, size: (u32, u32)) {
+    let ready = view != 0 && ready(size);
+    let on = ready && FED.load(Relaxed);
+    READY.store(ready, Relaxed);
+    NOW.store(on, Relaxed);
+    if !on {
+        return;
+    }
+    let [x, y] = shift(size).map(|s| s as f32);
+    // SAFETY: the engine's own switch and function.
+    unsafe {
+        *(host::at(OVER_TWO) as *mut u8) = 0;
+        theirs::set_bounds()(view, &[-1.0 - x, -1.0 - y, 1.0 - x, 1.0 - y]);
+    }
+}
+
+// --- The step --------------------------------------------------------------------------------------------------------------------------------
+
+/// What a frame has for it: the lit picture, its depth, where everything moved.
+#[derive(Clone)]
+pub struct Inputs {
+    pub lit: Arc<Texture>,
+    pub depth: Arc<Texture>,
+    pub motion: Arc<Texture>,
+}
+/// A picture to be smoothed.
+pub struct Picture<'a> {
+    pub from: &'a Camera,
+    /// The cameras of the game's frame before, since which its motion counts, and of the picture before.
+    pub game: &'a Camera,
+    pub before: &'a Camera,
+    /// How much of what things did since that frame they did since the picture before.
+    pub part: f64,
+    /// The time since the picture before, in milliseconds.
+    pub ms: f32,
+    /// It has nothing to do with the picture before.
+    pub cut: bool,
+}
+
+/// The commands that smooth it, behind everything that is lit.
+pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
+    let mut s = STATE.lock().unwrap();
+    let Some(s) = s.as_mut() else { return Ok(None) };
+    let g = core().g;
+    let State { made: Some(m), views, .. } = s else { return Ok(None) };
+    let size = m.key.render;
+    if (i.lit.image.desc.width, i.lit.image.desc.height) != size {
+        return Ok(None);
+    }
+    let (Some(inputs), Some(lay)) = (INPUTS.pipeline(g), LAY.pipeline(g)) else { return Err("the port's own programs aren't there".into()) };
+    if !views.iter().any(|v| Arc::ptr_eq(&v.0, &i.lit)) {
+        let d = i.lit.image.desc;
+        views.retain(|v| Arc::strong_count(&v.0) > 1);
+        views.push((i.lit.clone(), g.view(&i.lit.image, &ViewDesc { kind: ViewKind::D2, format: d.format, mip: 0, mips: 1, layer: 0, layers: 1, stencil: false, swizzle: gnm::gpu::IDENTITY, usage: usage::SAMPLED })?));
+    }
+    let lit = views.iter().find(|v| Arc::ptr_eq(&v.0, &i.lit)).map(|v| Img::of(&v.0.image, &v.1)).ok_or("the lit picture has no view")?;
+    let mut c = g.commands()?;
+    c.buffers(Access::All, Access::All);
+    for x in [&m.depth, &m.motion, &m.output].into_iter().filter(|_| m.fresh) {
+        // (Their first use: into the layout every image here keeps.)
+        c.image(&x.image, Access::Nothing, Access::Storage);
+    }
+    c.barriers();
+    let groups = [size.0.div_ceil(8), size.1.div_ceil(8)];
+    let mut words = [0u32; 32];
+    for (k, x) in p.from.since(p.game).into_iter().chain(p.from.since(p.before)).enumerate() {
+        words[k] = x.to_bits();
+    }
+    let same = p.game == p.before && p.part == 1.0;
+    words[24..].copy_from_slice(&[size.0, size.1, i.depth.slots.first, i.motion.slots.first, m.depth.slots.first, m.motion.slots.first, (p.part as f32).to_bits(), same as u32]);
+    c.compute(inputs, &words, groups[0], groups[1], 1);
+    c.buffers(Access::Storage, Access::All);
+    c.barriers();
+    let (depth, motion, output) = (m.depth.img(), m.motion.img(), m.output.img());
+    let f = Frame {
+        color: &lit,
+        mv: &motion,
+        depth: &depth,
+        mask: None,
+        exposure: None,
+        output: &output,
+        size,
+        out_size: size,
+        jitter: p.from.off(size),
+        mv_scale: (1.0, 1.0),
+        reset: p.cut || m.fresh,
+        dt_ms: p.ms,
+        near: 10.0,
+        far: 1e7,
+        fov_y: p.from.angle(),
+        metres: 0.01,
+    };
+    let mut r = Ok(());
+    c.lend(|cb| r = m.backend.evaluate(cb, &f));
+    r.map_err(|e| format!("{e} (drawn {:.3} {:.3} points off, {:.1} ms, sees {:.1} degrees)", f.jitter.0, f.jitter.1, f.dt_ms, f.fov_y.to_degrees()))?;
+    m.fresh = false;
+    c.buffers(Access::All, Access::All);
+    c.barriers();
+    c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1);
+    c.buffers(Access::Storage, Access::All);
+    Ok(Some(c.finish()))
+}
+/// It can't be used any more: the game smooths its edges itself again.
+pub fn failed(why: &str) {
+    fails(method(), why);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shifts_are_spread_evenly() {
+        let l: Vec<[f64; 2]> = (0..16).map(super::spread).collect();
+        assert!(l.iter().flatten().all(|x| x.abs() <= 0.5));
+        let middle = |k: usize| l.iter().map(|x| x[k]).sum::<f64>() / 16.0;
+        assert!(middle(0).abs() < 0.05 && middle(1).abs() < 0.05, "{} {}", middle(0), middle(1));
+        // No two the same, and round and round.
+        assert!((0..16).all(|i| (0..i).all(|j| l[i] != l[j])) && super::spread(16) == l[0]);
+    }
+}

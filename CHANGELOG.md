@@ -3,6 +3,8 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Edges can be smoothed by NVIDIA DLSS (DLAA), AMD FSR or Intel XeSS at the picture's own resolution, also together with the pictures drawn between the game's frames. (No setting in the game yet.)
+- A rare crash of the graphics driver connection ("device lost") is fixed.
 - Edges are smoothed as on the PS4, over two frames (SMAA T2x). The game had fallen back to its simpler smoothing for slow graphics cards.
 - Much faster on the graphics card: everything its programs read, where buildings stand, particles and lamps included, now lies in the card's own memory. In Seattle a frame takes the card a fraction of what it did.
 - Neon's slow motion while aiming lasts as long as on the PS4 at every frame rate: at high frame rates the game's scripts that wait from one frame to the next skipped frames in slow motion, so it lasted longer (4 % at 450 frames a second, more the higher the rate). Every script that waits for the next frame now runs in the next frame.

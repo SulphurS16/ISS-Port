@@ -15,6 +15,15 @@ What, whose, version, license, where. No code from other people's GPL projects. 
 | miniz_oxide, with adler2 | 0.8.9 | MIT, Zlib or Apache-2.0; adler2 also 0BSD | `crates/iss` |
 | windows-sys, with windows-link (Windows); libc, with bitflags (Linux, macOS) | 0.61.2; 0.2.192 | MIT or Apache-2.0 | `crates/sys` |
 
+## Used where they are there, not in this repository
+The port asks for these libraries by their public interfaces (`crates/upscale`, written out from the public headers) and goes on without any that is missing. A download that brings them brings their license texts too, whole.
+
+| What | Version | License | Where |
+| --- | --- | --- | --- |
+| NVIDIA DLSS (`nvngx_dlss.dll`) | 310.9.16 | NVIDIA RTX SDKs License (its terms for shipping it and for naming NVIDIA are to be read before a release) | `crates/upscale/src/dlss.rs` |
+| AMD FidelityFX Super Resolution (`amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll`) | SDK 2.4.0 | as in the SDK's `docs/license.md` | `crates/upscale/src/fsr.rs` |
+| Intel XeSS (`libxess.dll`) | 3.0.2 | as in the SDK's `LICENSE.txt` and `third-party-programs.txt` | `crates/upscale/src/xess.rs` |
+
 ## Only to build or to develop, never shipped
 | What | Version | License | Where |
 | --- | --- | --- | --- |

@@ -10,6 +10,7 @@ rust-version.workspace = true
 audio = { path = "../audio", default-features = false }
 clib = { path = "../clib" }
 gnm = { path = "../gnm" }
+upscale = { path = "../upscale" }
 window = { path = "../window", default-features = false }
 host = { path = "../host" }
 sys = { path = "../sys" }

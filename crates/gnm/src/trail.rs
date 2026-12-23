@@ -197,6 +197,13 @@ pub(crate) fn touched(core: &crate::Core, of: &[(&crate::programs::Program, &[u3
     }
     TOUCHED.lock().extend(out);
 }
+/// Something is copied to a place.
+#[inline]
+pub(crate) fn copied(to: u64, n: u64) {
+    if counting() {
+        TOUCHED.lock().push(("a copy".into(), to, to + n, 'w'));
+    }
+}
 pub fn take_touched() -> Vec<(String, u64, u64, char)> {
     std::mem::take(&mut *TOUCHED.lock())
 }

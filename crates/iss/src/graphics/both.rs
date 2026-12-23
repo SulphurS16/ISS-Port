@@ -185,8 +185,7 @@ pub fn queue_memory(q: usize) {
 
 // --- The lamps --------------------------------------------------------------------------------------------------------------------------
 
-/// The engine's object of lamps: how many there are in this frame, at most how many, and the two tables with an entry for each.
-const LAMPS: u32 = 0xe17f90;
+/// The two tables of the engine's object of lamps: where it keeps them, and an entry's bytes.
 const TABLES: [(usize, u64); 2] = [(0x330, 0xb0), (0x338, 0x50)];
 /// Entries the card copied into them itself in this frame (an effect's particles that shine).
 static COPIED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
@@ -201,16 +200,17 @@ fn holds_ring(at: u64) -> bool {
     // SAFETY: the engine's object of effects.
     at.wrapping_sub(unsafe { rd::<u64>(host::at(EFFECTS)) }) < 2 * HALF
 }
-/// The frame's lamps, but for those the card copied there itself.
-pub fn lamps() {
+/// The frame's tables as they were closed, and how many lamps are in them.
+static CLOSED: Mutex<([u64; 2], u32)> = Mutex::new(([0; 2], 0));
+pub fn lamps() -> ([u64; 2], u32) {
+    *CLOSED.lock().unwrap()
+}
+/// Sends them, but for what the card copied there itself: the lamps, and one more behind them.
+fn send_lamps(tables: [u64; 2], n: u32) {
     let mut copied = std::mem::take(&mut *COPIED.lock().unwrap());
     copied.sort_unstable();
-    // SAFETY: the engine's object; all its jobs are through when the frame is handed over.
-    let (n, most) = unsafe { (rd::<i32>(host::at(LAMPS) + 0x154), rd::<i32>(host::at(LAMPS) + 0x158)) };
-    for (place, bytes) in TABLES {
-        // SAFETY: as above.
-        let first = unsafe { rd::<u64>(host::at(LAMPS) + place) };
-        let end = first + n.clamp(0, most) as u64 * bytes;
+    for (first, bytes) in tables.into_iter().zip(TABLES.map(|t| t.1)) {
+        let end = first + (n as u64 + 1) * bytes;
         let mut from = first;
         for &(a, b) in copied.iter().filter(|c| c.1 > first && c.0 < end) {
             send(from, a.saturating_sub(from));
@@ -239,7 +239,24 @@ fn late() {
     }
 }
 
+host::for_game! {
+    /// The engine closes the frame's tables, right before the frame is handed over (all its jobs are through): behind the last lamp comes one that
+    /// shines nowhere. It matters: each tile of the picture has 256 workers for the lamps, and all those beyond the last take that one. An old lamp
+    /// there would fill a tile's list with copies of itself, and others would find no room. The engine forgets both tables then.
+    fn close_lamps(l: usize) {
+        // SAFETY: the engine's object of lamps.
+        let tables = TABLES.map(|t| unsafe { rd::<u64>(l + t.0) });
+        own::close_lamps()(l);
+        if tables[0] != 0 {
+            // SAFETY: as above. (It has seen to it that there is room for one more.)
+            let n = unsafe { rd::<i32>(l + 0x154) }.max(0) as u32;
+            *CLOSED.lock().unwrap() = (tables, n);
+            send_lamps(tables, n);
+        }
+    }
+}
 host::ours! {
+    close_lamps(also): 0x16df30, fn(usize), close_lamps;
     start_effect(also): 0x3efde0, fn(usize) -> u8, start_effect;
     collide(also): 0x3ee190, fn(usize), collide;
 }
@@ -253,5 +270,4 @@ pub fn frame() {
         late();
     }
     ring();
-    lamps();
 }

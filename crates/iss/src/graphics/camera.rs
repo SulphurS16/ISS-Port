@@ -13,7 +13,7 @@ type M3 = [V3; 3];
 type M4 = [[f64; 4]; 4];
 
 /// Bytes of the engine's main view that are read.
-pub const VIEW: usize = 0x4b0;
+pub const VIEW: usize = 0x5bc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Camera {
@@ -189,18 +189,18 @@ impl Camera {
     pub fn of(view: &[u8]) -> Option<Camera> {
         let v: Vec<f32> = view.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         let v = v.get(..VIEW / 4)?;
-        let m = matrix(v, 0x470 / 4);
-        let column = |c: usize| -> V3 { std::array::from_fn(|r| m[r][c]) };
+        // (Its bounds, left and bottom, say how far it is shifted. The matrix without that is a frame late when the shift comes or goes: it is
+        // taken out of the one with it.)
+        let shift = [-1.0 - v[0x5ac / 4] as f64, -1.0 - v[0x5b0 / 4] as f64];
+        let m = matrix(v, 0x430 / 4);
+        let ahead: V3 = std::array::from_fn(|r| m[r][3]);
+        let column = |c: usize| -> V3 { std::array::from_fn(|r| m[r][c] - shift[c] * ahead[r]) };
         let scale = [0, 1].map(|c| dot(column(c), column(c)).sqrt());
-        let ahead = column(3);
         let own = std::array::from_fn(|r| row(v, 0x100 / 4 + 4 * r));
         let unit = |a: V3| (dot(a, a) - 1.0).abs() < 1e-2;
-        if !(unit(ahead) && (0..3).all(|r| unit(own[r])) && scale.iter().all(|s| (0.05..100.0).contains(s))) {
+        if !(unit(ahead) && (0..3).all(|r| unit(own[r])) && scale.iter().all(|s| (0.05..100.0).contains(s)) && shift.iter().all(|s| s.abs() < 0.1)) {
             return None;
         }
-        // (The shift is what the shifted matrix has more, along the way ahead.)
-        let with = matrix(v, 0x430 / 4);
-        let shift = [0, 1].map(|c| (0..3).map(|r| (with[r][c] - m[r][c]) * ahead[r]).sum());
         Some(Camera { own, right: by(column(0), 1.0 / scale[0]), up: by(column(1), 1.0 / scale[1]), ahead, place: row(v, 0x420 / 4), scale, shift, depth: [v[0x1e8 / 4] as f64, v[0x1f8 / 4] as f64] })
     }
     /// How far apart two cameras are, and by how many degrees they are turned.
@@ -250,6 +250,19 @@ impl Camera {
     /// The three ways the picture is drawn along.
     fn ways(&self) -> M3 {
         [self.right, self.up, self.ahead]
+    }
+    /// How far the picture is drawn from where it belongs, in points: to the right, down.
+    pub fn off(&self, size: (u32, u32)) -> (f32, f32) {
+        ((self.shift[0] * size.0 as f64 / 2.0) as f32, (-self.shift[1] * size.1 as f64 / 2.0) as f32)
+    }
+    /// The angle it sees from the picture's bottom to its top.
+    pub fn angle(&self) -> f32 {
+        2.0 * (1.0 / self.scale[1]).atan() as f32
+    }
+    /// From a point of its picture to where that was in another's, as a program takes it: three rows of four.
+    pub fn since(&self, then: &Camera) -> [f32; 12] {
+        let m = self.before(then);
+        std::array::from_fn(|i| m[i / 4][i % 4] as f32)
     }
     /// From a point of its picture (in parts of it from the upper left, and depth) to where that was in the frame before's: three rows.
     fn before(&self, then: &Camera) -> [[f64; 4]; 3] {
@@ -889,8 +902,8 @@ mod tests {
         let mut v = [0f32; VIEW / 4];
         (0..4).for_each(|r| put(&mut v, 0x40 + 4 * r, &a.own[r]));
         put(&mut v, 0x420 / 4, &a.place);
-        put_matrix(&mut v, 0x470 / 4, &a.matrix([0.0; 2]));
         put_matrix(&mut v, 0x430 / 4, &a.matrix(a.shift));
+        put(&mut v, 0x5ac / 4, &[-1.0 - a.shift[0], -1.0 - a.shift[1], 1.0 - a.shift[0], 1.0 - a.shift[1]]);
         (v[0x1e8 / 4], v[0x1f8 / 4]) = (-1e-6, 10.00001);
         let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
         let c = Camera::of(&b).unwrap();

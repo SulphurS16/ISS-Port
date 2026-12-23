@@ -99,6 +99,13 @@ pub fn card_block(at: usize, size: usize) -> bool {
     there
 }
 
+/// What the card has a copy of its own of: from, to.
+pub fn twins() -> Vec<(u64, u64)> {
+    let (a, b) = (frames_block(), both::block());
+    let l = [(ON_CARD.0.load(Acquire), ON_CARD.1.load(Acquire)), (a.0 as u64, (a.0 + a.1) as u64), (b.0 as u64, (b.0 + b.1) as u64)];
+    l.into_iter().filter(|b| b.1 > b.0).collect()
+}
+
 /// The processor has written there: what of it belongs to the card's block is sent before the next work.
 ///
 /// # Safety

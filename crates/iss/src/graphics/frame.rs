@@ -235,6 +235,166 @@ fn given() {
         *g = None;
     }
 }
+/// Asks whether the card has what the game's side has, wherever the programs of a frame read and the card itself didn't write in the sixty
+/// before: `<own folder>/<name>.txt`, a line for each stretch that differs. (What the game wrote and nobody sent shows up here, and nowhere else.)
+pub fn compare(name: &str) {
+    *COMPARED.lock().unwrap() = Some(Compared { name: name.into(), left: 60, wrote: Vec::new() });
+}
+struct Compared {
+    name: String,
+    left: u32,
+    wrote: Vec<(u64, u64)>,
+}
+static COMPARED: Mutex<Option<Compared>> = Mutex::new(None);
+/// Both sides of what a frame reads: the stretches (where, how much, by whom), the game's side as it was handed over, the card's.
+type Sides = (String, Vec<(u64, u64, String)>, Vec<u8>, Arc<gnm::gpu::Buffer>);
+/// Stretches in order, those that touch as one.
+fn joined(mut l: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    l.sort_unstable();
+    let mut out: Vec<(u64, u64)> = vec![];
+    for (a, b) in l {
+        match out.last_mut() {
+            Some(o) if a <= o.1 => o.1 = o.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+/// In front of a frame's lists, behind what is sent for them.
+fn both_sides(lists: &mut Vec<gnm::tape::Tape>) -> Option<Sides> {
+    use gnm::trail::{COUNTING, take_touched};
+    /// Stretches longer than this are looked at from their beginning only.
+    const LONG: u64 = 4 << 20;
+    let mut c = COMPARED.lock().unwrap();
+    let x = c.as_mut()?;
+    COUNTING.store(x.left > 0, Relaxed);
+    let l = take_touched();
+    x.wrote.extend(l.iter().filter(|t| t.3 == 'w' && t.2 > t.1).map(|t| (t.1, t.2)));
+    if x.left > 0 {
+        x.left -= 1;
+        return None;
+    }
+    let Compared { name, wrote, .. } = c.take()?;
+    let (wrote, twins) = (joined(wrote), super::placement::twins());
+    let mut read: Vec<(u64, u64, String)> = l.into_iter().filter(|t| t.3 != 'w' && t.2 > t.1).map(|(who, a, b, _)| (a, b.min(a + LONG), who)).collect();
+    read.retain(|r| twins.iter().any(|b| r.0 >= b.0 && r.1 <= b.1));
+    read.sort();
+    let (mut parts, mut end) = (vec![], 0);
+    for (a, b, who) in read {
+        // (Each byte once, without those the card wrote.)
+        let first = a.max(end);
+        let mut from = first;
+        end = end.max(b);
+        for w in wrote.iter().filter(|w| w.1 > first && w.0 < b) {
+            if w.0 > from {
+                parts.push((from, w.0 - from, who.clone()));
+            }
+            from = from.max(w.1);
+        }
+        if b > from {
+            parts.push((from, b - from, who));
+        }
+    }
+    let mut game = Vec::new();
+    parts.retain(|p| {
+        let at = game.len();
+        game.resize(at + p.1 as usize, 0);
+        let there = sys::memory::peek(p.0 as usize, &mut game[at..]);
+        if !there {
+            game.truncate(at);
+        }
+        there
+    });
+    let card = Arc::new(core().g.readback_buffer(game.len().max(4) as u64).inspect_err(|e| say!("no room to compare: {e}")).ok()?);
+    let (mut at, mut copies) = (0, vec![]);
+    for p in &parts {
+        copies.extend(core().space.find(p.0).map(|(b, o)| (b, o, at, p.1)));
+        at += p.1;
+    }
+    let to = card.clone();
+    let list = core().list(move |c| {
+        c.buffers(gnm::gpu::Access::All, gnm::gpu::Access::CopyFrom);
+        c.barriers();
+        copies.iter().for_each(|&(b, o, at, n)| c.copy_buffer(b, o, &to, at, n));
+        c.buffers(gnm::gpu::Access::CopyTo, gnm::gpu::Access::All);
+    });
+    lists.insert(0, list);
+    Some((name, parts, game, card))
+}
+/// Asks what of all a frame's steps read the game has changed by the time it hands the next one over: `<own folder>/<name>.txt`, a line for each
+/// stretch. (Whoever draws a frame once more after that time, `between`, must have kept it.)
+pub fn fleeting(name: &str) {
+    *FLEETING.lock().unwrap() = Some((name.into(), 3, Vec::new()));
+}
+/// What it is called, frames to go, and the last frame's: where, by whom it is read, what was there.
+type Fleeting = (String, u32, Vec<(u64, String, Vec<u8>)>);
+static FLEETING: Mutex<Option<Fleeting>> = Mutex::new(None);
+fn flown() {
+    use gnm::trail::{COUNTING, take_touched};
+    /// Stretches longer than this are looked at from their beginning only.
+    const LONG: u64 = 1 << 20;
+    let mut f = FLEETING.lock().unwrap();
+    let Some((name, left, was)) = f.as_mut() else { return };
+    *left -= 1;
+    COUNTING.store(*left > 1, Relaxed);
+    let l = take_touched();
+    if *left == 1 {
+        let mut seen = std::collections::HashSet::new();
+        for (who, a, b, how) in l {
+            if how == 'w' || b <= a || !seen.insert((a, b)) {
+                continue;
+            }
+            let mut v = vec![0; (b - a).min(LONG) as usize];
+            if sys::memory::peek(a as usize, &mut v) {
+                was.push((a, format!("{how} {who}"), v));
+            }
+        }
+    }
+    if *left > 0 {
+        return;
+    }
+    let (mut out, mut n) = (String::new(), 0);
+    for (a, who, v) in was.iter() {
+        let mut now = vec![0; v.len()];
+        if sys::memory::peek(*a as usize, &mut now) && now != *v {
+            let first = v.iter().zip(&now).position(|(x, y)| x != y).unwrap_or(0);
+            let count = v.iter().zip(&now).filter(|(x, y)| x != y).count();
+            n += 1;
+            out += &format!("{a:x}+{:x} {who}: {count} bytes changed, the first at +{first:x}\n", v.len());
+        }
+    }
+    say!("{n} of {} stretches a frame reads were changed before the next was handed over: {name}", was.len());
+    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), out);
+    *f = None;
+}
+/// The frame it was asked for went out as submission `n`.
+fn compared((name, parts, game, card): Sides, n: u64) {
+    std::thread::spawn(move || {
+        core().g.wait(n);
+        // SAFETY: the buffer's own memory, as long as asked for, which the card is done with.
+        let card = unsafe { std::slice::from_raw_parts(card.ptr(), game.len()) };
+        let (mut at, mut out, mut n) = (0, String::new(), 0);
+        for (from, size, who) in &parts {
+            let (a, b) = (&game[at..at + *size as usize], &card[at..at + *size as usize]);
+            at += *size as usize;
+            // Differing pieces of 16 bytes, those close to each other as one.
+            let mut l: Vec<(usize, usize)> = vec![];
+            for (i, _) in a.chunks(16).zip(b.chunks(16)).enumerate().filter(|(_, (x, y))| x != y) {
+                match l.last_mut() {
+                    Some(o) if i <= o.1 + 16 => o.1 = i + 1,
+                    _ => l.push((i, i + 1)),
+                }
+            }
+            for (x, y) in l {
+                n += 1;
+                let words = |s: &[u8]| s[x * 16..].chunks_exact(4).take(8).map(|w| format!("{:08x}", u32::from_le_bytes(w.try_into().unwrap()))).collect::<Vec<_>>().join(" ");
+                out += &format!("{:x} {:x} of {from:x}+{size:x} read by {who}: the game has {}, the card {}\n", from + x as u64 * 16, (y - x) * 16, words(a), words(b));
+            }
+        }
+        say!("{} MB in {} stretches compared in {name}: {n} differ", game.len() >> 20, parts.len());
+        let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), out);
+    });
+}
 fn counted() {
     use gnm::trail::{COUNTING, take_touched};
     let mut c = COUNTED.lock().unwrap();
@@ -364,9 +524,10 @@ fn whole(c: &mut Context) -> Tape {
     c.counts = Counts::default();
     t
 }
-/// The next of the frame's lists.
-pub fn add(c: &mut Context) {
-    let (front, t) = (c.front(), whole(c));
+/// The next of the frame's lists: which of its passes it is, by the engine's numbers.
+pub fn add(c: &mut Context, part: i32) {
+    let (front, mut t) = (c.front(), whole(c));
+    t.part = part;
     let mut l = LISTS.lock().unwrap();
     l.extend(front);
     l.push(t);
@@ -648,7 +809,12 @@ pub fn submit(shown: Option<u32>) {
     pictures::flush();
     super::placement::send_rings();
     super::both::frame();
-    let mut l = super::between::frame(std::mem::take(&mut *LISTS.lock().unwrap()), shown, build);
+    let mut lists = std::mem::take(&mut *LISTS.lock().unwrap());
+    let sides = shown.and_then(|_| both_sides(&mut lists));
+    if shown.is_some() {
+        flown();
+    }
+    let mut l = super::between::frame(lists, shown, build);
     let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
     let mut taken = None;
     if let (Some(i), false) = (shown, wanted.is_empty()) {
@@ -682,6 +848,9 @@ pub fn submit(shown: Option<u32>) {
     }
     if let Some((b, w, h)) = taken {
         save(b, w, h, n, wanted);
+    }
+    if let Some(s) = sides {
+        compared(s, n);
     }
     if let Some(b) = film {
         filmed(b, n, false);

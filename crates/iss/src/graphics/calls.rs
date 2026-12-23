@@ -5,7 +5,7 @@
 //! The engine's render contexts (`docs/ENGINE.md`) carry ours: its pointer lies in the scratch table of the geometry stage, which
 //! no program of this game uses. What a context begins with stands in the engine's own cache of its state.
 
-use super::{both, core, frame, pictures};
+use super::{both, core, frame, pictures, resolve};
 use crate::say;
 use gnm::context::{COMPUTE, PIXEL, VERTEX};
 use gnm::programs::Program;
@@ -22,6 +22,9 @@ pub struct CommandBuffer {
     at: u64,
 }
 type Commands = *mut CommandBuffer;
+/// Pixel programs of the engine's, by the hashes of their code: its plain copy, its smoothing of edges in a single picture (FXAA).
+const COPIES: u64 = 0x7e8a_4295_de44_46b8;
+const SMOOTHS: u64 = 0x422e_5dba_7827_a488;
 
 /// The engine's render context, from its beginning on.
 mod context {
@@ -475,7 +478,7 @@ for_game! {
             if let Some(r) = rd::<*mut Recording>(rc + context::OURS).as_mut()
                 && r.used
             {
-                frame::add(&mut r.c);
+                frame::add(&mut r.c, rd(rc + context::PASS));
             }
         }
         0
@@ -498,7 +501,17 @@ for_game! {
     }
     fn pixel_program(c: Commands, registers: usize) {
         if let Some(r) = of(c) {
-            r.c.program(PIXEL, program(registers, gnm::shaders::Stage::Pixel), 0);
+            let mut p = program(registers, gnm::shaders::Stage::Pixel);
+            // While an upscaler smooths the edges, the game's smoothing in a single picture is a plain copy: the game's own, which looks at the same
+            // picture by the same registers.
+            static COPY: AtomicPtr<Program> = AtomicPtr::new(std::ptr::null_mut());
+            match p.map_or(0, |p| p.code) {
+                COPIES => COPY.store(p.map_or(std::ptr::null_mut(), |p| std::ptr::from_ref(p).cast_mut()), Relaxed),
+                // SAFETY: programs are never freed.
+                SMOOTHS if resolve::on() => p = unsafe { COPY.load(Relaxed).as_ref() }.or(p),
+                _ => {}
+            }
+            r.c.program(PIXEL, p, 0);
         }
     }
     fn compute_program(c: Commands, registers: usize) {

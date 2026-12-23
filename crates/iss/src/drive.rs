@@ -270,6 +270,8 @@ impl Driver {
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
+            "compare" => done(&format!("compared in {rest}"), 60, || frame::compare(rest)),
+            "fleeting" => done(&format!("handed over: {rest}"), 60, || frame::fleeting(rest)),
             "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),
             "constants" => done(&format!("the constants of two frames in {rest}"), 60, || frame::constants(rest)),
             "again" => {
@@ -277,6 +279,7 @@ impl Driver {
                 done(&format!("a frame drawn again: {name}"), 60, || crate::graphics::between::again(name, w.get(1) == Some(&"looks")));
             }
             "between" => crate::graphics::between::set(number(0, None)? as u32),
+            "upscale" => crate::graphics::resolve::choose(upscale::Method::parse(rest).ok_or("off, dlss, fsr or xess")?),
             "marks" => done(&format!("what two frames give their programs in {rest}"), 60, || crate::graphics::between::marks(rest)),
             "pick" => {
                 let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);

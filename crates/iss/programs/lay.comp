@@ -1,0 +1,18 @@
+#version 460
+// The upscaler's picture in place of the lit one, whose fourth number stays.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words { uvec2 size; uint from, over; };
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    vec3 c = texelFetch(images[from], p, 0).rgb;
+    if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+    imageStore(stores[over], p, vec4(max(c, vec3(0.0)), texelFetch(images[over], p, 0).a));
+}

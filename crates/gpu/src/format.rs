@@ -40,6 +40,8 @@ const BYTES: [u8; 100] = [
 impl Format {
     pub const NONE: Format = Format(0);
     pub const RGBA16F: Format = Format(10);
+    pub const RG16F: Format = Format(34);
+    pub const R32F: Format = Format(41);
     pub const RGBA8: Format = Format(28);
     pub const RGBA8_SRGB: Format = Format(29);
     pub const BGRA8: Format = Format(87);

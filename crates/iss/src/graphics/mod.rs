@@ -11,6 +11,7 @@ pub mod frame;
 pub mod pictures;
 pub mod placement;
 pub mod quality;
+pub mod resolve;
 pub mod screen;
 
 use crate::say;
@@ -35,7 +36,11 @@ pub fn start(own: &Path) -> Result<(), String> {
     gnm::gpu::set_log(|level, text| say!("{}{text}", ["", "warning: ", "error: "][level.min(2) as usize]));
     ahead::remember(own.join("fetches.txt"));
     let cache = own.join("pipelines.bin");
-    let g = Gpu::new(&std::fs::read(&cache).unwrap_or_default(), std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), None)?;
+    // The upscalers' libraries: in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.)
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("upscalers")));
+    upscale::set_folders(std::env::var_os("ISS_UPSCALERS").map(PathBuf::from).into_iter().chain(beside).chain([own.join("upscalers")]).collect(), own.join("ngx"));
+    let g = Gpu::new(&std::fs::read(&cache).unwrap_or_default(), std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
+    upscale::attach(g);
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
@@ -47,6 +52,7 @@ pub fn start(own: &Path) -> Result<(), String> {
     c.programs.keep_pipelines(own.join("pipelines.txt"));
     let _ = CACHE.set(cache);
     between::start();
+    resolve::start();
     Ok(())
 }
 /// Keeps what was made for the card for the next start.

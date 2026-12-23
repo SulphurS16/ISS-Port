@@ -179,9 +179,11 @@ pub struct Tape {
     /// Where among the entries work begins that a frame drawn again does again, or doesn't.
     kinds: Vec<(u32, bool)>,
     pub marks: Vec<Mark>,
-    /// While frames are kept: what each pass and each compute step that makes pictures draws to and, while that is asked
-    /// (`Core::learning`), looks at, in order.
+    /// What each pass draws to, in order; while frames are kept also what compute steps that make pictures write, and while that is asked
+    /// (`Core::learning`) what they look at.
     pub pictures: Vec<Pictures>,
+    /// Which of the frame's passes it is, by the game's numbers, if the port's part says so.
+    pub part: i32,
 }
 /// A pass or a compute step: whether a frame drawn again does it again, the pictures it writes and reads.
 pub struct Pictures {
@@ -227,9 +229,7 @@ impl Tape {
 
     pub fn begin(&mut self, b: Begun) {
         self.ops.push(Op::Begin(self.passes.len() as u32));
-        if let Some((_, again)) = self.kinds.last() {
-            self.pictures.push(Pictures { again: *again, written: b.keep.clone(), read: Vec::new() });
-        }
+        self.pictures.push(Pictures { again: self.kinds.last().is_some_and(|k| k.1), written: b.keep.clone(), read: Vec::new() });
         self.passes.push(b);
     }
     pub fn end(&mut self) {

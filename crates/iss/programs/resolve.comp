@@ -1,0 +1,44 @@
+#version 460
+// What DLSS, FSR and XeSS want beside the lit picture: the depth as a plain picture, and where each point was in the picture before this
+// one, in points from where it is now.
+//
+// The game's own motion (parts of the picture, now less before) is that since its frame before. The picture before may lie between the two:
+// then the scene's part is worked out anew from the depth and that picture's camera, and what a thing did on top of the camera's motion counts
+// for the part of the time since.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words {
+    // From a point of the picture and its depth to where it was: in the game's frame before, in the picture before.
+    vec4 game[3], picture[3];
+    uvec2 size;
+    uint depth, motion, depth_to, motion_to;
+    float part;
+    uint same;
+};
+
+vec2 went(vec4 m[3], vec4 p) {
+    vec3 q = vec3(dot(m[0], p), dot(m[1], p), dot(m[2], p));
+    return p.xy - q.xy / q.z;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    float d = texelFetch(images[depth], p, 0).r;
+    imageStore(stores[depth_to], p, vec4(d));
+    vec2 m = texelFetch(images[motion], p, 0).rg;
+    if (any(isnan(m)) || any(greaterThan(abs(m), vec2(1.0)))) m = vec2(0.0);
+    if (same == 0) {
+        vec4 at = vec4((vec2(p) + 0.5) / vec2(size), d, 1.0);
+        vec2 own = m - went(game, at);
+        // (Less than a sixteenth of a point is the numbers' ends.)
+        if (all(lessThan(abs(own) * vec2(size), vec2(0.0625)))) own = vec2(0.0);
+        m = went(picture, at) + own * part;
+    }
+    imageStore(stores[motion_to], p, vec4(-m * vec2(size), 0.0, 0.0));
+}

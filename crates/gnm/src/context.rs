@@ -1479,6 +1479,9 @@ impl Context {
         };
         let Some((b, at)) = find(to) else { return false };
         let n = bytes as u64;
+        if let Place::Memory(a) = to {
+            crate::trail::copied(a, n);
+        }
         let source = match from {
             Place::Word(w) => Err(w),
             f => match find(f) {
