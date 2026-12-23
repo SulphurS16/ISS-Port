@@ -121,6 +121,10 @@ pub(crate) fn keep(l: Vec<Times>) {
         WHOLE.fetch_update(Relaxed, Relaxed, |n| n.checked_sub(1)).ok();
     }
 }
+/// How many are taken so far (each hand-over to the card counts as one: where a frame ends, only who hands them over knows).
+pub fn whole_so_far() -> usize {
+    FRAMES.lock().len()
+}
 /// The frames whose times were taken: what each part took (nanoseconds) and what it was. The card must have done them.
 pub fn take_whole(g: &Gpu) -> Vec<Vec<(f64, String)>> {
     let mut out = vec![];

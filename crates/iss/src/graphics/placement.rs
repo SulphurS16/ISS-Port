@@ -9,12 +9,15 @@
 //!   (Pictures have places in it too, but they live on the card as pictures: there the address is only a name.)
 //! - **The frame's block** holds the renderer's five rings, half of each for one frame: the card's own memory as well; what the
 //!   processor wrote for a frame is sent in front of it (`send_rings`).
+//! - **Both sides' block** (`both`) holds what the two work on in turns within a frame, a little here and a little there: the effects'
+//!   ring, the compute queue's memory and the lamps' tables. The card has it in its own memory, the processor in its own, and what one
+//!   wrote goes to the other where it is needed.
 //!
 //! Who takes a piece of the second block and writes to it with the processor, or reads there what the card wrote, gets a piece of
 //! the first instead: the functions at the end of this file, all 88 places in the program that take pieces looked through. A test
 //! run with `ISS_CENSUS=1` tells what else the processor wrote (`frame::census`).
 
-use super::core;
+use super::{both, core};
 use crate::say;
 use gnm::space::Twin;
 use host::{Call, for_game, ours};
@@ -47,7 +50,13 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 /// What the processor put into the card's ring because its own was full.
 static OVER: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
+/// The pieces of both sides' block, by their sizes: the effects' ring, their sorting list and the compute queue's memory, the lamps' tables.
+/// (Taken while effects and lamps start; what else those take, a block of constants for one, stays where it is.)
+const BOTHS: [u64; 4] = [0x3c0_0000, 0x10_0000, 2000 * 0xb0, 2000 * 0x50];
+
 thread_local! {
+    /// Pieces that belong to both sides' block are being taken.
+    static FOR_BOTH: Cell<bool> = const { Cell::new(false) };
     /// Pieces of the card's block up to this size come from the shared one now.
     static TOGETHER: Cell<u64> = const { Cell::new(0) };
     /// The renderer is taking its rings.
@@ -101,6 +110,64 @@ fn send(at: u64, data: &[u8]) {
     }
 }
 
+/// The table of all standing things, after the engine's job has filled what changed of it: that goes to the card. (Two tables take turns
+/// whenever blocks of the city come or go; else only blocks' light is written anew, in place.)
+fn send_standing() {
+    // SAFETY: the engine's object of standing things: the table in use, whether it was made anew, the blocks that changed. Only the job
+    // that just ended writes there, and the main thread waits for it.
+    unsafe {
+        let o = host::at(STANDING);
+        let word = |a: usize| *(a as *const u64);
+        let count = |a: usize| *(a as *const i32) as i64 as u64;
+        let t = word(o + 0x408) as usize;
+        if t == 0 {
+            return;
+        }
+        let tell = |from: u64, n: u64| {
+            told(from, n);
+            if *LATE {
+                stood(from, n, from == word(t));
+            }
+        };
+        if *((o + 0x410) as *const u8) != 0 {
+            let (from, to) = (word(t), word(t + 0x50) + count(t + 0x58) * 0xc);
+            return tell(from, to.saturating_sub(from));
+        }
+        for i in 0..count(o + 0x470) as usize {
+            let b = word(o + 0x418 + 8 * i) as usize;
+            if word(b + 0x198) != 0 {
+                tell(word(t + 0x30) + count(b + 0x1a4) * 0x38, count(word(b + 0x28) as usize + 0x98) * 0x38);
+            }
+        }
+    }
+}
+/// The table of standing things as it was sent last (where, what), for `ISS_LATE`.
+static STOOD: Mutex<(u64, Vec<u8>)> = Mutex::new((0, Vec::new()));
+fn stood(from: u64, n: u64, whole: bool) {
+    // SAFETY: the table, which nobody writes now.
+    let now = unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) };
+    let mut s = STOOD.lock().unwrap();
+    if whole {
+        say!("the table of standing things made anew: {} KB at {from:#x}", n >> 10);
+        *s = (from, now.to_vec());
+    } else if let Some(part) = from.checked_sub(s.0).and_then(|a| s.1.get_mut(a as usize..(a + n) as usize)) {
+        part.copy_from_slice(now);
+    }
+}
+/// Says what of it was changed without being sent.
+fn stands_as_sent() {
+    let mut s = STOOD.lock().unwrap();
+    // SAFETY: as above.
+    let now = unsafe { std::slice::from_raw_parts(s.0 as *const u8, s.1.len()) };
+    if !s.1.is_empty() && now != &s.1[..] {
+        let l: Vec<usize> = s.1.iter().zip(now).enumerate().filter(|(_, (a, b))| a != b).map(|x| x.0).collect();
+        say!("the table of standing things was changed without being sent: {} bytes from {:#x} to {:#x} of it", l.len(), l[0], l[l.len() - 1]);
+        s.1.copy_from_slice(now);
+    }
+}
+/// The engine's object of standing things.
+const STANDING: u32 = 0x7dff1e0;
+
 fn ring(i: usize) -> *const AtomicU64 {
     (host::at(RENDERER) + RINGS[i]) as *const AtomicU64
 }
@@ -114,6 +181,7 @@ pub fn send_rings() -> u64 {
     let late = *LATE;
     if late {
         written_late();
+        stands_as_sent();
     }
     let mut go = |from: u64, n: u64| {
         // SAFETY: room in the rings, handed out for this frame; whoever writes there is done.
@@ -139,7 +207,7 @@ pub fn send_rings() -> u64 {
     sent
 }
 /// `ISS_LATE=1`: each frame, what was sent of the last is held against the memory again, to find who writes there after.
-static LATE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_LATE").is_ok_and(|v| v == "1"));
+pub(super) static LATE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_LATE").is_ok_and(|v| v == "1"));
 /// What was sent with the last frame, for `ISS_LATE`.
 static SENT: Mutex<Vec<(u64, Vec<u8>)>> = Mutex::new(Vec::new());
 /// Says which stretches of what was sent with the last frame have been written since.
@@ -173,6 +241,13 @@ fn room(i: usize, size: u64, align: u64) -> Option<u64> {
     Some(begin(before))
 }
 
+/// Runs something that takes pieces of both sides' block, where there is one.
+fn for_both<T>(f: impl FnOnce() -> T) -> T {
+    let before = FOR_BOTH.replace(true);
+    let r = f();
+    FOR_BOTH.set(before);
+    r
+}
 /// Runs something whose pieces (up to a size) belong to both.
 fn together<T>(most: u64, f: impl FnOnce() -> T) -> T {
     let before = TOGETHER.replace(most);
@@ -186,6 +261,8 @@ for_game! {
         let align = align.max(1);
         let at = if TAKES_RINGS.get() && FRAMES.load(Relaxed) + size <= FRAMES_SIZE as u64 {
             FRAMES_AT as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)
+        } else if FOR_BOTH.get() && BOTHS.contains(&size) && let Some(at) = both::take(size, align) {
+            at
         } else if pool == host::at(CARD) && size <= TOGETHER.get() {
             match own::take_piece()(host::at(SHARED), size, align) {
                 0 => {
@@ -203,7 +280,7 @@ for_game! {
     /// (By where it lies: the engine names the pool it believes it in.)
     fn give_piece(pool: usize, at: u64) {
         let block = at >> 32;
-        if block == FRAMES_AT as u64 >> 32 {
+        if block == FRAMES_AT as u64 >> 32 || both::holds(at) {
             return;
         }
         let shared = crate::memory::BLOCKS.lock().unwrap().first().map(|b| b.0 as u64 >> 32);
@@ -237,14 +314,14 @@ for_game! {
         together(u64::MAX, || own::piece_with_data()(pool, size, data, align, kind))
     }
     fn start_effects(e: usize) {
-        together(u64::MAX, || own::start_effects()(e))
+        for_both(|| together(u64::MAX, || own::start_effects()(e)))
     }
     fn effects_curve(a: usize, b: usize) {
         together(u64::MAX, || own::effects_curve()(a, b))
     }
     /// (The large one only the card writes.)
     fn start_lamps(l: usize) {
-        together(1 << 20, || own::start_lamps()(l))
+        for_both(|| together(1 << 20, || own::start_lamps()(l)))
     }
     fn random_points() -> usize {
         together(u64::MAX, || own::random_points()())
@@ -264,9 +341,10 @@ for_game! {
     fn box_indices(t: usize) {
         together(u64::MAX, || own::box_indices()(t))
     }
-    /// The table of all standing things in the loaded blocks of the city, made anew when some come or go.
-    fn standing_things(t: usize) {
-        together(u64::MAX, || own::standing_things()(t))
+    /// The job that fills the table of all standing things in the loaded blocks of the city, made anew when some come or go.
+    fn fill_standing(a: usize, b: usize, c: usize) {
+        own::fill_standing()(a, b, c);
+        send_standing();
     }
 }
 ours! {
@@ -286,7 +364,7 @@ ours! {
     counts_of_parts(also): 0x26a900, fn(usize), counts_of_parts;
     start_textures(also): 0x44ad30, fn(usize) -> u64, start_textures;
     box_indices(also): 0x44f0e0, fn(usize), box_indices;
-    standing_things(also): 0x45dba0, fn(usize), standing_things;
+    fill_standing(also): 0x45e5f0, fn(usize, usize, usize), fill_standing;
 }
 /// Lists the processor makes for a step of the card's, for which the engine asks in the card's ring.
 pub fn calls() -> Vec<Call> {

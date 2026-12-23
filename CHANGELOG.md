@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Much faster on the graphics card: everything its programs read, where buildings stand, particles and lamps included, now lies in the card's own memory. In Seattle a frame takes the card a fraction of what it did.
 - Neon's slow motion while aiming lasts as long as on the PS4 at every frame rate: at high frame rates the game's scripts that wait from one frame to the next skipped frames in slow motion, so it lasted longer (4 % at 450 frames a second, more the higher the rate). Every script that waits for the next frame now runs in the next frame.
 - The wait before Delsin's health comes back stands still while he dashes, as on the PS4, at every frame rate: at frame rates such as 165, 300 or 450 it crept on or back a little with every dash. Two more waits the game holds still were fixed the same way.
 - Delsin and the people around him stop and start at the same pace at every frame rate: at very high frame rates a stop from a run was up to a fifth too quick. The same now holds for every way the game moves a character: climbing over things, Delsin's dash, characters in scenes and characters on something that moves.

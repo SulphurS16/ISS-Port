@@ -1416,6 +1416,23 @@ impl Context {
         });
     }
 
+    /// What the card has at some addresses goes into a buffer the processor sees, after all that came before: from where, to which
+    /// byte of it, how much.
+    pub fn copy_out(&mut self, l: Vec<(u64, u64, u64)>, to: &Arc<gpu::Buffer>) {
+        let core = self.core;
+        let l: Vec<_> = l.into_iter().filter_map(|(from, at, n)| core.space.find(from).map(|(b, o)| (b, o, at, n))).collect();
+        if l.is_empty() {
+            return;
+        }
+        let to = to.clone();
+        self.barrier();
+        self.other_anywhere(move |c| {
+            c.buffers(Access::All, Access::CopyFrom);
+            c.barriers();
+            l.iter().for_each(|&(b, o, at, n)| c.copy_buffer(b, o, &to, at, n));
+            c.buffers(Access::CopyTo, Access::All);
+        });
+    }
     /// Writes words into the game's memory once everything before is done and can be seen. False: the card can't reach it.
     pub fn write(&mut self, address: u64, words: &[u32]) -> bool {
         let Some((b, at)) = self.core.space.find(address) else { return false };

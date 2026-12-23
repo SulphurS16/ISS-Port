@@ -5,7 +5,7 @@
 //! The engine's render contexts (`docs/ENGINE.md`) carry ours: its pointer lies in the scratch table of the geometry stage, which
 //! no program of this game uses. What a context begins with stands in the engine's own cache of its state.
 
-use super::{core, frame, pictures};
+use super::{both, core, frame, pictures};
 use crate::say;
 use gnm::context::{COMPUTE, PIXEL, VERTEX};
 use gnm::programs::Program;
@@ -52,7 +52,7 @@ mod targets {
     pub const DEPTH_AT: usize = 0x784;
 }
 /// The engine's compute queue: a context whose memory is used round and round.
-mod queue {
+pub(super) mod queue {
     pub const AT: u32 = 0x7d3cf10;
     pub const COMMANDS: usize = 0x10;
     /// The memory, how much of it there is (in words), where what isn't handed over yet begins (in words).
@@ -240,6 +240,10 @@ fn in_queue(f: impl FnOnce(&mut Recording)) {
     let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     f(q.get_or_insert_with(|| Box::new(Recording::new())))
 }
+/// Something of the port's own among the compute queue's work.
+pub(super) fn beside(f: impl FnOnce(&mut Context)) {
+    in_queue(|r| f(&mut r.c))
+}
 
 // ---------------------------------------------------------------------------
 // Programs
@@ -416,6 +420,9 @@ fn copy(c: &mut Context, to_kind: u32, to: u64, from_kind: u32, from: u64, bytes
         2 => Place::Word(at as u32),
         _ => Place::Memory(at),
     };
+    if to_kind != 1 {
+        both::copied(to, bytes as u64);
+    }
     if !c.copy(place(to_kind, to), place(from_kind, from), bytes) {
         static SAID: AtomicU32 = AtomicU32::new(0);
         if SAID.fetch_add(1, Relaxed) < 5 {
@@ -800,6 +807,8 @@ for_game! {
     /// Hands over what was recorded; its number, by which the engine waits for it.
     fn queue_submit(q: usize) -> u32 {
         frame::submitted_by(&raw const q as u64);
+        both::queue_memory(q);
+        both::ring();
         unsafe {
             wr(q + queue::BEGAN_ANEW, 0u8);
             let n = rd::<u32>(q + queue::NUMBER) + 1;

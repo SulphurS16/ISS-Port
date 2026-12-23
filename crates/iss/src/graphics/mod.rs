@@ -1,8 +1,9 @@
 //! The game's drawing, done natively: its calls to Sony's library recorded by `gnm` (`calls`), its textures and targets as pictures
-//! of the card's (`pictures`), the rest of its data where the card has it near (`placement`), its frames handed over (`frame`) and shown
+//! of the card's (`pictures`), the rest of its data where the card has it near (`placement`, `both`), its frames handed over (`frame`) and shown
 //! (`screen`).
 
 pub mod ahead;
+pub mod both;
 pub mod calls;
 pub mod frame;
 pub mod pictures;

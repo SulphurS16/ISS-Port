@@ -213,6 +213,10 @@ impl Arena {
         self.waiting.lock().push(Work::Copy { from: b, at, to: address, n });
         Ok(())
     }
+    /// The same from memory both sides see: the card copies it itself. What is there must stay until then.
+    pub fn share(&self, from: &Arc<Buffer>, at: u64, address: u64, n: u64) {
+        self.waiting.lock().push(Work::Copy { from: from.clone(), at, to: address, n });
+    }
     pub fn zero(&self, address: u64, n: u64) {
         self.waiting.lock().push(Work::Zero { to: address, n: n.next_multiple_of(4) });
     }

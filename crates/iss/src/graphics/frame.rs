@@ -249,35 +249,67 @@ fn counted() {
 /// Asks for how long the card takes for each part of the next frames: `<own folder>/<name>.txt`.
 pub fn times(name: &str, frames: u32) {
     // (Every submission counts as one there, the compute queue's small ones too: frames are counted here.)
-    *TIMED.lock().unwrap() = Some((name.into(), frames, frames));
+    *TIMED.lock().unwrap() = Some((name.into(), frames, Vec::new()));
     gnm::trail::WHOLE.store(u32::MAX, Relaxed);
 }
-static TIMED: Mutex<Option<(String, u32, u32)>> = Mutex::new(None);
+/// What is asked for, how many frames, and how many submissions had been timed at each one's end.
+static TIMED: Mutex<Option<(String, u32, Vec<usize>)>> = Mutex::new(None);
+/// A part's name for the list: a pass by its targets, however many recordings it is cut into; compute work by its program where a
+/// level holds one alone, else as one of the mixed ones (whose make-up changes from frame to frame).
+fn part_of(what: &str) -> String {
+    let w = what.trim_end_matches(", its first part");
+    if !w.starts_with("level ") {
+        return w.to_string();
+    }
+    let mut l: Vec<&str> = w.split(" cs ").skip(1).filter_map(|x| x.get(..16)).collect();
+    l.sort_unstable();
+    l.dedup();
+    match l[..] {
+        [one] => format!("cs {one}"),
+        _ => "levels of several programs".into(),
+    }
+}
 fn timed(submission: u64) {
     let mut t = TIMED.lock().unwrap();
-    let Some((name, frames, left)) = t.as_mut() else { return };
-    *left -= 1;
-    if *left > 0 {
+    let Some((name, frames, ends)) = t.as_mut() else { return };
+    // (The first of them had begun before anything was timed: it only says where the next one begins.)
+    ends.push(gnm::trail::whole_so_far());
+    if ends.len() <= *frames as usize {
         return;
     }
     gnm::trail::WHOLE.store(0, Relaxed);
     core().g.wait(submission);
     let all = gnm::trail::take_whole(core().g);
-    let n = *frames as f64;
-    let mut sums: Vec<(String, f64, u32)> = vec![];
-    let mut at = std::collections::HashMap::new();
-    for (t, what) in all.iter().flatten() {
-        let i = *at.entry(what.clone()).or_insert_with(|| {
-            sums.push((what.clone(), 0.0, 0));
-            sums.len() - 1
-        });
-        (sums[i].1, sums[i].2) = (sums[i].1 + t, sums[i].2 + 1);
+    // By part: what it took in each frame, and how many pieces it had in all. (The best of many frames is what the card needs for it: other
+    // programs' turns on the card fall into some part of every frame, seldom into the same one.)
+    let mut parts: std::collections::HashMap<String, (Vec<f64>, u32)> = Default::default();
+    let mut totals = Vec::new();
+    let n = *frames as usize;
+    for (k, w) in ends.windows(2).enumerate() {
+        let mut total = 0.0;
+        for (t, what) in all.get(w[0]..w[1]).unwrap_or_default().iter().flatten() {
+            let p = parts.entry(part_of(what)).or_default();
+            p.0.resize(n, 0.0);
+            (p.0[k], p.1) = (p.0[k] + t / 1e6, p.1 + 1);
+            total += t / 1e6;
+        }
+        totals.push(total);
     }
-    let total: f64 = sums.iter().map(|s| s.1).sum::<f64>() / n / 1e6;
-    sums.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let l: Vec<String> = sums.iter().map(|(w, t, k)| format!("{:8.3} ms {:6.1} times  {w}", t / n / 1e6, *k as f64 / n)).collect();
-    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), format!("{total:.2} ms a frame, over {frames} frames in {} submissions\n{}\n", all.len(), l.join("\n")));
-    say!("{frames} frames' times in {name}: {total:.2} ms each, {} submissions", all.len());
+    let n = n as f64;
+    let middle = |l: &[f64]| {
+        let mut l = l.to_vec();
+        l.sort_by(f64::total_cmp);
+        l.get(l.len() / 2).copied().unwrap_or(0.0)
+    };
+    // (A part some frames don't have counts where it is there.)
+    let least = |l: &[f64]| l.iter().copied().filter(|t| *t > 0.0).reduce(f64::min).unwrap_or(0.0);
+    let mut l: Vec<(f64, f64, f64, String)> = parts.into_iter().map(|(w, (t, k))| (least(&t), middle(&t), k as f64 / n, w)).collect();
+    l.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (best, mid) = (l.iter().map(|x| x.0).sum::<f64>(), middle(&totals));
+    let head = format!("{best:.3} ms the sum of each part's best, {:.3} the best frame, {mid:.3} the middle one, over {frames} frames in {} submissions\n    best   middle  pieces", least(&totals), all.len());
+    let lines: Vec<String> = l.iter().map(|(b, m, k, w)| format!("{b:8.3} {m:8.3} {k:7.1}  {w}")).collect();
+    let _ = std::fs::write(places::get().own.join(format!("{name}.txt")), format!("{head}\n{}\n", lines.join("\n")));
+    say!("{frames} frames' times in {name}: {best:.2} ms the parts' best, {:.2} the best frame, {mid:.2} the middle one", least(&totals));
     *t = None;
 }
 
@@ -571,6 +603,7 @@ pub fn submit(shown: Option<u32>) {
     let c = core();
     pictures::flush();
     super::placement::send_rings();
+    super::both::frame();
     let mut l = build(std::mem::take(&mut *LISTS.lock().unwrap()));
     let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
     let mut taken = None;
