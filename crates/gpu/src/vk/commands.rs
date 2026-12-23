@@ -1,6 +1,7 @@
 //! Recording and submitting. One recording has one thread; different ones are made in parallel.
 
 use super::pipeline::{compare_index, stencil_op};
+use super::open::{BESIDE, MAIN};
 use super::resources::{Buffer, Image, View, compare};
 use super::{Gpu, Pipeline, err};
 use crate::{Access, Load, RasterState, Rect, Region, Topology, Viewport};
@@ -246,11 +247,7 @@ impl Gpu {
         // (Data put onto the card goes first, as a submission of its own, which the second queue waits for: what it reads may
         // have come that way. Only it waits for the second queue then, the rest for what `wait` names.)
         let apart = self.side.is_some() && l.len() > 1 && l[0].uploads;
-        let n = self.submitted.fetch_add(1 + apart as u64, AcqRel) + 1;
-        let last = n + apart as u64;
-        if self.side.is_some() {
-            self.open.lock().0.extend(n..=last);
-        }
+        let (n, last) = self.open.next(MAIN, 1 + apart as u64).into_inner();
         let mut signals = vec![vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(last).stage_mask(all)];
         if let Some(s) = signal {
             signals.push(vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all));
@@ -298,8 +295,7 @@ impl Gpu {
         // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
         let uploads = self.uploads_last.load(Acquire);
         let waits: Vec<_> = (uploads > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
-        let n = self.submitted.fetch_add(1, AcqRel) + 1;
-        self.open.lock().1.push_back(n);
+        let n = *self.open.next(BESIDE, 1).start();
         let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
         let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
         // SAFETY: the queue is held; the recordings are finished and submitted once.

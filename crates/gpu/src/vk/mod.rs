@@ -3,6 +3,7 @@
 mod commands;
 mod fault;
 mod memory;
+mod open;
 mod pipeline;
 mod query;
 mod resources;
@@ -50,16 +51,15 @@ pub struct Gpu {
     pub(crate) queries: query::Queries,
     /// Counts submissions: its value is the last one the device finished.
     timeline: vk::Semaphore,
-    submitted: AtomicU64,
-    /// A second queue, for work beside drawing (the PS4's compute queue), with its own count; and the submissions not finished
-    /// yet on each queue (the numbers of both queues are one count).
+    /// The numbers of submissions on both queues, one count, and those not finished yet.
+    pub(crate) open: open::Open,
+    /// A second queue, for work beside drawing (the PS4's compute queue), with its own count.
     pub(crate) side: Option<(Mutex<vk::Queue>, vk::Semaphore)>,
     /// The second queue's family: one for compute alone where the device has one, else drawing's own; whether it keeps time.
     pub(crate) side_family: u32,
     pub(crate) side_times: bool,
     /// Recordings of that family where it isn't drawing's, for a submission each (0: none yet).
     pub(crate) free_beside: Mutex<Vec<(u64, commands::Recorder)>>,
-    pub(crate) open: Mutex<(VecDeque<u64>, VecDeque<u64>)>,
     /// The last submission on the second queue, and the last one drawing waited for.
     pub(crate) side_last: (AtomicU64, AtomicU64),
     /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
@@ -593,12 +593,11 @@ impl Gpu {
                 cache,
                 queries,
                 timeline,
-                submitted: AtomicU64::new(0),
+                open: open::Open::default(),
                 side,
                 side_family: side_family.unwrap_or(family),
                 side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
                 free_beside: Mutex::new(Vec::new()),
-                open: Mutex::new((VecDeque::new(), VecDeque::new())),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
                 uploads_last: AtomicU64::new(0),
                 finished: AtomicU64::new(0),
@@ -649,28 +648,15 @@ impl Gpu {
 
     /// The number the next submission gets.
     pub fn next_submission(&self) -> u64 {
-        self.submitted.load(Acquire) + 1
+        self.open.last() + 1
     }
 
     /// The last submission before which all are finished, on both queues.
     pub fn finished(&self) -> u64 {
         // SAFETY: the device's own semaphores.
         let main = unsafe { self.dev.get_semaphore_counter_value(self.timeline) }.unwrap_or(0);
-        let v = match &self.side {
-            None => main,
-            Some((_, s)) => {
-                let side = unsafe { self.dev.get_semaphore_counter_value(*s) }.unwrap_or(0);
-                let mut o = self.open.lock();
-                while o.0.front().is_some_and(|&n| n <= main) {
-                    o.0.pop_front();
-                }
-                while o.1.front().is_some_and(|&n| n <= side) {
-                    o.1.pop_front();
-                }
-                let first = o.0.front().copied().unwrap_or(u64::MAX).min(o.1.front().copied().unwrap_or(u64::MAX));
-                if first == u64::MAX { self.submitted.load(Acquire) } else { first - 1 }
-            }
-        };
+        let side = self.side.as_ref().map_or(0, |(_, s)| unsafe { self.dev.get_semaphore_counter_value(*s) }.unwrap_or(0));
+        let v = self.open.finished([main, side]);
         self.finished.fetch_max(v, AcqRel).max(v)
     }
 
@@ -681,18 +667,14 @@ impl Gpu {
             return true;
         }
         // (On the queue it went to: one beside drawing is waited for alone. One on neither list is finished.)
-        let mut on = self.timeline;
-        if let Some((_, side)) = &self.side {
-            if self.finished() >= n {
-                return true;
-            }
-            let o = self.open.lock();
-            if o.1.contains(&n) {
-                on = *side;
-            } else if !o.0.contains(&n) {
-                return true;
-            }
+        if self.finished() >= n {
+            return true;
         }
+        let on = match (self.open.on(n), &self.side) {
+            (Some(open::BESIDE), Some((_, side))) => *side,
+            (Some(_), _) => self.timeline,
+            (None, _) => return true,
+        };
         let (s, v) = ([on], [n]);
         let begin = std::time::Instant::now();
         let mut slow = false;
@@ -718,15 +700,12 @@ impl Gpu {
         if slow {
             gpu_log!(1, "the device goes on after {:.1} s", begin.elapsed().as_secs_f64());
         }
-        if self.side.is_none() {
-            self.finished.fetch_max(n, AcqRel);
-        }
         true
     }
 
     pub(crate) fn retire(&self, g: Garbage) {
         // (Recordings not submitted yet may name it: kept for a few submissions more.)
-        let at = self.submitted.load(Acquire) + 8;
+        let at = self.open.last() + 8;
         self.garbage.lock().push_back((at, g));
     }
 
