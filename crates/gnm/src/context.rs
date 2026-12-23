@@ -663,7 +663,27 @@ impl Context {
         self.stencil_values(&mut now);
         let stencil = if r.stencil { format!(" stencil {} ops {:?} ref {:#x} read {:#x} written {:#x}", r.front.compare, r.front.ops, now.stencil_ref, now.stencil_read, now.stencil_write) } else { String::new() };
         let v = &self.viewport;
-        format!("{} {} to {}{d};{depth}{stencil}{cull} {}{offset} view {}x{} at {} {} depth {}..{}", name(VERTEX), name(PIXEL), t.join(" "), if r.front_ccw { "ccw" } else { "cw" }, v.width, v.height, v.x, v.y, v.min, v.max)
+        // (CB_BLEND_CONTROL's factors: source, destination; for alpha where they are others.)
+        let blend: Vec<String> = self.key.blend.iter().enumerate().filter(|(i, w)| *w >> 30 & 1 != 0 && self.colors[*i].is_some()).map(|(i, w)| format!("{i}: {} {} op {}{}", w & 31, w >> 8 & 31, w >> 5 & 7, if w >> 29 & 1 != 0 { format!(" alpha {} {} op {}", w >> 16 & 31, w >> 24 & 31, w >> 21 & 7) } else { String::new() })).collect();
+        let blend = if blend.is_empty() { String::new() } else { format!(" blend {}", blend.join(", ")) };
+        format!("{} {} to {}{d};{depth}{stencil}{cull} {}{offset}{blend} mask {:x} view {}x{} at {} {} depth {}..{}{}", name(VERTEX), name(PIXEL), t.join(" "), if r.front_ccw { "ccw" } else { "cw" }, self.mask, v.width, v.height, v.x, v.y, v.min, v.max, self.reading(&[VERTEX, PIXEL]))
+    }
+    /// The targets among the pictures the programs of these stages read or write, and how many others.
+    fn reading(&self, stages: &[usize]) -> String {
+        let (mut l, mut others) = (Vec::new(), 0);
+        for &s in stages {
+            let Some((p, x)) = self.stages[s].program.and_then(|p| Some((p, self.core.programs.shader(p)?))) else { continue };
+            let mut touches = Vec::new();
+            x.reach.look(&self.stages[s].user[..(p.registers as usize).clamp(1, 16)], &|a| self.core.space.read(a), &mut touches);
+            for t in touches {
+                let Touch::Image { number, how } = t else { continue };
+                match self.core.textures.by_number(number) {
+                    Some((t, _)) if t.name.contains("target") => l.push(format!("{}{}", if how == How::Read { "" } else { "written: " }, t.name)),
+                    _ => others += 1,
+                }
+            }
+        }
+        if l.is_empty() && others == 0 { String::new() } else { format!(" reads {} and {others} others", l.join(", ")) }
     }
 
     /// For `trail::COUNTING`: what the draw just recorded reaches for.
@@ -1280,7 +1300,7 @@ impl Context {
         if self.compute(What::Groups([x, y, z])) {
             self.did(|s| s.dispatched());
             self.mark(|s| format!("{x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
-            self.step(None, |s| format!("dispatch {x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
+            self.step(None, |s| format!("dispatch {x} x {y} x {z} of {}{}", s.stages[COMPUTE].program.map_or("-", |p| &p.name), s.reading(&[COMPUTE])));
         } else {
             self.lose("a dispatch");
         }

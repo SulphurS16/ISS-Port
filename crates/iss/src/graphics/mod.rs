@@ -8,6 +8,7 @@ pub mod calls;
 pub mod frame;
 pub mod pictures;
 pub mod placement;
+pub mod quality;
 pub mod screen;
 
 use crate::say;

@@ -191,6 +191,49 @@ pub fn census(name: &str) {
     *COUNTED.lock().unwrap() = Some((name.into(), 3));
 }
 static COUNTED: Mutex<Option<(String, u32)>> = Mutex::new(None);
+/// Asks for what the steps of two frames, one after the other, are given in small pieces of memory (constants, tables, a few vertices):
+/// `<own folder>/<name>-0.txt` and `-1.txt`, a line for each piece read (what reads it, where, how long, where in the `.bin` beside it).
+pub fn constants(name: &str) {
+    *GIVEN.lock().unwrap() = Some((name.into(), 4));
+}
+static GIVEN: Mutex<Option<(String, u32)>> = Mutex::new(None);
+/// Pieces up to this size.
+const SMALL: u64 = 64 << 10;
+fn given() {
+    use gnm::trail::{COUNTING, take_touched};
+    let mut g = GIVEN.lock().unwrap();
+    let Some((name, left)) = g.as_mut() else { return };
+    *left -= 1;
+    COUNTING.store(*left > 0, Relaxed);
+    let l = take_touched();
+    if *left > 1 {
+        return;
+    }
+    let (mut text, mut bytes) = (String::new(), Vec::new());
+    let mut at = std::collections::HashMap::new();
+    let blocks: Vec<(u64, u64)> = crate::memory::BLOCKS.lock().unwrap().iter().map(|b| (b.0 as u64, (b.0 + b.1) as u64)).chain([super::placement::frames_block(), super::both::block()].map(|b| (b.0 as u64, (b.0 + b.1) as u64))).collect();
+    for (what, from, to, how) in &l {
+        let n = to.saturating_sub(*from);
+        if *how != 'r' || n == 0 || n > SMALL || !blocks.iter().any(|b| *from >= b.0 && *to <= b.1) {
+            continue;
+        }
+        let o = *at.entry((*from, *to)).or_insert_with(|| {
+            let o = bytes.len();
+            // SAFETY: the processor's side of the game's memory, still as it was for this frame.
+            bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(*from as *const u8, n as usize) });
+            o
+        });
+        text += &format!("{what} {from:x} {n:x} {o:x}\n");
+    }
+    let k = 1 - *left;
+    let own = &places::get().own;
+    let _ = std::fs::write(own.join(format!("{name}-{k}.txt")), text);
+    let _ = std::fs::write(own.join(format!("{name}-{k}.bin")), bytes);
+    if *left == 0 {
+        say!("the constants of two frames in {name}");
+        *g = None;
+    }
+}
 fn counted() {
     use gnm::trail::{COUNTING, take_touched};
     let mut c = COUNTED.lock().unwrap();
@@ -671,6 +714,7 @@ pub fn submit(shown: Option<u32>) {
         looked(n);
         traced();
         counted();
+        given();
         picked(n);
         timed(n);
         tell();

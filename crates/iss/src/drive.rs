@@ -270,6 +270,7 @@ impl Driver {
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
             "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),
+            "constants" => done(&format!("the constants of two frames in {rest}"), 60, || frame::constants(rest)),
             "pick" => {
                 let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);
                 done(&format!("looked at for {}", w.first().unwrap_or(&"")), 60, || frame::pick(w.first().unwrap_or(&"pick"), x, y));

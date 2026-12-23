@@ -48,6 +48,10 @@ fn view() -> Option<&'static Arc<Buffer>> {
     })
     .as_ref()
 }
+/// Where it lies, for tests that look through memory.
+pub fn block() -> (usize, usize) {
+    (AT, if VIEW.get().is_some_and(|v| v.is_some()) { SIZE } else { 0 })
+}
 pub fn holds(at: u64) -> bool {
     at.wrapping_sub(AT as u64) < SIZE as u64
 }
