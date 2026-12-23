@@ -3,29 +3,84 @@
 //! The engine works every other size out from these two (0x1eff00, on a PS4 1920x1080 for both): its thirteen kinds of targets, whole, half, quarter
 //! and smaller, the tiles of the blur. The interface is laid out in a space of its own (1920x1080 at 0x1d0ccc0), so menus come out as they were, only
 //! finer; for a screen of another shape that space becomes wider or higher, and every camera's view with it.
+//!
+//! **A scene of another size than what is shown.** The engine takes the memory of its targets for the largest size each may have, and has a function
+//! that describes all of them anew for the size there is now (0x18e210; its own use for that is the PS4 Pro). Both descriptions are kept, the one for
+//! the scene and the one for what is shown, and put in place where a frame goes from one to the other: it begins its 41 passes one after another in
+//! one function (0x198a70), each taking its targets then.
+//! - With an upscaler (`resolve`) that is behind pass 29, where everything is lit and nothing is blurred yet: from there on all the engine does, blur,
+//!   bright parts, the picture for the display, it does at the size shown, with that size's numbers in its constants. What those passes look back at is
+//!   the lit picture, its depth and its motion: these three are brought over (`resolve::commands`).
+//! - Without one, and where the scene is larger than what is shown, it is behind pass 32: the finished picture is scaled (`scaled`), and the interface
+//!   drawn on it at full size.
 
+use super::calls::rd;
+use super::{core, pictures};
 use crate::say;
-use std::sync::Mutex;
+use gnm::gpu::{Access, Submission};
+use gnm::own::Own;
+use gnm::textures::Texture;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+
+static SCALE: Own = Own::new("the finished picture scaled", include_bytes!("../../programs/scale.spv"));
 
 /// What is shown, and what the scene is drawn as.
 pub type Sizes = ((u32, u32), (u32, u32));
 static WISHED: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
+/// The largest size anything may have: the engine takes memory for its targets once, at its start.
+static MOST: Mutex<(u32, u32)> = Mutex::new((1920, 1080));
+/// The scene, in percent of what is shown.
+static PERCENT: Mutex<f64> = Mutex::new(100.0);
 
-/// (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; for tests, before the game begins.)
+/// (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; `ISS_MOST=3840x2160`: room for as much as that later; for
+/// tests, before the game begins.)
 pub fn start() {
-    let size = std::env::var("ISS_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
-    let part = std::env::var("ISS_RENDER").ok().and_then(|v| v.parse::<f64>().ok());
-    if size.is_none() && part.is_none() {
-        return;
-    }
-    let shown: (u32, u32) = size.unwrap_or((1920, 1080));
-    let part = part.unwrap_or(100.0).clamp(33.0, 200.0) / 100.0;
-    // (To whole pairs of points.)
-    let of = |n: u32| (n as f64 * part / 2.0).round() as u32 * 2;
-    *WISHED.lock().unwrap() = (shown, (of(shown.0), of(shown.1)));
+    let size = |name| std::env::var(name).ok().and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
+    let shown: (u32, u32) = size("ISS_SIZE").unwrap_or((1920, 1080));
+    let percent = std::env::var("ISS_RENDER").ok().and_then(|v| v.parse().ok()).unwrap_or(100.0f64);
+    let most: (u32, u32) = size("ISS_MOST").unwrap_or(shown);
+    let s = of(shown, percent);
+    *MOST.lock().unwrap() = (most.0.max(shown.0).max(s.0), most.1.max(shown.1).max(s.1));
+    *PERCENT.lock().unwrap() = percent;
+    *WISHED.lock().unwrap() = (shown, s);
+}
+/// So many percent of a size each way, to whole pairs of points.
+fn of(shown: (u32, u32), percent: f64) -> (u32, u32) {
+    let of = |n: u32| (n as f64 * percent.clamp(33.0, 200.0) / 200.0).round() as u32 * 2;
+    (of(shown.0), of(shown.1))
 }
 pub fn wished() -> Sizes {
     *WISHED.lock().unwrap()
+}
+/// The scene at so many percent of what is shown each way, from the next frame on. False: there is no room for that in this run.
+pub fn scene(percent: f64) -> bool {
+    choose(wished().0, percent)
+}
+/// What is shown, from the next frame on. False: as above.
+pub fn show(shown: (u32, u32)) -> bool {
+    let percent = *PERCENT.lock().unwrap();
+    choose(shown, percent)
+}
+fn choose(shown: (u32, u32), percent: f64) -> bool {
+    let (s, most) = (of(shown, percent), *MOST.lock().unwrap());
+    if shown.0.max(s.0) > most.0 || shown.1.max(s.1) > most.1 {
+        say!("no room for pictures of {}x{} with the scene at {percent} %: at most {}x{}", shown.0, shown.1, most.0, most.1);
+        return false;
+    }
+    *PERCENT.lock().unwrap() = percent;
+    *WISHED.lock().unwrap() = (shown, s);
+    true
+}
+/// The larger of the two each way: every whole picture of a frame is one of them.
+pub fn largest() -> (u32, u32) {
+    let (a, b) = wished();
+    (a.0.max(b.0), a.1.max(b.1))
+}
+/// Whether an upscaler brings the scene up to the size shown: smaller, not larger.
+pub fn smaller() -> bool {
+    let (shown, scene) = wished();
+    scene.0 < shown.0
 }
 
 /// The engine's thirteen sizes, in its order: what is shown; the scene, twice; half of it; a quarter (480x270 at least), and that halved four times;
@@ -45,41 +100,291 @@ fn space((w, h): (u32, u32)) -> (i32, i32) {
     if shape >= 16.0 / 9.0 { ((1080.0 * shape).round() as i32, 1080) } else { (1920, (1920.0 / shape).round() as i32) }
 }
 
+/// The engine's renderer: the two sizes at its beginning (the scene's 12 bytes in), the thirteen, the largest each of them may become.
+const RENDERER: u32 = 0xf1bcd0;
+const SCENE: usize = 0xc;
+/// Whether the sizes have changed with this frame (a byte): what the card measured or kept at the old ones is nothing to go by. (The engine clears it.)
+const CHANGED: usize = 0xdf0f04;
+/// Its two sets for the display.
+const DISPLAY: [usize; 2] = [0x8c4, 0x1050];
+const KINDS: usize = 0xdf0f14;
+const LARGEST: usize = 0xdf0f7c;
+/// The object that holds nearly all of the engine's sets of targets; the one the interface is drawn into, on the finished picture; the one with how far
+/// everything moved; the object that says which one has the lit picture (its place 16 bytes in). A set's bytes, and where in it a colour's, a depth's
+/// description lie and which depth it is.
+const TARGETS: u32 = 0xe682b0;
+const PICTURE: u32 = 0xf1d4b0;
+const MOTION: u32 = 0xe77444;
+const LIT: u32 = 0xe682a8;
+const SET: usize = 0x78c;
+const COLOR: usize = 0x28;
+const DEPTH: usize = 0x74;
+const DEPTH_AT: usize = 0x784;
+const EACH: usize = 0xd0;
+
+host::theirs! {
+    all_again: 0x18e210, fn(usize);
+    draw_to: 0x11f910, fn(usize, usize, usize);
+    /// A piece of one of the engine's memories: bytes, alignment, what for. A buffer's description: where, bytes an element, how many; its kind of memory.
+    piece: 0x59d50, fn(usize, u64, u64, u64) -> u64;
+    buffer: 0x61e260, fn(usize, u64, u32, u32);
+    buffer_kind: 0x61e0c0, fn(usize, u32);
+}
+/// How many tiles of 128 x 72 the engine measures a picture's brightness in.
+fn tiles((w, h): (u32, u32)) -> u32 {
+    (w + 127) / 128 * ((h + 71) / 72)
+}
+
+/// Every word of the engine's that differs between the two sizes: where it lies, for the scene, for what is shown.
+type Words = Vec<(usize, [u32; 2])>;
+struct Both {
+    sizes: Sizes,
+    all: Words,
+    /// Of these, those of the set the interface is drawn into; and its colour as it is described for each.
+    picture: Words,
+    colors: [[u32; 16]; 2],
+}
+static BOTH: Mutex<Option<Both>> = Mutex::new(None);
+/// While all sets are described anew: which they are.
+static SETS: Mutex<Option<Vec<usize>>> = Mutex::new(None);
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum For {
+    Scene = 0,
+    Shown = 1,
+}
+/// Writes the words for one of the two.
+///
+/// # Safety
+/// On the engine's main thread; the engine's own places.
+unsafe fn write(l: &Words, f: For) {
+    for (at, w) in l {
+        // SAFETY: the caller's word.
+        unsafe { (*at as *mut u32).write(w[f as usize]) };
+    }
+}
+/// Puts every size and every set of targets in place for one of the two. (Nothing where they are the same.)
+///
+/// # Safety
+/// On the engine's main thread, between two of a frame's passes.
+pub unsafe fn put(f: For) {
+    if let Some(b) = BOTH.lock().unwrap().as_ref() {
+        // SAFETY: the caller's word.
+        unsafe { write(&b.all, f) };
+    }
+}
+
+/// Both descriptions, by the engine's own function.
+///
+/// # Safety
+/// On the engine's main thread, before a frame's passes.
+unsafe fn describe(s: Sizes) -> Both {
+    let r = host::at(RENDERER);
+    // SAFETY: the engine's renderer and sets, all of them there since its start.
+    let version = |scene| unsafe {
+        (r as *mut (u32, u32)).write(s.0);
+        ((r + SCENE) as *mut (u32, u32)).write(scene);
+        ((r + KINDS) as *mut [(u32, u32); 13]).write(kinds((s.0, scene)));
+        *SETS.lock().unwrap() = Some(vec![]);
+        theirs::all_again()(host::at(TARGETS));
+        again(host::at(PICTURE));
+        let sets = SETS.lock().unwrap().take().unwrap_or_default();
+        let words = |at: usize, n: usize| (0..n).map(move |k| at + 4 * k).map(|a| (a, rd::<u32>(a)));
+        words(r + SCENE, 2).chain(words(r + KINDS, 26)).chain(sets.into_iter().flat_map(|s| words(s, SET / 4))).collect::<Vec<_>>()
+    };
+    let shown = version(s.0);
+    let scene = version(s.1);
+    // SAFETY: as above. (The display's own only change with what is shown; the interface's space with its shape.)
+    unsafe {
+        DISPLAY.iter().for_each(|d| again(r + d));
+        ((r + CHANGED) as *mut u8).write(1);
+        (host::at(SPACE) as *mut (i32, i32)).write(space(s.0));
+    }
+    let mut all: Words = scene.iter().zip(&shown).filter(|(a, b)| a.0 == b.0 && a.1 != b.1).map(|(a, b)| (a.0, [a.1, b.1])).collect();
+    all.sort_unstable_by_key(|w| w.0);
+    all.dedup_by_key(|w| w.0);
+    let p = host::at(PICTURE);
+    let picture: Words = all.iter().filter(|w| (p..p + SET).contains(&w.0)).copied().collect();
+    let color = |l: &[(usize, u32)]| {
+        let i = l.iter().position(|w| w.0 == p + COLOR).unwrap_or(0);
+        std::array::from_fn(|k| l.get(i + k).map_or(0, |w| w.1))
+    };
+    say!("the picture is {}x{}, the scene {}x{}; {} of the engine's words go with that", s.0.0, s.0.1, s.1.0, s.1.1, all.len());
+    Both { sizes: s, all, picture, colors: [color(&scene), color(&shown)] }
+}
+
+/// The lit picture, its depth and its motion as the passes behind the switch have them.
+#[derive(Clone)]
+pub struct Shown {
+    pub lit: Arc<Texture>,
+    pub depth: Arc<Texture>,
+    pub motion: Arc<Texture>,
+}
+static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
+/// Whether the frame at hand went over behind its finished picture.
+static APART: AtomicBool = AtomicBool::new(false);
+/// Those of the frame at hand, if it went over to the size shown with an upscaler.
+pub fn shown() -> Option<Shown> {
+    SHOWN.lock().unwrap().clone()
+}
+/// Behind pass 29: from here on an upscaler's picture, at the size shown.
+///
+/// # Safety
+/// On the engine's main thread, at the end of that pass's beginning.
+pub unsafe fn over() {
+    if !smaller() {
+        return;
+    }
+    // SAFETY: the engine's own sets, as it has just had them described.
+    unsafe {
+        put(For::Shown);
+        let lit: usize = rd(rd::<usize>(host::at(LIT)) + 0x10);
+        let depth = rd::<i32>(lit + DEPTH_AT);
+        let l = (|| {
+            Some(Shown {
+                lit: pictures::color(&rd(lit + COLOR))?.0,
+                depth: (depth >= 0).then(|| pictures::depth(&rd(lit + DEPTH + depth as usize * EACH)))??.0,
+                motion: pictures::color(&rd(host::at(MOTION) + COLOR))?.0,
+            })
+        })();
+        if l.is_none() {
+            say!("the scene has no pictures at the size shown");
+        }
+        *SHOWN.lock().unwrap() = l;
+    }
+}
+
 host::for_game! {
     /// The engine opens the display and settles its sizes.
     fn sizes(renderer: usize) {
         own::sizes()(renderer);
         let s = wished();
-        let is = kinds(s);
-        // SAFETY: the engine's renderer: the two sizes, the thirteen, and the largest each of them may become.
+        // SAFETY: the engine's renderer.
         unsafe {
             let first = (renderer as *const (u32, u32)).read();
-            if s == (first, first) {
+            if s == (first, first) && *MOST.lock().unwrap() == first {
                 return;
             }
             (renderer as *mut (u32, u32)).write(s.0);
-            ((renderer + 0xc) as *mut (u32, u32)).write(s.1);
-            ((renderer + 0xdf0f14) as *mut [(u32, u32); 13]).write(is);
-            ((renderer + 0xdf0f7c) as *mut [(u32, u32); 13]).write(is);
+            ((renderer + SCENE) as *mut (u32, u32)).write(s.1);
+            ((renderer + KINDS) as *mut [(u32, u32); 13]).write(kinds(s));
+            let most = *MOST.lock().unwrap();
+            ((renderer + LARGEST) as *mut [(u32, u32); 13]).write(kinds((most, most)));
             // (Its margins to the sides and above, sixteen points at least, stay what they are.)
             (host::at(SPACE) as *mut (i32, i32)).write(space(s.0));
         }
-        say!("the picture is {}x{}, the scene {}x{}", s.0.0, s.0.1, s.1.0, s.1.1);
+    }
+    /// The programs that work on whole pictures are made ready. The buffers for the brightness of a picture's tiles have room for 25 x 25, a PS4 Pro's at
+    /// the most: beyond that nothing was written, and the engine added up what lay behind them.
+    fn measures(o: usize) {
+        own::measures()(o);
+        let n = tiles(*MOST.lock().unwrap());
+        if n > 625 {
+            for at in [0x23c, 0x250].map(|d| o + d) {
+                theirs::buffer()(at, theirs::piece()(host::at(0xe0ca70), 4 * n as u64, 4, 0xe), 4, n);
+                theirs::buffer_kind()(at, 0x6f);
+            }
+        }
+    }
+    /// A set of targets is described anew.
+    fn again(set: usize) {
+        own::again()(set);
+        if let Some(l) = SETS.lock().unwrap().as_mut() {
+            l.push(set);
+        }
+    }
+    /// The engine begins a frame's passes, one after another.
+    fn passes(frame: usize, context: usize) {
+        let s = wished();
+        *SHOWN.lock().unwrap() = None;
+        if s.0 == s.1 && BOTH.lock().unwrap().is_none() {
+            return own::passes()(frame, context);
+        }
+        if BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s) {
+            // SAFETY: the engine's main thread, before the passes.
+            let b = unsafe { describe(s) };
+            *BOTH.lock().unwrap() = Some(b);
+        }
+        // SAFETY: as above.
+        unsafe { put(For::Scene) };
+        own::passes()(frame, context);
+    }
+    /// All passes have begun: jobs on other threads fill them now. What is drawn into the scene's passes is of the scene's size; the interface comes last, on
+    /// the finished picture. (Settled before the first of those jobs runs.)
+    fn fill(renderer: usize, jobs: usize) {
+        if let Some(b) = BOTH.lock().unwrap().as_ref() {
+            // SAFETY: the engine's main thread, at the end of the function that begins the passes.
+            unsafe {
+                write(&b.all, For::Scene);
+                write(&b.picture, For::Shown);
+            }
+        }
+        own::fill()(renderer, jobs);
+    }
+    /// Behind the finished picture (pass 33, the map's): a scene of another size that no upscaler brought over goes over here.
+    fn finished(context: usize) {
+        let apart = {
+            let (shown, scene) = wished();
+            shown != scene && SHOWN.lock().unwrap().is_none()
+        };
+        APART.store(apart, Relaxed);
+        if apart {
+            // SAFETY: the engine's main thread, between two passes.
+            unsafe { put(For::Shown) };
+        }
+        own::finished()(context);
+        if apart {
+            theirs::draw_to()(context, host::at(PICTURE), 0);
+        }
     }
 }
 host::ours! {
     sizes(also): 0x1eff00, fn(usize), sizes;
+    again(also): 0x300b00, fn(usize), again;
+    measures(also): 0x172320, fn(usize), measures;
+    passes(also): 0x198a70, fn(usize, usize), passes;
+    fill(also): 0x1f2d70, fn(usize, usize), fill;
+    finished(also): 0x195840, fn(usize), finished;
+}
+
+/// Whether the frame at hand has its finished picture scaled.
+pub fn apart() -> bool {
+    APART.load(Relaxed)
+}
+/// It is handed over. (While something is loaded the engine shows frames without any passes, only the interface on the finished picture: nothing goes over in
+/// those.)
+pub fn handed_over() {
+    APART.store(false, Relaxed);
+    *SHOWN.lock().unwrap() = None;
+}
+/// The commands that bring the finished picture to the size shown.
+pub fn scaled() -> Result<Option<Submission>, String> {
+    let Some(c) = BOTH.lock().unwrap().as_ref().map(|b| b.colors) else { return Ok(None) };
+    let (Some(from), Some(to)) = (pictures::color(&c[0]), pictures::color(&c[1])) else { return Err("the finished picture isn't there".into()) };
+    let g = core().g;
+    let Some(p) = SCALE.pipeline(g) else { return Err("the port's own programs aren't there".into()) };
+    let (a, b) = (from.0.image.desc, to.0.image.desc);
+    let mut k = g.commands()?;
+    k.buffers(Access::All, Access::All);
+    k.barriers();
+    k.compute(p, &[a.width, a.height, b.width, b.height, from.0.slots.first, to.0.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1);
+    k.buffers(Access::Storage, Access::All);
+    Ok(Some(k.finish()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{kinds, space};
+    use super::{kinds, space, tiles};
     /// As the engine works them out for a PS4.
     #[test]
     fn a_ps4s_sizes_come_out() {
         let p = (1920, 1080);
         assert_eq!(kinds((p, p)), [p, p, p, (960, 540), (480, 270), (240, 135), (120, 67), (60, 33), (30, 16), (48, 27), p, p, (960, 540)]);
         assert_eq!(kinds(((2560, 1440), (1280, 720)))[4], (480, 270));
+    }
+    #[test]
+    fn a_ps4_pro_fills_its_tiles() {
+        assert_eq!([(1920, 1080), (3200, 1800), (3840, 2160), (5120, 1440)].map(tiles), [225, 625, 900, 800]);
     }
     #[test]
     fn the_interface_has_room_on_every_screen() {

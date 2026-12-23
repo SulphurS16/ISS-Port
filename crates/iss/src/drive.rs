@@ -38,6 +38,7 @@
 //!   pretend <frames a second> (each frame lasts so long for the game's clock however long it takes; 0: as long as it takes;
 //!   meanwhile every time in seconds here, `wait`, `press` and `stick` included, is the game's)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
+//!   render <percent> (the scene at so much of what is shown, each way)      size <width> <height> (what is shown; both as far as ISS_MOST has room)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
@@ -309,6 +310,8 @@ impl Driver {
             "objects" => crate::steps::objects(rest)?,
             "holds" => crate::probe::holds(w.first().ok_or("which place?")?, number(1, Some(0.0))? as u64)?,
             "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,
+            "render" => drop(crate::graphics::size::scene(number(0, None)? as f64)),
+            "size" => drop(crate::graphics::size::show((number(0, None)? as u32, number(1, None)? as u32))),
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
             "end" => {
                 say!("the script ends the game");

@@ -1,0 +1,30 @@
+#version 460
+// An upscaler's picture in the place of the lit one at the size that is shown, whose fourth number (how far out of focus a point is) comes over from the
+// scene's; and how far each point moved, which counts in parts of the picture and so stays what it is. Without an upscaler's picture: the scene's own.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words { uvec2 from, to; uint made, lit, motion, lit_to, motion_to; };
+
+vec4 scene(vec2 at) {
+    vec2 a = at * vec2(from) - 0.5, t = fract(a);
+    ivec2 o = ivec2(floor(a)), most = ivec2(from) - 1;
+    vec4 c[4];
+    for (int k = 0; k < 4; k++) c[k] = texelFetch(images[lit], clamp(o + ivec2(k & 1, k >> 1), ivec2(0), most), 0);
+    return mix(mix(c[0], c[1], t.x), mix(c[2], c[3], t.x), t.y);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(to)))) return;
+    vec2 at = (vec2(p) + 0.5) / vec2(to);
+    vec4 c = scene(at);
+    if (made != 0) c.rgb = texelFetch(images[made], p, 0).rgb;
+    if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
+    imageStore(stores[lit_to], p, vec4(max(c.rgb, vec3(0.0)), c.a));
+    imageStore(stores[motion_to], p, texelFetch(images[motion], min(ivec2(at * vec2(from)), ivec2(from) - 1), 0));
+}

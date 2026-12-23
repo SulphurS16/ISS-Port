@@ -352,6 +352,11 @@ pub fn stands(v: &[f32]) -> Option<([V3; 3], V3)> {
 /// How a thing went, by its constants in a step that draws how far everything moved.
 pub fn went(v: &[f32], from: &Camera) -> Option<(Drawn, Went)> {
     let v = v.get(..0x50).filter(|v| some(&v[0x10..0x1c]) && some(&v[0x2c..0x3c]))?;
+    // (What the engine has put in its place already, corner by corner, is drawn with the camera's bare matrix, as much else is. What stands beside that is
+    // the whole figure's box: nothing to go by.)
+    if from.draws_with(&v[0x2c..0x3c]) {
+        return None;
+    }
     let now = times(&matrix(v, 0x2c), &back(&from.matrix(from.shift)));
     let size = thirds(&now).iter().map(|r| dot(*r, *r)).fold(1.0, f64::max).sqrt();
     if !((0..3).all(|r| now[r][3].abs() < 1e-3 * size) && (now[3][3] - 1.0).abs() < 2e-3) {

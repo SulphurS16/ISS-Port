@@ -4,7 +4,7 @@
 //!
 //! Where they come from:
 //! - the files: the engine registers each texture of a package once its pixels are there, and takes it out again (`arrived`, `left`);
-//! - the engine's targets, all made in one function (`make_targets`);
+//! - the engine's targets, all described in one function (`make_targets`); each becomes a picture when it is first drawn to or read;
 //! - the rest is made while running (movies, arrays other textures are copied into, small ones): each gets its address through one
 //!   function of the library (`placed`). It becomes a picture when it is first used, with the pixels of that moment if it is read,
 //!   and again whenever it is given an address anew.
@@ -78,10 +78,19 @@ fn end(t: &sharp::Texture, l: &[MipLevel]) -> u64 {
     l.iter().enumerate().map(|(i, m)| m.offset + m.slice_bytes * slices_of(t, i as u32) as u64).max().unwrap_or(0)
 }
 
+/// A target the engine has described that nothing has drawn to or read yet: no picture so far. (It describes some it never uses, and all of them
+/// again for another size.)
+struct Described {
+    /// What it will be known as. (No picture's number yet.)
+    k: Known,
+    stencil: Option<sharp::Texture>,
+}
+
 #[derive(Default)]
 struct All {
     /// By address; the latest of a place last.
     known: BTreeMap<u64, Vec<Known>>,
+    described: BTreeMap<u64, Vec<Described>>,
     /// No picture is larger than this (bytes), which bounds how far back one can begin.
     largest: u64,
     /// Descriptions seen before, by address: their first six words and the number programs need.
@@ -244,6 +253,39 @@ host::theirs! {
 }
 
 impl All {
+    /// Whatever the engine has described at an address without having used it yet becomes a picture now, if it fits.
+    fn first_use(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) {
+        let least = address.saturating_sub(self.largest);
+        let found = self.described.range(least..=address).rev().find_map(|(base, l)| {
+            let i = l.iter().rposition(|d| {
+                let off = address - base;
+                off < d.k.size && d.k.place(off).is_some_and(|p| fits(&d.k, p.0, p.1))
+            })?;
+            Some((*base, i))
+        });
+        // (Or its stencil, which lies at a place of its own.)
+        let found = found.or_else(|| {
+            let of = |s: &sharp::Texture| s.address == address && fits(&Known::new(0, *s, Use::Depth), 0, 0);
+            self.described.iter().find_map(|(base, l)| Some((*base, l.iter().rposition(|d| d.stencil.as_ref().is_some_and(of))?)))
+        });
+        let Some((base, i)) = found else { return };
+        let l = self.described.get_mut(&base).expect("found there");
+        let d = l.remove(i);
+        if l.is_empty() {
+            self.described.remove(&base);
+        }
+        let (t, depth) = (d.k.t, d.k.use_ == Use::Depth);
+        let Some(id) = self.make(if depth { "a depth target" } else { "a target" }, t, d.k.use_) else { return };
+        self.known.get_mut(&t.address).into_iter().flatten().filter(|k| k.id == id).for_each(|k| (k.target, k.exchanged) = (true, d.k.exchanged));
+        if let Some(s) = d.stencil {
+            // (Its stencil, seen as a texture of its own, is another look at the same picture, with a number of its own: the picture's own number
+            // shows its depth.)
+            match core().textures.view(&format!("a stencil {:x} {}x{}", s.address, s.width, s.height), id, s) {
+                Ok(look) => self.keep(Known { target: true, ..Known::new(look, s, Use::Depth) }),
+                Err(e) => lost("a stencil", &s, &e),
+            }
+        }
+    }
     /// What lies at an address: the latest there that fits, and which of its levels and layers begins there.
     fn at(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) -> Option<(&mut Known, u32, u32)> {
         let least = address.saturating_sub(self.largest);
@@ -344,6 +386,9 @@ impl All {
         let least = sharp::Texture::least_mip(w).min(t.last_mip);
         // A picture that is known: as it is, or a look at some of its levels, layers, or with another format.
         let fits = |k: &Known, mip: u32, _: u32| k.size_of(mip) == (t.width, t.height) && (alike(&k.t, &t) || k.use_ == Use::Depth);
+        if self.at(t.address, fits).is_none() {
+            self.first_use(t.address, fits);
+        }
         if let Some((k, mip, layer)) = self.at(t.address, fits) {
             if k.stale {
                 k.stale = false;
@@ -403,6 +448,9 @@ impl All {
     }
     /// The picture at an address for a copy: if only its description is known, it is made now.
     fn for_copy(&mut self, address: u64) -> Option<(u32, Use, u32, u32, u64)> {
+        if self.at(address, |_, _, _| true).is_none() {
+            self.first_use(address, |_, _, _| true);
+        }
         if self.at(address, |_, _, _| true).is_none() {
             let (_, t) = self.placed.range(..=address).next_back()?;
             let t = *t;
@@ -503,7 +551,8 @@ pub unsafe fn placed(t: *mut [u32; 8]) {
         }
         let mut g = all();
         let a = g.as_mut().expect("made above");
-        if a.known.get(&d.address).is_some_and(|l| l.iter().any(|k| k.target && k.t == d)) {
+        let known = a.known.get(&d.address).is_some_and(|l| l.iter().any(|k| k.target && k.t == d));
+        if known || a.described.get(&d.address).is_some_and(|l| l.iter().any(|x| x.k.t == d)) {
             return;
         }
         a.forget_placed(d.address, end(&d, &levels_of(&d)).max(1), &d);
@@ -624,7 +673,7 @@ const STENCIL: usize = 0xac;
 const FLAGS: usize = 0xcc;
 const COUNT: usize = 0x778;
 
-/// Makes native pictures for a set of targets the engine has just described.
+/// Notes a set of targets the engine has just described: each becomes a picture with its first use.
 ///
 /// # Safety
 /// `set` is one of the engine's.
@@ -647,18 +696,17 @@ pub unsafe fn make_targets(set: usize) {
         if a.at(t.address, same).is_some_and(|x| x.0.t.address == t.address) {
             continue;
         }
-        let Some(id) = a.make(if depth { "a depth target" } else { "a target" }, t, if depth { Use::Depth } else { Use::Color }) else { continue };
         a.placed.remove(&t.address);
-        a.known.get_mut(&t.address).into_iter().flatten().filter(|k| k.id == id).for_each(|k| (k.target, k.exchanged) = (true, exchanged));
-        if depth && rd(e + STENCIL) != 0 {
-            // (Its stencil, seen as a texture of its own, is another look at the same picture, with a number of its own: the
-            // picture's own number shows its depth.)
-            let s: [u32; 8] = std::array::from_fn(|k| rd(e + STENCIL + k * 4));
-            let s = sharp::Texture::read(&s);
-            match core().textures.view(&format!("a stencil {:x} {}x{}", s.address, s.width, s.height), id, s) {
-                Ok(look) => a.keep(Known { target: true, ..Known::new(look, s, Use::Depth) }),
-                Err(e) => lost("a stencil", &s, &e),
-            }
+        let k = Known { target: true, exchanged, ..Known::new(u32::MAX, t, if depth { Use::Depth } else { Use::Color }) };
+        let l = a.described.entry(t.address).or_default();
+        l.retain(|d| !same(&d.k, 0, 0));
+        a.largest = a.largest.max(k.size);
+        let stencil = (depth && rd(e + STENCIL) != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4))));
+        l.push(Described { k, stencil });
+        // (Programs' descriptions of what lies there are looked at anew.)
+        a.forget_seen(t.address, 1);
+        if let Some(s) = stencil {
+            a.forget_seen(s.address, 1);
         }
     }
 }
@@ -683,6 +731,9 @@ pub fn color(w: &[u32; 16]) -> Option<(Arc<Texture>, u32, u32, u32, Format)> {
     let mut g = all();
     let a = g.as_mut()?;
     let fits = |k: &Known, m: u32, _: u32| k.use_ == Use::Color && k.size_of(m) == (width, height) && k.t.format().is_some_and(|x| x == f || x.family() == f.family());
+    if a.at(address, fits).is_none() {
+        a.first_use(address, fits);
+    }
     let (id, mip, layer) = match a.at(address, fits) {
         Some((k, m, l)) => (k.id, m, l),
         None => {
@@ -704,7 +755,12 @@ pub fn depth(w: &[u32; 13]) -> Option<(Arc<Texture>, u32, u32, u32)> {
     // (Those made from a texture's description may say none.)
     let (width, height) = (w[12] & 0xffff, w[12] >> 16);
     let mut g = all();
-    let (k, mip, layer) = g.as_mut()?.at(address, |k, m, _| k.use_ == Use::Depth && (w[12] == 0 || k.size_of(m) == (width, height)))?;
+    let a = g.as_mut()?;
+    let fits = |k: &Known, m: u32, _: u32| k.use_ == Use::Depth && (w[12] == 0 || k.size_of(m) == (width, height));
+    if a.at(address, fits).is_none() {
+        a.first_use(address, fits);
+    }
+    let (k, mip, layer) = a.at(address, fits)?;
     let t = core().textures.get(k.id)?;
     let n = t.image.desc.layers;
     let (first, last) = ((layer + (w[8] & 0x7ff)).min(n - 1), (layer + (w[8] >> 13 & 0x7ff)).min(n - 1));

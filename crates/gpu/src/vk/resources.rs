@@ -154,6 +154,8 @@ pub(crate) struct Table {
     pub set: vk::DescriptorSet,
     images: Mutex<Places>,
     samplers: Mutex<(u32, HashMap<SamplerDesc, u32>)>,
+    made_samplers: Mutex<HashMap<(SamplerDesc, u32), vk::Sampler>>,
+    sharper: Mutex<f32>,
     /// Entries of the table of images.
     pub size: u32,
 }
@@ -179,7 +181,7 @@ impl Table {
             let plain = err("sampler", dev.create_sampler(&vk::SamplerCreateInfo::default().max_lod(vk::LOD_CLAMP_NONE), None))?;
             let all = vec![vk::DescriptorImageInfo::default().sampler(plain); MAX_SAMPLERS as usize];
             dev.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(SAMPLERS).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&all)], &[]);
-            Ok(Table { layout, set, images: Mutex::new(Places { next: 0, max: n, free: HashMap::new() }), samplers: Mutex::new((0, HashMap::new())), size: n })
+            Ok(Table { layout, set, images: Mutex::new(Places { next: 0, max: n, free: HashMap::new() }), samplers: Mutex::new((0, HashMap::new())), made_samplers: Mutex::new(HashMap::new()), sharper: Mutex::new(0.0), size: n })
         }
     }
 
@@ -545,6 +547,39 @@ impl Gpu {
         if g.0 == MAX_SAMPLERS {
             return Err("the table of samplers is full".into());
         }
+        let at = g.0;
+        let s = self.make_sampler(d, *self.table.sharper.lock())?;
+        self.put_sampler(at, s);
+        g.0 += 1;
+        g.1.insert(*d, at);
+        Ok(at)
+    }
+    /// How much finer (below 0) samplers with anisotropic filtering, the ones for surfaces, read their textures from now on. (While nothing that is
+    /// submitted uses them.)
+    pub fn sharpen(&self, by: f32) -> Result<(), String> {
+        let g = self.table.samplers.lock();
+        if std::mem::replace(&mut *self.table.sharper.lock(), by) == by {
+            return Ok(());
+        }
+        for (d, &at) in g.1.iter().filter(|x| x.0.anisotropy > 1) {
+            let s = self.make_sampler(d, by)?;
+            self.put_sampler(at, s);
+        }
+        Ok(())
+    }
+    fn put_sampler(&self, at: u32, s: vk::Sampler) {
+        let ii = [vk::DescriptorImageInfo { sampler: s, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
+        let wr = [vk::WriteDescriptorSet::default().dst_set(self.table.set).dst_binding(SAMPLERS).dst_array_element(at).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&ii)];
+        // SAFETY: the table and a sampler of the same device.
+        unsafe { self.dev.update_descriptor_sets(&wr, &[]) };
+    }
+    /// (Made once for each bias, and kept as long as the device.)
+    fn make_sampler(&self, d: &SamplerDesc, sharper: f32) -> Result<vk::Sampler, String> {
+        let sharper = if d.anisotropy > 1 { sharper } else { 0.0 };
+        let mut made = self.table.made_samplers.lock();
+        if let Some(&s) = made.get(&(*d, sharper.to_bits())) {
+            return Ok(s);
+        }
         let f = |x: Filter| if x == Filter::Linear { vk::Filter::LINEAR } else { vk::Filter::NEAREST };
         let w = |x: Wrap| match x {
             Wrap::Repeat => vk::SamplerAddressMode::REPEAT,
@@ -568,7 +603,7 @@ impl Gpu {
             .address_mode_u(w(d.wrap[0]))
             .address_mode_v(w(d.wrap[1]))
             .address_mode_w(w(d.wrap[2]))
-            .mip_lod_bias(f32::from_bits(d.bias).clamp(-15.0, 15.0))
+            .mip_lod_bias((f32::from_bits(d.bias) + sharper).clamp(-15.0, 15.0))
             .anisotropy_enable(an > 1.0)
             .max_anisotropy(an.max(1.0))
             .compare_enable(d.compare.is_some())
@@ -580,16 +615,9 @@ impl Gpu {
             info = info.border_color(vk::BorderColor::FLOAT_CUSTOM_EXT).push_next(&mut custom);
         }
         // SAFETY: plain object creation; samplers live as long as the device.
-        unsafe {
-            let s = err("sampler", self.dev.create_sampler(&info, None))?;
-            let at = g.0;
-            g.0 += 1;
-            let ii = [vk::DescriptorImageInfo { sampler: s, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
-            let wr = [vk::WriteDescriptorSet::default().dst_set(self.table.set).dst_binding(SAMPLERS).dst_array_element(at).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&ii)];
-            self.dev.update_descriptor_sets(&wr, &[]);
-            g.1.insert(*d, at);
-            Ok(at)
-        }
+        let s = err("sampler", unsafe { self.dev.create_sampler(&info, None) })?;
+        made.insert((*d, sharper.to_bits()), s);
+        Ok(s)
     }
 }
 

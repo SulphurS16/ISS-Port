@@ -25,8 +25,8 @@ pub fn start() {
     ON.store(std::env::var("ISS_WATCH").is_ok_and(|v| v == "1"), Relaxed);
 }
 
-/// Events whose pictures are kept, the strongest.
-const MOST: usize = 24;
+/// Events whose pictures are kept, the strongest; what only one picture has, its neighbours not, counts for more.
+const MOST: usize = 40;
 
 /// Pictures of an event that are wanted: the one it was found in, and those it was put between.
 struct Want {
@@ -242,7 +242,7 @@ fn sheet(f: &Found, l: &[watch::Copy]) -> Option<(Vec<u8>, u32, u32)> {
 /// What makes the pictures now.
 fn settings() -> String {
     let (shown, scene) = size::wished();
-    let by = if resolve::on() { resolve::method().name() } else { "the game's own smoothing" };
+    let by = if resolve::on() { resolve::method().name_for(scene, if size::smaller() { shown } else { scene }) } else { "the game's own smoothing".into() };
     let rate = crate::steps::pretended().map_or(String::new(), |r| format!(", {r} frames a second pretended"));
     format!("{}x{} shown, the scene {}x{}, {by}, {} between{rate}", shown.0, shown.1, scene.0, scene.1, super::between::chosen())
 }
@@ -368,7 +368,7 @@ impl Notes {
         {
             *t += &format!("; worse in {}", made(f.number));
         }
-        let (id, w) = (self.before + e.id, worth(&f));
+        let (id, w) = (self.before + e.id, worth(&f) * if f.span == 1 { 10.0 } else { 1.0 });
         // (The first of an event, and in another file its worst: what it looks like as a rule may be another thing.)
         let file = self.folder.join(format!("{id:03}-{}{}.png", f.kind.name(), if e.times > 1 { "-worst" } else { "" }));
         if let Some(k) = self.kept.iter_mut().find(|k| k.2 == file) {

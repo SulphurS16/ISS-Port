@@ -1352,11 +1352,11 @@ impl Context {
             match (&s.what, s.program) {
                 (What::Write { shared: true, .. }, _) => self.kind(false),
                 (_, Some(p)) => {
-                    let again = self.makes_picture(p, &s.words);
-                    self.kind(again);
-                    if again && self.core.learning.load(std::sync::atomic::Ordering::Relaxed) {
+                    let picture = self.makes_picture(p, &s.words);
+                    self.kind(picture || self.core.anew.get().is_some_and(|f| f(p.code)));
+                    if picture && self.core.learning.load(std::sync::atomic::Ordering::Relaxed) {
                         let (written, read) = self.looked_at(COMPUTE);
-                        self.tape.pictures.push(crate::tape::Pictures { again, written, read });
+                        self.tape.pictures.push(crate::tape::Pictures { again: picture, written, read });
                     }
                 }
                 _ => {}

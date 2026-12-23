@@ -56,6 +56,8 @@ pub struct Core {
     /// Lists say which targets their passes over the whole picture look at.
     pub learning: std::sync::atomic::AtomicBool,
     pub again: std::sync::OnceLock<fn(u32, u32) -> bool>,
+    /// And which compute programs, by the hash of their code, make something else anew for it than a picture: corners by the bones there are then.
+    pub anew: std::sync::OnceLock<fn(u64) -> bool>,
 }
 /// A frame that can be drawn again: what is handed in once more (and whether something was left out right before it), its lists, which
 /// keep what they draw to.
@@ -107,6 +109,7 @@ impl Core {
             frame: Default::default(),
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
             again: Default::default(),
+            anew: Default::default(),
             keeping: Default::default(),
             learning: Default::default(),
         })))

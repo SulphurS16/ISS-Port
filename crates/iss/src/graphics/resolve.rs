@@ -1,10 +1,13 @@
-//! Edges smoothed by NVIDIA's DLSS, AMD's FSR or Intel's XeSS in place of the game's own smoothing over two frames, at the picture's own size.
+//! Edges smoothed by NVIDIA's DLSS, AMD's FSR or Intel's XeSS in place of the game's own smoothing over two frames, at the picture's own size or from a
+//! smaller scene.
 //!
 //! They keep a memory of the pictures before and want each drawn from a slightly different place. So the camera is shifted by up to half a point,
 //! another way every time (`shifted`; the game's own shift is a quarter point, two ways in turns, for its own smoothing, which rests). Their work
 //! goes in where everything is lit and nothing is blurred yet: behind the game's pass 29 (how far everything moved), in front of 30 (depth of
 //! field, blur). They get the lit picture as it is, its depth, and where each point was in the picture before (`programs/resolve.comp`); what they
-//! make goes in place of the lit picture, and the rest of the frame goes on from there.
+//! make goes in place of the lit picture, and the rest of the frame goes on from there. Where the scene is smaller than what is shown, the engine's own
+//! targets are that large from there on (`size`), and the depth and the motion are brought over too. Surfaces read their textures as fine as the
+//! size shown needs (`Gpu::sharpen`).
 //!
 //! Some way in front of that (`hold`), tiny lamps far brighter than white, which the shifted camera hits in one picture and misses in the next, are held
 //! steady by a memory of the port's own (`programs/hold.comp`): the game's depth of field with its spots of light is pass 20, before the upscaler.
@@ -22,7 +25,7 @@ use super::camera::Camera;
 use super::calls::rd;
 use super::core;
 use crate::say;
-use gnm::gpu::{Access, Format, Image, ImageDesc, ImageKind, Slots, Submission, View, ViewDesc, ViewKind, usage};
+use gnm::gpu::{Access, Compare, Format, Image, ImageDesc, ImageKind, Load, Pass, Pipeline, PipelineDesc, RasterState, Rect, Slots, StencilFace, Submission, Topology, View, ViewDesc, ViewKind, Viewport, usage};
 use gnm::own::Own;
 use gnm::textures::Texture;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
@@ -34,6 +37,7 @@ use upscale::{Backend, Frame, Img, Key};
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
 static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));
 static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
+static OVER: Own = Own::new("the scene at the size shown", include_bytes!("../../programs/over.spv"));
 
 /// What is chosen, by its number.
 static CHOSEN: AtomicU32 = AtomicU32::new(0);
@@ -126,8 +130,9 @@ struct State {
 }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
-/// The upscaler for a picture of this size, made on a thread of its own when it is first asked for (that takes a while). False: not there yet.
-fn ready(size: (u32, u32)) -> bool {
+/// The upscaler for a scene of this size and a picture of that, made on a thread of its own when it is first asked for (that takes a while). False: not
+/// there yet.
+fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     let m = method();
     let mut s = STATE.lock().unwrap();
     let s = s.get_or_insert_default();
@@ -140,7 +145,7 @@ fn ready(size: (u32, u32)) -> bool {
         }
         return false;
     }
-    let key = Key { render: size, output: size, ldr: false, exposed: false, masked: false, preset: 0 };
+    let key = Key { render: size, output, ldr: false, exposed: false, masked: false, preset: 0 };
     if s.made.as_ref().is_some_and(|x| (x.method, x.key) == (m, key)) {
         return true;
     }
@@ -174,12 +179,12 @@ fn ready(size: (u32, u32)) -> bool {
         Err(_) => return fails(m, "its making ended early"),
     };
     let ours = || {
-        let four = || Ours::new(Format::RGBA16F, size);
-        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four()?, four()?, [four()?, four()?]))
+        let four = |size| Ours::new(Format::RGBA16F, size);
+        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?]))
     };
     match ours() {
         Ok((depth, motion, output, held, lamps)) => {
-            say!("{} is ready for {}x{}", m.name(), size.0, size.1);
+            say!("{} is ready: {}x{} from {}x{}", m.name_for(size, key.output), key.output.0, key.output.1, size.0, size.1);
             s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, new: true, fresh: true, empty: true });
             true
         }
@@ -199,11 +204,13 @@ const OVER_TWO: u32 = 0xda07f9;
 /// Two numbers of the picture's evenly spread ones, in parts of a point around its middle, another pair each time.
 pub fn shift(size: (u32, u32)) -> [f64; 2] {
     static TURN: AtomicU32 = AtomicU32::new(0);
-    let [x, y] = spread(TURN.fetch_add(1, Relaxed));
+    // (The smaller the scene, the more places it takes until each point shown was hit well.)
+    let by = super::size::wished().0.0 as f32 / size.0.max(1) as f32;
+    let [x, y] = spread(TURN.fetch_add(1, Relaxed), (8.0 * by * by).ceil().clamp(16.0, 80.0) as u32);
     [2.0 * x / size.0.max(1) as f64, -2.0 * y / size.1.max(1) as f64]
 }
-/// Halton's row for 2 and 3, sixteen of it round and round, from -0.5 to 0.5.
-fn spread(turn: u32) -> [f64; 2] {
+/// Halton's row for 2 and 3, so many of it round and round, from -0.5 to 0.5.
+fn spread(turn: u32, many: u32) -> [f64; 2] {
     let row = |mut i: u32, base: u32| {
         let (mut f, mut r) = (1.0, 0.0);
         while i > 0 {
@@ -213,7 +220,7 @@ fn spread(turn: u32) -> [f64; 2] {
         }
         r
     };
-    let i = turn % 16 + 1;
+    let i = turn % many + 1;
     [row(i, 2) - 0.5, row(i, 3) - 0.5]
 }
 host::theirs! {
@@ -248,6 +255,7 @@ host::for_game! {
             *((context + 0xde58) as *mut u32) = DEPTH;
             *((context + 0xde60) as *mut u8) |= 0x10;
             theirs::depth_state()(context + 8, DEPTH);
+            super::size::over();
         }
     }
 }
@@ -260,10 +268,22 @@ host::ours! {
 /// # Safety
 /// On the engine's main thread, right behind its own function.
 pub unsafe fn view_set(view: usize, size: (u32, u32)) {
-    let ready = view != 0 && ready(size);
+    let smaller = super::size::smaller();
+    let ready = view != 0 && ready(size, if smaller { super::size::wished().0 } else { size });
     let on = ready && FED.load(Relaxed);
     READY.store(ready, Relaxed);
     NOW.store(on, Relaxed);
+    // (Textures as fine as the size shown wants them, where an upscaler makes that of it.)
+    let by = if on && smaller { (size.0 as f32 / super::size::wished().0.0 as f32).log2() } else { 0.0 };
+    static BY: AtomicU32 = AtomicU32::new(0);
+    if BY.swap(by.to_bits(), Relaxed) != by.to_bits() {
+        let g = core().g;
+        super::between::alone(|| {
+            g.wait(g.next_submission() - 1);
+            g.sharpen(by)
+        })
+        .unwrap_or_else(|e| say!("textures stay as they are: {e}"));
+    }
     if !on {
         return;
     }
@@ -283,6 +303,8 @@ pub struct Inputs {
     pub lit: Arc<Texture>,
     pub depth: Arc<Texture>,
     pub motion: Arc<Texture>,
+    /// The same at the size shown, where that is another.
+    pub over: Option<super::size::Shown>,
 }
 /// A picture to be smoothed.
 pub struct Picture {
@@ -346,12 +368,15 @@ pub fn hold(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
 /// The commands that smooth it, behind everything that is lit.
 pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let mut s = STATE.lock().unwrap();
-    let Some(s) = s.as_mut() else { return Ok(None) };
     let g = core().g;
-    let State { made: Some(m), views, .. } = s else { return Ok(None) };
+    // (Without an upscaler's picture a frame that has gone over to the size shown still needs one: the scene's own, larger.)
+    let plain = || i.over.as_ref().map(|o| over(g.commands()?, i, o, 0)).transpose();
+    let Some(s) = s.as_mut() else { return plain() };
+    let State { made: Some(m), views, .. } = s else { return plain() };
     let size = m.key.render;
-    if (i.lit.image.desc.width, i.lit.image.desc.height) != size {
-        return Ok(None);
+    let goes = i.over.as_ref().map_or(size, |o| (o.lit.image.desc.width, o.lit.image.desc.height));
+    if (i.lit.image.desc.width, i.lit.image.desc.height) != size || m.key.output != goes {
+        return plain();
     }
     let (Some(inputs), Some(lay)) = (INPUTS.pipeline(g), LAY.pipeline(g)) else { return Err("the port's own programs aren't there".into()) };
     if !views.iter().any(|v| Arc::ptr_eq(&v.0, &i.lit)) {
@@ -382,7 +407,7 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
         exposure: None,
         output: &output,
         size,
-        out_size: size,
+        out_size: m.key.output,
         jitter: p.from.off(size),
         mv_scale: (1.0, 1.0),
         reset: p.cut || m.fresh,
@@ -397,10 +422,44 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     r.map_err(|e| format!("{e} (drawn {:.3} {:.3} points off, {:.1} ms, sees {:.1} degrees)", f.jitter.0, f.jitter.1, f.dt_ms, f.fov_y.to_degrees()))?;
     m.fresh = false;
     c.buffers(Access::All, Access::All);
+    if let Some(o) = &i.over {
+        return over(c, i, o, m.output.slots.first).map(Some);
+    }
     c.barriers();
     c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1);
     c.buffers(Access::Storage, Access::All);
     Ok(Some(c.finish()))
+}
+/// What the passes behind the switch to the size shown look back at: the lit picture (`made`: an upscaler's; 0: the scene's own, larger), its motion and
+/// its depth.
+fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32) -> Result<Submission, String> {
+    let g = core().g;
+    let Some(p) = OVER.pipeline(g) else { return Err("the port's own programs aren't there".into()) };
+    let (a, b) = (i.lit.image.desc, o.lit.image.desc);
+    c.buffers(Access::All, Access::All);
+    c.barriers();
+    c.compute(p, &[a.width, a.height, b.width, b.height, made, i.lit.slots.first, i.motion.slots.first, o.lit.slots.first, o.motion.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1);
+    // The depth is drawn: programs can't write to such a picture.
+    let depth = o.depth.image.desc.format;
+    static DRAWN: std::sync::OnceLock<Result<Pipeline, String>> = std::sync::OnceLock::new();
+    let drawn = DRAWN.get_or_init(|| {
+        let module = |b: &[u8]| g.module(&b.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect::<Vec<_>>());
+        let (v, f) = (module(include_bytes!("../../programs/over.vert.spv"))?, module(include_bytes!("../../programs/over.frag.spv"))?);
+        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
+    });
+    let all = Rect { x: 0, y: 0, width: b.width, height: b.height };
+    c.begin(&Pass { colors: [const { None }; 8], depth: Some((o.depth.target(0, 0, 1, depth)?, Load::Discard, Load::Clear([0.0; 4]), false)), width: b.width, height: b.height, layers: 1 });
+    c.pipeline(drawn.as_ref().map_err(|e| e.clone())?);
+    c.topology(Topology::Triangles);
+    c.viewports(&[Viewport { x: 0.0, y: 0.0, width: b.width as f32, height: b.height as f32, min: 0.0, max: 1.0 }], &[all]);
+    c.plain_state();
+    let face = StencilFace { ops: [0; 3], compare: 7 };
+    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0 }, None);
+    c.words(0, &[a.width, a.height, b.width, b.height, i.depth.slots.first]);
+    c.draw(3, 1, 0, 0);
+    c.end();
+    c.buffers(Access::All, Access::All);
+    Ok(c.finish())
 }
 /// It can't be used any more: the game smooths its edges itself again.
 pub fn failed(why: &str) {
@@ -411,11 +470,11 @@ pub fn failed(why: &str) {
 mod tests {
     #[test]
     fn shifts_are_spread_evenly() {
-        let l: Vec<[f64; 2]> = (0..16).map(super::spread).collect();
+        let l: Vec<[f64; 2]> = (0..16).map(|i| super::spread(i, 16)).collect();
         assert!(l.iter().flatten().all(|x| x.abs() <= 0.5));
         let middle = |k: usize| l.iter().map(|x| x[k]).sum::<f64>() / 16.0;
         assert!(middle(0).abs() < 0.05 && middle(1).abs() < 0.05, "{} {}", middle(0), middle(1));
         // No two the same, and round and round.
-        assert!((0..16).all(|i| (0..i).all(|j| l[i] != l[j])) && super::spread(16) == l[0]);
+        assert!((0..16).all(|i| (0..i).all(|j| l[i] != l[j])) && super::spread(16, 16) == l[0]);
     }
 }

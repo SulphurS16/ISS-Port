@@ -5,7 +5,7 @@ mod pack;
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     for (name, h, p) in pack::programs(&a[0], Some(&a[1])) {
-        println!("==== {h:016x} {name}: {} words, {} constants behind it, {} user registers{}", p.code.len(), p.embedded.len(), p.user_registers(), if p.for_pro() { ", for the PS4 Pro" } else { "" });
+        println!("==== {h:016x} (code {:016x}) {name}: {} words, {} constants behind it, {} user registers{}", shaders::program::hash(&p.code), p.code.len(), p.embedded.len(), p.user_registers(), if p.for_pro() { ", for the PS4 Pro" } else { "" });
         println!("registers {:x?}\nthreads {:?}", p.registers, p.threads());
         for u in &p.usage { println!("  slot {u:x?}"); }
         for x in &p.vertex_inputs { println!("  vertex input {x:?}"); }

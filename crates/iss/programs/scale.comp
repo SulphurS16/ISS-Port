@@ -1,0 +1,48 @@
+#version 460
+// The finished picture at another size, for the interface to be drawn on: larger by a cubic that keeps edges (Catmull and Rom's), held within the colours
+// around, smaller by the mean of what each point covers, as light.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words { uvec2 from, to; uint picture, result; };
+
+vec4 at(ivec2 p) { return texelFetch(images[picture], clamp(p, ivec2(0), ivec2(from) - 1), 0); }
+vec4 weights(float t) {
+    return vec4(((-0.5 * t + 1.0) * t - 0.5) * t, (1.5 * t - 2.5) * t * t + 1.0, ((-1.5 * t + 2.0) * t + 0.5) * t, (0.5 * t - 0.5) * t * t);
+}
+vec3 light(vec3 c) { return c * c; }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(to)))) return;
+    vec2 by = vec2(from) / vec2(to);
+    vec4 c = vec4(0.0);
+    if (by.x <= 1.0) {
+        vec2 a = (vec2(p) + 0.5) * by - 0.5, t = fract(a);
+        ivec2 o = ivec2(floor(a));
+        vec4 x = weights(t.x), y = weights(t.y);
+        for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++) c += x[i] * y[j] * at(o + ivec2(i, j) - 1);
+        vec4 l = min(min(at(o), at(o + ivec2(1, 0))), min(at(o + ivec2(0, 1)), at(o + 1)));
+        vec4 h = max(max(at(o), at(o + ivec2(1, 0))), max(at(o + ivec2(0, 1)), at(o + 1)));
+        c = clamp(c, l, h);
+    } else {
+        vec2 a = vec2(p) * by, b = a + by;
+        float all = 0.0;
+        for (int y = int(a.y); y < int(ceil(b.y)); y++) {
+            for (int x = int(a.x); x < int(ceil(b.x)); x++) {
+                vec2 o = min(b, vec2(x, y) + 1.0) - max(a, vec2(x, y));
+                vec4 v = at(ivec2(x, y));
+                c += o.x * o.y * vec4(light(v.rgb), v.a);
+                all += o.x * o.y;
+            }
+        }
+        c /= all;
+        c.rgb = sqrt(c.rgb);
+    }
+    imageStore(stores[result], p, c);
+}

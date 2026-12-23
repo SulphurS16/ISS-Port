@@ -49,6 +49,24 @@ pub fn in_rings(at: u64) -> bool {
     at.wrapping_sub(FRAMES_AT as u64) < FRAMES_SIZE as u64
 }
 
+/// Whether the processor wrote what lies there for the frame handed over last: not what lies in the card's own ring (corners of faces and cloth, things
+/// that are left after a look at what is seen), of which the processor's side knows nothing.
+pub fn processors(at: u64) -> bool {
+    if !in_rings(at) {
+        return false;
+    }
+    // SAFETY: the renderer's object: where the ring's halves begin, where the one in use ends, which that is.
+    let (halves, end) = unsafe {
+        let r = ring(CARDS);
+        let which = (*(r.add(5) as *const u32)) as usize & 1;
+        let halves = [0, 1].map(|k| (*r.add(k)).load(Relaxed));
+        (halves, (*r.add(3)).load(Relaxed).saturating_sub(halves[which]))
+    };
+    !halves.iter().any(|h| at.wrapping_sub(*h) < end) || SPILLED.lock().unwrap().iter().any(|(from, n)| at.wrapping_sub(*from) < *n)
+}
+/// What the processor put into the card's ring for the frame handed over last.
+static SPILLED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
 /// The card's block, where it is the card's: from, to.
 static ON_CARD: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
 /// How much of the frame's block is given out.
@@ -216,7 +234,9 @@ pub fn send_rings() -> u64 {
             go(half, now.min(end) - half);
         }
     }
-    std::mem::take(&mut *OVER.lock().unwrap()).into_iter().for_each(|(at, n)| go(at, n));
+    let over = std::mem::take(&mut *OVER.lock().unwrap());
+    over.iter().for_each(|(at, n)| go(*at, *n));
+    *SPILLED.lock().unwrap() = over;
     sent
 }
 /// `ISS_LATE=1`: each frame, what was sent of the last is held against the memory again, to find who writes there after.

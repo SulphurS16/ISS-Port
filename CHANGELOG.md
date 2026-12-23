@@ -3,6 +3,8 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Any resolution and shape of screen: the picture follows the screen's, 21:9 and 16:10 show more instead of being stretched, menus and text are drawn at full sharpness. The scene can be drawn smaller or larger than that, and DLSS, FSR and XeSS make the full picture of a smaller one. All of it can change while playing. (No setting in the game yet.)
+- In pictures between the game's frames a face no longer drifts off its head when the camera is close; faces and clothes move on with their bones.
 - The game's shader programs can be prepared once, before playing: the first time an effect is seen no longer stops the picture. The graphics driver keeps them in a folder of the port's own, where other games can't push them out. (The launcher that does this comes later.)
 - Edges can be smoothed by NVIDIA DLSS (DLAA), AMD FSR or Intel XeSS at the picture's own resolution, also together with the pictures drawn between the game's frames; tiny bright lamps stay steady with them. (No setting in the game yet.)
 - Pictures can be drawn between the game's own frames, from the game's own motion: camera, people, things and particles all move on. (No setting in the game yet.)

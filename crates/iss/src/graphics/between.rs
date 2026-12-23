@@ -24,7 +24,7 @@
 
 use super::calls::rd;
 use super::camera::{self, Camera, Follow, Kind, VIEW, kind};
-use super::{core, placement, resolve};
+use super::{core, placement, resolve, size};
 use crate::{places, say};
 use gnm::Kept;
 use gnm::gpu::{Access, Buffer, Image, Region, Submission};
@@ -54,10 +54,16 @@ fn size() -> (u32, u32) {
 }
 /// Whether something has the picture's shape: it is the picture, or a smaller one of it.
 fn shaped(w: u32, h: u32) -> bool {
-    shaped_like(size(), w, h)
+    shaped_like(size::largest(), w, h)
 }
 fn shaped_like((a, b): (u32, u32), w: u32, h: u32) -> bool {
     w <= a && (w as i64 * b as i64 - h as i64 * a as i64).unsigned_abs() * 2 <= 3 * a.max(b) as u64
+}
+
+/// The engine's compute programs that put corners in their places by the bones there are (faces, clothes: three outputs, two or one), and the one that
+/// finds from those where a face's skin is drawn together: done again for each picture, with the bones as far on as they are in it.
+fn skins(code: u64) -> bool {
+    matches!(code, 0x703c936e66086c46 | 0x38735510b3cc6135 | 0x546a349829d2951b | 0xdcffe690d3aa710b)
 }
 
 /// A frame that can be drawn again.
@@ -211,7 +217,7 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     for (lists, step) in pieces {
         let (some, k) = make(lists);
         l.extend(some);
-        l.extend(step.and_then(|s| s.commands(inputs.as_ref()?, line.as_ref()?)));
+        l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref())));
         kept.push((k, step));
     }
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
@@ -225,12 +231,18 @@ enum Step {
     Hold,
     /// The upscaler's work.
     Smooth,
+    /// The finished picture is brought to the size shown.
+    Scale,
 }
 impl Step {
-    fn commands(self, i: &resolve::Inputs, p: &resolve::Picture) -> Option<Submission> {
+    fn commands(self, i: Option<&resolve::Inputs>, p: Option<&resolve::Picture>) -> Option<Submission> {
         let r = match self {
-            Step::Hold => resolve::hold(i, p),
-            Step::Smooth => resolve::commands(i, p),
+            Step::Hold => resolve::hold(i?, p?),
+            Step::Smooth => resolve::commands(i?, p?),
+            Step::Scale => return size::scaled().unwrap_or_else(|e| {
+                say!("the picture isn't scaled: {e}");
+                None
+            }),
         };
         r.unwrap_or_else(|e| {
             resolve::failed(&e);
@@ -240,7 +252,23 @@ impl Step {
 }
 /// A frame's lists in pieces, each with the step behind it, and what those steps are given. The upscaler works in front of the game's pass 30 (blur),
 /// behind the one that draws how far everything moved; the lamps are held in front of pass 20 (depth of field with its spots of light).
+/// Where the scene has another size than what is shown and no upscaler brought it over, the finished picture is scaled in front of the interface.
 fn parted(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
+    /// The last pass that works on the finished picture without the interface.
+    const FINISHED: i32 = 32;
+    if !size::apart() {
+        return smoothed(lists);
+    }
+    let Some(k) = lists.iter().rposition(|t| (0..=FINISHED).contains(&t.part)) else { return smoothed(lists) };
+    let rest = lists.split_off(k + 1);
+    let (mut l, i) = smoothed(lists);
+    if let Some(last) = l.last_mut() {
+        last.1 = Some(Step::Scale);
+    }
+    l.push((rest, None));
+    (l, i)
+}
+fn smoothed(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
     const FIELD: std::ops::RangeInclusive<i32> = 20..=MOTION;
     if !resolve::wanted() {
         return (vec![(lists, None)], None);
@@ -274,7 +302,7 @@ fn inputs(lists: &[Tape]) -> Option<(usize, resolve::Inputs)> {
         Some((m.clone(), p.written.iter().find(|t| whole(t) && t.is_depth())?.clone()))
     })?;
     let lit = lists[..k].iter().rev().flat_map(|t| t.pictures.iter().rev()).find_map(|p| p.written.iter().find(|t| whole(t) && t.format == gnm::gpu::Format::RGBA16F).cloned())?;
-    Some((k, resolve::Inputs { lit, depth, motion }))
+    Some((k, resolve::Inputs { lit, depth, motion, over: size::shown() }))
 }
 /// The line of pictures an upscaler goes along: the last one, the game's or one between: its camera, how far it was on the way to the game's next, and
 /// when the game's last frame came.
@@ -304,7 +332,7 @@ fn parts(lists: Vec<Tape>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<
     let mut l = vec![];
     for (lists, step) in pieces {
         l.extend(plain(lists));
-        l.extend(step.and_then(|s| s.commands(inputs.as_ref()?, line.as_ref()?)));
+        l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref())));
     }
     l
 }
@@ -338,7 +366,7 @@ impl Drawn {
         // (Bound again and again: each place once.)
         let mut blocks: HashMap<u64, (Kind, usize)> = HashMap::with_capacity(marks.len());
         let mut last = None;
-        for m in marks.iter().filter(|m| placement::in_rings(m.at + m.bytes as u64)) {
+        for m in marks.iter().filter(|m| placement::processors(m.at) && placement::in_rings(m.at + m.bytes as u64)) {
             let n = m.bytes as usize / 4;
             if let Some(k) = kind(m.what, m.bytes) {
                 blocks.entry(m.at).and_modify(|b| b.1 = b.1.max(n)).or_insert((k, n));
@@ -352,7 +380,7 @@ impl Drawn {
             }
         }
         // Corners less the camera's place: those drawn with its matrix, bound right before them.
-        for (i, m) in marks.iter().enumerate().filter(|(_, m)| m.what == camera::CORNERS && placement::in_rings(m.at + m.bytes as u64)) {
+        for (i, m) in marks.iter().enumerate().filter(|(_, m)| m.what == camera::CORNERS && placement::processors(m.at) && placement::in_rings(m.at + m.bytes as u64)) {
             let with = marks[..i].iter().rev().take(4).find(|c| c.what & !0xffff == camera::CONSTANTS | 2 << 24 | 12 << 16 && c.bytes == 0x40);
             // SAFETY: this frame's half of the rings.
             if with.is_some_and(|c| self.camera.draws_with(unsafe { read(c.at, 16) })) {
@@ -471,7 +499,7 @@ impl Drawn {
                 }
                 out.push(s.clone());
             }
-            out.extend(step.and_then(|s| s.commands(self.inputs.as_ref()?, &line)));
+            out.extend(step.and_then(|s| s.commands(self.inputs.as_ref(), Some(&line))));
         }
         let mut c = g.commands()?;
         c.buffers(Access::All, Access::All);
@@ -777,6 +805,11 @@ static STATE: Mutex<State> = Mutex::new(State { built: None, frame: None, next: 
 static WAKE: Condvar = Condvar::new();
 /// Held while a frame's memory is read for its pictures.
 static MAKING: Mutex<()> = Mutex::new(());
+/// Something done while none of them is being made.
+pub fn alone<R>(f: impl FnOnce() -> R) -> R {
+    let _m = MAKING.lock().unwrap();
+    f()
+}
 /// The newest frame that goes to the window: nothing older is shown after it.
 static NEWEST: Mutex<u64> = Mutex::new(0);
 
@@ -850,6 +883,7 @@ fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submissio
         f.drawn.done();
     }
     core().again.get_or_init(|| shaped);
+    core().anew.get_or_init(|| skins);
     let before = {
         let mut s = STATE.lock().unwrap();
         s.kept = if core().keeping.swap(true, Relaxed) { s.kept + 1 } else { 0 };
@@ -1162,13 +1196,14 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
     let Some(t) = a.as_mut() else {
         drop(a);
         // (Wanted, not at work: it is what looks whether a frame has what an upscaler takes that wakes one that rests.)
-        return match (on(), resolve::wanted()) {
+        return match (on(), resolve::wanted() || size::apart()) {
             (true, _) => kept(lists, shown, plain),
             (false, true) => parts(lists, plain),
             _ => plain(lists),
         };
     };
     core().again.get_or_init(|| shaped);
+    core().anew.get_or_init(|| skins);
     core().keeping.store(true, Relaxed);
     t.left -= 1;
     if t.looks {

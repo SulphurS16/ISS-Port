@@ -815,6 +815,9 @@ pub fn submit(shown: Option<u32>) {
         flown();
     }
     let mut l = super::between::frame(lists, shown, build);
+    if shown.is_some() {
+        super::size::handed_over();
+    }
     let wanted = std::mem::take(&mut *WANTED.lock().unwrap());
     let mut taken = None;
     if let (Some(i), false) = (shown, wanted.is_empty()) {
