@@ -95,6 +95,8 @@ pub fn declare(tr: &mut T) -> R<()> {
         tr.b.member_decorate(st, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
         if !write {
             tr.b.member_decorate(st, 0, Decoration::NonWritable, []);
+        } else if tr.shared {
+            tr.b.member_decorate(st, 0, Decoration::Coherent, []);
         }
         let p = tr.b.type_pointer(None, StorageClass::PhysicalStorageBuffer, st);
         if write { tr.mem.write_ptr = p } else { tr.mem.read_ptr = p }
@@ -443,6 +445,7 @@ pub fn buffer(tr: &mut T, ins: &Inst) -> R<()> {
     if !typed && matches!(op, 112 | 113) {
         return Ok(()); // (cache writes: the engine's waits order memory)
     }
+    tr.buffer_sync(ins)?;
     let vd = ins.mem_vdata() as u32;
     let mut vreg = ins.mem_vaddr() as u32;
     let index = if ins.buf_idxen() {

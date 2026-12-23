@@ -4,6 +4,7 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Edges can be smoothed by NVIDIA DLSS (DLAA), AMD FSR or Intel XeSS at the picture's own resolution, also together with the pictures drawn between the game's frames. (No setting in the game yet.)
+- Smoke, sparks, rain and all other effects are drawn whole and in their right order: one in ten particles was drawn twice, another not at all.
 - A rare crash of the graphics driver connection ("device lost") is fixed.
 - Edges are smoothed as on the PS4, over two frames (SMAA T2x). The game had fallen back to its simpler smoothing for slow graphics cards.
 - Much faster on the graphics card: everything its programs read, where buildings stand, particles and lamps included, now lies in the card's own memory. In Seattle a frame takes the card a fraction of what it did.

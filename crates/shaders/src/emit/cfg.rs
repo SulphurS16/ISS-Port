@@ -559,7 +559,7 @@ pub(crate) fn emit(tr: &mut T, code: &[Inst], ranges: &[std::ops::Range<usize>],
             Node::Block(b) => {
                 // (Wave mode: whatever ran before this block may have touched
                 // LDS -- as the dispatcher assumes at every block.)
-                tr.lds_since = [true; 3];
+                (tr.lds_since, tr.buffers_since) = ([true; 3], [true; 2]);
                 for k in ranges[*b].clone() {
                     let ins = &code[k];
                     if ins.is_endpgm() || ins.branch_target().is_some() {
@@ -593,7 +593,7 @@ pub(crate) fn emit(tr: &mut T, code: &[Inst], ranges: &[std::ops::Range<usize>],
                     tr.lds_phase = 3;
                 }
                 e(tr.b.begin_block(Some(m)))?;
-                tr.lds_since = [true; 3];
+                (tr.lds_since, tr.buffers_since) = ([true; 3], [true; 2]);
                 if !*merged {
                     tr.b.unreachable().map_err(ef)?;
                     return Ok(());
@@ -625,7 +625,7 @@ pub(crate) fn emit(tr: &mut T, code: &[Inst], ranges: &[std::ops::Range<usize>],
                 e(tr.b.begin_block(Some(cont)))?;
                 tr.b.branch(hdr).map_err(ef)?;
                 e(tr.b.begin_block(Some(merge)))?;
-                tr.lds_since = [true; 3];
+                (tr.lds_since, tr.buffers_since) = ([true; 3], [true; 2]);
                 if !*exits {
                     // (Reached only past the iteration cap: the program ends.)
                     if capped.is_some() {

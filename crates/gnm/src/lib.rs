@@ -65,8 +65,22 @@ pub struct Kept {
 }
 /// As many of them as a few frames will never need.
 const TURNED: u32 = 1 << 14;
-/// So many quads can be drawn at once.
-const QUADS: u32 = 1 << 16;
+/// So many quads can be drawn at once: as many particles as the game may have.
+const QUADS: u32 = 1 << 17;
+/// The indices of the triangles they become, always the same, in the card's own memory.
+fn quad_indices(g: &'static Gpu) -> Result<gpu::Buffer, String> {
+    let size = QUADS as u64 * 24;
+    let (from, to) = (g.staging_buffer(size)?, g.buffer(size)?);
+    for i in 0..QUADS as usize {
+        // SAFETY: six indices for each quad, in the buffer's own memory.
+        unsafe { (from.ptr() as *mut [u32; 6]).add(i).write([0, 1, 2, 0, 2, 3].map(|k| i as u32 * 4 + k)) };
+    }
+    let mut c = g.commands()?;
+    c.copy_buffer(&from, 0, &to, 0, size);
+    c.buffers(gpu::Access::CopyTo, gpu::Access::All);
+    g.submit(vec![c.finish()], &[], None)?;
+    Ok(to)
+}
 
 impl Core {
     /// `kept`: windows (4 GiB of addresses each) the game's own memory will take.
@@ -75,11 +89,6 @@ impl Core {
         let counters = g.buffer(shaders::COUNTERS as u64 * 4)?;
         g.set_counters(&counters);
         own::QUADS.pipeline(g);
-        let quads = g.upload_buffer(QUADS as u64 * 24)?;
-        for i in 0..QUADS as usize {
-            // SAFETY: six indices for each quad, in the buffer's own memory.
-            unsafe { (quads.ptr() as *mut [u32; 6]).add(i).write([0, 1, 2, 0, 2, 3].map(|k| i as u32 * 4 + k)) };
-        }
         Ok(Box::leak(Box::new(Core {
             g,
             space: space::Space::new(g, kept)?,
@@ -93,7 +102,7 @@ impl Core {
             tapes: Default::default(),
             programs: programs::Programs::new(g),
             counters,
-            quads,
+            quads: quad_indices(g)?,
             turned_lists: quads::Turned::new(g)?,
             frame: Default::default(),
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),

@@ -129,6 +129,11 @@ pub struct Shader {
 }
 
 impl Program {
+    /// For looking at programs: instructions that hand something from lane to lane through a buffer in a loop (`emit::handed`), buffers read behind a
+    /// write without one, whether it has a barrier of its own beside a buffer it writes.
+    pub fn handed(&self) -> Result<(usize, usize, bool), String> {
+        emit::handed_of(self)
+    }
     pub fn translate(&self, o: &Options, v: &Variant) -> Result<Shader, String> {
         emit::translate(self, o, v)
     }

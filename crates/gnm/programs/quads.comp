@@ -11,7 +11,7 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Lis
 layout(push_constant) uniform Words { uvec2 from, to; uint listed; };
 
 // As many quads as there are indices for (`QUADS`).
-const uint MOST = 1u << 16;
+const uint MOST = 1u << 17;
 
 void main() {
     Indexed o = Indexed(to);

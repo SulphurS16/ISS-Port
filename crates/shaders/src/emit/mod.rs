@@ -8,6 +8,7 @@
 
 mod alu;
 mod cfg;
+pub(crate) mod handed;
 mod images;
 mod lanes;
 mod memory;
@@ -176,6 +177,12 @@ pub(crate) struct T<'a> {
     pub wave_seq: Option<Word>,
     pub wave_lane_seq: Option<Word>,
     pub lds_since: [bool; 3],
+    /// Instructions that read or write a buffer the lanes hand something to each other through (`handed`), and, in wave mode, whether such buffers
+    /// were read, or written, since the last barrier.
+    pub handed: BTreeSet<u32>,
+    pub buffers_since: [bool; 2],
+    /// Barriers order buffers too: such ones, or a barrier of the program's own beside a buffer it writes.
+    pub shared: bool,
     /// Outside wave mode: a barrier where group memory accesses switch between reads and writes, at depth 0 only.
     pub lockstep: bool,
     pub lds_phase: u8,
@@ -632,6 +639,16 @@ impl<'a> T<'a> {
         self.lds_since[kind.min(2)] = true;
         Ok(())
     }
+    /// Wave mode: a barrier before a buffer the lanes hand something to each other through is read where it was written since the last
+    /// barrier, or written where it was read.
+    pub fn buffer_sync(&mut self, ins: &Inst) -> R<()> {
+        let Some(writes) = handed::stores(ins).filter(|_| self.wave && self.handed.contains(&ins.pc)) else { return Ok(()) };
+        if self.buffers_since[!writes as usize] {
+            self.workgroup_barrier()?;
+        }
+        self.buffers_since[writes as usize] = true;
+        Ok(())
+    }
     /// This invocation's index in its subgroup (for cross-lane operations).
     pub fn subgroup_lane(&mut self) -> R<Word> {
         self.b.capability(Capability::GroupNonUniform);
@@ -697,9 +714,12 @@ impl<'a> T<'a> {
 
     pub fn workgroup_barrier(&mut self) -> R<()> {
         let wg = self.u(spirv::Scope::Workgroup as u32);
-        let sem = self.u((spirv::MemorySemantics::ACQUIRE_RELEASE | spirv::MemorySemantics::WORKGROUP_MEMORY).bits());
+        // (The console's lanes of a group sit at one cache: behind a barrier they see each other's buffers too.)
+        let buffers = if self.shared { spirv::MemorySemantics::UNIFORM_MEMORY } else { spirv::MemorySemantics::empty() };
+        let sem = self.u((spirv::MemorySemantics::ACQUIRE_RELEASE | spirv::MemorySemantics::WORKGROUP_MEMORY | buffers).bits());
         ok(self.b.control_barrier(wg, wg, sem))?;
         self.lds_since = [false; 3];
+        self.buffers_since = [false; 2];
         self.lds_phase = 0;
         Ok(())
     }
@@ -1057,7 +1077,7 @@ fn emit_dispatch_loop(tr: &mut T, code: &[Inst], starts: &BTreeSet<u32>) -> R<()
     for (&(_, id), range) in block_ids.iter().zip(block_ranges(code, starts)) {
         e(tr.b.begin_block(Some(id)))?;
         // (Wave mode: whatever ran before this block may have touched LDS.)
-        tr.lds_since = [true; 3];
+        (tr.lds_since, tr.buffers_since) = ([true; 3], [true; 2]);
         let mut next_pc = PC_EXIT;
         let mut terminated = false;
         for k in range {
@@ -1241,6 +1261,18 @@ fn spec_of(p: &Program, o: &Options, v: &Variant) -> Spec {
     s
 }
 
+pub(crate) fn handed_of(p: &Program) -> R<(usize, usize, bool)> {
+    let code = gcn::decode_program(&p.code).map_err(|x| x.0)?;
+    if code.is_empty() || p.stage != Stage::Compute {
+        return Ok((0, 0, false));
+    }
+    let spec = spec_of(p, &Options::default(), &Variant::default());
+    let plan = gcn::analysis::analyze_ex(&code, spec.user_sgprs, memory::CODE_BASE, true);
+    let h = handed::find(&plan, &code);
+    let barrier = code.iter().any(|i| i.name() == "s_barrier") && code.iter().any(|i| handed::stores(i) == Some(true));
+    Ok((h.at.len(), h.behind, barrier))
+}
+
 pub fn translate(p: &Program, o: &Options, v: &Variant) -> R<Shader> {
     let code = gcn::decode_program(&p.code).map_err(|x| x.0)?;
     if code.is_empty() {
@@ -1248,11 +1280,14 @@ pub fn translate(p: &Program, o: &Options, v: &Variant) -> R<Shader> {
     }
     let spec = spec_of(p, o, v);
     let plan = gcn::analysis::analyze_ex(&code, spec.user_sgprs, memory::CODE_BASE, true);
-    let (out, want) = translate_as(p, o, v, &code, &plan, &spec, false)?;
+    let handed = if p.stage == Stage::Compute { handed::find(&plan, &code).at } else { BTreeSet::new() };
+    // (Handed over between two instructions: only a wave that runs in step does that.)
+    let in_step = !handed.is_empty() && wave_capable(&code, &spec);
+    let (out, want) = translate_as(p, o, v, &code, &plan, &spec, &handed, in_step)?;
     if !want.wanted {
         return Ok(out);
     }
-    match translate_as(p, o, v, &code, &plan, &spec, true) {
+    match translate_as(p, o, v, &code, &plan, &spec, &handed, true) {
         Ok((mut w, _)) => {
             w.warnings.push(format!("in wave mode ({} reads of other lanes)", want.cross_lane_reads));
             Ok(w)
@@ -1266,7 +1301,7 @@ pub fn translate(p: &Program, o: &Options, v: &Variant) -> R<Shader> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &[Inst], plan: &Plan, spec: &Spec, force_wave: bool) -> R<(Shader, WaveWant)> {
+fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &[Inst], plan: &Plan, spec: &Spec, handed: &BTreeSet<u32>, force_wave: bool) -> R<(Shader, WaveWant)> {
     let wave = force_wave || wave_mode_needed(code, spec);
     let mut b = Builder::new();
     b.set_version(1, 5);
@@ -1337,6 +1372,9 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         wave_seq: None,
         wave_lane_seq: None,
         lds_since: [true; 3],
+        buffers_since: [true; 2],
+        shared: spec.stage == Stage::Compute && (!handed.is_empty() || code.iter().any(|i| i.name() == "s_barrier") && code.iter().any(|i| handed::stores(i) == Some(true))),
+        handed: handed.clone(),
         lockstep: false,
         lds_phase: 0,
         cf_depth: 0,
