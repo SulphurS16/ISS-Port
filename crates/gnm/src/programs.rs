@@ -200,7 +200,8 @@ fn fnv(h: u64, w: &[u32]) -> u64 {
 }
 
 impl Programs {
-    pub fn new(g: &'static Gpu) -> &'static Programs {
+    /// `moves`: the game's programs that move things, by their slots.
+    pub fn new(g: &'static Gpu, moves: Option<shaders::Moves>) -> &'static Programs {
         let c = &g.caps;
         let options = Options {
             barycentric: c.barycentric,
@@ -209,6 +210,7 @@ impl Programs {
             denorm_flush32: c.flush_denormals,
             group_memory: c.group_memory,
             guard: !std::env::var("PORT_GUARD").is_ok_and(|v| v == "0"),
+            moves,
         };
         let p: &'static Programs = Box::leak(Box::new(Programs {
             g,

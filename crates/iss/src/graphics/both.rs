@@ -92,6 +92,12 @@ const COLLIDED: (usize, u64) = (0x30, 0x60 * 0x2_0000);
 /// piece of every frame, which `collided` sends.)
 pub fn ring() {
     static UP_TO: AtomicU64 = AtomicU64::new(0);
+    static TOLD: AtomicU64 = AtomicU64::new(0);
+    // SAFETY: the engine's object.
+    let ring = unsafe { rd::<u64>(host::at(EFFECTS)) };
+    if holds(ring) && TOLD.swap(ring, Relaxed) != ring {
+        core().space.second_records(ring + HALF);
+    }
     // SAFETY: the engine's object.
     let (now, end, table) = unsafe { (rd::<u64>(host::at(EFFECTS) + 0x10), rd::<u64>(host::at(EFFECTS) + 0x18), rd::<u64>(host::at(EFFECTS) + COLLIDED.0)) };
     if !holds(now) || end < HALF {
@@ -107,6 +113,22 @@ pub fn ring() {
         send(from, now - from);
     }
 }
+
+/// The frame's records its particles are drawn from: where they lie, whether that is the second of the two halves, how many there can be, bytes of
+/// each. (They are the first piece of a frame's half: the same table as above.)
+pub fn records() -> Option<Records> {
+    // SAFETY: the engine's object.
+    let (ring, at) = unsafe { (rd::<u64>(host::at(EFFECTS)), rd::<u64>(host::at(EFFECTS) + COLLIDED.0)) };
+    (holds(ring) && holds(at)).then_some(Records { at, second: at == ring + HALF, most: (COLLIDED.1 / RECORD_BYTES as u64) as u32, bytes: RECORD_BYTES })
+}
+#[derive(Clone, Copy)]
+pub struct Records {
+    pub at: u64,
+    pub second: bool,
+    pub most: u32,
+    pub bytes: u32,
+}
+const RECORD_BYTES: u32 = 0x60;
 
 /// The effects whose work was recorded in this frame: what the game reads of each (where, how much).
 static WANTED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());

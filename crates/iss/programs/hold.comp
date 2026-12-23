@@ -1,0 +1,56 @@
+#version 460
+// The lit picture with its tiny, very bright lamps held steady, for an upscaler and for what comes in front of it.
+//
+// An upscaler wants the camera shifted a little each time, another way in every picture. A lamp smaller than a point is there in one of them then and
+// missing in the next, and it may be a thousand times brighter than white: the depth of field picks such points out and draws a large spot for each
+// (in the game's pass 20), and the upscaler takes a miss for the truth. Such lamps blinked. So a memory of the port's own keeps what is far brighter than
+// white: where the picture stands still and light like that comes back again and again, each picture gets the mean of the last ones, which is how much of
+// the point the lamp fills. Sparks pass a point once: nothing is held of them. A lamp that goes out is gone after a few pictures.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words {
+    // From a point of the picture and its depth to where it was in the picture before.
+    vec4 picture[3];
+    uvec2 size;
+    // The lit picture, its depth, the memory as the picture before left it, as this one leaves it, where the result goes.
+    uint lit, depth, before, after, to;
+    // What is that bright is an extreme; the memory holds nothing yet.
+    float extreme;
+    uint fresh;
+};
+
+float most(vec3 c) { return max(c.r, max(c.g, c.b)); }
+vec3 at(ivec2 p) {
+    vec3 c = texelFetch(images[lit], clamp(p, ivec2(0), ivec2(size) - 1), 0).rgb;
+    return mix(c, vec3(0.0), bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b)));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    vec3 c = at(p);
+    float bright = most(c), around = bright;
+    for (int k = 0; k < 9; k++) {
+        if (k != 4) around = max(around, most(at(p + ivec2(k % 3, k / 3) - 1)));
+    }
+    vec3 over = bright > extreme ? c * (1.0 - extreme / bright) : vec3(0.0);
+    // How far the camera has taken the point since, in points. (What moves by itself isn't held.)
+    vec4 here = vec4((vec2(p) + 0.5) / vec2(size), texelFetch(images[depth], p, 0).r, 1.0);
+    vec3 q = vec3(dot(picture[0], here), dot(picture[1], here), dot(picture[2], here));
+    vec2 way = (q.xy / q.z - here.xy) * vec2(size);
+    ivec2 from = p + ivec2(round(way));
+    vec4 light = vec4(0.0);
+    if (fresh == 0 && all(greaterThanEqual(from, ivec2(0))) && all(lessThan(from, ivec2(size)))) light = texelFetch(images[before], from, 0);
+    if (any(isnan(light)) || any(isinf(light))) light = vec4(0.0);
+    // How sure it is that light like that belongs here.
+    float sure = clamp((dot(way, way) < 0.0625 ? 1.0 : 0.5) * light.a + (around > extreme ? 0.125 : -0.125), 0.0, 1.0);
+    // (Unsure, it follows what is there; sure, it is the mean of some sixteen pictures.)
+    vec3 mean = mix(light.rgb, over, max(0.0625, 0.5 * (1.0 - sure)));
+    imageStore(stores[after], p, vec4(min(mean, vec3(65000.0)), sure));
+    imageStore(stores[to], p, vec4(mix(c, c - over + mean, smoothstep(0.35, 0.75, sure)), 1.0));
+}

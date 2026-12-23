@@ -28,6 +28,8 @@ pub struct Space {
     globals: Buffer,
     /// Where probes in programs count (`shaders::Variant::probes`).
     pub probes: Buffer,
+    /// Where programs that move things note how far each went (`shaders::Moves`), for the two lists of records that take turns.
+    pub ways: Buffer,
     windows: [AtomicPtr<Region>; shaders::WINDOWS as usize],
     /// Windows the game's own addresses will need.
     kept: std::ops::RangeInclusive<usize>,
@@ -45,7 +47,8 @@ impl Space {
         // Windows without memory: 4 GiB of nothing, and some more for what begins near their end.
         let nothing = g.nothing((4 << 30) + (64 << 20));
         let probes = g.readback_buffer(64 << 10)?;
-        let s = Space { globals, probes, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, _nothing: nothing };
+        let ways = g.buffer(shaders::WAYS as u64 * 32)?;
+        let s = Space { globals, probes, ways, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, _nothing: nothing };
         for w in 0..shaders::WINDOWS {
             match &s._nothing {
                 Some(b) => s.row(w, b.address, b.address + b.size),
@@ -57,6 +60,10 @@ impl Space {
         s.word(shaders::ROW_IMAGES, 1, 0f32.to_bits());
         s.word(shaders::ROW_IMAGES, 2, s.probes.address as u32);
         s.word(shaders::ROW_IMAGES, 3, (s.probes.address >> 32) as u32);
+        s.word(shaders::ROW_WAYS, 0, s.ways.address as u32);
+        s.word(shaders::ROW_WAYS, 1, (s.ways.address >> 32) as u32);
+        // (Not known yet: no list begins there.)
+        s.word(shaders::ROW_WAYS, 2, u32::MAX);
         std::mem::forget(zeros);
         Ok(s)
     }
@@ -73,6 +80,14 @@ impl Space {
         }
     }
 
+    /// Where the second of the two lists of records begins that programs that move things append to.
+    pub fn second_records(&self, address: u64) {
+        self.word(shaders::ROW_WAYS, 2, address as u32);
+    }
+    /// The card's address of the notes beside a list of records.
+    pub fn ways_of(&self, second: bool) -> u64 {
+        self.ways.address + if second { shaders::WAYS as u64 * 16 } else { 0 }
+    }
     /// What to add to the level of detail of textures (below zero: sharper, for pictures that are scaled up).
     pub fn set_lod_bias(&self, b: f32) {
         self.word(shaders::ROW_IMAGES, 1, b.to_bits());

@@ -251,6 +251,32 @@ fn store(tr: &mut T, p: Word, v: Word) -> R<()> {
     ok(tr.b.store(p, v, Some(MemoryAccess::ALIGNED), [Operand::LiteralBit32(4)]))
 }
 
+/// The first `n` words of an element of which something `off` bytes on lies at `at` (elsewhere noughts, for lanes that aren't at work).
+pub fn first_words(tr: &mut T, at: Word, off: u32, go: Word, n: u32) -> R<Vec<Word>> {
+    let by = k64(tr, off as u64);
+    let first = e(tr.b.i_sub(tr.t.u64, None, at, by))?;
+    let from = or_zeros(tr, go, first)?;
+    load(tr, from, 0, n, true)
+}
+/// `n` words at `at`.
+pub fn words(tr: &mut T, at: Word, n: u32) -> R<Vec<Word>> {
+    load(tr, at, 0, n, true)
+}
+/// A word stored at `at` + 4 * `k`.
+pub fn put(tr: &mut T, at: Word, k: u32, v: Word) -> R<()> {
+    let p = word_ptr(tr, at, k)?;
+    store(tr, p, v)
+}
+/// The place of note `i` in the memory a row of the globals begins with.
+pub fn note(tr: &mut T, row: Word, i: Word) -> R<Word> {
+    tr.mem.writes = true;
+    let base = row64(tr, row)?;
+    let size = tr.u(16);
+    let by = e(tr.b.i_mul(tr.t.u32, None, i, size))?;
+    let by = e(tr.b.u_convert(tr.t.u64, None, by))?;
+    e(tr.b.i_add(tr.t.u64, None, base, by))
+}
+
 fn offset(tr: &mut T, at: Word, by: Word) -> R<Word> {
     let b = e(tr.b.u_convert(tr.t.u64, None, by))?;
     let a = e(tr.b.i_add(tr.t.u64, None, at, b))?;
@@ -524,7 +550,9 @@ pub fn buffer(tr: &mut T, ins: &Inst) -> R<()> {
             let x = if op == 9 || op == 11 { e(tr.b.bit_field_s_extract(u, None, v, shift, w))? } else { e(tr.b.bit_field_u_extract(u, None, v, shift, w))? };
             return tr.set_vreg(vd, x);
         }
-        for (k, v) in load(tr, from, 0, plain_words(op), true)?.into_iter().enumerate() {
+        let words = load(tr, from, 0, plain_words(op), true)?;
+        super::moves::read(tr, ins, &words, (place, go), index, sh.low)?;
+        for (k, v) in words.into_iter().enumerate() {
             tr.set_vreg(vd + k as u32, v)?;
         }
         return Ok(());
@@ -556,12 +584,14 @@ pub fn buffer(tr: &mut T, ins: &Inst) -> R<()> {
                 Ok(())
             }
             28..=31 => {
+                let mut words = Vec::with_capacity(4);
                 for k in 0..plain_words(op) {
                     let p = word_ptr(tr, place, k)?;
                     let v = tr.vreg(vd + k)?;
                     store(tr, p, v)?;
+                    words.push(v);
                 }
-                Ok(())
+                super::moves::written(tr, ins, &words, index, sh.low)
             }
             _ => {
                 let p = word_ptr(tr, place, 0)?;

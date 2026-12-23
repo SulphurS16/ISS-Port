@@ -83,8 +83,8 @@ fn quad_indices(g: &'static Gpu) -> Result<gpu::Buffer, String> {
 }
 
 impl Core {
-    /// `kept`: windows (4 GiB of addresses each) the game's own memory will take.
-    pub fn new(g: &'static Gpu, kept: std::ops::RangeInclusive<usize>) -> Result<&'static Core, String> {
+    /// `kept`: windows (4 GiB of addresses each) the game's own memory will take; `moves`: its programs that move things, by their slots.
+    pub fn new(g: &'static Gpu, kept: std::ops::RangeInclusive<usize>, moves: Option<shaders::Moves>) -> Result<&'static Core, String> {
         trail::start(g);
         let counters = g.buffer(shaders::COUNTERS as u64 * 4)?;
         g.set_counters(&counters);
@@ -100,7 +100,7 @@ impl Core {
             copies: Default::default(),
             scratch: Default::default(),
             tapes: Default::default(),
-            programs: programs::Programs::new(g),
+            programs: programs::Programs::new(g, moves),
             counters,
             quads: quad_indices(g)?,
             turned_lists: quads::Turned::new(g)?,

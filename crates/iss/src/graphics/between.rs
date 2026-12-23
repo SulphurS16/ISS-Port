@@ -62,8 +62,8 @@ fn shaped_like((a, b): (u32, u32), w: u32, h: u32) -> bool {
 
 /// A frame that can be drawn again.
 pub struct Drawn {
-    /// What of it is drawn again: all of it, or up to where an upscaler comes in and what follows, with what that is given.
-    kept: Vec<Kept>,
+    /// What of it is drawn again, in pieces, each with the port's own step behind it, and what those are given.
+    kept: Vec<(Option<Kept>, Option<Step>)>,
     inputs: Option<resolve::Inputs>,
     pub camera: Camera,
     /// The picture's before it.
@@ -78,6 +78,8 @@ pub struct Drawn {
     /// Where the hero stands.
     hero: Option<camera::V3>,
     lamps: Lamps,
+    /// What its particles are drawn from.
+    records: Option<super::both::Records>,
     /// The camera the lamps are for now.
     lit: Camera,
     apart: Vec<Apart>,
@@ -197,49 +199,72 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     // (Lists for drawing's queue may use textures the helpers are still unpacking.)
     super::pictures::unpacked();
     let mut kept = vec![];
-    let mut make = |lists: Vec<Tape>| {
+    let make = |lists: Vec<Tape>| {
         let mut f = gnm::tape::Frame::default();
         f.kept = true;
         lists.into_iter().for_each(|t| f.add(c, t));
-        let (l, k) = c.build_kept(c.uploads(), f, None);
-        kept.extend(k);
-        l
+        c.build_kept(c.uploads(), f, None)
     };
-    let (first, rest) = parted(lists);
-    let mut l = make(first);
-    let mut inputs = None;
-    if let Some((i, rest)) = rest {
-        l.extend(smoothed(&i, before));
-        l.extend(make(rest));
-        inputs = Some(i);
+    let (pieces, inputs) = parted(lists);
+    let line = inputs.as_ref().and_then(|_| next_in_line(before));
+    let mut l = vec![];
+    for (lists, step) in pieces {
+        let (some, k) = make(lists);
+        l.extend(some);
+        l.extend(step.and_then(|s| s.commands(inputs.as_ref()?, line.as_ref()?)));
+        kept.push((k, step));
     }
-    let (false, Some(camera)) = (kept.is_empty(), camera) else { return (l, None) };
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), apart }))
+    let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), records: super::both::records(), apart }))
 }
 
-/// Where an upscaler smooths the frame's edges: its lists up to there, and those behind with what it is given. That is in front of the game's pass
-/// 30 (depth of field, blur), behind the one that draws how far everything moved.
-fn parted(mut lists: Vec<Tape>) -> (Vec<Tape>, Option<(resolve::Inputs, Vec<Tape>)>) {
+/// The port's own steps among a frame's, where an upscaler smooths its edges.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// Tiny lamps are held steady.
+    Hold,
+    /// The upscaler's work.
+    Smooth,
+}
+impl Step {
+    fn commands(self, i: &resolve::Inputs, p: &resolve::Picture) -> Option<Submission> {
+        let r = match self {
+            Step::Hold => resolve::hold(i, p),
+            Step::Smooth => resolve::commands(i, p),
+        };
+        r.unwrap_or_else(|e| {
+            resolve::failed(&e);
+            None
+        })
+    }
+}
+/// A frame's lists in pieces, each with the step behind it, and what those steps are given. The upscaler works in front of the game's pass 30 (blur),
+/// behind the one that draws how far everything moved; the lamps are held in front of pass 20 (depth of field with its spots of light).
+fn parted(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
+    const FIELD: std::ops::RangeInclusive<i32> = 20..=MOTION;
     if !resolve::wanted() {
-        return (lists, None);
+        return (vec![(lists, None)], None);
     }
     let found = inputs(&lists);
     resolve::fed(found.is_some());
     match found.filter(|_| resolve::on()) {
         Some((k, i)) => {
             let behind = lists.split_off(k + 1);
-            (lists, Some((i, behind)))
+            let field = lists.iter().position(|t| FIELD.contains(&t.part)).unwrap_or(k);
+            let rest = lists.split_off(field);
+            (vec![(lists, Some(Step::Hold)), (rest, Some(Step::Smooth)), (behind, None)], Some(i))
         }
         None => {
             // (What comes next has nothing to do with the last picture it saw.)
             *LINE.lock().unwrap() = None;
-            (lists, None)
+            (vec![(lists, None)], None)
         }
     }
 }
+/// The pass that draws how far everything moved.
+const MOTION: i32 = 29;
 /// What a frame has for it, and the list that draws the last of that.
 fn inputs(lists: &[Tape]) -> Option<(usize, resolve::Inputs)> {
-    const MOTION: i32 = 29;
     let size = size();
     let whole = |t: &Arc<Texture>| (t.image.desc.width, t.image.desc.height) == size;
     let k = lists.iter().rposition(|t| t.part == MOTION)?;
@@ -254,38 +279,32 @@ fn inputs(lists: &[Tape]) -> Option<(usize, resolve::Inputs)> {
 /// The line of pictures an upscaler goes along: the last one, the game's or one between: its camera, how far it was on the way to the game's next, and
 /// when the game's last frame came.
 static LINE: Mutex<Option<(Camera, f64, Instant)>> = Mutex::new(None);
-/// The commands that smooth the game's own frame at hand. `before`: the camera of its frame before.
-fn smoothed(i: &resolve::Inputs, before: &Camera) -> Option<Submission> {
+/// The game's own frame at hand, as the next in that line. `before`: the camera of its frame before.
+fn next_in_line(before: &Camera) -> Option<resolve::Picture> {
     let from = view().and_then(|v| Camera::of(&v))?;
     let last = LINE.lock().unwrap().replace((from.clone(), 0.0, Instant::now()));
     let (at, part, when) = last.map_or((before.clone(), 0.0, None), |l| (l.0, l.1, Some(l.2)));
     let (far, turned) = from.apart(before);
-    let p = resolve::Picture {
-        from: &from,
-        game: before,
+    Some(resolve::Picture {
+        from,
+        game: before.clone(),
         // (The game's last frame, if nothing came between: then it is that one's camera, to the last digit.)
-        before: if part == 0.0 { before } else { &at },
+        before: if part == 0.0 { before.clone() } else { at },
         part: 1.0 - part,
         ms: (when.map_or(16.7, |w| w.elapsed().as_secs_f32() * 1e3) * (1.0 - part) as f32).clamp(1.0, 100.0),
         cut: far > APART.0 || turned > APART.1 || when.is_none(),
-    };
-    match resolve::commands(i, &p) {
-        Ok(s) => s,
-        Err(e) => {
-            resolve::failed(&e);
-            None
-        }
-    }
+    })
 }
 /// A frame's lists with that among them, where nothing is kept.
 fn parts(lists: Vec<Tape>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     let now = view().and_then(|v| Camera::of(&v));
     let before = std::mem::replace(&mut STATE.lock().unwrap().last, now);
-    let (first, rest) = parted(lists);
-    let mut l = plain(first);
-    if let Some((i, rest)) = rest {
-        l.extend(before.and_then(|b| smoothed(&i, &b)));
-        l.extend(plain(rest));
+    let (pieces, inputs) = parted(lists);
+    let line = inputs.as_ref().and_then(|_| next_in_line(&before?));
+    let mut l = vec![];
+    for (lists, step) in pieces {
+        l.extend(plain(lists));
+        l.extend(step.and_then(|s| s.commands(inputs.as_ref()?, line.as_ref()?)));
     }
     l
 }
@@ -428,23 +447,31 @@ impl Drawn {
             c.compute(p, &[a, b, l, h, m, i, self.lamps.n], self.lamps.n.div_ceil(64), 1, 1);
             c.buffers(Access::All, Access::All);
         }
+        // The particles go on: from where the picture before had them.
+        if let Some(r) = self.records
+            && let (Some(program), Some(at)) = (gnm::own::WAYS.pipeline(g), place(r.at))
+            && p.parts[0] != p.parts[1]
+        {
+            c.barriers();
+            let notes = core.space.ways_of(r.second);
+            let words = |a: u64| [a as u32, (a >> 32) as u32];
+            let ([a, b], [l, h]) = (words(at), words(notes));
+            c.compute(program, &[a, b, l, h, r.most, r.bytes / 4, ((p.parts[0] - p.parts[1]) as f32).to_bits(), (APART.0 as f32).to_bits()], r.most.div_ceil(64), 1, 1);
+            c.buffers(Access::All, Access::All);
+        }
         self.lit = to.clone();
         let mut out = vec![c.finish()];
-        for (part, kept) in self.kept.iter().enumerate() {
-            if part == 1
-                && let Some(i) = &self.inputs
-            {
-                // (Its motion is drawn since the picture before already.)
-                let p = resolve::Picture { from: to, game: &p.before, before: &p.before, part: 1.0, ms: p.ms, cut: false };
-                out.extend(resolve::commands(i, &p)?);
-            }
-            for (k, (s, gap)) in kept.again.iter().enumerate() {
+        // (Its motion is drawn since the picture before already.)
+        let line = resolve::Picture { from: to.clone(), game: p.before.clone(), before: p.before.clone(), part: 1.0, ms: p.ms, cut: false };
+        for (kept, step) in &self.kept {
+            for (k, (s, gap)) in kept.iter().flat_map(|k| &k.again).enumerate() {
                 if *gap && k > 0 {
                     // (What was left out may have ended in the wait this goes on from.)
                     out.push(wait_for_all()?);
                 }
                 out.push(s.clone());
             }
+            out.extend(step.and_then(|s| s.commands(self.inputs.as_ref()?, &line)));
         }
         let mut c = g.commands()?;
         c.buffers(Access::All, Access::All);
@@ -458,7 +485,7 @@ impl Drawn {
     }
     /// Its lists aren't needed any more.
     pub fn done(self) {
-        self.kept.into_iter().for_each(|k| core().give_back(k.lists));
+        self.kept.into_iter().filter_map(|k| k.0).for_each(|k| core().give_back(k.lists));
     }
 }
 /// Everything before it is done, and seen by everything behind it.
@@ -1122,7 +1149,8 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
     let mut a = AGAIN.lock().unwrap();
     let Some(t) = a.as_mut() else {
         drop(a);
-        return match (on(), resolve::on()) {
+        // (Wanted, not at work: it is what looks whether a frame has what an upscaler takes that wakes one that rests.)
+        return match (on(), resolve::wanted()) {
             (true, _) => kept(lists, shown, plain),
             (false, true) => parts(lists, plain),
             _ => plain(lists),
@@ -1199,7 +1227,7 @@ fn save_looks(name: &str, l: Vec<gnm::trail::Look>, submission: u64) {
 /// The test's frame drawn again, in front of the next: what that one looks back at is put back behind it.
 fn draw_again(d: &mut Drawn, shown: u32, p: &Picture, name: &str) -> Result<u64, String> {
     let old = d.camera.clone();
-    say!("a frame of {} blocks, {} lamps, {} pieces, {} pictures kept apart; the camera moves by {:.3?}, its motion blurred {:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.iter().map(|k| k.again.len()).sum::<usize>(), d.apart.len(), Follow::new(&old, &p.from, None, d.size).moved(), p.pace);
+    say!("a frame of {} blocks, {} lamps, {} pieces, {} pictures kept apart; the camera moves by {:.3?}, its motion blurred {:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.iter().flat_map(|k| &k.0).map(|k| k.again.len()).sum::<usize>(), d.apart.len(), Follow::new(&old, &p.from, None, d.size).moved(), p.pace);
     let mut l = vec![aside(false)?];
     l.extend(d.again(p)?);
     let taken = super::frame::take_shown(shown, &mut l);

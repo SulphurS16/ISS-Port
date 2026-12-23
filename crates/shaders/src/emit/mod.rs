@@ -12,6 +12,7 @@ pub(crate) mod handed;
 mod images;
 mod lanes;
 mod memory;
+pub(crate) mod moves;
 mod reach;
 mod shapes;
 mod slots;
@@ -222,6 +223,8 @@ pub(crate) struct T<'a> {
     pub mem: memory::Memory,
     pub img: images::Images,
     pub shapes: shapes::Shapes,
+    /// Of a program that moves things: what it notes of them.
+    pub moves: Option<moves::Vars>,
 }
 
 pub type R<T> = Result<T, String>;
@@ -1409,6 +1412,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         mem: memory::Memory::default(),
         img: images::Images::default(),
         shapes: shapes::Shapes::of(code, plan, variant),
+        moves: None,
     };
     if spec.barycentric && spec.stage == Stage::Pixel && (!tr.pervertex.is_empty() || spec.ps_input_addr & 0x77 != 0) {
         tr.b.capability(Capability::FragmentBarycentricKHR);
@@ -1448,6 +1452,11 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
     if tr.wave {
         tr.wave_seq = Some(var(&mut tr, fu));
         tr.wave_lane_seq = Some(var(&mut tr, fu));
+    }
+    let found = options.moves.filter(|_| spec.stage == Stage::Compute).and_then(|m| moves::find(program, plan, code, m));
+    let notes_ways = found.is_some();
+    if let Some(f) = found {
+        moves::declare(&mut tr, f);
     }
     let zero = tr.u(0);
     tr.loop_ctr = Some(tr.b.variable(tr.t.fn_u32, None, StorageClass::Function, Some(zero)));
@@ -1593,6 +1602,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         wave64,
         subgroups,
         structured,
+        notes_ways,
         images: tr.shapes.list(),
         sources: sources::of(plan, &tr.shapes.list()),
         samplers: sources::samplers(plan, code),

@@ -45,7 +45,22 @@ pub const WINDOWS: u32 = 64;
 pub const ROW_ZEROS: u32 = WINDOWS;
 /// Word 0: the last entry of the image tables; word 1: what to add to the level of detail of textures (a float).
 pub const ROW_IMAGES: u32 = WINDOWS + 1;
-pub const GLOBALS_ROWS: u32 = WINDOWS + 2;
+/// Where programs that move things note their ways (`Moves`): the card's address (two words), then the lower half of the address the second of
+/// the two lists of records begins at.
+pub const ROW_WAYS: u32 = WINDOWS + 2;
+/// Records a list has at most, a power of two; behind the notes of one list lie those of the other. A note is 16 bytes.
+pub const WAYS: u32 = 1 << 17;
+pub const GLOBALS_ROWS: u32 = WINDOWS + 3;
+
+/// Compute programs that move things (a game's particles), by their slots: the list a thing is read from, the list it is written to (those
+/// born in this step are read from there too), and the records for the draws it is appended to. A thing and a record both begin with three
+/// floats, their place. Such a program notes beside each record how far its thing went (`emit::moves`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Moves {
+    pub before: u8,
+    pub now: u8,
+    pub into: u8,
+}
 
 /// What a card can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,11 +77,13 @@ pub struct Options {
     pub group_memory: u32,
     /// Addresses outside what the windows show read zeros instead of losing the device.
     pub guard: bool,
+    /// The programs that move things.
+    pub moves: Option<Moves>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { barycentric: true, subgroup_size: 32, max_reconverge: true, denorm_flush32: true, group_memory: 48 << 10, guard: true }
+        Options { barycentric: true, subgroup_size: 32, max_reconverge: true, denorm_flush32: true, group_memory: 48 << 10, guard: true, moves: None }
     }
 }
 
@@ -123,6 +140,8 @@ pub struct Shader {
     pub sources: Vec<Source>,
     /// Where its samplers' descriptions come from, with the images each is used on.
     pub samplers: Vec<SamplerSource>,
+    /// It notes how far things went.
+    pub notes_ways: bool,
     /// What it touches, to be worked out from a dispatch's registers.
     pub reach: Reach,
     pub warnings: Vec<String>,

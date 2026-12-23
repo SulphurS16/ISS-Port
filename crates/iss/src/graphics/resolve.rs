@@ -6,6 +6,9 @@
 //! field, blur). They get the lit picture as it is, its depth, and where each point was in the picture before (`programs/resolve.comp`); what they
 //! make goes in place of the lit picture, and the rest of the frame goes on from there.
 //!
+//! Some way in front of that (`hold`), tiny lamps far brighter than white, which the shifted camera hits in one picture and misses in the next, are held
+//! steady by a memory of the port's own (`programs/hold.comp`): the game's depth of field with its spots of light is pass 20, before the upscaler.
+//!
 //! **Pictures between frames** (`between`) have the same step, one after another: all pictures shown are one line, the game's and those between, and
 //! each is told how far everything went since the one before it, whichever that was. So the memory goes on through all of them.
 //!
@@ -29,6 +32,7 @@ pub use upscale::Method;
 use upscale::{Backend, Frame, Img, Key};
 
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
+static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));
 static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
 
 /// What is chosen, by its number.
@@ -97,8 +101,14 @@ struct Made {
     depth: Ours,
     motion: Ours,
     output: Ours,
-    /// Nothing went through it yet.
+    /// The memory of tiny lamps, as the picture before left it and as this one does, in turns; and the lit picture with them held.
+    lamps: [Ours; 2],
+    turn: usize,
+    held: Ours,
+    /// The images are as they were made; nothing went through the upscaler yet, nor through the memory.
+    new: bool,
     fresh: bool,
+    empty: bool,
 }
 struct Making {
     method: Method,
@@ -163,11 +173,14 @@ fn ready(size: (u32, u32)) -> bool {
         Ok(Err(e)) => return fails(m, &e),
         Err(_) => return fails(m, "its making ended early"),
     };
-    let ours = || Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, Ours::new(Format::RGBA16F, size)?));
+    let ours = || {
+        let four = || Ours::new(Format::RGBA16F, size);
+        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four()?, four()?, [four()?, four()?]))
+    };
     match ours() {
-        Ok((depth, motion, output)) => {
+        Ok((depth, motion, output, held, lamps)) => {
             say!("{} is ready for {}x{}", m.name(), size.0, size.1);
-            s.made = Some(Made { method: m, key, backend, depth, motion, output, fresh: true });
+            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, new: true, fresh: true, empty: true });
             true
         }
         Err(e) => fails(m, &e),
@@ -272,11 +285,11 @@ pub struct Inputs {
     pub motion: Arc<Texture>,
 }
 /// A picture to be smoothed.
-pub struct Picture<'a> {
-    pub from: &'a Camera,
+pub struct Picture {
+    pub from: Camera,
     /// The cameras of the game's frame before, since which its motion counts, and of the picture before.
-    pub game: &'a Camera,
-    pub before: &'a Camera,
+    pub game: Camera,
+    pub before: Camera,
     /// How much of what things did since that frame they did since the picture before.
     pub part: f64,
     /// The time since the picture before, in milliseconds.
@@ -285,6 +298,51 @@ pub struct Picture<'a> {
     pub cut: bool,
 }
 
+impl Made {
+    /// Their first use: into the layout every image here keeps.
+    fn ready(&mut self, c: &mut gnm::gpu::Commands) {
+        if std::mem::take(&mut self.new) {
+            for x in [&self.depth, &self.motion, &self.output, &self.held].into_iter().chain(&self.lamps) {
+                c.image(&x.image, Access::Nothing, Access::Storage);
+            }
+        }
+        c.barriers();
+    }
+}
+/// What is far brighter than white, in the lit picture's numbers: white is about 1.3 when multiplied by the exposure.
+fn extreme() -> f32 {
+    /// The engine's exposure as it is now.
+    const EXPOSURE: u32 = 0xe7f514;
+    // SAFETY: a number of the engine's.
+    let e: f32 = unsafe { rd(host::at(EXPOSURE)) };
+    40.0 / if e.is_finite() { e.clamp(1e-3, 1e4) } else { 1.0 }
+}
+/// The commands that hold its tiny lamps steady, behind everything that shines by itself and in front of the depth of field.
+pub fn hold(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
+    let mut s = STATE.lock().unwrap();
+    let Some(m) = s.as_mut().and_then(|s| s.made.as_mut()) else { return Ok(None) };
+    let (g, size) = (core().g, m.key.render);
+    if (i.lit.image.desc.width, i.lit.image.desc.height) != size {
+        return Ok(None);
+    }
+    let (Some(hold), Some(lay)) = (HOLD.pipeline(g), LAY.pipeline(g)) else { return Err("the port's own programs aren't there".into()) };
+    let mut c = g.commands()?;
+    c.buffers(Access::All, Access::All);
+    m.ready(&mut c);
+    let groups = [size.0.div_ceil(8), size.1.div_ceil(8)];
+    m.turn ^= 1;
+    let mut words = [0u32; 21];
+    words.iter_mut().zip(p.from.since(&p.before)).for_each(|(w, x)| *w = x.to_bits());
+    let memory = [m.turn ^ 1, m.turn].map(|k| m.lamps[k].slots.first);
+    words[12..].copy_from_slice(&[size.0, size.1, i.lit.slots.first, i.depth.slots.first, memory[0], memory[1], m.held.slots.first, extreme().to_bits(), (p.cut || m.empty) as u32]);
+    c.compute(hold, &words, groups[0], groups[1], 1);
+    c.buffers(Access::Storage, Access::All);
+    c.barriers();
+    c.compute(lay, &[size.0, size.1, m.held.slots.first, i.lit.slots.first], groups[0], groups[1], 1);
+    c.buffers(Access::Storage, Access::All);
+    m.empty = false;
+    Ok(Some(c.finish()))
+}
 /// The commands that smooth it, behind everything that is lit.
 pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let mut s = STATE.lock().unwrap();
@@ -304,14 +362,10 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let lit = views.iter().find(|v| Arc::ptr_eq(&v.0, &i.lit)).map(|v| Img::of(&v.0.image, &v.1)).ok_or("the lit picture has no view")?;
     let mut c = g.commands()?;
     c.buffers(Access::All, Access::All);
-    for x in [&m.depth, &m.motion, &m.output].into_iter().filter(|_| m.fresh) {
-        // (Their first use: into the layout every image here keeps.)
-        c.image(&x.image, Access::Nothing, Access::Storage);
-    }
-    c.barriers();
+    m.ready(&mut c);
     let groups = [size.0.div_ceil(8), size.1.div_ceil(8)];
     let mut words = [0u32; 32];
-    for (k, x) in p.from.since(p.game).into_iter().chain(p.from.since(p.before)).enumerate() {
+    for (k, x) in p.from.since(&p.game).into_iter().chain(p.from.since(&p.before)).enumerate() {
         words[k] = x.to_bits();
     }
     let same = p.game == p.before && p.part == 1.0;

@@ -1,0 +1,29 @@
+#version 460
+// Things drawn from records (a game's particles) taken a part further of the way each went in the frame's own step, which the programs that move
+// them noted beside the records (`shaders::Moves`): for a picture after the frame, or from one such picture to the next.
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 64) in;
+// A way (three floats), and the first word of the record it belongs to.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Notes { uvec4 of[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint w[]; };
+layout(push_constant) uniform Constants { uvec2 records, notes; uint count, record; float part, most; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    Notes n = Notes(notes);
+    Words r = Words(records);
+    uvec4 note = n.of[i];
+    uint a = i * record;
+    // (Records of programs that note nothing find a note of an earlier frame's here. What went too far was put somewhere else.)
+    if (note.w != r.w[a]) return;
+    vec3 way = uintBitsToFloat(note.xyz);
+    if (!(dot(way, way) <= most * most)) return;
+    vec3 p = uintBitsToFloat(uvec3(r.w[a], r.w[a + 1], r.w[a + 2])) + part * way;
+    r.w[a] = floatBitsToUint(p.x);
+    r.w[a + 1] = floatBitsToUint(p.y);
+    r.w[a + 2] = floatBitsToUint(p.z);
+    n.of[i].w = floatBitsToUint(p.x);
+}

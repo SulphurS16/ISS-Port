@@ -31,6 +31,10 @@ pub fn core() -> &'static Core {
 const FIRST: u64 = 0x20_0000_0000;
 const LAST: u64 = 0x5f_ffff_ffff;
 
+/// The game's programs that move particles (some 2,500 of its compute programs are built this way): read slot 1 has them as the frame before left
+/// them, written slot 1 takes those that live on, written slot 2 their records for the draws.
+const PARTICLES: gnm::shaders::Moves = gnm::shaders::Moves { before: 1, now: 1, into: 2 };
+
 /// Opens the card. `own`: the port's folder, where what was made for it is kept.
 pub fn start(own: &Path) -> Result<(), String> {
     gnm::gpu::set_log(|level, text| say!("{}{text}", ["", "warning: ", "error: "][level.min(2) as usize]));
@@ -46,7 +50,7 @@ pub fn start(own: &Path) -> Result<(), String> {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
     }
     let window = |a: u64| (a >> 32) as usize % gnm::shaders::WINDOWS as usize;
-    let c = Core::new(g, window(FIRST)..=window(LAST))?;
+    let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.remember(own.join("images.txt"));
     c.programs.keep_pipelines(own.join("pipelines.txt"));
