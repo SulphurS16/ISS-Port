@@ -322,7 +322,7 @@ pub fn sample(long: std::time::Duration, every: std::time::Duration, always: &[&
                 LocalFree(name.cast());
             }
             let name = if n.is_empty() { format!("thread {id}") } else { n };
-            let mut l = Looked { thread: h, always: always.contains(&name.as_str()), name, high: 0, ran: 0, found: HashMap::new() };
+            let mut l = Looked { thread: h, always: always.contains(&"*") || always.contains(&name.as_str()), name, high: 0, ran: 0, found: HashMap::new() };
             QueryThreadCycleTime(h, &mut l.ran);
             all.push(l);
         }
@@ -481,4 +481,14 @@ fn told(p: *const EXCEPTION_POINTERS) {
     if let Some(tell) = TELL.get() {
         tell(&Fault { kind, at: r.ExceptionAddress as u64, registers });
     }
+}
+
+pub fn memory_of_this_program() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    // SAFETY: plain numbers.
+    let mut c: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    let n = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    // SAFETY: a structure of the size told.
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast::<PROCESS_MEMORY_COUNTERS>(), n) };
+    (ok != 0).then_some((c.PrivateUsage as u64, c.WorkingSetSize as u64))
 }

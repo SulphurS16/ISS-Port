@@ -271,7 +271,15 @@ impl Driver {
             "writes" => crate::probe::writes(w.first().ok_or("which place?")?, w.get(1) == Some(&"rise"))?,
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
-            "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)),
+            "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || {
+                // (`times <name> <frames> alone`: every compute program by itself.)
+                gnm::trail::ALONE.store(w.get(2) == Some(&"alone"), Relaxed);
+                frame::times(w.first().unwrap_or(&"times"), number(1, Some(20.0)).unwrap_or(20.0) as u32)
+            }),
+            // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
+            "visit" => crate::graphics::core().programs.uses.visit(),
+            "counts" => frame::COUNTS_LATE.store(rest != "early", Relaxed),
+            "heap" => say!("the port's heap: {}", crate::heap::sizes()),
             "work" => done(&format!("work in {rest}"), 60, || frame::work(rest)),
             "compare" => done(&format!("compared in {rest}"), 60, || frame::compare(rest)),
             "fleeting" => done(&format!("handed over: {rest}"), 60, || frame::fleeting(rest)),
@@ -303,7 +311,10 @@ impl Driver {
             "calls" => crate::scripts::told(rest),
             "look" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::look(w.first().unwrap_or(&"look"), w.get(1..).unwrap_or_default())),
             "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
-            "trace" => done(&format!("steps in {rest}"), 30, || frame::trace(rest)),
+            "trace" => {
+                gnm::trail::VALUES.store(w.get(1) == Some(&"values"), Relaxed);
+                done(&format!("steps in {}", w.first().unwrap_or(&"")), 30, || frame::trace(w.first().unwrap_or(&"trace")))
+            }
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
             "pretend" => crate::steps::pretend(number(0, None)? as u32),

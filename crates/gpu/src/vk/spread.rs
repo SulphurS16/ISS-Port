@@ -1,0 +1,262 @@
+//! A large buffer with memory behind only those of its pages that somebody uses: a game's block of memory of gigabytes, of which programs read a few
+//! hundred megabytes. What programs read elsewhere in it is zeros, what they write there is lost.
+
+use super::resources::shared;
+use super::memory::Kind;
+use super::{Buffer, Gpu, Memory, err};
+use ash::vk;
+use parking_lot::Mutex;
+
+/// Memory is taken in pieces of so many bytes, and given back when all of one is free.
+const SLAB: u64 = 16 << 20;
+
+/// Which page of memory stands behind which page of the buffer. (Plain numbers: which slab, which page of it.)
+#[derive(Default)]
+struct Pages {
+    /// For each page of the buffer: how many use it, and what stands behind it.
+    of: Vec<(u32, Option<(u32, u32)>)>,
+    /// For each slab its free pages, as runs (first, how many), in order; None: there is no such slab.
+    slabs: Vec<Option<Vec<(u32, u32)>>>,
+    per_slab: u32,
+}
+/// A run of pages: the first in the buffer, how many, and the memory's slab and first page there (None: nothing any more).
+type Run = (u64, u32, Option<(u32, u32)>);
+
+impl Pages {
+    fn new(pages: u64, per_slab: u32) -> Pages {
+        Pages { of: vec![(0, None); pages as usize], slabs: vec![], per_slab }
+    }
+    /// Up to `n` pages one after another; a new slab if there are none (its number is told).
+    fn some(&mut self, n: u32) -> ((u32, u32), u32, bool) {
+        let best = self.slabs.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))).flat_map(|(i, s)| s.iter().enumerate().map(move |(k, r)| (i, k, r.1)));
+        // (The smallest run that is long enough, else the longest.)
+        if let Some((i, k, _)) = best.min_by_key(|x| if x.2 >= n { (0, x.2) } else { (1, u32::MAX - x.2) }) {
+            let runs = self.slabs[i].as_mut().unwrap();
+            let (first, there) = runs[k];
+            let m = n.min(there);
+            if m == there {
+                runs.remove(k);
+            } else {
+                runs[k] = (first + m, there - m);
+            }
+            return ((i as u32, first), m, false);
+        }
+        let i = self.slabs.iter().position(|s| s.is_none()).unwrap_or_else(|| {
+            self.slabs.push(None);
+            self.slabs.len() - 1
+        });
+        let m = n.min(self.per_slab);
+        self.slabs[i] = Some(if m < self.per_slab { vec![(m, self.per_slab - m)] } else { vec![] });
+        ((i as u32, 0), m, true)
+    }
+    /// One more user for pages [from, to): what has to be put behind those that had none, and the slabs to be made for it.
+    fn take(&mut self, from: u64, to: u64) -> (Vec<Run>, Vec<u32>) {
+        let (mut runs, mut new) = (vec![], vec![]);
+        let mut i = from;
+        while i < to {
+            if self.of[i as usize].1.is_some() {
+                self.of[i as usize].0 += 1;
+                i += 1;
+                continue;
+            }
+            let n = (i..to).take_while(|k| self.of[*k as usize].1.is_none()).count() as u32;
+            let (at, m, made) = self.some(n);
+            if made {
+                new.push(at.0);
+            }
+            for k in 0..m {
+                self.of[(i + k as u64) as usize] = (1, Some((at.0, at.1 + k)));
+            }
+            runs.push((i, m, Some(at)));
+            i += m as u64;
+        }
+        (runs, new)
+    }
+    /// One user fewer: what has nothing behind it from now on. The memory is free once `freed` is told.
+    fn give(&mut self, from: u64, to: u64) -> Vec<(u64, (u32, u32))> {
+        let mut l = vec![];
+        for i in from..to {
+            let p = &mut self.of[i as usize];
+            p.0 = p.0.saturating_sub(1);
+            if p.0 == 0
+                && let Some(m) = p.1.take()
+            {
+                l.push((i, m));
+            }
+        }
+        l
+    }
+    /// Pages of memory nobody uses any more; the slabs that are empty now.
+    fn freed(&mut self, l: &[(u64, (u32, u32))]) -> Vec<u32> {
+        let mut empty = vec![];
+        for &(_, (s, p)) in l {
+            let Some(runs) = self.slabs[s as usize].as_mut() else { continue };
+            let k = runs.partition_point(|r| r.0 < p);
+            runs.insert(k, (p, 1));
+            if k + 1 < runs.len() && runs[k].0 + runs[k].1 == runs[k + 1].0 {
+                runs[k].1 += runs.remove(k + 1).1;
+            }
+            if k > 0 && runs[k - 1].0 + runs[k - 1].1 == runs[k].0 {
+                runs[k - 1].1 += runs.remove(k).1;
+            }
+            if runs[..] == [(0, self.per_slab)] {
+                self.slabs[s as usize] = None;
+                empty.push(s);
+            }
+        }
+        empty
+    }
+}
+/// Pages that lost their memory, as runs.
+fn runs(l: &[(u64, (u32, u32))]) -> Vec<Run> {
+    let mut o: Vec<Run> = vec![];
+    for &(i, _) in l {
+        match o.last_mut() {
+            Some(r) if r.0 + r.1 as u64 == i => r.1 += 1,
+            _ => o.push((i, 1, None)),
+        }
+    }
+    o
+}
+
+/// The memory behind a buffer made by `Gpu::spread`.
+pub struct Parts {
+    buffer: &'static Buffer,
+    page: u64,
+    bits: u32,
+    all: Mutex<(Pages, Vec<Option<Memory>>)>,
+}
+
+impl Gpu {
+    /// A buffer of `size` bytes with nothing behind it yet (`Parts`). Err: the device can't do that.
+    pub fn spread(&'static self, size: u64) -> Result<Buffer, String> {
+        use vk::BufferUsageFlags as U;
+        if !self.sparse {
+            return Err("the device can't leave parts of a buffer empty".into());
+        }
+        let usage = U::TRANSFER_DST | U::TRANSFER_SRC | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER | U::INDEX_BUFFER | U::UNIFORM_BUFFER | U::INDIRECT_BUFFER;
+        let both = self.families();
+        let info = shared(vk::BufferCreateInfo::default().size(size).usage(usage).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY), &both);
+        // SAFETY: plain object creation.
+        let raw = err("a buffer with empty parts", unsafe { self.dev.create_buffer(&info, None) })?;
+        Ok(self.made(raw, Memory::NONE, size, "a block with empty parts"))
+    }
+}
+
+impl Parts {
+    /// `buffer`: from `Gpu::spread`.
+    pub fn new(buffer: &'static Buffer) -> Parts {
+        // SAFETY: our buffer.
+        let req = unsafe { buffer.gpu.dev.get_buffer_memory_requirements(buffer.raw) };
+        let page = req.alignment.max(1 << 16);
+        Parts { buffer, page, bits: req.memory_type_bits, all: Mutex::new((Pages::new(buffer.size.div_ceil(page), (SLAB / page).max(1) as u32), vec![])) }
+    }
+    fn pages(&self, (from, to): (u64, u64)) -> (u64, u64) {
+        (from / self.page, to.min(self.buffer.size).div_ceil(self.page))
+    }
+    /// Bytes of memory behind it now.
+    pub fn held(&self) -> u64 {
+        self.all.lock().1.iter().flatten().count() as u64 * SLAB.max(self.page)
+    }
+
+    /// Sees to it that there is memory behind stretches of the buffer (from, to), once more for each time it is asked. Returns those that had none:
+    /// anything may stand there. Waits until it is there.
+    pub fn back(&self, l: &[(u64, u64)]) -> Result<Vec<(u64, u64)>, String> {
+        let g = self.buffer.gpu;
+        let mut all = self.all.lock();
+        let (pages, slabs) = &mut *all;
+        let mut new = vec![];
+        for r in l.iter().filter(|r| r.1 > r.0) {
+            let (from, to) = self.pages(*r);
+            let (runs, made) = pages.take(from, to);
+            for s in made {
+                let req = vk::MemoryRequirements { size: SLAB.max(self.page), alignment: self.page, memory_type_bits: self.bits };
+                let m = g.memory.alloc(&g.dev, req, Kind::Device, true)?;
+                slabs.resize(slabs.len().max(s as usize + 1), None);
+                slabs[s as usize] = Some(m);
+            }
+            new.extend(runs);
+        }
+        self.bind(&new, slabs)?;
+        Ok(new.iter().map(|r| (r.0 * self.page, (r.0 + r.1 as u64) * self.page)).collect())
+    }
+    /// Whether there is memory behind all of a stretch.
+    pub fn has(&self, from: u64, to: u64) -> bool {
+        let (from, to) = self.pages((from, to));
+        self.all.lock().0.of[from as usize..to as usize].iter().all(|p| p.1.is_some())
+    }
+    /// One user fewer for such stretches; memory nobody uses any more goes back. The device must be done with it.
+    pub fn let_go(&self, l: &[(u64, u64)]) -> Result<(), String> {
+        let mut all = self.all.lock();
+        let (pages, slabs) = &mut *all;
+        let mut gone = vec![];
+        for r in l.iter().filter(|r| r.1 > r.0) {
+            let (from, to) = self.pages(*r);
+            gone.extend(pages.give(from, to));
+        }
+        gone.sort_unstable();
+        self.bind(&runs(&gone), slabs)?;
+        for s in pages.freed(&gone) {
+            if let Some(m) = slabs[s as usize].take() {
+                self.buffer.gpu.memory.free(&self.buffer.gpu.dev, m);
+            }
+        }
+        Ok(())
+    }
+    fn bind(&self, l: &[Run], slabs: &[Option<Memory>]) -> Result<(), String> {
+        if l.is_empty() {
+            return Ok(());
+        }
+        let g = self.buffer.gpu;
+        let binds: Vec<_> = l
+            .iter()
+            .map(|&(at, n, m)| {
+                let b = vk::SparseMemoryBind::default().resource_offset(at * self.page).size((n as u64 * self.page).min(self.buffer.size.next_multiple_of(self.page) - at * self.page));
+                match m.and_then(|(s, p)| Some((slabs[s as usize].as_ref()?, p))) {
+                    Some((s, p)) => b.memory(s.raw).memory_offset(s.offset + p as u64 * self.page),
+                    None => b,
+                }
+            })
+            .collect();
+        let buffers = [vk::SparseBufferMemoryBindInfo::default().buffer(self.buffer.raw).binds(&binds)];
+        // SAFETY: our buffer and memory; nothing uses these pages (the caller's word for those that go), and what comes waits until they are there.
+        unsafe {
+            let fence = err("fence", g.dev.create_fence(&Default::default(), None))?;
+            let r = g.with_queue(|q| g.dev.queue_bind_sparse(q, &[vk::BindSparseInfo::default().buffer_binds(&buffers)], fence)).and_then(|_| g.dev.wait_for_fences(&[fence], true, u64::MAX));
+            g.dev.destroy_fence(fence, None);
+            err("memory behind a buffer", r)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_come_and_go() {
+        let mut p = Pages::new(1000, 256);
+        // More than a slab, in two.
+        let (runs, new) = p.take(10, 310);
+        assert_eq!((runs, new), (vec![(10, 256, Some((0, 0))), (266, 44, Some((1, 0)))], vec![0, 1]));
+        // What overlaps is used twice, only the rest is new.
+        assert_eq!(p.take(300, 320), (vec![(310, 10, Some((1, 44)))], vec![]));
+        let gone = p.give(10, 310);
+        assert_eq!((gone.len(), runs_of(&gone)), (290, vec![(10, 290, None)]));
+        assert_eq!(p.freed(&gone), vec![0]);
+        // The hole that is left is used again, the smallest that is long enough first.
+        assert_eq!(p.take(500, 510).0, vec![(500, 10, Some((1, 0)))]);
+        let gone = p.give(300, 320);
+        assert_eq!(runs_of(&gone), vec![(300, 20, None)]);
+        assert_eq!((p.freed(&gone), p.slabs[1].clone()), (vec![], Some(vec![(10, 246)])));
+        assert_eq!(p.take(0, 256).0, vec![(0, 246, Some((1, 10))), (246, 10, Some((0, 0)))]);
+        // Given back more often than taken: nothing happens.
+        assert!(p.give(900, 910).is_empty());
+        let mut all = p.give(0, 1000);
+        all.sort_unstable();
+        assert_eq!((p.freed(&all), p.slabs.iter().flatten().count()), (vec![0, 1], 0));
+    }
+    fn runs_of(l: &[(u64, (u32, u32))]) -> Vec<Run> {
+        runs(l)
+    }
+}

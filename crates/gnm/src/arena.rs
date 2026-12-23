@@ -231,7 +231,14 @@ impl Arena {
         }
         c.buffers(Access::All, Access::CopyTo);
         c.barriers();
+        let mut written = Written::default();
         for w in l {
+            let (Work::Copy { to, n, .. } | Work::Zero { to, n }) = w;
+            if written.again(*to, *n) {
+                // (Copies and fills of one batch go on side by side: zeroes for fresh memory could come after what was put there.)
+                c.buffers(Access::CopyTo, Access::CopyTo);
+                c.barriers();
+            }
             match w {
                 Work::Copy { from, at, to, n } => {
                     if let Some((b, o)) = space.find(*to) {
@@ -250,9 +257,43 @@ impl Arena {
     }
 }
 
+/// Places written since the last wait.
+#[derive(Default)]
+struct Written(BTreeMap<u64, u64>);
+impl Written {
+    /// Notes another one. True: some of it was written since the last wait, so there has to be one now.
+    fn again(&mut self, to: u64, n: u64) -> bool {
+        let (mut from, mut end) = (to, to + n);
+        if self.0.range(..end).next_back().is_some_and(|x| *x.1 > from) {
+            self.0.clear();
+            self.0.insert(from, end);
+            return true;
+        }
+        // (Neighbours become one: most follow each other.)
+        if let Some((a, _)) = self.0.range(..from).next_back().filter(|x| *x.1 == from).map(|x| (*x.0, *x.1)) {
+            from = a;
+        }
+        if let Some(b) = self.0.remove(&end) {
+            end = b;
+        }
+        self.0.insert(from, end);
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_place_written_twice_waits() {
+        let mut w = Written::default();
+        assert!(!w.again(0, 100) && !w.again(200, 50) && !w.again(100, 100));
+        assert_eq!(w.0.iter().map(|x| (*x.0, *x.1)).collect::<Vec<_>>(), [(0, 250)]);
+        assert!(!w.again(250, 1) && !w.again(300, 10));
+        // Inside, over an edge, around: each time only what came since counts.
+        assert!(w.again(20, 5) && !w.again(0, 20) && !w.again(300, 10) && w.again(305, 100) && w.again(0, 1000));
+        assert!(!w.again(1000, 0) && !w.again(1000, 8));
+    }
     #[test]
     fn holes_join_again() {
         let mut b = Blocks::default();

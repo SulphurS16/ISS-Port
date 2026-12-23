@@ -614,7 +614,7 @@ for_game! {
 
     // Targets and state.
     fn make_targets(set: usize, w: u32, h: u32, n: i32, kinds: *const u32, memory: u32, colors: usize, depth: usize, layers: u32, depth_layers: u32) {
-        own::make_targets()(set, w, h, n, kinds, memory, colors, depth, layers, depth_layers);
+        super::placement::names(|| own::make_targets()(set, w, h, n, kinds, memory, colors, depth, layers, depth_layers));
         unsafe { pictures::make_targets(set) };
     }
     fn color_target(c: Commands, slot: u32, t: *const [u32; 16]) {
@@ -871,7 +871,9 @@ for_game! {
     fn queue_done(q: usize) {
         unsafe {
             let n: u32 = rd(q + queue::NUMBER);
-            frame::wait_for(n);
+            if !frame::needs_no_wait() {
+                frame::wait_for(n);
+            }
             wr(rd::<usize>(host::at(LABELS)) + rd::<i32>(q + queue::LABEL) as usize * 8, n as u64);
         }
     }

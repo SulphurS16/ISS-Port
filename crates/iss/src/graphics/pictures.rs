@@ -17,7 +17,7 @@ use gnm::textures::{Texture, Use, layers_of, levels_of, slices_of};
 use gnm::tiling::MipLevel;
 use gnm::Context;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire, Relaxed}};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -114,9 +114,14 @@ pub static TAKEN: AtomicU32 = AtomicU32::new(0);
 /// number is given at once, their pixels follow before the next lists that may use them (`unpacked`). `ISS_UNPACK_AHEAD=0`: on
 /// the spot, to compare.
 struct Unpacking {
-    jobs: VecDeque<(u32, sharp::Texture, &'static str)>,
+    jobs: VecDeque<Job>,
     /// Handed over and not done yet.
     open: usize,
+}
+enum Job {
+    Pixels(u32, sharp::Texture, &'static str),
+    /// Something else of a package's that has to be on the card before it is used (`later`).
+    Other(Box<dyn FnOnce() + Send>),
 }
 static UNPACKING: Mutex<Unpacking> = Mutex::new(Unpacking { jobs: VecDeque::new(), open: 0 });
 /// Wakes the helpers for new work, and those waiting for all of it to be done.
@@ -139,6 +144,9 @@ unsafe fn unpack_later(id: u32, t: sharp::Texture, why: &'static str) {
         unsafe { send(id, &t, why) };
         return;
     }
+    hand_over(Job::Pixels(id, t, why));
+}
+fn hand_over(j: Job) {
     static START: std::sync::Once = std::sync::Once::new();
     START.call_once(|| {
         for i in 0..HELPERS {
@@ -146,13 +154,23 @@ unsafe fn unpack_later(id: u32, t: sharp::Texture, why: &'static str) {
         }
     });
     let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
-    u.jobs.push_back((id, t, why));
+    u.jobs.push_back(j);
     u.open += 1;
     UNPACKED.notify_all();
 }
+/// Has a helper do something with a package's memory; no list goes to the card before it is done, and the memory stays until then (as for textures).
+pub fn later(f: Box<dyn FnOnce() + Send>) {
+    OTHERS.fetch_add(1, AcqRel);
+    hand_over(Job::Other(f));
+}
+static OTHERS: AtomicU32 = AtomicU32::new(0);
+/// Whether some of that is still to be done.
+pub fn more_to_come() -> bool {
+    OTHERS.load(Acquire) > 0
+}
 fn unpacking() {
     loop {
-        let (id, t, why) = {
+        let job = {
             let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if let Some(j) = u.jobs.pop_front() {
@@ -161,9 +179,17 @@ fn unpacking() {
                 u = UNPACKED.wait(u).unwrap_or_else(|e| e.into_inner());
             }
         };
-        // SAFETY: `unpack_later`'s word.
-        unsafe { send(id, &t, why) };
-        UNPACK_COUNTS[0].fetch_add(1, Relaxed);
+        match job {
+            Job::Pixels(id, t, why) => {
+                // SAFETY: `unpack_later`'s word.
+                unsafe { send(id, &t, why) };
+                UNPACK_COUNTS[0].fetch_add(1, Relaxed);
+            }
+            Job::Other(f) => {
+                f();
+                OTHERS.fetch_sub(1, AcqRel);
+            }
+        }
         let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
         u.open -= 1;
         if u.open == 0 {
@@ -572,7 +598,9 @@ pub unsafe fn arrived(object: usize) {
         let mut g = all();
         let a = g.as_mut().expect("made above");
         a.placed.remove(&t.address);
-        a.forget_files(t.address, end(&t, &levels_of(&t)));
+        let bytes = end(&t, &levels_of(&t));
+        a.forget_files(t.address, bytes);
+        super::placement::pixels(t.address, t.address + bytes);
     }
     // SAFETY: as above.
     unsafe { texture((object + 0x18) as *mut _, false) };

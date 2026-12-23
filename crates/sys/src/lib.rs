@@ -67,6 +67,10 @@ pub mod memory {
     pub fn code_written(at: usize, size: usize) {
         own::code_written(at, size)
     }
+    /// How much memory this program has been promised, and how much of it is in RAM (bytes). None: the system doesn't say.
+    pub fn of_this_program() -> Option<(u64, u64)> {
+        own::memory_of_this_program()
+    }
 }
 
 pub mod file {
@@ -164,7 +168,7 @@ pub mod sample {
         pub places: Vec<u64>,
         pub times: u32,
     }
-    /// `always`: threads looked at while they wait too; all others only where they ran since the last look. `code`: where a game's code
+    /// `always`: threads looked at while they wait too ("*": all of them); all others only where they ran since the last look. `code`: where a game's code
     /// lies, whose functions keep their frames in the old way. How many looks there were, and what they found (nothing: not possible here).
     pub fn run(long: Duration, every: Duration, always: &[&str], code: (u64, u64)) -> (u32, Vec<Found>) {
         own::sample(long, every, always, code)

@@ -59,7 +59,7 @@ pub fn start(own: &Path) -> Result<(), String> {
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
     c.programs.remember(own.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
-    c.programs.keep_used(&own.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
+    c.programs.uses.keep(&own.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
     c.programs.keep_pipelines(own.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     let _ = CACHE.set(cache);

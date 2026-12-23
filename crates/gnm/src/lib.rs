@@ -18,6 +18,7 @@ pub mod tape;
 pub mod textures;
 pub mod tiling;
 pub mod trail;
+pub mod uses;
 pub mod watch;
 
 pub use context::{Context, Counts, Place, Slot};
@@ -59,6 +60,10 @@ pub struct Core {
     pub again: std::sync::OnceLock<fn(u32, u32) -> bool>,
     /// And which compute programs, by the hash of their code, make something else anew for it than a picture: corners by the bones there are then.
     pub anew: std::sync::OnceLock<fn(u64) -> bool>,
+    /// Addresses (from, to) behind which the card may not have memory yet: who is told of every stretch there that compute programs are about to
+    /// write, before their commands go to the card.
+    #[allow(clippy::type_complexity)]
+    pub writes: std::sync::OnceLock<(u64, u64, fn(u64, u64))>,
 }
 /// A frame that can be drawn again: what is handed in once more (and whether something was left out right before it), its lists, which
 /// keep what they draw to.
@@ -111,6 +116,7 @@ impl Core {
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
             again: Default::default(),
             anew: Default::default(),
+            writes: Default::default(),
             keeping: Default::default(),
             learning: Default::default(),
         })))

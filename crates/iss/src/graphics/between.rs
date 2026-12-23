@@ -60,10 +60,12 @@ fn shaped_like((a, b): (u32, u32), w: u32, h: u32) -> bool {
     w <= a && (w as i64 * b as i64 - h as i64 * a as i64).unsigned_abs() * 2 <= 3 * a.max(b) as u64
 }
 
-/// The engine's compute programs that put corners in their places by the bones there are (faces, clothes: three outputs, two or one), and the one that
-/// finds from those where a face's skin is drawn together: done again for each picture, with the bones as far on as they are in it.
+/// The engine's compute programs that put corners in their places by the bones there are (faces, clothes: three outputs, two or one), and those around
+/// them: what a face's expressions add to its corners (the bones' program takes those and writes in the same place, so one is never done without the
+/// other), which way its surface looks after that, and where its skin is drawn together. Done again for each picture, with the bones as far on as they
+/// are in it.
 fn skins(code: u64) -> bool {
-    matches!(code, 0x703c936e66086c46 | 0x38735510b3cc6135 | 0x546a349829d2951b | 0xdcffe690d3aa710b)
+    matches!(code, 0x703c936e66086c46 | 0x38735510b3cc6135 | 0x546a349829d2951b | 0x76dfbfaa0fbd3007 | 0x71c92892189fff68 | 0xdcffe690d3aa710b)
 }
 
 /// A frame that can be drawn again.
@@ -89,7 +91,11 @@ pub struct Drawn {
     /// The camera the lamps are for now.
     lit: Camera,
     apart: Vec<Apart>,
+    /// For `ISS_HALVES`: the frame's parts of the rings, everything noted, the blocks made anew last.
+    checked: Option<(Vec<(u64, u64)>, Vec<Mark>, Vec<(Kind, u64, Vec<f32>)>)>,
 }
+/// (`ISS_HALVES=1`, a test: what a picture between was drawn from is read back from the card and held against what it should be.)
+static CHECKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_HALVES").is_ok_and(|v| v == "1"));
 /// A picture to be made of it.
 pub struct Picture {
     pub from: Camera,
@@ -221,7 +227,8 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
         kept.push((k, step));
     }
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), records: super::both::records(), apart }))
+    let checked = CHECKS.then(|| (placement::RINGS_SENT.lock().unwrap().clone(), marks.clone(), vec![]));
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
 }
 
 /// The port's own steps among a frame's, where an upscaler smooths its edges.
@@ -427,6 +434,10 @@ impl Drawn {
         let t = Instant::now();
         let blocks = self.blocks(p);
         count(BLOCKS_US, t.elapsed().as_micros() as u64);
+        if let Some(c) = &mut self.checked {
+            c.2 = blocks.clone();
+            told(&blocks);
+        }
         let from_lamps = Follow::new(&self.lit, to, None, self.size);
         let size = blocks.iter().map(|b| b.2.len() as u64 * 4).sum::<u64>() + 256;
         let staging = g.staging_buffer(size)?;
@@ -869,9 +880,9 @@ host::ours! {
     view_set(also): 0x472810, fn(usize), view_set;
 }
 
-/// A frame's lists, all of them, made into commands, and kept for the pictures behind it.
-fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
-    // (Its pictures come before this frame on the card, or not at all; and what is read for them is written anew from the next one on.)
+/// The next frame is about to be handed over: no more pictures of the last. (They come before this frame on the card, or not at all; and what is read
+/// for them is written anew from the next one on.)
+fn close() {
     let none = {
         let mut s = STATE.lock().unwrap();
         s.closed = s.number;
@@ -882,6 +893,9 @@ fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submissio
     if let Some(f) = none {
         f.drawn.done();
     }
+}
+/// A frame's lists, all of them, made into commands, and kept for the pictures behind it.
+fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     core().again.get_or_init(|| shaped);
     core().anew.get_or_init(|| skins);
     let before = {
@@ -1047,6 +1061,7 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
             l.push(aside(false)?);
         }
         l.extend(d.again(&p)?);
+        let check = Check::of(d, &mut l);
         let picture = super::frame::picture(f.shown).ok_or("there is no picture")?;
         let i = image(k as usize - 1, &picture)?;
         let mut c = core().g.commands()?;
@@ -1062,6 +1077,9 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
         pictures.push(timed(&mut l));
         let sent = core().submit_apart(l);
         LAST.store(sent, Release);
+        if let Some(c) = check {
+            std::thread::spawn(move || c.look(sent));
+        }
         if let Some(b) = film {
             super::frame::filmed(b, sent, true);
         }
@@ -1129,6 +1147,100 @@ pub fn report() -> Option<String> {
 
 // --- Tests ------------------------------------------------------------------------------------------------------------------------------
 
+/// What a picture between was drawn from, as it should be and as the card has it behind the picture's last step.
+struct Check {
+    parts: Vec<(u64, u64)>,
+    should: Vec<u8>,
+    is: Buffer,
+    marks: Vec<Mark>,
+    ours: Vec<(Kind, u64, usize)>,
+}
+/// For each kind and length of block (and row) that was made anew: how often, how much a row changed at most, and an example, twice a second.
+fn told(blocks: &[(Kind, u64, Vec<f32>)]) {
+    type Rows = HashMap<(u32, usize, usize), (u32, f32, String)>;
+    static ALL: Mutex<Option<(Instant, u32, Rows)>> = Mutex::new(None);
+    let mut a = ALL.lock().unwrap();
+    let (since, n, all) = a.get_or_insert_with(|| (Instant::now(), 0, HashMap::new()));
+    *n += 1;
+    for (k, at, v) in blocks.iter().filter(|b| b.0 == Kind::Own && b.2.len() <= 0x100) {
+        // SAFETY: this frame's half of the rings, while no other is made.
+        let was = unsafe { read(*at, v.len()) };
+        for q in 0..v.len() / 4 {
+            let (x, y) = (&was[4 * q..4 * q + 4], &v[4 * q..4 * q + 4]);
+            let d = x.iter().zip(y).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            if d > 0.0 {
+                let e = all.entry((*k as u32, v.len() * 4, q)).or_default();
+                e.0 += 1;
+                if d > e.1 {
+                    (e.1, e.2) = (d, format!("{x:.5?} -> {y:.5?}"));
+                }
+            }
+        }
+    }
+    if since.elapsed() < Duration::from_millis(1000) {
+        return;
+    }
+    let mut l: Vec<_> = std::mem::take(all).into_iter().collect();
+    l.sort_by_key(|x| x.0);
+    say!("rows made anew in {n} pictures:");
+    l.into_iter().for_each(|((_, bytes, q), (n, d, e))| say!("  of {bytes:#x} at {:#x}: {n} times, by {d:.5} at most: {e}", q * 16));
+    (*since, *n) = (Instant::now(), 0);
+}
+impl Check {
+    fn of(d: &Drawn, l: &mut Vec<Submission>) -> Option<Check> {
+        let (parts, marks, blocks) = d.checked.as_ref()?;
+        let n: u64 = parts.iter().map(|p| p.1).sum();
+        let is = core().g.readback_buffer(n.max(16)).ok()?;
+        let mut should = Vec::with_capacity(n as usize);
+        let mut c = core().g.commands().ok()?;
+        c.buffers(Access::All, Access::CopyFrom);
+        c.barriers();
+        for &(at, n) in parts {
+            if let Some((b, from)) = core().space.find(at) {
+                c.copy_buffer(b, from, &is, should.len() as u64, n);
+            }
+            // SAFETY: this frame's half of the rings, while no other is made (`MAKING`).
+            should.extend_from_slice(unsafe { std::slice::from_raw_parts(at as *const u8, n as usize) });
+        }
+        c.buffers(Access::CopyTo, Access::All);
+        l.push(c.finish());
+        let mut before = 0;
+        for &(at, n) in parts {
+            for (_, to, v) in blocks.iter().filter(|b| b.1 >= at && b.1 + b.2.len() as u64 * 4 <= at + n) {
+                let o = before + (to - at) as usize;
+                v.iter().enumerate().for_each(|(i, x)| should[o + i * 4..o + i * 4 + 4].copy_from_slice(&x.to_le_bytes()));
+            }
+            before += n as usize;
+        }
+        Some(Check { parts: parts.clone(), should, is, marks: marks.clone(), ours: blocks.iter().map(|b| (b.0, b.1, b.2.len() * 4)).collect() })
+    }
+    fn look(self, sent: u64) {
+        core().g.wait(sent);
+        // SAFETY: the buffer's own memory, as long as asked for; the card is done with it.
+        let is = unsafe { std::slice::from_raw_parts(self.is.ptr(), self.should.len()) };
+        let (mut o, mut unlike) = (0, vec![]);
+        for &(at, n) in &self.parts {
+            for k in (0..n as usize & !15).step_by(16) {
+                if self.should[o + k..o + k + 16] != is[o + k..o + k + 16] {
+                    unlike.push((at + k as u64, o + k));
+                }
+            }
+            o += n as usize;
+        }
+        static SAID: AtomicU32 = AtomicU32::new(0);
+        if unlike.is_empty() || SAID.fetch_add(1, Relaxed) > 60 {
+            return;
+        }
+        say!("a picture between (submission {sent}): {} rows of 16 bytes aren't what they should be", unlike.len());
+        let floats = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|x| format!("{:.5}", f32::from_le_bytes(*x))).collect::<Vec<_>>().join(" ");
+        for (at, o) in unlike.into_iter().take(12) {
+            let m = self.marks.iter().find(|m| at >= m.at && at < m.at + m.bytes as u64);
+            let b = self.ours.iter().find(|b| at >= b.1 && at < b.1 + b.2 as u64);
+            say!("  {at:x} in {:x?}, made anew {:?}: should be {}, is {}", m.map(|m| (m.what, m.at, m.bytes)), b.map(|b| (b.0, b.1, b.2)), floats(&self.should[o..o + 16]), floats(&is[o..o + 16]));
+        }
+    }
+}
+
 /// Asks for all constants and buffers in the frame's own memory that two frames, one after the other, give their programs, with the main
 /// view as it stands at their ends: `<own folder>/<name>-0.txt`, `-1.txt` (what, how long, where, where in the `.bin` beside it).
 pub fn marks(name: &str) {
@@ -1191,6 +1303,7 @@ static AGAIN: Mutex<Option<Again>> = Mutex::new(None);
 /// A frame's lists, all of them, made into commands. `shown`: which of the two pictures for the display it was drawn to.
 pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     let Some(shown) = shown else { return plain(lists) };
+    close();
     write_asked_marks(&lists);
     let mut a = AGAIN.lock().unwrap();
     let Some(t) = a.as_mut() else {

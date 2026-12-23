@@ -8,7 +8,7 @@ use gnm::{Context, Counts};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
@@ -594,6 +594,10 @@ static KINDS: Mutex<(usize, usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 
 /// or the frame ends, then sent as one: about 2 submissions a frame in Seattle instead of 20. On this PC, with other ports
 /// drawing, one pair of runs was faster that way and one slower (2026-12-22): to be weighed on a card nobody else uses.
 pub fn submit_now(c: &mut Context, number: u32) {
+    // (What programs read of a package that has just come must be there.)
+    if pictures::more_to_come() {
+        pictures::unpacked();
+    }
     let l: Vec<Tape> = c.front().into_iter().chain([whole(c)]).collect();
     if batching() {
         let mut h = HELD.lock().unwrap();
@@ -608,6 +612,12 @@ pub fn submit_now(c: &mut Context, number: u32) {
         return send(l, &numbers);
     }
     send(l, &[number]);
+}
+/// Waits until the card has done all it was given so far.
+pub fn done_so_far() {
+    all_sent();
+    let g = core().g;
+    g.wait(g.next_submission() - 1);
 }
 /// Sends what is held of the compute queue's work.
 pub fn send_held() {
@@ -633,8 +643,43 @@ fn particles_begin(effects: usize, x: usize) {
     send_held();
 }
 fn particles_counted(effects: usize) {
+    if COUNTS_LATE.load(Relaxed) {
+        // (`particles_over` does it.)
+        return;
+    }
     own::particles_counted()(effects);
     send_held();
+}
+/// Whether the counts are read as late as they can be (`ISS_COUNTS=early`, or the script's `counts early`: where the game reads them).
+///
+/// The game's main thread waits for the card there, for the frame's particles, then helps its other threads to fill the frame's passes. On the PS4
+/// the wait was short; here it was up to half of the main thread's time. Nothing between that place and the end of the frame's effects looks at the
+/// counts (0x4873f0, 0x1f2e30, 0x41b790 and 0x41b3f0 don't reach any of the functions that do, and the passes' jobs have been running since before),
+/// so the passes are filled first, while the card is at it. What the counts lead to (copies of lamps, the collisions the game works out itself) is
+/// asked for after that, and the game waited a second time, until the card had made those copies: only the card needs them, and it does its
+/// work in order.
+pub static COUNTS_LATE: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(|| AtomicBool::new(!std::env::var("ISS_COUNTS").is_ok_and(|v| v == "early")));
+/// The wait at hand is for the card's own order alone.
+static NO_WAIT: AtomicBool = AtomicBool::new(false);
+pub fn needs_no_wait() -> bool {
+    NO_WAIT.load(Relaxed)
+}
+host::theirs! {
+    effects_over: 0x3ee470, fn(usize);
+}
+fn particles_over(effects: usize) {
+    if !COUNTS_LATE.load(Relaxed) {
+        return theirs::effects_over()(effects);
+    }
+    own::particles_counted()(effects);
+    send_held();
+    NO_WAIT.store(true, Relaxed);
+    theirs::effects_over()(effects);
+    NO_WAIT.store(false, Relaxed);
+}
+/// The call at the end of the main loop's step for the effects.
+pub fn calls() -> Vec<host::Call> {
+    vec![host::Call { at: 0x29cd56, from: 0x3ee470, ours: particles_over_ as *const () as usize }]
 }
 host::for_game! {
     fn particles_begin_(effects: usize, x: usize) {
@@ -642,6 +687,9 @@ host::for_game! {
     }
     fn particles_counted_(effects: usize) {
         particles_counted(effects)
+    }
+    fn particles_over_(effects: usize) {
+        particles_over(effects)
     }
 }
 /// Microseconds the threads that hand the compute queue's work over spent making and sending it, and how many times.
@@ -1139,6 +1187,7 @@ fn tell() {
     if k.0 > 0 {
         say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work; {} handed over on drawing's queue", k.0, k.1, k.2, k.3, k.4);
     }
+    say!("{}", crate::heap::report());
     if let Some(l) = super::between::report() {
         say!("{l}");
     }

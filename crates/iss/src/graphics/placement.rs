@@ -6,7 +6,8 @@
 //!   tables, everything both sides write.
 //! - **The card's block** (the second) is the card's own memory under the same addresses: meshes, and what the card makes for itself.
 //!   The processor's side of it is ordinary memory, into which files are read; each piece is sent once, when it was read (`told`).
-//!   (Pictures have places in it too, but they live on the card as pictures: there the address is only a name.)
+//!   (Pictures have places in it too, but they live on the card as pictures: there the address is only a name. So the card has memory only behind
+//!   what its programs read or write there, `behind`: a few hundred megabytes of 3,391.)
 //! - **The frame's block** holds the renderer's five rings, half of each for one frame: the card's own memory as well; what the
 //!   processor wrote for a frame is sent in front of it (`send_rings`).
 //! - **Both sides' block** (`both`) holds what the two work on in turns within a frame, a little here and a little there: the effects'
@@ -19,10 +20,12 @@
 
 use super::{both, core};
 use crate::say;
+use gnm::gpu::{Access as To, Parts};
 use gnm::space::Twin;
 use host::{Call, for_game, ours};
 use std::cell::Cell;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering::*};
 use sys::{Access, memory};
 
@@ -85,6 +88,248 @@ thread_local! {
     static TOGETHER: Cell<u64> = const { Cell::new(0) };
     /// The renderer is taking its rings.
     static TAKES_RINGS: Cell<bool> = const { Cell::new(false) };
+    /// Pieces are being taken that are only names for the card: for pictures, or for packages, whose parts `segment` looks at.
+    static NAMES: Cell<bool> = const { Cell::new(false) };
+}
+
+// --- What of the card's block has memory behind it ----------------------------------------------------------------------------------------
+
+/// The memory behind the card's block. None: all of it has (`ISS_SPREAD=0`, to compare, or the card can't leave parts of a buffer empty).
+static BEHIND: OnceLock<Option<Parts>> = OnceLock::new();
+fn behind() -> Option<&'static Parts> {
+    BEHIND.get()?.as_ref()
+}
+/// Megabytes of memory behind it, for the log.
+pub fn held() -> u64 {
+    behind().map_or(ON_CARD.1.load(Relaxed) - ON_CARD.0.load(Relaxed), |p| p.held()) >> 20
+}
+/// The pieces of the card's block that were given out with memory behind them: how large.
+static BACKED: Mutex<Option<HashMap<u64, u64>>> = Mutex::new(None);
+
+/// Memory behind a part of the card's block, zeroes at first.
+fn back(l: &[(u64, u64)]) {
+    let (Some(p), base) = (behind(), ON_CARD.0.load(Acquire)) else { return };
+    let l: Vec<(u64, u64)> = l.iter().map(|r| (r.0 - base, r.1 - base)).collect();
+    // (Another thread's piece may share a page with this one: the page's zeroes have to be asked for before anything is sent there.)
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap();
+    match p.back(&l) {
+        Ok(new) => new.iter().for_each(|r| core().arena.zero(base + r.0, r.1 - r.0)),
+        Err(e) => say!("the card has no memory for {} KB of the game's data: {e}", l.iter().map(|r| r.1 - r.0).sum::<u64>() >> 10),
+    }
+}
+/// The card is about to write there: into what the game took for that, or into the room behind a package in its slot, where it unpacks meshes.
+fn written(from: u64, to: u64) {
+    let (Some(p), base) = (behind(), ON_CARD.0.load(Acquire)) else { return };
+    if p.has(from - base, to - base) {
+        return;
+    }
+    if to - from > 64 << 20 {
+        static SAID: AtomicU64 = AtomicU64::new(0);
+        if SAID.fetch_add(1, Relaxed) < 5 {
+            say!("a program may write {} MB from {from:#x} on: that much isn't meant", (to - from) >> 20);
+        }
+        return;
+    }
+    // (At once: the work at hand is on its way, and what is put on the card with the next lists comes too late.)
+    let zeroes = |l: Vec<(u64, u64)>| -> Result<(), String> {
+        let mut c = core().g.commands()?;
+        for (a, b) in l {
+            if let Some((buffer, at)) = core().space.find(base + a) {
+                c.fill_buffer(buffer, at, b - a, 0);
+            }
+        }
+        c.buffers(To::CopyTo, To::All);
+        core().submit(vec![c.finish().as_uploads()], &[], None);
+        Ok(())
+    };
+    if let Err(e) = p.back(&[(from - base, to - base)]).and_then(|l| if l.is_empty() { Ok(()) } else { zeroes(l) }) {
+        return say!("the card has no memory for {} KB it is to write: {e}", (to - from) >> 10);
+    }
+    if let Some(s) = SEGMENTS.lock().unwrap().range(..=from).next_back() {
+        s.1.more.lock().unwrap().push((from, to));
+    }
+}
+/// The game has no more use for it: neither has the card, once it has done what it was given so far.
+fn let_go(l: &[(u64, u64)]) {
+    let (Some(p), base) = (behind(), ON_CARD.0.load(Acquire)) else { return };
+    if l.is_empty() {
+        return;
+    }
+    super::frame::done_so_far();
+    let l: Vec<(u64, u64)> = l.iter().map(|r| (r.0 - base, r.1 - base)).collect();
+    if let Err(e) = p.let_go(&l) {
+        say!("memory of the card's can't be given back: {e}");
+    }
+}
+/// A piece of the card's block was given out.
+fn taken(at: u64, size: u64) {
+    if size == 0 || at < ON_CARD.0.load(Acquire) || at >= ON_CARD.1.load(Acquire) || behind().is_none() || NAMES.get() {
+        return;
+    }
+    BACKED.lock().unwrap().get_or_insert_default().insert(at, size);
+    back(&[(at, at + size)]);
+}
+fn given(at: u64) {
+    let size = BACKED.lock().unwrap().as_mut().and_then(|b| b.remove(&at));
+    if let Some(n) = size {
+        let_go(&[(at, at + n)]);
+    }
+}
+/// Pieces taken meanwhile are only names for the card.
+pub fn names<T>(f: impl FnOnce() -> T) -> T {
+    let before = NAMES.replace(true);
+    let r = f();
+    NAMES.set(before);
+    r
+}
+
+/// A segment of a package in the card's block: what of it is for the card's programs.
+struct Segment {
+    size: u64,
+    /// Meshes and other data: all of it, as it is read.
+    data: Vec<(u64, u64)>,
+    /// Textures' pixels, which become pictures, with materials' constants in between: these go once all the package's textures are known (`registered`).
+    mixed: Vec<(u64, u64)>,
+    /// What got memory behind it of those.
+    more: Mutex<Vec<(u64, u64)>>,
+    /// Those that lay there before: their memory goes back first.
+    before: Mutex<Vec<Arc<Segment>>>,
+    /// Memory was put behind it (when the first of it was read).
+    ready: OnceLock<()>,
+}
+static SEGMENTS: Mutex<BTreeMap<u64, Arc<Segment>>> = Mutex::new(BTreeMap::new());
+/// Kinds of a segment's contents that hold textures' pixels.
+const PIXELS: [u8; 3] = [0x11, 0x12, 0x16];
+/// Where pixels of the packages' textures lie: from, to.
+static PIXELS_AT: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+/// A texture of a package has been registered.
+pub fn pixels(from: u64, to: u64) {
+    // (Small ones go to the card like data: something reads one of them by its address.)
+    if behind().is_some() && to - from >= 1 << 16 {
+        let mut p = PIXELS_AT.lock().unwrap();
+        let e = p.entry(from).or_insert(to);
+        *e = (*e).max(to);
+    }
+}
+
+/// A package's state once all it holds is registered.
+const REGISTERED: i32 = 0xd;
+static TELL_SEGMENTS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_SEGMENTS").is_ok_and(|v| v == "1"));
+
+/// A segment has got its place. (Its directory says what it holds, and where: size, place in the file, kind.)
+unsafe fn segment(s: *const u8) {
+    // SAFETY: the engine's segment, its contents' directory.
+    let (size, begin, at, l) = unsafe {
+        let word = |o: usize| (s.add(o) as *const u32).read_unaligned();
+        let long = |o: usize| (s.add(o) as *const u64).read_unaligned();
+        let (l, n) = (long(0x18) as *const [u32; 3], word(0x20) as usize);
+        (word(4) as u64, word(8), long(0x10), if l.is_null() { vec![] } else { (0..n).map(|i| l.add(i).read_unaligned()).collect() })
+    };
+    if size == 0 || at < ON_CARD.0.load(Acquire) || at + size > ON_CARD.1.load(Acquire) {
+        return;
+    }
+    // (`ISS_SEGMENTS=1`: each with what its directory says it holds, for the log.)
+    if *TELL_SEGMENTS {
+        say!("a segment at {at:#x}+{size:#x}: {}", l.iter().map(|c| format!("{:x}:{:#x}+{:#x}", c[2] >> 16, c[1].wrapping_sub(begin), c[0])).collect::<Vec<_>>().join(" "));
+    }
+    let (mut data, mut mixed): (Vec<(u64, u64)>, Vec<(u64, u64)>) = (vec![], vec![]);
+    for [n, place, kind] in l {
+        let from = at + place.wrapping_sub(begin) as u64;
+        if n == 0 || from + n as u64 > at + size {
+            continue;
+        }
+        let to = if PIXELS.contains(&((kind >> 16) as u8)) { &mut mixed } else { &mut data };
+        match to.last_mut() {
+            Some(r) if r.1 + 0x1_0000 >= from => r.1 = r.1.max(from + n as u64),
+            _ => to.push((from, from + n as u64)),
+        }
+    }
+    {
+        let mut p = PIXELS_AT.lock().unwrap();
+        let old: Vec<u64> = p.range(at..at + size).map(|x| *x.0).collect();
+        for a in old {
+            p.remove(&a);
+        }
+    }
+    let mut all = SEGMENTS.lock().unwrap();
+    // (All that began before this one ends and ended after it begins.)
+    let gone: Vec<u64> = all.range(..at + size).rev().take_while(|x| *x.0 + (64 << 20) > at).filter(|x| x.0 + x.1.size > at).map(|x| *x.0).collect();
+    let before: Vec<_> = gone.iter().filter_map(|a| all.remove(a)).collect();
+    all.insert(at, Arc::new(Segment { size, data, mixed, more: Mutex::default(), before: Mutex::new(before), ready: OnceLock::new() }));
+}
+/// All of a package is registered: what of its mixed parts isn't pixels goes to the card. (Its memory stays as it is until `pictures::unpacked` returns.)
+unsafe fn registered(package: usize) {
+    if behind().is_none() {
+        return;
+    }
+    // SAFETY: the engine's package: its directory's list of segments, 0x28 bytes each, their places.
+    let l: Vec<u64> = unsafe {
+        let long = |a: usize| (a as *const u64).read_unaligned();
+        let file = long(package + 0x80) as usize;
+        let directory = if file == 0 { 0 } else { long(file + 0xb8) as usize };
+        if directory == 0 {
+            return;
+        }
+        (0..(long(directory + 0x38) as u32) as usize).map(|i| long(long(directory + 0x30) as usize + i * 0x28 + 0x10)).collect()
+    };
+    let all = SEGMENTS.lock().unwrap();
+    let l: Vec<Arc<Segment>> = l.iter().filter_map(|a| all.get(a)).filter(|s| !s.mixed.is_empty()).cloned().collect();
+    drop(all);
+    if !l.is_empty() {
+        super::pictures::later(Box::new(move || l.iter().for_each(|s| s.rest())));
+    }
+}
+impl Segment {
+    fn make_ready(&self) {
+        self.ready.get_or_init(|| {
+            let mut old = vec![];
+            let mut l = std::mem::take(&mut *self.before.lock().unwrap());
+            while let Some(s) = l.pop() {
+                // (One nothing was read of never got any; what it took the place of may have.)
+                if s.ready.get().is_some() {
+                    old.extend_from_slice(&s.data);
+                    old.append(&mut s.more.lock().unwrap());
+                }
+                l.append(&mut s.before.lock().unwrap());
+            }
+            let_go(&old);
+            back(&self.data);
+        });
+    }
+    /// Between its textures' pixels: whatever isn't empty.
+    fn rest(&self) {
+        self.make_ready();
+        let mut l: Vec<(u64, u64)> = vec![];
+        for &(from, to) in &self.mixed {
+            let pixels: Vec<(u64, u64)> = PIXELS_AT.lock().unwrap().range(..to).filter(|p| *p.1 > from).map(|p| (*p.0, *p.1)).collect();
+            let mut at = from;
+            for (a, b) in pixels.into_iter().chain([(to, to)]) {
+                if a > at {
+                    // SAFETY: the segment's memory, which nobody writes any more.
+                    filled(at, unsafe { std::slice::from_raw_parts(at as *const u8, (a - at) as usize) }, &mut l);
+                }
+                at = at.max(b);
+            }
+        }
+        back(&l);
+        // SAFETY: as above.
+        l.iter().for_each(|r| send(r.0, unsafe { std::slice::from_raw_parts(r.0 as *const u8, (r.1 - r.0) as usize) }));
+        self.more.lock().unwrap().extend(l);
+    }
+}
+/// The stretches of something that aren't all zeroes, those less than a page of memory apart together.
+fn filled(at: u64, b: &[u8], to: &mut Vec<(u64, u64)>) {
+    for (i, c) in b.chunks(256).enumerate() {
+        if c.iter().all(|x| *x == 0) {
+            continue;
+        }
+        let (from, end) = (at + i as u64 * 256, at + i as u64 * 256 + c.len() as u64);
+        match to.last_mut() {
+            Some(l) if l.1 + 4096 >= from && l.0 <= from => l.1 = end,
+            _ => to.push((from, end)),
+        }
+    }
 }
 
 /// Puts a block of the game's memory on the card, under the same addresses; the processor keeps its side. False: it has no room for it
@@ -109,6 +354,18 @@ pub fn on_the_card(at: usize, size: usize) -> bool {
 }
 /// The same for the second of the game's blocks.
 pub fn card_block(at: usize, size: usize) -> bool {
+    let c = core();
+    let empty = if std::env::var("ISS_SPREAD").is_ok_and(|v| v == "0") || std::env::var("ISS_ON_CARD").is_ok_and(|v| v == "0") { None } else { c.g.spread(size as u64).inspect_err(|e| say!("all of the game's block lies on the card: {e}")).ok() };
+    if let Some(b) = empty {
+        c.space.add(at as u64, b, Twin::Same);
+        if let Some((b, _)) = c.space.find(at as u64) {
+            let _ = BEHIND.set(Some(Parts::new(b)));
+            let _ = c.writes.set((at as u64, (at + size) as u64, written));
+            ON_CARD.0.store(at as u64, Release);
+            ON_CARD.1.store((at + size) as u64, Release);
+            return true;
+        }
+    }
     let there = on_the_card(at, size);
     if there {
         ON_CARD.0.store(at as u64, Release);
@@ -133,7 +390,17 @@ pub unsafe fn told(at: u64, n: u64) {
         return;
     }
     // SAFETY: the caller's word.
-    send(at, unsafe { std::slice::from_raw_parts(at as *const u8, n as usize) });
+    let go = |a: u64, b: u64| send(a, unsafe { std::slice::from_raw_parts(a as *const u8, (b - a) as usize) });
+    if behind().is_none() {
+        return go(at, at + n);
+    }
+    // Of a package only what the card's programs read; its textures' pixels become pictures.
+    let segment = SEGMENTS.lock().unwrap().range(..=at).next_back().filter(|s| at < s.0 + s.1.size).map(|s| s.1.clone());
+    let Some(s) = segment else { return go(at, at + n) };
+    s.make_ready();
+    for r in s.data.iter().filter(|r| r.1 > at && r.0 < at + n) {
+        go(r.0.max(at), r.1.min(at + n));
+    }
 }
 fn send(at: u64, data: &[u8]) {
     if let Err(e) = core().arena.put(at, data) {
@@ -214,7 +481,9 @@ pub fn send_rings() -> u64 {
         written_late();
         stands_as_sent();
     }
+    let mut sent_now = vec![];
     let mut go = |from: u64, n: u64| {
+        sent_now.push((from, n));
         // SAFETY: room in the rings, handed out for this frame; whoever writes there is done.
         let data = unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) };
         send(from, data);
@@ -237,8 +506,11 @@ pub fn send_rings() -> u64 {
     let over = std::mem::take(&mut *OVER.lock().unwrap());
     over.iter().for_each(|(at, n)| go(*at, *n));
     *SPILLED.lock().unwrap() = over;
+    *RINGS_SENT.lock().unwrap() = sent_now;
     sent
 }
+/// The parts of the rings sent with the frame handed over last: from where, how much.
+pub static RINGS_SENT: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 /// `ISS_LATE=1`: each frame, what was sent of the last is held against the memory again, to find who writes there after.
 pub(super) static LATE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_LATE").is_ok_and(|v| v == "1"));
 /// What was sent with the last frame, for `ISS_LATE`.
@@ -308,7 +580,43 @@ for_game! {
             own::take_piece()(pool, size, align)
         };
         crate::scripts::note_piece(at, size, pool);
+        taken(at, size);
         at
+    }
+    /// Places for packages of usual sizes, once at the start; and one for a segment, out of these or anew.
+    fn slots(a: usize) {
+        names(|| own::slots()(a))
+    }
+    /// (`first`: how much it matters. Whoever finds no room for clothes tries again later by that, or gives the whole package up.)
+    fn find_place(a: usize, package: usize, s: *mut u8, first: i32) -> u64 {
+        let r = names(|| own::find_place()(a, package, s, first));
+        if crate::clothes::is(package) {
+            crate::clothes::note(format!("a place for {} of package {package:x}: {}", crate::clothes::segment(s as usize), r as u32 as i32));
+        }
+        if r as u32 == 1 {
+            // SAFETY: the engine's segment, which has its place now.
+            unsafe { segment(s) };
+        }
+        r
+    }
+    /// The engine goes through what a package holds, a bit each frame.
+    fn register(package: usize) {
+        // SAFETY: the engine's package and its state.
+        let state = || unsafe { *((package + 0xc4) as *const i32) };
+        let before = state();
+        own::register()(package);
+        if before != REGISTERED && state() == REGISTERED {
+            // SAFETY: as above.
+            unsafe { registered(package) };
+        }
+    }
+    /// Room for the hero's other clothes: segments too.
+    fn wardrobe(a: usize) {
+        names(|| own::wardrobe()(a))
+    }
+    /// Cubes of the surroundings: pictures. (So are the renderer's targets: `calls::make_targets`.)
+    fn cubes(a: usize) {
+        names(|| own::cubes()(a))
     }
     /// (By where it lies: the engine names the pool it believes it in.)
     fn give_piece(pool: usize, at: u64) {
@@ -316,6 +624,7 @@ for_game! {
         if block == FRAMES_AT as u64 >> 32 || both::holds(at) {
             return;
         }
+        given(at);
         let shared = crate::memory::BLOCKS.lock().unwrap().first().map(|b| b.0 as u64 >> 32);
         own::give_piece()(if shared == Some(block) { host::at(SHARED) } else { pool }, at);
     }
@@ -383,6 +692,11 @@ for_game! {
 ours! {
     take_piece(also): 0x59d50, fn(usize, u64, u64) -> u64, take_piece;
     give_piece(also): 0x5a5e0, fn(usize, u64), give_piece;
+    slots(also): 0x3074d0, fn(usize), slots;
+    find_place(also): 0x307d80, fn(usize, usize, *mut u8, i32) -> u64, find_place;
+    register(also): 0x30ed80, fn(usize), register;
+    wardrobe(also): 0x3d5a00, fn(usize), wardrobe;
+    cubes(also): 0x5bab0, fn(usize), cubes;
     start_renderer(also): 0x1ef980, fn(usize), start_renderer;
     processors_room: 0x1f0870, fn(usize, u32, u32) -> u64, processors_room;
     cards_room: 0x1f08f0, fn(usize, u32, u32) -> u64, cards_room;

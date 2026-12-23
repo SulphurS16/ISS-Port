@@ -232,3 +232,16 @@ extern "C" fn told(signal: i32, info: *mut libc::siginfo_t, context: *mut c_void
         tell(&Fault { kind, at, registers });
     }
 }
+
+#[cfg(target_os = "linux")]
+pub fn memory_of_this_program() -> Option<(u64, u64)> {
+    // (In pages: all, in RAM, shared, code, 0, data and stacks.)
+    let l: Vec<u64> = std::fs::read_to_string("/proc/self/statm").ok()?.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    // SAFETY: a plain question.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    Some((l.get(5)? * page, l.get(1)? * page))
+}
+#[cfg(not(target_os = "linux"))]
+pub fn memory_of_this_program() -> Option<(u64, u64)> {
+    None
+}

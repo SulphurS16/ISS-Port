@@ -12,10 +12,12 @@
 // (What the program asks its system for has the system's names.)
 #![allow(non_snake_case)]
 
+mod clothes;
 mod display;
 mod drive;
 mod files;
 mod graphics;
+mod heap;
 mod log;
 mod memory;
 mod moves;
@@ -170,8 +172,8 @@ fn main() {
     let t = Instant::now();
     let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { texts::table().into_iter().chain(scripts::table()).chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), saves::table(), sound::table(), system::table(), threads::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
-    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
+    let table: Vec<_> = [files::table(), clothes::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), saves::table(), sound::table(), system::table(), threads::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 
     // What the program gets to start with: how many words, and the words.

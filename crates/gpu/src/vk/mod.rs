@@ -8,6 +8,7 @@ mod open;
 mod pipeline;
 mod query;
 mod resources;
+mod spread;
 mod swapchain;
 
 pub use commands::{Commands, Pass, Submission};
@@ -18,6 +19,7 @@ pub use query::{Query, Work};
 /// What one piece of work on the device signals and another waits for.
 pub type Semaphore = vk::Semaphore;
 pub use resources::{Buffer, GLOBALS_BYTES, Image, Slots, View};
+pub use spread::Parts;
 pub use swapchain::{Present, Presented, Surface, Swapchain};
 
 use crate::{Caps, gpu_log};
@@ -61,8 +63,9 @@ pub struct Gpu {
     /// The second queue's family: one for compute alone where the device has one, else drawing's own; whether it keeps time.
     pub(crate) side_family: u32,
     pub(crate) side_times: bool,
-    /// Recordings of that family where it isn't drawing's, for a submission each (0: none yet).
-    pub(crate) free_beside: Mutex<Vec<(u64, commands::Recorder)>>,
+    /// Recordings to be used again; those for the second queue where it is of a family of its own.
+    pub(crate) stock: Mutex<commands::Stock>,
+    pub(crate) stock_beside: Mutex<commands::Stock>,
     /// The last submission on the second queue, and the last one drawing waited for.
     pub(crate) side_last: (AtomicU64, AtomicU64),
     /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
@@ -70,9 +73,8 @@ pub struct Gpu {
     finished: AtomicU64,
     /// What to free once the device has passed a submission.
     garbage: Mutex<VecDeque<(u64, Garbage)>>,
-    free_commands: Mutex<Vec<(u64, commands::Recorder)>>,
-    /// Recordings begun ahead by the cleaner.
-    ready_commands: Mutex<Vec<commands::Recorder>>,
+    /// How many recordings there are.
+    recordings: std::sync::atomic::AtomicUsize,
     /// Asks the cleaner to look what the device is done with.
     clean: (Mutex<bool>, Condvar),
     pub(crate) fault: fault::Fault,
@@ -636,13 +638,13 @@ impl Gpu {
                 side,
                 side_family: side_family.unwrap_or(family),
                 side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
-                free_beside: Mutex::new(Vec::new()),
+                stock: Default::default(),
+                stock_beside: Default::default(),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
                 uploads_last: AtomicU64::new(0),
                 finished: AtomicU64::new(0),
                 garbage: Mutex::new(VecDeque::new()),
-                free_commands: Mutex::new(Vec::new()),
-                ready_commands: Mutex::new(Vec::new()),
+                recordings: Default::default(),
                 clean: (Mutex::new(false), Condvar::new()),
                 fault,
                 sparse,

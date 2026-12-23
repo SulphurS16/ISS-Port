@@ -449,7 +449,8 @@ impl Tape {
     }
     fn title(&self, pass: Option<u32>) -> String {
         let l: Vec<&str> = pass.map(|p| self.passes[p as usize].keep.iter().map(|t| t.name.as_str()).collect()).unwrap_or_default();
-        format!("pass to {}", l.join(" "))
+        // (By the engine's own number of the pass it belongs to.)
+        format!("{:2}: pass to {}", self.part, l.join(" "))
     }
 }
 
@@ -477,9 +478,10 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
         }
         n.iter().map(|n| if n.1 > 1 { format!("{} x {}", n.1, n.0) } else { n.0.clone() }).collect::<Vec<_>>().join(", ")
     };
+    let alone = times.alone();
     for i in part.clone() {
         let (t, s, on) = l[i];
-        if on != level {
+        if on != level || alone && i > first && lists[t as usize].steps[s as usize].place() != lists[l[i - 1].0 as usize].steps[l[i - 1].1 as usize].place() {
             times.note(c, || format!("level {level}: {}", title(first..i)));
             (level, first) = (on, i);
             c.buffers(Access::Compute, Access::Compute);

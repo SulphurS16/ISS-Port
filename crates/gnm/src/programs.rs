@@ -3,6 +3,7 @@
 //! and joining them at the first draw takes a fraction of a millisecond. Elsewhere the whole pipeline is made then.
 
 use crate::made::Made;
+use crate::uses::{Uses, Way};
 use gpu::{Blend, Format, Gpu, Module, Part, Pipeline, PipelineDesc, Topology};
 use parking_lot::{Condvar, Mutex, RwLock};
 use shaders::{Class, Options, Shader, Shape, Stage, Variant};
@@ -40,6 +41,8 @@ pub struct Program {
     ahead: std::sync::atomic::AtomicBool,
     /// Helpers were asked for the compute pipeline it needs at once: as it is, again, with light (a bit each).
     wanted: std::sync::atomic::AtomicU8,
+    /// The last visit that used it (`Uses`).
+    visit: AtomicU32,
 }
 
 /// A program in one of its forms, as pipelines take it. The driver's finished work for it is kept by names (`Made`): its module is only made where the driver has
@@ -182,11 +185,10 @@ pub struct Programs {
     /// Programs translated in this run.
     pub translated: AtomicUsize,
     queue: Mutex<VecDeque<&'static Program>>,
-    /// Programs read from packages ahead of their first use, made when nothing else waits: those the game is known to use (`used`), then the others.
-    later: Mutex<[VecDeque<&'static Program>; 2]>,
-    /// The programs some draw or dispatch has used, in this run or an earlier one, by their keys; and the file that remembers. (Two thirds of what a
-    /// package holds is never used: until the driver has made everything once, these come first, and hardly a frame waits for one.)
-    used: Mutex<(HashMap<u64, Vec<Way>>, Option<std::fs::File>)>,
+    /// Programs read from packages ahead of their first use, made when nothing else waits: by how rarely they are used (`Uses::rarity`).
+    later: Mutex<[VecDeque<&'static Program>; 3]>,
+    /// Which programs the game uses.
+    pub uses: Uses,
     /// When a frame of play last began (milliseconds since the first): while they come one after another, few helpers make what nobody waits for.
     played: AtomicU64,
     /// How many make such now, and how many take such as are made out of the store.
@@ -224,8 +226,6 @@ thread_local! {
 pub static BEHIND: OnceLock<fn(bool)> = OnceLock::new();
 /// How many helpers take programs read ahead out of the store at once.
 const TAKING: usize = 5;
-/// A special use of a program (`Programs::variant`): inputs missing, targets of the other kind of number, the register of a counted draw's pointer, a second colour.
-type Way = (u32, u8, u8, bool);
 fn now() -> u64 {
     static BEGIN: OnceLock<std::time::Instant> = OnceLock::new();
     // (Never 0: that is "not yet".)
@@ -289,7 +289,7 @@ impl Programs {
             translated: AtomicUsize::new(0),
             queue: Mutex::default(),
             later: Mutex::default(),
-            used: Mutex::default(),
+            uses: Uses::default(),
             played: AtomicU64::new(0),
             behind: AtomicUsize::new(0),
             taking: AtomicUsize::new(0),
@@ -338,13 +338,14 @@ impl Programs {
         if let Some(p) = l.get(&h) {
             if !later && p.ahead.swap(false, Relaxed) {
                 self.first_used.0.fetch_add(1, Relaxed);
-                self.is_used(h, None);
+            }
+            if !later {
+                self.uses.used(h, &p.visit);
             }
             return p;
         }
         if !later {
             self.first_used.1.fetch_add(1, Relaxed);
-            self.is_used(h, None);
         }
         let code = shaders::program::hash(&source.code);
         let p: &'static Program = Box::leak(Box::new(Program {
@@ -365,6 +366,7 @@ impl Programs {
             looks: AtomicU32::new(LOOKS),
             ahead: std::sync::atomic::AtomicBool::new(later),
             wanted: Default::default(),
+            visit: AtomicU32::new(0),
         }));
         if let Some(k) = self.known.read().0.get(&h) {
             p.images.set(k.clone()).ok();
@@ -374,12 +376,16 @@ impl Programs {
         let kept = self.kept_with(h, &l);
         drop(l);
         if later {
-            let known = self.used.lock().0.contains_key(&h);
-            self.later.lock()[!known as usize].push_back(p);
-            // (Under the queue's lock, so that no helper misses it on its way to sleep.)
-            let _q = self.queue.lock();
-            self.more.notify_one();
+            // (One in the store that nobody has seen used: there in a millisecond should it be needed, and a third of a megabyte of the driver's until then.)
+            let rarity = self.uses.rarity(h);
+            if rarity < 2 || !self.is_made(p) {
+                self.later.lock()[rarity].push_back(p);
+                // (Under the queue's lock, so that no helper misses it on its way to sleep.)
+                let _q = self.queue.lock();
+                self.more.notify_one();
+            }
         } else {
+            self.uses.used(h, &p.visit);
             self.queue.lock().push_back(p);
             self.more.notify_one();
         }
@@ -417,9 +423,9 @@ impl Programs {
                         break p;
                     }
                     // (Taken in a statement of its own: in a `match` its lock would be held while this helper sleeps.)
-                    // (The newest first: what the game loaded last is what it is about to use. What it is known to use at the helpers' usual
-                    // rank: a frame may come to need this very program and wait for it. The rest behind the game's own threads, unless it
-                    // comes out of the store, which takes no time.)
+                    // (The newest first: what the game loaded last is what it is about to use. What is used nearly everywhere at the helpers'
+                    // usual rank: a frame may come to need this very program and wait for it. The rest behind the game's own threads, unless
+                    // it comes out of the store, which takes no time.)
                     // (Out of the store by a few at once: the driver takes one after another, and eighteen that wait for each other there took five times
                     // the processor's time of four.)
                     let taking = self.taking.fetch_add(1, Relaxed) < TAKING;
@@ -434,13 +440,7 @@ impl Programs {
                         if !made {
                             self.taking.fetch_sub(1, Relaxed);
                         }
-                        self.prepare(p);
-                        for w in self.ways(p.hash) {
-                            let f = self.variant(p, w);
-                            if self.g.caps.parts {
-                                self.part(f, kind_of(p.source.stage));
-                            }
-                        }
+                        self.prepare_known(p);
                         if made {
                             self.taking.fetch_sub(1, Relaxed);
                         }
@@ -449,9 +449,10 @@ impl Programs {
                     }
                     let (made, later, turn) = {
                         let mut l = self.later.lock();
-                        let made = l[1].back().is_some_and(|p| self.is_made(p));
-                        let turn = if made || l[1].is_empty() { None } else { self.turn() };
-                        (made, if made && taking || turn.is_some() { l[1].pop_back() } else { None }, turn)
+                        let i = if l[1].is_empty() { 2 } else { 1 };
+                        let made = l[i].back().is_some_and(|p| self.is_made(p));
+                        let turn = if made || l[i].is_empty() { None } else { self.turn() };
+                        (made, if made && taking || turn.is_some() { l[i].pop_back() } else { None }, turn)
                     };
                     if !made || later.is_none() {
                         self.taking.fetch_sub(1, Relaxed);
@@ -460,7 +461,7 @@ impl Programs {
                         drop(q);
                         let behind = BEHIND.get().filter(|_| !made);
                         behind.iter().for_each(|f| f(true));
-                        self.prepare(p);
+                        self.prepare_known(p);
                         behind.iter().for_each(|f| f(false));
                         drop(turn);
                         if made {
@@ -486,7 +487,7 @@ impl Programs {
         let h = source.key();
         let images = self.known.read().0.get(&h).cloned().unwrap_or_default();
         let mut new = self.make_form(&source, h, Variant { images: images.clone(), ..Default::default() })?;
-        for w in self.ways(h) {
+        for w in self.uses.ways(h) {
             new |= self.make_form(&source, h, variant_of(w, images.clone(), false))?;
         }
         Ok(new)
@@ -526,6 +527,16 @@ impl Programs {
         let (programs, forms) = self.store_made.count();
         gpu::say(0, &format!("programs made by earlier runs: {programs}, {forms} finished forms"));
     }
+    /// The same, and the ways it is known to be used in.
+    fn prepare_known(&self, p: &'static Program) {
+        self.prepare(p);
+        for w in self.uses.ways(p.hash) {
+            let f = self.variant(p, w);
+            if self.g.caps.parts {
+                self.part(f, kind_of(p.source.stage));
+            }
+        }
+    }
     /// What can be made of a program before any draw: its compute pipeline, or its module and the part of its kind.
     fn prepare(&self, p: &'static Program) {
         let _ = match p.source.stage {
@@ -540,6 +551,10 @@ impl Programs {
     fn is_made(&self, p: &Program) -> bool {
         let v = Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() };
         self.store_made.name(kind_key(form_key(p.hash, &v), kind_of(p.source.stage))).is_some_and(|n| self.g.is_kept(&n))
+    }
+    /// Parts of pipelines kept.
+    pub fn parts_kept(&self) -> usize {
+        self.parts.read().len()
     }
     pub fn waiting(&self) -> usize {
         self.queue.lock().len()
@@ -572,46 +587,6 @@ impl Programs {
                 }
             })
             .as_ref()
-    }
-    /// Reads which programs earlier runs used from a file, and keeps those met for the first time there. `known`: what is known from the start.
-    pub fn keep_used(&self, file: &std::path::Path, known: &str) {
-        let mut l: HashMap<u64, Vec<Way>> = HashMap::new();
-        for x in known.lines().chain(std::fs::read_to_string(file).unwrap_or_default().lines()) {
-            let mut w = x.split_whitespace();
-            let Some(key) = w.next().and_then(|k| u64::from_str_radix(k, 16).ok()) else { continue };
-            let e = l.entry(key).or_default();
-            if let [missing, flip, record, two] = w.filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>()[..] {
-                let way = (missing, flip as u8, record as u8, two != 0);
-                if !e.contains(&way) {
-                    e.push(way);
-                }
-            }
-        }
-        let f = std::fs::OpenOptions::new().append(true).create(true).open(file).map_err(|e| gpu::say(1, &format!("which programs are used can't be kept: {e}"))).ok();
-        *self.used.lock() = (l, f);
-    }
-    /// A draw or a dispatch uses a program for the first time in this run, as it is or in a special way.
-    fn is_used(&self, key: u64, way: Option<Way>) {
-        use std::io::Write;
-        let mut u = self.used.lock();
-        let (l, f) = &mut *u;
-        let new = !l.contains_key(&key);
-        let ways = l.entry(key).or_default();
-        let line = match way {
-            Some(w) if !ways.contains(&w) => {
-                ways.push(w);
-                format!("{key:016x} {} {} {} {}", w.0, w.1, w.2, w.3 as u8)
-            }
-            None if new => format!("{key:016x}"),
-            _ => return,
-        };
-        if let Some(f) = f {
-            let _ = writeln!(f, "{line}");
-        }
-    }
-    /// The special ways a program is known to be used in.
-    fn ways(&self, key: u64) -> Vec<Way> {
-        self.used.lock().0.get(&key).cloned().unwrap_or_default()
     }
     /// A frame of play begins.
     pub fn plays(&self) {
@@ -902,7 +877,7 @@ impl Programs {
             return f;
         }
         let v = variant_of(way, p.images.get().cloned().unwrap_or_default(), p.degamma());
-        self.is_used(p.hash, Some(way));
+        self.uses.way(p.hash, way);
         self.spent[2].fetch_add(1, Relaxed);
         // (Why: inputs the vertex program doesn't hand over, targets of the other kind of number, a counted draw's pointer.)
         for (i, why) in [missing != 0, flip != 0, record != NO_RECORD].into_iter().enumerate() {

@@ -64,6 +64,8 @@ struct Looked {
     touches: Vec<Touch>,
     /// For each step where its touches end, and what it is.
     ends: Vec<(u32, Kind)>,
+    /// Stretches written where the card may have no memory yet (`Core::writes`).
+    new: Vec<(u64, u64)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -242,7 +244,15 @@ pub fn order(core: &Core, crew: &Crew, lists: &[Tape], runs: &mut [Run], before:
             let kind = reader.look(tape, &tape.steps[all[k].1 as usize], before + k as u32, &mut l.touches);
             l.ends.push((l.touches.len() as u32, kind));
         }
+        l.new.clear();
+        if let Some(&(a, b, _)) = core.writes.get() {
+            let written = |t: &Touch| matches!(*t, Touch::Memory { from, to, how } if how != How::Read && from < b && to > a);
+            l.new.extend(l.touches.iter().filter(|t| written(t)).filter_map(|t| if let Touch::Memory { from, to, .. } = *t { Some((from.max(a), to.min(b))) } else { None }));
+        }
     });
+    if let Some((.., tell)) = core.writes.get() {
+        pieces.iter().for_each(|p| p.lock().new.iter().for_each(|w| tell(w.0, w.1)));
+    }
     // SAFETY: nobody writes them any more while these live.
     let pieces: Vec<&Looked> = pieces.iter().map(|p| unsafe { &*p.data_ptr() }).collect();
     let touches = |i: usize| {

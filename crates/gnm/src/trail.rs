@@ -87,6 +87,8 @@ pub static WHOLE: AtomicU32 = AtomicU32::new(0);
 static FRAMES: Mutex<Vec<Vec<(u32, String)>>> = Mutex::new(Vec::new());
 /// Only the frame's beginning and end are taken (they hold nothing up).
 pub static COARSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Each compute program waits for the one before, to see what it takes by itself.
+pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Those of one list of commands; None: not wanted now.
 #[derive(Default)]
 pub struct Times(Option<Vec<(u32, String)>>, bool);
@@ -96,6 +98,9 @@ pub(crate) fn times() -> Times {
 impl Times {
     pub(crate) fn wanted(&self) -> bool {
         self.0.is_some()
+    }
+    pub(crate) fn alone(&self) -> bool {
+        self.0.is_some() && ALONE.load(Relaxed)
     }
     /// Where the frame begins or ends.
     pub(crate) fn edge(&mut self, c: &mut Commands, what: impl FnOnce() -> String) {
@@ -217,6 +222,28 @@ pub(crate) fn touched(core: &crate::Core, of: &[(&crate::programs::Program, &[u3
         out.push((of.first().map_or(String::new(), |p| p.0.name.clone()), from, to, 'i'));
     }
     TOUCHED.lock().extend(out);
+}
+/// A trace names the numbers in the small ones too.
+pub static VALUES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The same as words, for one program: what it reads and writes, the small things (constants, tables) only where asked for.
+pub(crate) fn memory(core: &crate::Core, p: &crate::programs::Program, words: &[u32], small: bool) -> String {
+    let Some(s) = core.programs.shader(p) else { return String::new() };
+    let mut l = vec![];
+    let all = s.reach.look(&words[..(p.registers as usize).clamp(1, 16)], &|a| core.space.read(a), &mut l);
+    let mut out = String::new();
+    for t in l {
+        match t {
+            shaders::Touch::Memory { from, to, how } if small || to - from > 0x100 || how != shaders::How::Read => {
+                out += &format!(" {} {from:x}+{:x}", if how == shaders::How::Read { "r" } else { "w" }, to - from);
+                if VALUES.load(Relaxed) && to - from <= 0x100 {
+                    let l: Vec<String> = (0..(to - from) / 4).map(|i| core.space.read(from + i * 4).map_or("?".into(), |w| format!("{:.6}", f32::from_bits(w)).trim_end_matches('0').to_string())).collect();
+                    out += &format!(" ({})", l.join(" "));
+                }
+            }
+            _ => {}
+        }
+    }
+    if all { out } else { out + " and more" }
 }
 /// Something is copied to a place.
 #[inline]

@@ -506,9 +506,11 @@ impl Follow {
         }
         let m = matrix(v, at);
         // Where the thing stands: only if it was the camera's is that a turn and a way.
+        // (Each row by its own length: these may be any numbers at all, and behind a step's few own ones lies what the ring held before, the end of
+        // another thing's matrix for one.)
         let g = times(&m, &self.out);
-        let size = g.iter().take(3).flatten().fold(1.0f64, |a, x| a.max(x.abs()));
-        if !((0..3).all(|r| g[r][3].abs() < 1e-3 * size) && (g[3][3] - 1.0).abs() < 2e-3) {
+        let turn = |r: usize| [g[r][0], g[r][1], g[r][2]];
+        if !((0..3).all(|r| g[r][3].abs() <= 1e-3 * dot(turn(r), turn(r)).sqrt()) && (g[3][3] - 1.0).abs() < 2e-3) {
             return None;
         }
         let went = self.went(v, at);
@@ -900,6 +902,20 @@ mod tests {
         // (The engine leaves the depth's small first number out on the way back.)
         close(&through([q[0], q[1], q[2]], &a.rays(a.shift)), &p, 0.1);
         assert!((q[2] - (10.00001 / dot(p, a.ahead) - 1e-6)).abs() < 1e-9);
+    }
+    #[test]
+    fn a_steps_own_numbers_are_no_matrix() {
+        // The haze's: seven rows, of the last only the first number is its own; the rest is what lay there, where another thing stood.
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let w = 6005.50342f32;
+        let v = [
+            [0.01, 0.8, 1000.0, 0.00045], [0.65, 1.0, 1200.0, 0.000454], [0.000462, -56.039185, 10240000.0, -0.000446], [-3587.64209, 0.0, 0.0, 0.0],
+            [0.231, 1.0, -2.0, 1.0], [-0.573489, -0.819027, -0.017452, 0.0], [1.0, -3146.15649, a.depth[1] as f32 + a.depth[0] as f32 * w, w],
+        ];
+        let mut new = v.as_flattened().to_vec();
+        assert!(!f.block(Kind::Own, &mut new));
+        assert_eq!(new, v.as_flattened());
     }
     #[test]
     fn the_view_is_read_from_memory() {

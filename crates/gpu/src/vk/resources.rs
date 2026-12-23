@@ -60,7 +60,7 @@ pub struct Slots {
 }
 
 pub struct Buffer {
-    gpu: &'static Gpu,
+    pub(super) gpu: &'static Gpu,
     pub(crate) raw: vk::Buffer,
     memory: Memory,
     pub size: u64,
@@ -431,7 +431,7 @@ impl Gpu {
         }
     }
 
-    fn made(&'static self, raw: vk::Buffer, memory: Memory, size: u64, what: &'static str) -> Buffer {
+    pub(super) fn made(&'static self, raw: vk::Buffer, memory: Memory, size: u64, what: &'static str) -> Buffer {
         // SAFETY: the buffer was made for it.
         let address = unsafe { self.dev.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(raw)) };
         self.fault.made(address, size, what);
@@ -626,7 +626,7 @@ pub(crate) fn compare(c: Compare) -> vk::CompareOp {
 }
 
 /// A buffer both queues use, where they are of different families (images stay with drawing's).
-fn shared<'a>(info: vk::BufferCreateInfo<'a>, both: &'a Option<[u32; 2]>) -> vk::BufferCreateInfo<'a> {
+pub(super) fn shared<'a>(info: vk::BufferCreateInfo<'a>, both: &'a Option<[u32; 2]>) -> vk::BufferCreateInfo<'a> {
     match both {
         Some(f) => info.sharing_mode(vk::SharingMode::CONCURRENT).queue_family_indices(f),
         None => info,

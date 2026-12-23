@@ -681,12 +681,13 @@ impl Context {
             for t in touches {
                 let Touch::Image { number, how } = t else { continue };
                 match self.core.textures.by_number(number) {
-                    Some((t, _)) if t.name.contains("target") => l.push(format!("{}{}", if how == How::Read { "" } else { "written: " }, t.name)),
+                    Some((t, _)) if t.name.contains("target") || how != How::Read || crate::trail::VALUES.load(std::sync::atomic::Ordering::Relaxed) => l.push(format!("{}{}", if how == How::Read { "" } else { "written: " }, t.name)),
                     _ => others += 1,
                 }
             }
         }
-        if l.is_empty() && others == 0 { String::new() } else { format!(" reads {} and {others} others", l.join(", ")) }
+        let memory: String = stages.iter().filter(|s| **s != COMPUTE).filter_map(|s| Some((&self.stages[*s], self.stages[*s].program?))).map(|(b, p)| crate::trail::memory(self.core, p, &b.user, true)).collect();
+        if l.is_empty() && others == 0 { memory } else { format!(" reads {} and {others} others{memory}", l.join(", ")) }
     }
 
     /// For `trail::COUNTING`: what the draw just recorded reaches for.
@@ -1377,7 +1378,10 @@ impl Context {
         if self.compute(What::Groups([x, y, z])) {
             self.did(|s| s.dispatched());
             self.mark(|s| format!("{x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
-            self.step(None, |s| format!("dispatch {x} x {y} x {z} of {}{}", s.stages[COMPUTE].program.map_or("-", |p| &p.name), s.reading(&[COMPUTE])));
+            self.step(None, |s| {
+                let c = &s.stages[COMPUTE];
+                format!("dispatch {x} x {y} x {z} of {}{}{}", c.program.map_or("-", |p| &p.name), s.reading(&[COMPUTE]), c.program.map_or(String::new(), |p| crate::trail::memory(s.core, p, &c.user, true)))
+            });
         } else {
             self.lose("a dispatch");
         }

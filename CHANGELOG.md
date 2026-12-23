@@ -4,7 +4,8 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Any resolution and shape of screen: the picture follows the screen's, 21:9 and 16:10 show more instead of being stretched, menus and text are drawn at full sharpness. The scene can be drawn smaller or larger than that, and DLSS, FSR and XeSS make the full picture of a smaller one. All of it can change while playing. (No setting in the game yet.)
-- In pictures between the game's frames a face no longer drifts off its head when the camera is close; faces and clothes move on with their bones.
+- Needs much less memory: some 2.7 GB less on the graphics card and 2.5 GB less of the PC's.
+- In pictures between the game's frames a face no longer drifts off its head when the camera is close, and is no longer missing while somebody talks; faces and clothes move on with their bones. The haze and the sky keep their colour in them.
 - The game's shader programs are made while it runs, those it is known to use first, and kept from then on: nothing has to be prepared before playing, and the first time an effect is seen no longer stops the picture. Every later start is much quicker (into the city in half the time). An update of the port keeps them; only a new graphics driver has them made again.
 - Edges can be smoothed by NVIDIA DLSS (DLAA), AMD FSR or Intel XeSS at the picture's own resolution, also together with the pictures drawn between the game's frames; tiny bright lamps stay steady with them. (No setting in the game yet.)
 - Pictures can be drawn between the game's own frames, from the game's own motion: camera, people, things and particles all move on. (No setting in the game yet.)
