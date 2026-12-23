@@ -747,4 +747,22 @@ ours! {
     expiry(also): 0x266d90, fn(u64), expiry;
     timer(also): 0x51cf0, fn(u64), timer;
     enter(also): 0x475e10, fn(u64), enter;
+    contact_damage(also): 0x1158d0, fn(u64, u64), contact_damage;
+}
+
+for_game! {
+    /// For test runs: a contact of an object that hurts what it touches (0x1158d0, +0x270 of `CBomb`'s and `CGrenade`'s tables; reached from
+    /// a bullet's contact after the physics' step): which object, its damage (+0x4c0) and the contact's own factor (+0xe4), when (the game's
+    /// clock, ticks), and two words of the contact (+0xa0, +0xb0). The first 400 of a run into the log.
+    fn contact_damage(object: u64, contact: u64) {
+        static N: AtomicU32 = AtomicU32::new(0);
+        if object != 0 && contact != 0 && N.fetch_add(1, Relaxed) < 400 {
+            // SAFETY: the object and its contact as the game hands them over, about to be used; the game's clock.
+            let (class, damage, factor, a, b, now) = unsafe {
+                (class_of(object), f32::from_bits(half(object + 0x4c0)), f32::from_bits(half(contact + 0xe4)), word(contact + 0xa0), word(contact + 0xb0), half(host::at(0xe16294) as u64) as i32)
+            };
+            say!("contact damage: {object:x} ({class}) {damage} x {factor} at tick {now}; {a:x} {b:x}");
+        }
+        own::contact_damage()(object, contact)
+    }
 }
