@@ -853,6 +853,10 @@ fn tell() {
     if let Some(l) = crate::moves::report() {
         say!("{l}");
     }
+    let woken = crate::waits::WOKEN.swap(0, Relaxed);
+    if woken > 0 {
+        say!("  script threads woken at the next frame though the clock's ticks hadn't reached them (`waits.rs`): {woken}");
+    }
     if let Some(l) = crate::scripts::unswept_report() {
         say!("{l}");
     }

@@ -44,6 +44,7 @@ fn clock_update(clock: *mut u8) {
         let (now, frame) = unsafe { ((clock.add(NOW) as *const i32).read(), (clock.add(FRAME) as *const u32).read()) };
         ADDED.store(now.wrapping_sub(before), Relaxed);
         FRAME_TIME.store(frame, Relaxed);
+        crate::waits::new_frame();
     }
 }
 host::for_game! {
