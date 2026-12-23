@@ -62,6 +62,9 @@ pub struct Moves {
     pub into: u8,
 }
 
+/// This translator's version: a hash of its own source and the analysis' (`build.rs`). What was made with another is made again.
+pub const VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/version.rs"));
+
 /// What a card can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Options {
@@ -152,6 +155,14 @@ impl Program {
     /// write without one, whether it has a barrier of its own beside a buffer it writes.
     pub fn handed(&self) -> Result<(usize, usize, bool), String> {
         emit::handed_of(self)
+    }
+    /// The same in every run, and another for the same code with other registers or inputs: that is another program.
+    pub fn key(&self) -> u64 {
+        let fnv = |h: u64, w: &[u32]| w.iter().fold(h, |h, w| (h ^ *w as u64).wrapping_mul(0x100_0000_01b3).rotate_left(23));
+        let h = fnv(fnv(0xcbf2_9ce4_8422_2325, &self.code), &self.registers[2..]);
+        self.pixel_inputs.iter().chain(&self.exports).fold(h, |h, p| {
+            fnv(h, &[p.semantic as u32 | (p.index as u32) << 8 | (p.flat as u32) << 16 | (p.custom as u32) << 17 | (p.linear as u32) << 18 | (p.default as u32) << 20])
+        })
     }
     pub fn translate(&self, o: &Options, v: &Variant) -> Result<Shader, String> {
         emit::translate(self, o, v)

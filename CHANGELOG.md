@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- The game's shader programs can be prepared once, before playing: the first time an effect is seen no longer stops the picture. The graphics driver keeps them in a folder of the port's own, where other games can't push them out. (The launcher that does this comes later.)
 - Edges can be smoothed by NVIDIA DLSS (DLAA), AMD FSR or Intel XeSS at the picture's own resolution, also together with the pictures drawn between the game's frames; tiny bright lamps stay steady with them. (No setting in the game yet.)
 - Pictures can be drawn between the game's own frames, from the game's own motion: camera, people, things and particles all move on. (No setting in the game yet.)
 - Smoke, sparks, rain and all other effects are drawn whole and in their right order: one in ten particles was drawn twice, another not at all.

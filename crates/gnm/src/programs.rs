@@ -195,10 +195,6 @@ const PIXEL_PART: u8 = 0;
 const FRONT_PART: u8 = 1;
 const LINES_PART: u8 = 2;
 
-fn fnv(h: u64, w: &[u32]) -> u64 {
-    w.iter().fold(h, |h, w| (h ^ *w as u64).wrapping_mul(0x100_0000_01b3).rotate_left(23))
-}
-
 impl Programs {
     /// `moves`: the game's programs that move things, by their slots.
     pub fn new(g: &'static Gpu, moves: Option<shaders::Moves>) -> &'static Programs {
@@ -264,12 +260,7 @@ impl Programs {
         self.put(name, source, true)
     }
     fn put(&self, name: &str, source: shaders::Program, later: bool) -> &'static Program {
-        // (The same code with other registers or inputs is another program.)
-        let mut h = fnv(0xcbf2_9ce4_8422_2325, &source.code);
-        h = fnv(h, &source.registers[2..]);
-        for p in source.pixel_inputs.iter().chain(&source.exports) {
-            h = fnv(h, &[p.semantic as u32 | (p.index as u32) << 8 | (p.flat as u32) << 16 | (p.custom as u32) << 17 | (p.linear as u32) << 18 | (p.default as u32) << 20]);
-        }
+        let h = source.key();
         let mut l = self.by_hash.lock();
         if let Some(p) = l.get(&h) {
             if !later && p.ahead.swap(false, Relaxed) {
@@ -372,6 +363,21 @@ impl Programs {
             };
             self.prepare(p);
         }
+    }
+    /// Has the driver make a program's pipeline, or its part of one, and keeps nothing of it: the driver has it in its cache then (all programs of a game
+    /// once, ahead of play).
+    pub fn make_once(&self, source: shaders::Program) -> Result<(), String> {
+        let v = Variant { images: self.known.read().0.get(&source.key()).cloned().unwrap_or_default(), ..Default::default() };
+        let s = source.translate(&self.options, &v)?;
+        let m = self.g.module(&s.spirv)?;
+        let d = PipelineDesc { samples: 1, clamp_depth: true, ..Default::default() };
+        match source.stage {
+            Stage::Compute => drop(self.g.compute(&m, if s.wave64 { 64 } else { self.options.subgroup_size })?),
+            _ if !self.g.caps.parts => {}
+            Stage::Pixel => drop(self.g.part_pixel(&PipelineDesc { pixel: Some(&m), ..d })?),
+            _ => drop(self.g.part_front(&PipelineDesc { vertex: Some(&m), ..d })?),
+        }
+        Ok(())
     }
     /// What can be made of a program before any draw: its compute pipeline, or its module and the part of its kind.
     fn prepare(&self, p: &'static Program) {

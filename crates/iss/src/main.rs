@@ -22,6 +22,7 @@ mod moves;
 mod movies;
 mod pads;
 mod places;
+mod prepare;
 mod probe;
 mod psarc;
 mod report;
@@ -60,9 +61,11 @@ struct Wishes {
     /// The window's size; none: no window. Kept behind all others (test runs).
     window: Option<(u32, u32)>,
     behind: bool,
+    /// Only make the game's shader programs, for the card and its driver.
+    prepare: bool,
 }
 fn wishes() -> Result<Wishes, String> {
-    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None, window: Some((1920, 1080)), behind: false };
+    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None, window: Some((1920, 1080)), behind: false, prepare: false };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut value = || a.next().ok_or(format!("{k} needs something behind it"));
@@ -81,6 +84,7 @@ fn wishes() -> Result<Wishes, String> {
             }
             "--no-window" => w.window = None,
             "--behind" => w.behind = true,
+            "--prepare" => w.prepare = true,
             "--limit" => w.limit = Some(value()?.parse().map_err(|_| "--limit needs a number")?),
             "--seconds" => w.seconds = Some(value()?.parse().map_err(|_| "--seconds needs a number")?),
             _ => return Err(format!("{k} means nothing here")),
@@ -131,7 +135,13 @@ fn main() {
     // (Beside the game where the folder is the game's own.)
     let add_ons = places::find_add_ons(if folder.join("eboot.bin").is_file() { folder.parent().unwrap_or(&folder) } else { &folder });
     say!("the game's files: {} folders; add-ons: {}", game.len(), if add_ons.is_empty() { "none".into() } else { add_ons.join(", ") });
+    // SAFETY: nothing has loaded the graphics driver yet, and this is the only thread that looks at the environment.
+    unsafe { prepare::driver_cache(&own) };
     places::set(places::Places { game, add_ons, own });
+    if w.prepare {
+        graphics::start(&places::get().own).and_then(|_| prepare::run()).unwrap_or_else(|e| cant_start(&e));
+        sys::leave(0)
+    }
     saves::start();
     if let Some(n) = w.limit {
         display::LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
@@ -152,6 +162,9 @@ fn main() {
 
     if let Err(e) = graphics::start(&places::get().own) {
         cant_start(&e);
+    }
+    if !prepare::done() {
+        say!("the game's shader programs weren't all made for this card, driver and port yet: what is used for the first time may wait for them (--prepare)");
     }
 
     let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(&e)));

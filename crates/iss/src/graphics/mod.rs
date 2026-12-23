@@ -43,7 +43,8 @@ pub fn start(own: &Path) -> Result<(), String> {
     // The upscalers' libraries: in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.)
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("upscalers")));
     upscale::set_folders(std::env::var_os("ISS_UPSCALERS").map(PathBuf::from).into_iter().chain(beside).chain([own.join("upscalers")]).collect(), own.join("ngx"));
-    let g = Gpu::new(&std::fs::read(&cache).unwrap_or_default(), std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
+    let made = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
+    let g = Gpu::new(&made, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
     upscale::attach(g);
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
@@ -59,11 +60,12 @@ pub fn start(own: &Path) -> Result<(), String> {
     resolve::start();
     Ok(())
 }
-/// Keeps what was made for the card for the next start.
+/// Keeps what was made for the card for the next start, where the driver doesn't.
 pub fn stop() {
-    if let (Some(c), Some(f)) = (CORE.get(), CACHE.get())
-        && let Err(e) = std::fs::write(f, c.g.cache_data())
-    {
+    let (Some(c), Some(f)) = (CORE.get(), CACHE.get()) else { return };
+    if crate::prepare::driver_keeps() {
+        let _ = std::fs::remove_file(f);
+    } else if let Err(e) = std::fs::write(f, c.g.cache_data()) {
         say!("what was made for the card isn't kept: {e}");
     }
 }

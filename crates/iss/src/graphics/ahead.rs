@@ -58,6 +58,25 @@ pub fn fetched(key: u64, from: &[(u8, u8)]) {
         let _ = writeln!(f, "{key:016x} {}", from.iter().map(|(a, b)| format!("{a},{b}")).collect::<Vec<_>>().join(" "));
     }
 }
+/// How a vertex program's inputs may be fetched: as earlier runs saw it joined, or else as the usual meshes are laid out. An input's place in the
+/// table of buffers is its number's place among those the mesh has (0 the position, 1 the normal...): three kinds of mesh explain 215 of the 237
+/// ways met in play, the fourth 7 more.
+pub fn ways(p: &gnm::shaders::Program) -> Vec<Vec<(u8, u8)>> {
+    const MESHES: [&[u8]; 4] = [&[0, 1, 4, 5, 6, 7, 8], &[0, 1, 2, 3, 4, 5, 6, 7], &[0, 1, 4, 6, 7, 8], &[0, 3, 4, 5, 6, 8]];
+    let known = FETCHES.lock().unwrap().as_ref().and_then(|(m, _)| m.get(&key(p)).cloned()).unwrap_or_default();
+    if !known.is_empty() {
+        return known;
+    }
+    let mut l: Vec<Vec<(u8, u8)>> = vec![];
+    for m in MESHES {
+        let way: Option<Vec<(u8, u8)>> = p.vertex_inputs.iter().map(|v| Some((m.iter().position(|n| *n == v.semantic)? as u8, 0))).collect();
+        l.extend(way.filter(|w| !l.contains(w)));
+    }
+    if l.is_empty() {
+        l.push(vec![]);
+    }
+    l
+}
 static SEEN: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// The game opened a package: its programs are read on a thread of their own, once a run.
@@ -91,11 +110,13 @@ fn read(path: &std::path::Path) {
     let mut given = 0;
     for (stage, head, code) in &found {
         let Ok(p) = gnm::shaders::Program::new(*stage, head, code) else { continue };
-        // (Vertex programs that fetch their inputs are joined with the fetching program the draw names: ahead only as earlier runs
-        // saw them joined.)
+        // (Those for the PS4 Pro's chip lie beside the others; this game is told it runs on a PS4.)
+        if p.for_pro() {
+            continue;
+        }
+        // (Vertex programs that fetch their inputs are joined with the fetching program the draw names.)
         if !p.vertex_inputs.is_empty() {
-            let known = FETCHES.lock().unwrap().as_ref().and_then(|(m, _)| m.get(&key(&p)).cloned()).unwrap_or_default();
-            for from in known {
+            for from in ways(&p) {
                 if let Ok(j) = p.with_fetch(&from) {
                     core().programs.add_later("vs", j);
                     given += 1;
