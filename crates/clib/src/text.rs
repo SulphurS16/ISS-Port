@@ -76,18 +76,26 @@ unsafe fn at_most<'a>(s: *const u8, n: usize) -> &'a [u8] {
 }
 
 // SAFETY, for all of these: the program's own texts and memory, as the C functions' rules have them.
+// (With nothing to copy or fill, the system's own functions touch neither address, so a null one does no harm there. Rust's copies want both
+// addresses real even for 0 bytes, so 0 bytes do nothing here at all.)
 for_game! {
     fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 {
         // (The C function's rule is that they don't overlap; where they do all the same, this one is right too.)
-        unsafe { std::ptr::copy(from, to, n) };
+        if n != 0 {
+            unsafe { std::ptr::copy(from, to, n) };
+        }
         to
     }
     fn memmove(to: *mut u8, from: *const u8, n: usize) -> *mut u8 {
-        unsafe { std::ptr::copy(from, to, n) };
+        if n != 0 {
+            unsafe { std::ptr::copy(from, to, n) };
+        }
         to
     }
     fn memset(to: *mut u8, v: i32, n: usize) -> *mut u8 {
-        unsafe { std::ptr::write_bytes(to, v as u8, n) };
+        if n != 0 {
+            unsafe { std::ptr::write_bytes(to, v as u8, n) };
+        }
         to
     }
     fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32 {
@@ -255,6 +263,16 @@ mod tests {
         assert!(strstr(a, b).is_null() && strchr(a, b'z' as i32).is_null());
         assert_eq!(strcspn(a, c"ht".as_ptr().cast()), 2);
         assert!(memcmp(b"a\0b".as_ptr(), b"a\0c".as_ptr(), 3) < 0 && memcmp(a, b, 0) == 0);
+    }
+    #[test]
+    fn nothing_to_copy_touches_nothing() {
+        // (With 0 bytes the system's own functions touch no address, null ones neither, and so do these.)
+        let mut t = [7u8; 4];
+        assert!(memmove(std::ptr::null_mut(), std::ptr::null(), 0).is_null());
+        assert!(memcpy(t.as_mut_ptr(), std::ptr::null(), 0) == t.as_mut_ptr() && memset(std::ptr::null_mut(), 0, 0).is_null());
+        assert_eq!(t, [7; 4]);
+        memmove(t.as_mut_ptr().wrapping_add(1), t.as_ptr(), 3);
+        assert_eq!(t, [7; 4]);
     }
     #[test]
     fn kinds_are_those_the_program_tests_for() {

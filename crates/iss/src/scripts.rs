@@ -748,8 +748,26 @@ ours! {
     timer(also): 0x51cf0, fn(u64), timer;
     enter(also): 0x475e10, fn(u64), enter;
     contact_damage(also): 0x1158d0, fn(u64, u64), contact_damage;
+    bullet_update(also): 0x117370, fn(u64) -> i32, bullet_update;
 }
 
+/// For test runs: whether each bullet's place goes into the log after its update each frame (`bullets on`/`bullets off`).
+pub static BULLETS: AtomicBool = AtomicBool::new(false);
+for_game! {
+    /// For test runs: a bullet's update each frame (+0x168 of `CBullet`'s table, from 0x476c40); with `bullets on`, its place after it, the
+    /// first 40,000 such lines of a run: `bullet <object> at <x> <y> <height>`.
+    fn bullet_update(o: u64) -> i32 {
+        // (What it gives back counts for its caller.)
+        let r = own::bullet_update()(o);
+        static N: AtomicU32 = AtomicU32::new(0);
+        if o != 0 && BULLETS.load(Relaxed) && N.fetch_add(1, Relaxed) < 40_000 {
+            // SAFETY: the bullet the game just updated.
+            let p = unsafe { [f32::from_bits(half(o + 0x120)), f32::from_bits(half(o + 0x124)), f32::from_bits(half(o + 0x128))] };
+            say!("bullet {o:x} at {} {} {}", p[0], p[1], p[2]);
+        }
+        r
+    }
+}
 for_game! {
     /// For test runs: a contact of an object that hurts what it touches (0x1158d0, +0x270 of `CBomb`'s and `CGrenade`'s tables; reached from
     /// a bullet's contact after the physics' step): which object, its damage (+0x4c0) and the contact's own factor (+0xe4), when (the game's

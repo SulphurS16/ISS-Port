@@ -11,6 +11,7 @@
 //!   scripts <name> (all the game's script threads and what each waits for: <own folder>/<name>.txt)
 //!   catch [watch] (the hero's body in the physics: its last steps once its place goes wild; with watch every write to it)
 //!   follow <n> (the hero's place into the log, every so many frames; 0: no more)
+//!   bullets on|off (every bullet's place after its update each frame into the log)
 //!   moves objects|<place>|off (every move of those characters into the log, `moved <object>: <how it went> <x> <y> <height>`: of what the
 //!     last `objects` found, of the object at the place; no more)
 //!   calls on ... calls <name> (which of the game's functions its scripts called in between: <own folder>/<name>.txt)
@@ -275,6 +276,7 @@ impl Driver {
             }
             "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
+            "bullets" => crate::scripts::BULLETS.store(rest == "on", Relaxed),
             "moves" => {
                 let mut l = crate::scripts::MOVES_OF.lock().unwrap();
                 match rest {
