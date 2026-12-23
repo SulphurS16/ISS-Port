@@ -50,6 +50,8 @@ pub fn start(own: &Path) -> Result<(), String> {
     *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
     let g = Gpu::new(&made, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
     upscale::attach(g);
+    // (Else every thread that waits for the card would wait for ever, and the picture stand still.)
+    g.when_lost(|| crate::end(Err("the graphics card has stopped answering")));
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));

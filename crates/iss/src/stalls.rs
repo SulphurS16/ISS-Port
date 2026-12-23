@@ -35,7 +35,6 @@ pub fn start() {
                     all = true;
                     tell(seen.1.elapsed(), true);
                     loading();
-                    crate::clothes::tell();
                 }
             }
         }

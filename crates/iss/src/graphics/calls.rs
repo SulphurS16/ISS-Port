@@ -33,8 +33,11 @@ mod context {
     pub const BINDING: usize = 0x128;
     /// The geometry stage's scratch table (0x1800 bytes for each stage), where ours is kept.
     pub const OURS: usize = BINDING + 0x90 + 3 * 0x1800;
+    /// Ours too: where the plane lies that cuts its triangles (0: none).
+    pub const PLANE: usize = OURS + 8;
     /// The state the engine last set, and which of it is known (a bit each).
     pub const RASTER: usize = 0xde48;
+    pub const CLIP: usize = 0xde4c;
     pub const DEPTH_CONTROL: usize = 0xde50;
     pub const DEPTH: usize = 0xde58;
     pub const STENCIL: usize = 0xde5c;
@@ -232,12 +235,17 @@ fn of(c: Commands) -> Option<&'static mut Recording> {
 }
 /// A context goes on from where the one before it will have left the card: the engine keeps what that is.
 unsafe fn begin(r: &mut Recording, rc: usize) {
+    crate::display::hold_up();
     // SAFETY: the engine's context.
     unsafe {
         let known: u32 = rd(rc + context::KNOWN);
         if known & 1 != 0 {
             r.c.raster(rd(rc + context::RASTER));
         }
+        if known & 2 != 0 {
+            r.c.clip(rd(rc + context::CLIP));
+        }
+        r.c.plane(rd(rc + context::PLANE));
         if known & 4 != 0 {
             r.depth_control = rd(rc + context::DEPTH_CONTROL);
         }
@@ -592,7 +600,14 @@ for_game! {
     /// A description is given its address.
     fn placed(t: *mut [u32; 8], address: u32) {
         own::placed()(t, address);
-        unsafe { pictures::placed(t) };
+        unsafe {
+            pictures::placed(t);
+            if crate::movies::has((address as u64) << 8) {
+                pictures::texture(t, false);
+                // (Not left to a helper for later either.)
+                pictures::unpacked();
+            }
+        }
     }
     /// A package's texture is registered with the engine, or taken out. (A place that holds a place that holds the object.)
     fn texture_arrived(list: usize, at: *const *const usize) {
@@ -710,6 +725,42 @@ for_game! {
         if let Some(r) = of(c) {
             r.c.raster(w);
         }
+    }
+    /// The card is to count points exactly, or doesn't have to any more (each group of lamps begins and ends so).
+    fn count_control(c: Commands, exact: u32, _each: u32) {
+        if let Some(r) = of(c) {
+            r.c.counting(exact & 1 != 0);
+        }
+    }
+    fn count_points(c: Commands, end: u32, at: u64) {
+        if let Some(r) = of(c) {
+            r.c.count_points((end == 0).then_some(at));
+        }
+    }
+    fn clip_control(c: Commands, w: u32) {
+        if let Some(r) = of(c) {
+            r.c.clip(w);
+        }
+    }
+    /// A plane that cuts triangles, in the picture's space (the console has six, the game uses the first). It lies with what else the processor writes
+    /// for the frame, where the pictures between find it.
+    fn clip_plane(x: f32, y: f32, z: f32, w: f32, c: Commands, n: u32) {
+        if let Some(r) = of(c).filter(|_| n == 0) {
+            let at = super::placement::for_frame(&[x, y, z, w].map(f32::to_bits));
+            // SAFETY: the engine's context, whose commands these are; the place is ours.
+            unsafe { *((c as usize - context::COMMANDS + context::PLANE) as *mut u64) = at };
+            r.c.plane(at);
+            if at != 0 && core().keeping.load(Relaxed) {
+                r.c.note(gnm::tape::Mark { what: super::camera::CUT, bytes: 16, at });
+            }
+        }
+    }
+    /// A context more, for a part of a pass: it goes on with the state of the one it comes from.
+    fn another(pool: usize, from: usize, state: usize) -> usize {
+        let new = own::another()(pool, from, state);
+        // SAFETY: two of the engine's contexts; the place in them is ours.
+        unsafe { *((new + context::PLANE) as *mut u64) = rd(from + context::PLANE) };
+        new
     }
     fn bias(slope: f32, constant: f32, c: Commands) {
         if let Some(r) = of(c) {
@@ -955,6 +1006,11 @@ ours! {
     depth_clear: 0x622da0, fn(f32, Commands), depth_clear;
     stencil_clear: 0x622e00, fn(Commands, u32), stencil_clear;
     raster: 0x6270e0, fn(Commands, u32), raster;
+    another(also): 0x1f2d00, fn(usize, usize, usize) -> usize, another;
+    count_control: 0x626d90, fn(Commands, u32, u32), count_control;
+    count_points: 0x6277a0, fn(Commands, u32, u64), count_points;
+    clip_control: 0x626e10, fn(Commands, u32), clip_control;
+    clip_plane: 0x626e70, fn(f32, f32, f32, f32, Commands, u32), clip_plane;
     bias_front: 0x627350, fn(f32, f32, Commands), bias;
     primitive: 0x623740, fn(Commands, u32), primitive;
 
@@ -1024,9 +1080,6 @@ const NOTHING: &[(u32, &str)] = &[
     (0x626a80, "DCB::setViewportTransformControl"),
     (0x626cc0, "DCB::setScanModeControl1"),
     (0x626d30, "DCB::setSampleMask"),
-    (0x626d90, "DCB::setDbCountControl"),
-    (0x626e10, "DCB::setClipControl"),
-    (0x626e70, "DCB::setUserClipPlane"),
     (0x626fc0, "DCB::setClipRectangleRule"),
     (0x627140, "DCB::setLineWidth"),
     (0x6272e0, "DCB::setPolygonOffsetZFormat"),
@@ -1034,7 +1087,6 @@ const NOTHING: &[(u32, &str)] = &[
     (0x627430, "DCB::setScanModeControl"),
     (0x6274a0, "DCB::setAaSampleCount"),
     (0x627520, "DCB::setAaSampleLocations"),
-    (0x6277a0, "DCB::writeOcclusionCounts"),
     (0x628640, "DCB::waitUntilSafeForRendering"),
     (0x6286a0, "DCB::prepareFlip"),
     (0x628a80, "DCB::setProControl"),

@@ -349,9 +349,6 @@ impl Tape {
         let (mut inside, mut work) = (None, None);
         // (Whether the pipeline in place could be made: draws without one are left out.)
         let mut drawable = true;
-        if c.gpu().caps.dynamic_clamp {
-            c.clamp_depth(true);
-        }
         c.blend_constants([0.0; 4]);
         if let Some(s) = state.map(|i| &self.states[i as usize]) {
             if let Some(p) = s.pass {

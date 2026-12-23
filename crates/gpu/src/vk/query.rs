@@ -1,7 +1,7 @@
 //! What the device says about its own work, some time later: how many samples a group of draws left in their targets, when it
 //! reached a place in a recording.
 
-use super::{Commands, Gpu, err};
+use super::{Buffer, Commands, Gpu, err};
 use ash::vk;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
@@ -98,6 +98,13 @@ impl Commands {
                 d.cmd_end_query(self.raw(), pool, at);
             }
         }
+    }
+
+    /// Writes how many samples were counted (64 bits), once that is known. Not within a pass.
+    pub fn put_samples(&mut self, at: u32, to: &Buffer, offset: u64) {
+        let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT;
+        // SAFETY: recording.
+        unsafe { self.gpu().dev.cmd_copy_query_pool_results(self.raw(), self.gpu().queries.pools[0], at, 1, to.raw, offset, 8, flags) };
     }
 
     /// Notes when the device has finished all that comes before.

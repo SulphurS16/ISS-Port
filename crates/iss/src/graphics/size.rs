@@ -33,12 +33,13 @@ static MOST: Mutex<(u32, u32)> = Mutex::new((1920, 1080));
 /// The scene, in percent of what is shown.
 static PERCENT: Mutex<f64> = Mutex::new(100.0);
 
-/// (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; `ISS_MOST=3840x2160`: room for as much as that later; for
+/// By the settings. (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; `ISS_MOST=3840x2160`: room for as much as that later; for
 /// tests, before the game begins.)
 pub fn start() {
     let size = |name| std::env::var(name).ok().and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
-    let shown: (u32, u32) = size("ISS_SIZE").unwrap_or((1920, 1080));
-    let percent = std::env::var("ISS_RENDER").ok().and_then(|v| v.parse().ok()).unwrap_or(100.0f64);
+    let s = crate::settings::sizes();
+    let shown: (u32, u32) = size("ISS_SIZE").unwrap_or(s.0);
+    let percent = std::env::var("ISS_RENDER").ok().and_then(|v| v.parse().ok()).unwrap_or(s.1);
     let most: (u32, u32) = size("ISS_MOST").unwrap_or(shown);
     let s = of(shown, percent);
     *MOST.lock().unwrap() = (most.0.max(shown.0).max(s.0), most.1.max(shown.1).max(s.1));

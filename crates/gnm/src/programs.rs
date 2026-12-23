@@ -66,6 +66,7 @@ impl Form {
 fn form_key(program: u64, v: &Variant) -> u64 {
     let mix = |h: u64, x: u64| (h ^ x).wrapping_mul(0x100_0000_01b3).rotate_left(23);
     let h = [v.missing_inputs as u64, v.flip_targets as u64, v.two_colors as u64 | (v.degamma as u64) << 1, v.record.map_or(0, |r| r as u64 + 1)].into_iter().fold(program, mix);
+    let h = if v.cut { mix(h, 1 << 52) } else { h };
     v.images.iter().fold(h, |h, i| mix(h, i.0 as u64 | (SHAPES.iter().position(|s| *s == i.1).unwrap_or(0) as u64) << 32 | (CLASSES.iter().position(|c| *c == i.2).unwrap_or(0) as u64) << 40 | 1 << 48))
 }
 
@@ -108,6 +109,8 @@ pub struct Key {
     /// Draws whose arguments and own pointers the card wrote: the register each program has that pointer in (`NO_RECORD`: it
     /// takes none).
     pub record: [u8; 2],
+    /// A plane cuts what is drawn (`Context::plane`).
+    pub cut: bool,
 }
 pub const NO_RECORD: u8 = 0xFF;
 
@@ -124,6 +127,7 @@ struct Kept {
     topology: u8,
     lines: bool,
     record: [u8; 2],
+    cut: bool,
 }
 
 #[derive(Default)]
@@ -178,8 +182,8 @@ pub struct Programs {
     /// a pixel program.
     ahead: Mutex<VecDeque<(&'static Program, u8, bool)>>,
     /// Programs for a special use: pixel programs joined with a vertex program that lacks some of their inputs, or with targets
-    /// of another kind, and those for draws of the card's own making (program, inputs, targets, images, register).
-    variants: Mutex<HashMap<(usize, u32, u8, bool, u8, bool, bool), &'static Form>>,
+    /// of another kind, and those for draws of the card's own making (program, way, made again for its images, light).
+    variants: Mutex<HashMap<(usize, Way, bool, bool), &'static Form>>,
     /// What earlier runs made.
     pub store_made: Made,
     /// Programs translated in this run.
@@ -247,8 +251,8 @@ const FRONT_PART: u8 = 1;
 const LINES_PART: u8 = 2;
 /// A compute program's pipeline, in the store.
 const COMPUTE_KIND: u8 = 3;
-fn variant_of((missing, flip, record, two): Way, images: Vec<(u32, Shape, Class)>, degamma: bool) -> Variant {
-    Variant { missing_inputs: missing, flip_targets: flip, two_colors: two, degamma, images, record: (record != NO_RECORD).then_some(record), ..Default::default() }
+fn variant_of((missing, flip, record, two, cut): Way, images: Vec<(u32, Shape, Class)>, degamma: bool) -> Variant {
+    Variant { missing_inputs: missing, flip_targets: flip, two_colors: two, cut, degamma, images, record: (record != NO_RECORD).then_some(record), ..Default::default() }
 }
 /// What is made of a program ahead of its first draw.
 fn kind_of(s: Stage) -> u8 {
@@ -314,7 +318,7 @@ impl Programs {
                 .stack_size(16 << 20)
                 .spawn(move || {
                     if let Some(f) = crate::crew::STARTED.get() {
-                        f(&format!("programs {i}"));
+                        f(&format!("programs {i}"), true);
                     }
                     HELPER.with(|h| h.set(true));
                     p.helper()
@@ -412,7 +416,7 @@ impl Programs {
                     let ahead = self.ahead.lock().pop_front();
                     if let Some((p, record, pixel)) = ahead {
                         drop(q);
-                        let f = self.variant(p, (0, 0, record, false));
+                        let f = self.variant(p, (0, 0, record, false, false));
                         if self.g.caps.parts {
                             self.part(f, if pixel { PIXEL_PART } else { FRONT_PART });
                         }
@@ -627,7 +631,7 @@ impl Programs {
         for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
             let n: Vec<u64> = l.split_whitespace().filter_map(|x| u64::from_str_radix(x, 16).ok()).collect();
             let [vertex, pixel, rest @ ..] = &n[..] else { continue };
-            let [b0, b1, b2, b3, b4, b5, b6, b7, mask, c0, c1, c2, c3, c4, c5, c6, c7, depth, topology, lines, r0, r1] = rest[..] else { continue };
+            let [b0, b1, b2, b3, b4, b5, b6, b7, mask, c0, c1, c2, c3, c4, c5, c6, c7, depth, topology, lines, r0, r1, ref cut @ ..] = rest[..] else { continue };
             let k = Kept {
                 vertex: *vertex,
                 pixel: *pixel,
@@ -638,6 +642,7 @@ impl Programs {
                 topology: topology as u8,
                 lines: lines != 0,
                 record: [r0 as u8, r1 as u8],
+                cut: cut.first().is_some_and(|c| *c != 0),
             };
             if s.known.insert(k) {
                 s.by_program.entry(k.vertex).or_default().push(k);
@@ -668,6 +673,7 @@ impl Programs {
                     lines: k.lines,
                     again: v.again() as u8 | (p.is_some_and(|p| p.again()) as u8) << 1 | (v.degamma() as u8) << 2 | (p.is_some_and(|p| p.degamma()) as u8) << 3,
                     record: k.record,
+                    cut: k.cut,
                 })
             })
             .collect()
@@ -687,6 +693,7 @@ impl Programs {
             topology: k.topology as u8,
             lines: k.lines,
             record: k.record,
+            cut: k.cut,
         };
         let mut s = self.store.lock();
         if s.file.is_none() || s.known.len() > 500_000 || !s.known.insert(x) {
@@ -694,7 +701,7 @@ impl Programs {
         }
         let hex = |n: &[u32]| n.iter().map(|b| format!("{b:x}")).collect::<Vec<_>>().join(" ");
         let line = format!(
-            "{:016x} {:016x} {} {:x} {} {:x} {:x} {:x} {:x} {:x}\n",
+            "{:016x} {:016x} {} {:x} {} {:x} {:x} {:x} {:x} {:x}{}\n",
             x.vertex,
             x.pixel,
             hex(&x.blend),
@@ -704,7 +711,8 @@ impl Programs {
             x.topology,
             x.lines as u8,
             x.record[0],
-            x.record[1]
+            x.record[1],
+            if x.cut { " 1" } else { "" }
         );
         if let Some(f) = s.file.as_mut() {
             let _ = std::io::Write::write_all(f, line.as_bytes());
@@ -871,8 +879,8 @@ impl Programs {
 
     /// A program for a special use.
     fn variant(&self, p: &'static Program, way: Way) -> &'static Form {
-        let (missing, flip, record, two) = way;
-        let k = (p as *const Program as usize, missing, flip, p.again(), record, two, p.degamma());
+        let (missing, flip, record, ..) = way;
+        let k = (p as *const Program as usize, way, p.again(), p.degamma());
         if let Some(f) = self.variants.lock().get(&k) {
             return f;
         }
@@ -988,7 +996,7 @@ impl Programs {
         let (v, p): (&'static Program, Option<&'static Program>) = unsafe { (&*(k.vertex as *const Program), (k.pixel as *const Program).as_ref()) };
         let t = std::time::Instant::now();
         let vs = self.shader(v).ok_or_else(|| format!("{}: no vertex program", v.name))?;
-        let vertex = if k.record[0] == NO_RECORD && !v.degamma() { self.form(v) } else { self.variant(v, (0, 0, k.record[0], false)) };
+        let vertex = if k.record[0] == NO_RECORD && !v.degamma() && !k.cut { self.form(v) } else { self.variant(v, (0, 0, k.record[0], false, k.cut)) };
         let mut pixel = None;
         // (What lies beyond the near or far plane is drawn with the depth held there.)
         let mut d = PipelineDesc { depth: k.depth, colors: k.colors, topology: k.topology, samples: 1, wireframe: k.lines, clamp_depth: true, ..Default::default() };
@@ -1004,7 +1012,7 @@ impl Programs {
                 }
             }
             let two = two_colors(k.blend[0]);
-            pixel = Some(if missing == 0 && flip == 0 && k.record[1] == NO_RECORD && !two && !p.degamma() { self.form(p) } else { self.variant(p, (missing, flip, k.record[1], two)) });
+            pixel = Some(if missing == 0 && flip == 0 && k.record[1] == NO_RECORD && !two && !p.degamma() { self.form(p) } else { self.variant(p, (missing, flip, k.record[1], two, false)) });
         }
         self.spent[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
         for i in 0..8 {

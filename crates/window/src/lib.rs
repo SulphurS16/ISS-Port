@@ -2,6 +2,8 @@
 //!
 //! All of this belongs to the thread the process began with: some systems let no other have windows.
 
+pub mod pads;
+
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString};
 
@@ -14,7 +16,7 @@ pub struct Wish<'a> {
     pub behind: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// The player wants it closed.
     Close,
@@ -22,6 +24,18 @@ pub enum Event {
     Size(u32, u32),
     /// In front or no longer.
     Front(bool),
+    /// A key by its place (USB's numbers), SDL's bits of Shift and the like; `again`: held for so long that it repeats.
+    Key { place: u32, mods: u16, down: bool, again: bool },
+    /// The mouse: where it is in the window, and how far it moved, in its own counts while it turns the camera (`Window::raw_mouse`).
+    Mouse { at: (f32, f32), by: (f32, f32) },
+    /// 1 left, 2 the middle one, 3 right, 4 and 5 at the side.
+    Button { number: u8, down: bool },
+    /// Notches of the wheel, up is more.
+    Wheel(f32),
+    PadCame(u32),
+    PadWent(u32),
+    /// A button of a controller went down (its bit in `pads::Stand`).
+    PadButton { pad: u32, button: u8 },
 }
 
 pub struct Window {
@@ -34,7 +48,31 @@ fn error(what: &str) -> String {
     format!("{what}: {}", unsafe { CStr::from_ptr(SDL_GetError()) }.to_string_lossy())
 }
 
+/// The size of the system's main display, in pixels.
+pub fn desktop() -> Option<(u32, u32)> {
+    // SAFETY: SDL's own description, copied at once; the display part is counted, and let go again.
+    unsafe {
+        if !SDL_InitSubSystem(SDL_INIT_VIDEO) {
+            return None;
+        }
+        let m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+        let r = m.as_ref().map(|m| ((m.w as f32 * m.pixel_density).round() as u32, (m.h as f32 * m.pixel_density).round() as u32));
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        r.filter(|r| r.0 > 0 && r.1 > 0)
+    }
+}
+
 impl Window {
+    /// Over the whole display it is on, without a frame; or a window again.
+    pub fn fullscreen(&self, on: bool) {
+        // SAFETY: our window.
+        unsafe { SDL_SetWindowFullscreen(self.raw, on) };
+    }
+    /// Pictures a second its display shows, in thousandths (0: not known).
+    pub fn rate(&self) -> u32 {
+        // SAFETY: SDL's own description of the mode, copied at once.
+        unsafe { SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(self.raw)).as_ref() }.map_or(0, |m| (m.refresh_rate as f64 * 1e3).round() as u32)
+    }
     pub fn open(w: &Wish) -> Result<Window, String> {
         let title = CString::new(w.title).map_err(|e| e.to_string())?;
         // SAFETY: SDL's own rules: this thread alone uses its video part.
@@ -44,8 +82,15 @@ impl Window {
                 SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, c"0".as_ptr());
                 SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, c"1".as_ptr());
             }
+            // (What a controller says while another program is in front is for that one. The mouse's own counts, untouched by the system's speed for the pointer.)
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"0".as_ptr());
+            SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, c"0".as_ptr());
             if !SDL_InitSubSystem(SDL_INIT_VIDEO) {
                 return Err(error("no display"));
+            }
+            // (Test runs never look at the player's devices.)
+            if !w.behind {
+                SDL_InitSubSystem(SDL_INIT_GAMEPAD);
             }
             let mut flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
             flags |= if w.behind { SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_UTILITY } else { SDL_WINDOW_RESIZABLE };
@@ -78,6 +123,17 @@ impl Window {
         (w.max(0) as u32, h.max(0) as u32)
     }
 
+    /// The mouse is this window's alone, stays where it is and tells its bare movement; or is the system's pointer again.
+    pub fn raw_mouse(&self, on: bool) {
+        // SAFETY: our window.
+        unsafe { SDL_SetWindowRelativeMouseMode(self.raw, on) };
+    }
+    /// Shows the system's pointer over the window, or hides it.
+    pub fn pointer(&self, shows: bool) {
+        // SAFETY: plain calls.
+        unsafe { if shows { SDL_ShowCursor() } else { SDL_HideCursor() } };
+    }
+
     /// Waits for something to happen, so many milliseconds at most, and tells all there is.
     pub fn events(&self, most: u32, mut tell: impl FnMut(Event)) {
         // SAFETY: an event is plain data; SDL says which part of it counts.
@@ -90,6 +146,14 @@ impl Window {
                     SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => tell(Event::Size(e.window.data1.max(0) as u32, e.window.data2.max(0) as u32)),
                     SDL_EVENT_WINDOW_FOCUS_GAINED if !self.behind => tell(Event::Front(true)),
                     SDL_EVENT_WINDOW_FOCUS_LOST if !self.behind => tell(Event::Front(false)),
+                    _ if self.behind => {}
+                    SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => tell(Event::Key { place: e.key.scancode.0 as u32, mods: e.key.r#mod.0, down: e.key.down, again: e.key.repeat }),
+                    SDL_EVENT_MOUSE_MOTION => tell(Event::Mouse { at: (e.motion.x, e.motion.y), by: (e.motion.xrel, e.motion.yrel) }),
+                    SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => tell(Event::Button { number: e.button.button, down: e.button.down }),
+                    SDL_EVENT_MOUSE_WHEEL => tell(Event::Wheel(e.wheel.y)),
+                    SDL_EVENT_GAMEPAD_ADDED => tell(Event::PadCame(e.gdevice.which.0)),
+                    SDL_EVENT_GAMEPAD_REMOVED => tell(Event::PadWent(e.gdevice.which.0)),
+                    SDL_EVENT_GAMEPAD_BUTTON_DOWN => tell(Event::PadButton { pad: e.gbutton.which.0, button: e.gbutton.button }),
                     _ => {}
                 }
                 more = SDL_PollEvent(&mut e);

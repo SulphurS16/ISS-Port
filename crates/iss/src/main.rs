@@ -12,7 +12,6 @@
 // (What the program asks its system for has the system's names.)
 #![allow(non_snake_case)]
 
-mod clothes;
 mod display;
 mod drive;
 mod files;
@@ -20,8 +19,11 @@ mod graphics;
 mod heap;
 mod log;
 mod memory;
+mod menus;
+mod mouse;
 mod moves;
 mod movies;
+mod packages;
 mod pads;
 mod places;
 mod prepare;
@@ -29,6 +31,7 @@ mod probe;
 mod psarc;
 mod report;
 mod saves;
+mod settings;
 mod scripts;
 mod sound;
 mod stalls;
@@ -126,6 +129,13 @@ fn main() {
     let own = w.own.unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("data"))).unwrap_or_else(|| "data".into()));
     log::start(&own, w.console);
     sys::fault::tell(report::fault);
+    settings::TEST.store(w.behind || w.drive.is_some(), std::sync::atomic::Ordering::Relaxed);
+    pads::BY_SCRIPT.store(w.behind || w.drive.is_some(), std::sync::atomic::Ordering::Relaxed);
+    settings::LIMIT_SET.store(w.limit.is_some(), std::sync::atomic::Ordering::Relaxed);
+    settings::open(&own);
+    if !w.behind && w.window.is_some() {
+        settings::screen(window::desktop());
+    }
     clib::say_with(log::games);
     clib::run::end_with(end);
     clib::stdio::places(places::any);
@@ -162,17 +172,23 @@ fn main() {
         say!("movies can't be shown: {e}");
     }
 
+    // (The port's threads that make a frame's commands stay near the game's, those that compile what comes later out of their way.)
+    let _ = gnm::crew::STARTED.set(|_, waits| sys::cores::mine(if waits { sys::cores::Side::Away } else { sys::cores::Side::Beside }));
+    let plan = std::env::var("ISS_CORES").ok().and_then(|w| sys::cores::Plan::parse(&w)).or(sys::cores::Plan::parse(&settings::get().get("system.processor")));
+    let plan = plan.unwrap_or(sys::cores::Plan::All);
+    say!("{}", sys::cores::settle(plan));
     if let Err(e) = graphics::start(&places::get().own) {
         cant_start(&e);
     }
     prepare::behind();
 
     let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(&e)));
+    settings::begin();
 
     let t = Instant::now();
     let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { texts::table().into_iter().chain(scripts::table()).chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [files::table(), clothes::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), saves::table(), sound::table(), system::table(), threads::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 
@@ -195,16 +211,21 @@ fn main() {
     };
     match win {
         // (The window belongs to this thread; the game ends by itself through `end`.)
-        Some(win) => loop {
-            win.events(100, |e| match e {
-                window::Event::Close => stop("the window is closed"),
-                window::Event::Size(w, h) => graphics::screen::sized(w, h),
-                window::Event::Front(_) => {}
-            });
-            if until.is_some_and(|t| Instant::now() >= t) {
-                stop("the time is up");
+        Some(win) => {
+            let mut hands = Hands::default();
+            loop {
+                win.events(50, |e| match e {
+                    window::Event::Close => stop("the window is closed"),
+                    window::Event::Size(w, h) => graphics::screen::sized(w, h),
+                    e => hands.tell(&win, e),
+                });
+                if until.is_some_and(|t| Instant::now() >= t) {
+                    stop("the time is up");
+                }
+                settings::look();
+                hands.look(&win);
             }
-        },
+        }
         None => match until {
             Some(t) => {
                 std::thread::sleep(t.saturating_duration_since(Instant::now()));
@@ -212,6 +233,59 @@ fn main() {
             }
             None => clib::threads::join(main),
         },
+    }
+}
+
+/// What the player does with the window: keyboard, mouse, controllers. (Never in test runs: nothing of the kind is told then.)
+#[derive(Default)]
+struct Hands {
+    front: bool,
+    full: bool,
+    asked: Option<Instant>,
+}
+impl Hands {
+    fn tell(&mut self, win: &window::Window, e: window::Event) {
+        use window::Event::*;
+        match e {
+            Front(on) => {
+                self.front = on;
+                settings::BEHIND.store(!on, std::sync::atomic::Ordering::Relaxed);
+                settings::loudness();
+                // (While in front, the mouse turns the game's camera.)
+                win.raw_mouse(on);
+                if !on {
+                    pads::let_all_go();
+                }
+            }
+            // Alt and Enter, or F11.
+            Key { place, mods, down: true, again: false } if place == 68 || place == 40 && mods & 0x300 != 0 => {
+                let next = if self.full { "window" } else { "fullscreen" };
+                if let Err(e) = settings::set("display.mode", next) {
+                    say!("settings: {e}");
+                }
+            }
+            // (The keyboard plays as a controller's buttons.)
+            Key { place, down, again: false, .. } => pads::key(place, down),
+            Mouse { by, .. } if self.front => mouse::moved(by.0 as f64, by.1 as f64),
+            Button { number, down } => pads::mouse_button(number, down),
+            Wheel(by) if by != 0.0 => pads::wheel(by > 0.0),
+            e => pads::device(&e),
+        }
+    }
+    /// Now and then: whether the window is to be another, or stands on another display.
+    fn look(&mut self, win: &window::Window) {
+        if settings::TEST.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let full = settings::FULLSCREEN.load(std::sync::atomic::Ordering::Relaxed);
+        if full != self.full {
+            self.full = full;
+            win.fullscreen(full);
+        }
+        if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.asked = Some(Instant::now());
+            settings::rate(win.rate());
+        }
     }
 }
 

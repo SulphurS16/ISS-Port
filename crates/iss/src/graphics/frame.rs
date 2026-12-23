@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
-static COUNTS: Mutex<Counts> = Mutex::new(Counts { draws: 0, dispatches: 0, passes: 0, barriers: 0, pipelines: 0, lost: 0 });
+static COUNTS: Mutex<Counts> = Mutex::new(Counts { draws: 0, dispatches: 0, passes: 0, barriers: 0, pipelines: 0, lost: 0, points: 0 });
 /// The submissions of the compute queue's latest work, by its number.
 static QUEUE: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 /// Names of pictures asked for of the next frame.
@@ -557,7 +557,7 @@ fn timed(submission: u64) {
 fn whole(c: &mut Context) -> Tape {
     let t = c.finish();
     let (k, mut n) = (c.counts, COUNTS.lock().unwrap());
-    (n.draws, n.dispatches, n.passes, n.barriers, n.lost) = (n.draws + k.draws, n.dispatches + k.dispatches, n.passes + k.passes, n.barriers + k.barriers, n.lost + k.lost);
+    (n.draws, n.dispatches, n.passes, n.barriers, n.lost, n.points) = (n.draws + k.draws, n.dispatches + k.dispatches, n.passes + k.passes, n.barriers + k.barriers, n.lost + k.lost, n.points + k.points);
     c.counts = Counts::default();
     t
 }
@@ -702,7 +702,10 @@ fn send(l: Vec<Tape>, numbers: &[u32]) {
         let u = core().uploads_beside();
         static START: std::sync::Once = std::sync::Once::new();
         START.call_once(|| {
-            let _ = std::thread::Builder::new().name("sender".into()).spawn(sender);
+            let _ = std::thread::Builder::new().name("sender".into()).spawn(|| {
+                sys::cores::mine(sys::cores::Side::Beside);
+                sender()
+            });
         });
         let mut q = SENDER.lock().unwrap();
         q.0.push_back((l, numbers.to_vec(), u));
@@ -1159,12 +1162,13 @@ fn tell() {
     let c = core();
     let (used, has) = c.g.memory_used();
     say!(
-        "the last frame: {} draws, {} dispatches, {} passes, {} waits, {} left out; {} programs ({} refused, {} to translate), {} pipelines ({} waited for since the last line, {} ms); {} pictures ({} read, {} MB of pixels since the last line, {} not to be had), {} of {} MB of the card's",
+        "the last frame: {} draws, {} dispatches, {} passes, {} waits, {} left out, {} lamps' glares; {} programs ({} refused, {} to translate), {} pipelines ({} waited for since the last line, {} ms); {} pictures ({} read, {} MB of pixels since the last line, {} not to be had), {} of {} MB of the card's",
         k.draws,
         k.dispatches,
         k.passes,
         k.barriers,
         k.lost,
+        k.points / 2,
         c.programs.count(),
         calls::REFUSED.load(Relaxed),
         c.programs.waiting(),

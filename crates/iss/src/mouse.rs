@@ -1,0 +1,93 @@
+//! Mouse look: the mouse turns the game's own camera, raw: no curve, no smoothing, no acceleration and no limit of speed, and the same
+//! at every frame rate.
+//!
+//! Each frame 0x14d6f0 turns the player camera's heading and pitch (docs/ENGINE.md, "The camera as the player turns it"): it works out the turning speeds from
+//! the stick, turns the angles by them, and hands both back to its one caller (0x14ddd0), which keeps them at +0x330 and +0x340 of the
+//! camera's object. Ours lets the game do all of that, then adds to the angles it hands back what the mouse moved since, at so many
+//! radians a count: the stick works as before, and the mouse turns the camera by exactly its movement, however long the frames last.
+//! The pitch stays within what the game's camera allows.
+//!
+//! Test runs never read the real mouse: a script's `mouse <dx> <dy>` moves it.
+//! (After the owner's First Light port, `crates/ifl/src/mouse.rs`.)
+
+use host::ours;
+use std::f64::consts::{PI, TAU};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// What the mouse moved since the camera last took it, in its own counts (right and down are more), and when that was. (While a menu is open or a scene
+/// plays the camera takes nothing: what the mouse did then is over, and doesn't turn it at once afterwards.)
+static MOVED: Mutex<(f64, f64, Option<Instant>)> = Mutex::new((0.0, 0.0, None));
+const OVER: Duration = Duration::from_millis(250);
+/// Radians a count of the mouse turns the camera, sideways and up and down; less than nought: the other way round. (The settings' 100 is 0.0012.)
+static RADIANS: Mutex<[f64; 2]> = Mutex::new([RADIANS_A_COUNT; 2]);
+const RADIANS_A_COUNT: f64 = 0.0012;
+/// How much of that the player wants, sideways and up and down.
+pub fn sensitivity(shares: [f64; 2]) {
+    *RADIANS.lock().unwrap() = shares.map(|s| s * RADIANS_A_COUNT);
+}
+/// The pitch the game's camera reaches with the stick, in radians of its own angle (+0x334 of its object: less looks up). (First Light's, -83.2 to 87.5
+/// degrees; held against this game's own by `local/run/pitch.txt`.)
+const PITCH: [f32; 2] = [-1.4526, 1.5277];
+
+/// The mouse moved so many counts (from the window, or from a script in test runs).
+pub fn moved(dx: f64, dy: f64) {
+    let mut m = MOVED.lock().unwrap();
+    m.0 += dx;
+    m.1 += dy;
+}
+/// What it moved since the last frame.
+fn since() -> (f64, f64) {
+    let mut m = MOVED.lock().unwrap();
+    let now = Instant::now();
+    let (dx, dy, last) = std::mem::replace(&mut *m, (0.0, 0.0, Some(now)));
+    if last.is_some_and(|t| now - t < OVER) { (dx, dy) } else { (0.0, 0.0) }
+}
+
+ours! {
+    turn(also): 0x14d6f0, fn(u64, u64, u64, u64, *mut [f32; 2], *mut [f32; 2], f32, f32), turn_;
+}
+host::for_game! {
+    fn turn_(camera: u64, a: u64, b: u64, c: u64, angles: *mut [f32; 2], speeds: *mut [f32; 2], x: f32, y: f32) {
+        turn(camera, a, b, c, angles, speeds, x, y)
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn turn(camera: u64, a: u64, b: u64, c: u64, angles: *mut [f32; 2], speeds: *mut [f32; 2], x: f32, y: f32) {
+    own::turn()(camera, a, b, c, angles, speeds, x, y);
+    let (dx, dy) = since();
+    if (dx == 0.0 && dy == 0.0) || angles.is_null() {
+        return;
+    }
+    // SAFETY: where the one caller of 0x14d6f0 takes the angles from, just written by the game's own function.
+    let a = unsafe { &mut *angles };
+    // (Right turns the heading down, as the stick does; up, less on the mouse's axis, looks up, less on the camera's.)
+    let [sideways, up] = *RADIANS.lock().unwrap();
+    a[0] = ((a[0] as f64 - dx * sideways + PI).rem_euclid(TAU) - PI) as f32;
+    a[1] = pitched(a[1], (dy * up) as f32);
+}
+/// The pitch moved by the mouse: never past the camera's limits by it, nor pulled back from beyond them where the game put it.
+fn pitched(p: f32, by: f32) -> f32 {
+    let to = p + by;
+    if by > 0.0 && to > PITCH[1] {
+        p.max(PITCH[1])
+    } else if by < 0.0 && to < PITCH[0] {
+        p.min(PITCH[0])
+    } else {
+        to
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_mouse_stops_at_the_pitchs_limits_and_pulls_nothing_back() {
+        assert_eq!(pitched(0.0, 0.5), 0.5);
+        assert_eq!(pitched(1.5, 0.5), PITCH[1]);
+        assert_eq!(pitched(-1.4, -0.5), PITCH[0]);
+        // (Beyond a limit where the game put it: the mouse doesn't pull it back, but may turn it inwards.)
+        assert_eq!(pitched(1.6, 0.1), 1.6);
+        assert_eq!(pitched(1.6, -0.2), 1.6 - 0.2);
+    }
+}

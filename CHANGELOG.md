@@ -3,6 +3,14 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Keyboard and mouse, and controllers (Xbox, DUALSHOCK 4, DualSense and others, by cable or Bluetooth, connected any time, with vibration, touchpad, motion and light bar). The mouse turns the game's own camera directly: no acceleration, no smoothing, the same at every frame rate. Every key and button can be changed.
+- Settings in `settings.ini`, which may be changed while the game runs: display mode, resolution, frame rate limit, V-Sync, pictures between frames, render scale, edge smoothing, mouse, keys, buttons, volume, sound device. (Not in the game's menus yet.)
+- Lamps with a glare (spotlights, headlights and the like) have it: it was never drawn, because the card wasn't asked how much of the lamp is seen. It stays on its lamp in the pictures drawn between frames, on a driving car too.
+- Water and wet ground mirror the city: what lies below the ground no longer covers the mirror image.
+- The backs of cloth, hair and leaves are lit from their own side.
+- The game no longer hangs now and then when one mission follows another quickly.
+- A texture loaded at the moment old ones are thrown away no longer goes missing.
+- Going through the upscalers quickly can't stop the graphics card any more. If the card does stop answering, the game ends with a message instead of standing still.
 - Any resolution and shape of screen: the picture follows the screen's, 21:9 and 16:10 show more instead of being stretched, menus and text are drawn at full sharpness. The scene can be drawn smaller or larger than that, and DLSS, FSR and XeSS make the full picture of a smaller one. All of it can change while playing. (No setting in the game yet.)
 - Needs much less memory: some 2.7 GB less on the graphics card and 2.5 GB less of the PC's.
 - In pictures between the game's frames a face no longer drifts off its head when the camera is close, and is no longer missing while somebody talks; faces and clothes move on with their bones. The haze and the sky keep their colour in them.

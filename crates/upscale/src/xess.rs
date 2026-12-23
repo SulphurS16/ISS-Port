@@ -49,6 +49,9 @@ fn api() -> Result<&'static Api, String> {
     }
     API.get_or_init(|| unsafe {
         let lib = crate::load_library("libxess.dll")?;
+        // (Before it takes any function of Vulkan's: it uses the renderer's queue.)
+        #[cfg(windows)]
+        crate::queues::guard(lib).map_err(|e| format!("Intel XeSS can't run beside the renderer: {e}"))?;
         let s = |n: &str| crate::symbol(lib, n);
         Ok(Api {
             instance_extensions: std::mem::transmute(s("xessVKGetRequiredInstanceExtensions")?),

@@ -92,6 +92,7 @@ pub fn package(path: PathBuf) {
     if to.is_none() {
         let (tx, rx) = channel::<PathBuf>();
         let go = move || {
+            sys::cores::mine(sys::cores::Side::Away);
             for p in rx {
                 read(&p);
             }

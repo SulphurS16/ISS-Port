@@ -20,8 +20,8 @@ struct Shared {
     over: Condvar,
 }
 
-/// What each thread of a crew does first, with its name (the port's side: logs, profilers).
-pub static STARTED: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+/// What each thread of a crew does first, with its name, and whether its work can wait (the port's side: logs, profilers, the processor's cores).
+pub static STARTED: std::sync::OnceLock<fn(&str, bool)> = std::sync::OnceLock::new();
 
 pub struct Crew {
     shared: Arc<Shared>,
@@ -54,7 +54,7 @@ impl Crew {
                 .stack_size(16 << 20)
                 .spawn(move || {
                     if let Some(f) = STARTED.get() {
-                        f(&format!("crew {i}"));
+                        f(&format!("crew {i}"), false);
                     }
                     let mut seen = 0;
                     loop {

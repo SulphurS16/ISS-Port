@@ -1,0 +1,9 @@
+[package]
+name = "keys"
+description = "Keys, mouse buttons and controllers' buttons by name, and which of them do what"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

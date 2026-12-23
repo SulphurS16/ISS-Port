@@ -4,6 +4,8 @@
 use crate::say;
 use host::for_game;
 use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use video::{Decoder, Took};
 
 const FAILED: i32 = 0x80c1_0001u32 as i32;
@@ -16,6 +18,8 @@ struct Movie {
     /// The two times of each coded picture that is inside, and a word of the engine's.
     times: VecDeque<(i64, [u64; 3])>,
     number: i64,
+    /// How many pictures came out, in the order they are shown.
+    given: i64,
     said: bool,
 }
 
@@ -70,6 +74,36 @@ struct About {
     times: [u64; 3],
 }
 
+/// Where movies' pictures lie: whose, from where to where, which of its pictures lies there now. (Ten for each movie.)
+static ROOMS: Mutex<Vec<(usize, std::ops::Range<u64>, i64)>> = Mutex::new(Vec::new());
+/// A movie's pixels are taken there for the card. Says so when an earlier picture comes after a later one.
+pub fn taken(at: u64) {
+    static LAST: Mutex<Vec<(usize, i64)>> = Mutex::new(Vec::new());
+    static BACK: AtomicU32 = AtomicU32::new(0);
+    let Some((movie, number)) = ROOMS.lock().unwrap().iter().find(|r| r.1.start == at).map(|r| (r.0, r.2)) else { return };
+    let mut l = LAST.lock().unwrap();
+    match l.iter_mut().find(|x| x.0 == movie) {
+        Some(x) => {
+            if number < x.1 && BACK.fetch_add(1, Relaxed) < 20 {
+                say!("a movie's pictures out of order: {number} after {}", x.1);
+            }
+            x.1 = number;
+        }
+        None => l.push((movie, number)),
+    }
+}
+/// Whether a movie's picture lies there.
+///
+/// The engine puts one forward (its texture is given that address) and at once asks for the next by the clock. A place in the ring may be filled again when
+/// its picture lies three behind the one asked for: after a frame that came late that can be the very one on show, and the picture ten later was seen in
+/// its place for a frame. (Found in the owner's First Light port, 78f209a.) So the pixels are taken as soon as it is put forward (`calls::placed`):
+/// until then it is safe.
+pub fn has(at: u64) -> bool {
+    // (`ISS_MOVIES=later`: as it was, to see the fault.)
+    static LATER: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_MOVIES").is_ok_and(|v| v == "later"));
+    !*LATER && ROOMS.lock().unwrap().iter().any(|r| r.1.contains(&at))
+}
+
 // SAFETY, for all of these: the engine's own objects.
 for_game! {
     fn needs(w: *const Wanted, to: *mut Needs) -> i32 {
@@ -85,11 +119,12 @@ for_game! {
             return FAILED;
         };
         say!("a movie of at most {}x{} (profile {}, level {}, kind {})", w.width, w.height, w.profile, w.level, w.kind);
-        unsafe { (*to).movie = Box::into_raw(Box::new(Movie { decoder, counted: (std::time::Instant::now(), 0, w.width, w.height), times: VecDeque::new(), number: 0, said: false })) };
+        unsafe { (*to).movie = Box::into_raw(Box::new(Movie { decoder, counted: (std::time::Instant::now(), 0, w.width, w.height), times: VecDeque::new(), number: 0, given: 0, said: false })) };
         0
     }
     fn delete(h: *mut Handle) -> i32 {
         let m = unsafe { std::mem::replace(&mut (*h).movie, std::ptr::null_mut()) };
+        ROOMS.lock().unwrap().retain(|r| r.0 != m as usize);
         if !m.is_null() {
             drop(unsafe { Box::from_raw(m) });
         }
@@ -135,10 +170,20 @@ fn picture(m: &mut Movie, room: *const Room, about: *mut About) -> i32 {
     // SAFETY: as above.
     let (room, a) = unsafe { (&*room, &mut *about) };
     (a.there, a.kind) = (0, 0);
+    let whose = m as *const Movie as usize;
     match m.decoder.take() {
         Took::Picture(p) => {
             // SAFETY: the engine's room for a picture, as long as it says.
             let to = unsafe { std::slice::from_raw_parts_mut(room.at, room.length as usize) };
+            let place = room.at as u64..room.at as u64 + room.length;
+            m.given += 1;
+            {
+                let mut l = ROOMS.lock().unwrap();
+                match l.iter_mut().find(|r| r.0 == whose && r.1 == place) {
+                    Some(r) => r.2 = m.given,
+                    None => l.push((whose, place, m.given)),
+                }
+            }
             // (Coded pictures are whole blocks of sixteen lines: 1088 for 1080. The decoder leaves the rest away.)
             let pitch = pitch(p.width as u32);
             if !p.write(to, pitch as usize, p.height) {

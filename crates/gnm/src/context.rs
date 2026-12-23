@@ -10,6 +10,7 @@ use crate::tape::{Begun, State, Step, Tape, What};
 use gpu::{Access, Commands, Compare, Format, Load, Pipeline, RasterState, Rect, Region, StencilFace, Topology, Viewport};
 use shaders::{How, Touch};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// Stages, by Sony's numbers.
 pub const COMPUTE: usize = 0;
@@ -93,6 +94,8 @@ pub struct Counts {
     pub pipelines: u32,
     /// Draws and dispatches left out because something was missing.
     pub lost: u32,
+    /// Counts of points put into memory: two for each lamp with a glare.
+    pub points: u32,
 }
 
 /// Draws the card has counted (`Context::draw_counted`): addresses of the game's for the first one's arguments (20 bytes
@@ -114,9 +117,17 @@ pub struct Prepared {
     indices: (u64, bool),
     /// The vertex program's first register for a draw's own pointer; how many registers each program takes, and what they hold.
     record: u8,
+    /// A plane cuts it: where that lies goes behind the program's own registers.
+    cut: bool,
     registers: [usize; 2],
     user: [[u32; 16]; 2],
 }
+
+/// Parts of the console's card that count points for themselves.
+const COUNTERS: usize = 8;
+/// Whether planes cut triangles where the game says so, and points are counted (off for a test: what they change).
+pub static PLANES: AtomicBool = AtomicBool::new(true);
+pub static POINTS: AtomicBool = AtomicBool::new(true);
 
 pub struct Context {
     core: &'static Core,
@@ -140,6 +151,9 @@ pub struct Context {
     mask: u32,
     colors_off: bool,
     raster: RasterState,
+    /// Whether a plane is to cut what is drawn, and where it lies (the game's address; 0: none was set).
+    cut: bool,
+    plane: u64,
     viewport: Viewport,
     scissor: [i32; 4],
     scissor_on: bool,
@@ -186,12 +200,17 @@ pub struct Context {
     since: Vec<(String, u32)>,
     /// Whether what is recorded now is done again when the frame is drawn once more (`Core::keeping`); None: not said yet.
     kind: Option<bool>,
+    /// The game has the card count points: that pass stands alone, and isn't done again when the frame is drawn once more.
+    counting: bool,
+    /// Where the count under way goes, with the questions the card was asked for it so far; and counts that are over, not in memory yet.
+    count: Option<(u64, Vec<u32>)>,
+    counted: Vec<(u64, Vec<u32>)>,
 }
 
 /// SAFETY: a context moves between threads only as a whole; the addresses in it are the game's.
 unsafe impl Send for Context {}
 
-const NO_KEY: Key = Key { vertex: 0, pixel: 0, blend: [0; 8], mask: 0, colors: [Format::NONE; 8], depth: Format::NONE, topology: Topology::Triangles, lines: false, again: 0, record: [NO_RECORD; 2] };
+const NO_KEY: Key = Key { vertex: 0, pixel: 0, blend: [0; 8], mask: 0, colors: [Format::NONE; 8], depth: Format::NONE, topology: Topology::Triangles, lines: false, again: 0, cut: false, record: [NO_RECORD; 2] };
 
 /// # Safety
 /// `a` is readable memory of the game.
@@ -226,6 +245,7 @@ impl Context {
                 cull_front: false,
                 cull_back: false,
                 front_ccw: true,
+                clamp: false,
                 bias: [0.0; 3],
                 depth_test: false,
                 depth_write: false,
@@ -237,6 +257,8 @@ impl Context {
                 back: face,
                 stencil_ref: 0,
             },
+            cut: false,
+            plane: 0,
             viewport: Viewport { x: 0.0, y: 0.0, width: 1.0, height: 1.0, min: 0.0, max: 1.0 },
             scissor: [0, 0, 16384, 16384],
             scissor_on: true,
@@ -269,6 +291,9 @@ impl Context {
             times: Vec::new(),
             since: Vec::new(),
             kind: None,
+            counting: false,
+            count: None,
+            counted: Vec::new(),
         }
     }
 
@@ -541,6 +566,28 @@ impl Context {
             self.key_changed = true;
         }
     }
+    /// PA_CL_CLIP_CNTL: whether the first of the six planes that can cut triangles does (the only one the game uses: in the mirror image on wet
+    /// ground, for what is below it), and whether depth is held at the near or far plane instead of cut there. (The console has that choice for each
+    /// of the two, a PC's card one for both.)
+    pub fn clip(&mut self, w: u32) {
+        self.raster.clamp = w >> 26 & 3 != 0;
+        self.cut = w & 1 != 0;
+    }
+    /// Where that plane's four numbers lie: a way inwards in the picture's space, and how far along.
+    pub fn plane(&mut self, address: u64) {
+        self.plane = address;
+    }
+    /// The user registers a vertex program is given: its own, and where the plane lies that cuts what it draws (`shaders::PLANE_REGISTER`).
+    fn vertex_words(&self, own: &[u32; 16], n: usize, cut: bool) -> ([u32; 16], usize) {
+        if !cut {
+            return (*own, n);
+        }
+        let mut u = *own;
+        let at = self.core.space.find(self.plane).map_or(0, |(b, at)| b.address + at);
+        let r = shaders::PLANE_REGISTER as usize;
+        (u[r], u[r + 1]) = (at as u32, (at >> 32) as u32);
+        (u, r + 2)
+    }
     /// Depth bias: by the slope (in sixteenths) and constant. (Both faces are set alike.)
     pub fn bias(&mut self, slope: f32, constant: f32) {
         self.offset = [constant, 0.0, slope / 16.0];
@@ -713,6 +760,71 @@ impl Context {
         self.tape.other(move |c| c.count_samples(q, false));
         let programs = [VERTEX, PIXEL].iter().filter_map(|s| self.stages[*s].program.map(|p| (p.name.clone(), self.stages[*s].user))).collect();
         crate::trail::pick(crate::trail::Picked { question: q, what: format!("{} | {what} {}", self.part.join(" / "), self.drawn_with()), programs });
+    }
+
+    // --- Counts of points ----------------------------------------------------------------------------------------------
+    //
+    // The engine finds out so how much of a lamp is seen, and makes its glare as bright: a small shape in the lamp's place, drawn once with the depth
+    // test and once without. The console's card has eight parts (the Pro's sixteen) that count for themselves: a count is two numbers of 64 bits for
+    // each, before and after, and whoever wants it adds up the differences. Here the first is always 0 and the second what one of our questions says.
+
+    /// DB_COUNT_CONTROL: from here on points are counted, or no longer.
+    pub fn counting(&mut self, on: bool) {
+        if self.counting != on {
+            self.end_pass();
+            self.counting = on;
+            if !on {
+                self.count_points(None);
+                self.put_counts();
+            }
+        }
+    }
+    /// What is drawn from here on counts for this place in memory (none: for nothing).
+    pub fn count_points(&mut self, to: Option<u64>) {
+        self.counted.extend(self.count.take());
+        self.count = to.map(|a| (a, Vec::new()));
+    }
+    /// Asks the card for the points of the draw that comes next.
+    fn ask(&mut self) -> Option<u32> {
+        let (_, asked) = self.count.as_mut().filter(|c| c.1.len() < COUNTERS && POINTS.load(Relaxed))?;
+        let q = self.core.g.query(gpu::Query::Samples)?;
+        asked.push(q);
+        self.tape.other(move |c| c.count_samples(q, true));
+        Some(q)
+    }
+    fn asked(&mut self, q: Option<u32>) {
+        if let Some(q) = q {
+            self.tape.other(move |c| c.count_samples(q, false));
+        }
+    }
+    fn put_counts(&mut self) {
+        let l = std::mem::take(&mut self.counted);
+        let core = self.core;
+        // (There are thousands of questions, taken in turns: the card is long done with these when they come up again.)
+        l.iter().flat_map(|c| &c.1).for_each(|q| core.g.forget(gpu::Query::Samples, *q));
+        let l: Vec<_> = l.into_iter().filter_map(|(a, asked)| core.space.find(a).map(|(b, at)| (b, at, asked))).collect();
+        if l.is_empty() {
+            return;
+        }
+        self.counts.points += l.len() as u32;
+        let kind = self.kind;
+        if core.keeping.load(Relaxed) {
+            self.kind(false);
+        }
+        self.other_anywhere(move |c| {
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            l.iter().for_each(|(b, at, _)| c.fill_buffer(b, *at, 32 * COUNTERS as u64, 0));
+            c.buffers(Access::CopyTo, Access::CopyTo);
+            c.barriers();
+            for (b, at, asked) in &l {
+                asked.iter().enumerate().for_each(|(i, q)| c.put_samples(*q, b, at + 16 * i as u64 + 8));
+            }
+            c.buffers(Access::CopyTo, Access::All);
+        });
+        if let Some(k) = kind {
+            self.kind(k);
+        }
     }
 
     /// Clears asked for and not yet part of a pass.
@@ -903,7 +1015,7 @@ impl Context {
         if self.core.keeping.load(std::sync::atomic::Ordering::Relaxed)
             && let Some(shape) = self.core.again.get()
         {
-            self.kind(shape(p.size.0, p.size.1));
+            self.kind(shape(p.size.0, p.size.1) && !self.counting);
         }
         self.tape.begin(p);
         self.in_pass = true;
@@ -922,6 +1034,17 @@ impl Context {
     }
     fn ready_for(&mut self, record: [u8; 2]) -> bool {
         let Some(vertex) = self.stages[VERTEX].program else { return false };
+        let cut = self.cut && self.plane != 0 && vertex.registers <= shaders::PLANE_REGISTER && PLANES.load(Relaxed);
+        if self.cut != cut {
+            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                gpu::say(1, &format!("{} is to be cut by a plane, but {}", vertex.name, if self.plane == 0 { "none was set" } else { "takes all registers itself" }));
+            }
+        }
+        if cut != self.key.cut {
+            self.key.cut = cut;
+            self.key_changed = true;
+        }
         if self.key.record != record {
             self.key.record = record;
             self.key_changed = true;
@@ -968,8 +1091,9 @@ impl Context {
         raster.depth_test &= has_depth;
         raster.stencil &= has_depth;
         self.place(pipeline, &raster);
+        let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
-        Self::words(c, told, 0, &self.stages[VERTEX].user[..(vertex.registers as usize).max(1)]);
+        Self::words(c, told, 0, &u[..n]);
         if let Some(p) = self.stages[PIXEL].program {
             Self::words(c, told, 1, &self.stages[PIXEL].user[..(p.registers as usize).max(1)]);
             if crate::watch::on() {
@@ -1103,8 +1227,9 @@ impl Context {
                 p.read.extend(read);
             }
         }
-        let q = self.count_from();
+        let (q, asked) = (self.count_from(), self.ask());
         self.tape.draw(count, self.instances, 0, first);
+        self.asked(asked);
         self.count_to(q, &format!("draw {count}"));
         self.stand();
     }
@@ -1132,8 +1257,9 @@ impl Context {
         if !self.indices() {
             return self.lose("a draw");
         }
+        let (u, n) = self.vertex_words(&p.user[0], p.registers[0], p.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
-        Self::words(c, told, 0, &p.user[0][..p.registers[0]]);
+        Self::words(c, told, 0, &u[..n]);
         Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
         self.counts.draws += 1;
         c.draw_indirect(b, at, true);
@@ -1170,8 +1296,9 @@ impl Context {
         self.counts.draws += 1;
         self.step(None, |s| format!("draw indexed {count} from {first} x {} with {}", s.instances, s.drawn_with()));
         self.count_touched(Some((first, count)));
-        let q = self.count_from();
+        let (q, asked) = (self.count_from(), self.ask());
         self.tape.draw_indexed(count, self.instances, first, instance);
+        self.asked(asked);
         self.count_to(q, &format!("draw indexed {count} from {first} at {:#x} x {}", self.index, self.instances));
         self.stand();
     }
@@ -1186,7 +1313,7 @@ impl Context {
             add(t.as_ref().map_or(0, |t| t.format.0 as u32));
         }
         add(self.depth.as_ref().map_or(0, |t| t.format.0 as u32));
-        let on = [self.colors_off, r.depth_test, r.depth_write, r.stencil].iter().fold(0, |w, b| w << 1 | *b as u32);
+        let on = [self.colors_off, r.depth_test, r.depth_write, r.stencil, r.clamp, self.key.cut].iter().fold(0, |w, b| w << 1 | *b as u32);
         add(on << 8 | r.depth_compare as u32);
         for f in [&r.front, &r.back] {
             add(u32::from_le_bytes([f.ops[0], f.ops[1], f.ops[2], f.compare]));
@@ -1220,7 +1347,7 @@ impl Context {
         raster.stencil &= has_depth;
         let count = |s: usize| self.stages[s].program.map_or(0, |p| (p.registers as usize).max(1));
         let settled = [VERTEX, PIXEL].iter().all(|s| self.stages[*s].program.is_none_or(|p| p.settled()));
-        Some((Prepared { pipeline: self.pipeline?, raster, indices: (self.index, self.wide), record, registers: [count(VERTEX), count(PIXEL)], user: [self.stages[VERTEX].user, self.stages[PIXEL].user] }, settled))
+        Some((Prepared { pipeline: self.pipeline?, raster, indices: (self.index, self.wide), record, cut: self.key.cut, registers: [count(VERTEX), count(PIXEL)], user: [self.stages[VERTEX].user, self.stages[PIXEL].user] }, settled))
     }
 
     /// As many indexed draws as the card has counted, with arguments it wrote.
@@ -1235,13 +1362,13 @@ impl Context {
         if !self.indices() {
             return self.lose("counted draws");
         }
+        let (mut u, n_words) = self.vertex_words(&p.user[0], p.registers[0], p.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
-        let mut u = p.user[0];
         if p.record != NO_RECORD {
             let a = r.address + r_at;
             (u[p.record as usize], u[p.record as usize + 1]) = (a as u32, (a >> 32) as u32);
         }
-        Self::words(c, told, 0, &u[..p.registers[0]]);
+        Self::words(c, told, 0, &u[..n_words]);
         Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
         self.counts.draws += 1;
         c.draw_counted(b, at, n, n_at, d.most);

@@ -9,6 +9,8 @@ mod own;
 #[path = "windows.rs"]
 mod own;
 
+pub mod cores;
+
 /// What may be done with memory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Access {

@@ -150,7 +150,10 @@ fn hand_over(j: Job) {
     static START: std::sync::Once = std::sync::Once::new();
     START.call_once(|| {
         for i in 0..HELPERS {
-            let _ = std::thread::Builder::new().name(format!("unpack{i}")).spawn(unpacking);
+            let _ = std::thread::Builder::new().name(format!("unpack{i}")).spawn(|| {
+                sys::cores::mine(sys::cores::Side::Away);
+                unpacking()
+            });
         }
     });
     let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
@@ -229,6 +232,7 @@ fn lost(what: &str, t: &sharp::Texture, why: &str) {
 /// # Safety
 /// They lie in the game's memory where its description says.
 unsafe fn send(id: u32, t: &sharp::Texture, why: &str) {
+    crate::movies::taken(t.address);
     // SAFETY: the caller's word.
     match unsafe { core().textures.upload(id, t.address as *const u8, 0..=t.last_mip) } {
         Ok(n) => {

@@ -104,6 +104,9 @@ pub struct Variant {
     pub degamma: bool,
     /// Images that are something else than their use suggests (resource number, shape, kind of number).
     pub images: Vec<(u32, Shape, Class)>,
+    /// Vertex programs: what they draw is cut by a plane in the picture's space (PA_CL_UCP_0), four numbers at the card's address in the user registers
+    /// `PLANE_REGISTER` and the next. What lies behind it goes.
+    pub cut: bool,
     /// Many draws in one go, whose arguments the card wrote: the first of the two user registers that hold a draw's own
     /// pointer. A vertex program finds there the card's address of a list of such pointers instead, takes the one of its draw's
     /// number, and hands it on at location `RECORD_LOCATION`; a pixel program takes what it is handed.
@@ -116,6 +119,8 @@ pub struct Variant {
     pub show: Vec<(u32, u16, bool)>,
 }
 
+/// Where a vertex program made for that finds the plane that cuts its triangles (`Variant::cut`).
+pub const PLANE_REGISTER: u32 = 14;
 pub use emit::{ANY, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};
 
 /// A translated program.

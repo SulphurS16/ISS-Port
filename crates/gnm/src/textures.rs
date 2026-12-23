@@ -84,8 +84,8 @@ impl Waiting {
 pub struct Textures {
     g: &'static Gpu,
     all: RwLock<Vec<Option<Arc<Texture>>>>,
-    /// Numbers of textures given back, with the frame it happened in: lists recorded before may still name them.
-    free: Mutex<VecDeque<(u64, u32)>>,
+    /// Numbers of textures given back.
+    numbers: Mutex<Numbers>,
     frame: AtomicU64,
     waiting: Mutex<Waiting>,
     /// For each entry of the card's table the image it shows.
@@ -117,15 +117,45 @@ pub fn levels_of(t: &sharp::Texture) -> Vec<tiling::MipLevel> {
     tiling::mip_levels(t.width, t.height, t.pitch, block, bytes * 8, t.tiling, t.padded, t.last_mip + 1, slices, kind)
 }
 
-/// Frames a texture given back is kept for.
+/// Frames a texture given back is kept for: lists recorded before may still name it.
 const KEPT: u64 = 4;
+/// Frames its number rests after that: pixels for a texture let go may still come, and must not find another one under its number.
+const RESTS: u64 = 600;
+
+/// The numbers of textures given back, each with a frame.
+#[derive(Default)]
+struct Numbers {
+    /// Those whose texture is still kept, since when.
+    kept: VecDeque<(u64, u32)>,
+    /// Those whose texture is gone, since when: for new textures.
+    rested: VecDeque<(u64, u32)>,
+}
+impl Numbers {
+    fn give(&mut self, id: u32, now: u64) {
+        self.kept.push_back((now, id));
+    }
+    /// Those whose texture may go now. They are nobody's until `gone` says that it has gone. (They stayed on offer meanwhile until 2026-12-23: a
+    /// texture another thread made in that moment could get such a number and went with the old one. Found in the owner's SOTC port, d9a8986.)
+    fn due(&mut self, now: u64) -> Vec<u32> {
+        let n = self.kept.iter().take_while(|x| x.0 + KEPT <= now).count();
+        self.kept.drain(..n).map(|x| x.1).collect()
+    }
+    fn gone(&mut self, ids: &[u32], now: u64) {
+        self.rested.extend(ids.iter().map(|&i| (now, i)));
+    }
+    /// One for a new texture. None: a number nobody had yet.
+    fn take(&mut self, now: u64) -> Option<u32> {
+        let ready = self.rested.front().is_some_and(|x| x.0 + RESTS <= now);
+        if ready { self.rested.pop_front().map(|x| x.1) } else { None }
+    }
+}
 
 impl Textures {
     pub fn new(g: &'static Gpu) -> Textures {
         g.empty_slots(0, g.table_size());
         // (The first sixteen stay empty: a T# nobody gave a texture leads there, with whatever level it names first.)
         std::mem::forget(g.slots(16));
-        Textures { g, all: RwLock::new(vec![None]), free: Mutex::default(), frame: AtomicU64::new(0), waiting: Mutex::default(), shown: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect(), twinned: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect() }
+        Textures { g, all: RwLock::new(vec![None]), numbers: Mutex::default(), frame: AtomicU64::new(0), waiting: Mutex::default(), shown: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect(), twinned: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect() }
     }
 
     /// The texture with a number (0: none).
@@ -153,33 +183,40 @@ impl Textures {
     }
 
     fn keep(&self, t: Texture) -> u32 {
+        let t = Some(Arc::new(t));
+        let number = self.numbers.lock().take(self.frame.load(Relaxed));
         let mut all = self.all.write();
-        let mut free = self.free.lock();
-        let i = match free.front() {
-            // (Its entries in the card's table go with the old one, once the card is done with them.)
-            Some(x) if x.0 + KEPT <= self.frame.load(Relaxed) => free.pop_front().unwrap().1,
-            _ => {
-                all.push(None);
+        match number {
+            Some(i) => {
+                all[i as usize] = t;
+                i
+            }
+            None => {
+                all.push(t);
                 all.len() as u32 - 1
             }
-        };
-        all[i as usize] = Some(Arc::new(t));
-        i
+        }
     }
     /// The game gave a texture back; lists of the last frames may still name it.
     pub fn drop(&self, id: u32) {
         if self.get(id).is_some() {
-            self.free.lock().push_back((self.frame.load(Relaxed), id));
+            self.numbers.lock().give(id, self.frame.load(Relaxed));
         }
     }
     /// A frame has ended: textures given back long enough ago go.
     pub fn frame(&self) {
         let now = self.frame.fetch_add(1, Relaxed) + 1;
-        let due: Vec<u32> = self.free.lock().iter().take_while(|x| x.0 + KEPT <= now).map(|x| x.1).collect();
-        for i in due {
-            let t = self.all.write()[i as usize].take();
-            drop(t);
+        let due = self.numbers.lock().due(now);
+        if due.is_empty() {
+            return;
         }
+        let old: Vec<_> = {
+            let mut all = self.all.write();
+            due.iter().map(|&i| all[i as usize].take()).collect()
+        };
+        // (Their entries in the card's table are free again once the card is done with them.)
+        drop(old);
+        self.numbers.lock().gone(&due, now);
     }
 
     /// A texture as its T# describes it, `layers` (faces counted) deep in memory. Returns its number; what belongs into the
@@ -476,5 +513,29 @@ impl Textures {
         c.copy_to_image(&between, 0, 0, 0, to, &r, false);
         c.buffers(gpu::Access::CopyTo, gpu::Access::All);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A number is offered again only when its texture has gone and it has rested, and never to two.
+    #[test]
+    fn numbers_come_back_late() {
+        let mut n = Numbers::default();
+        n.give(7, 10);
+        n.give(8, 11);
+        assert_eq!(n.due(10 + KEPT - 1), [] as [u32; 0]);
+        let due = n.due(10 + KEPT);
+        assert_eq!(due, [7]);
+        // (Between being due and being gone: nobody's.)
+        assert_eq!(n.take(10 + KEPT + 10 * RESTS), None);
+        assert_eq!(n.due(10 + KEPT), [] as [u32; 0]);
+        n.gone(&due, 14);
+        assert_eq!(n.take(14 + RESTS - 1), None);
+        assert_eq!(n.take(14 + RESTS), Some(7));
+        assert_eq!(n.take(14 + RESTS), None);
+        assert_eq!(n.due(100), [8]);
     }
 }

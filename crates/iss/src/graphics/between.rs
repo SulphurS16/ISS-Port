@@ -83,6 +83,8 @@ pub struct Drawn {
     blocks: Vec<(Kind, u64, usize)>,
     went: Arc<HashMap<camera::Drawn, camera::Went>>,
     bones: Vec<(u64, u64, usize)>,
+    /// Lists of lamps' glares: where each is, and whose glares they are.
+    glares: Vec<(u64, Vec<Option<camera::Lamp>>)>,
     /// Where the hero stands.
     hero: Option<camera::V3>,
     lamps: Lamps,
@@ -228,7 +230,7 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     }
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
     let checked = CHECKS.then(|| (placement::RINGS_SENT.lock().unwrap().clone(), marks.clone(), vec![]));
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], glares: vec![], hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
 }
 
 /// The port's own steps among a frame's, where an upscaler smooths its edges.
@@ -398,6 +400,37 @@ impl Drawn {
         self.blocks.sort_unstable_by_key(|b| b.1);
         // SAFETY: as above.
         self.went = Arc::new(self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| camera::went(unsafe { read(b.1, b.2) }, &self.camera)).collect());
+        self.follow_glares(&marks);
+    }
+    /// Lamps with glares: which each glare is of, and how those went that hang on something.
+    fn follow_glares(&mut self, marks: &[Mark]) {
+        /// Where the lamps were in the last frame looked at, in the world.
+        static WERE: Mutex<Vec<camera::V3>> = Mutex::new(Vec::new());
+        let lists: Vec<(u64, usize)> = self.blocks.iter().filter(|b| b.0 == Kind::Glows).map(|b| (b.1, b.2)).collect();
+        // SAFETY: this frame's half of the rings.
+        let read = |at: u64, n: usize| unsafe { read(at, n) };
+        let mut lamps: Vec<camera::Lamp> = Vec::new();
+        if !lists.is_empty() {
+            let shapes = marks.iter().filter(|m| m.what & !0xffff == camera::CONSTANTS | 2 << 24 | 12 << 16 && m.bytes == 0x40 && placement::processors(m.at));
+            for l in shapes.filter_map(|m| camera::Lamp::of(read(m.at, 16), &self.camera)) {
+                if !lamps.contains(&l) {
+                    lamps.push(l);
+                }
+            }
+        }
+        let c = self.camera.place;
+        let mut were = WERE.lock().unwrap();
+        let before: Vec<camera::V3> = were.iter().map(|p| std::array::from_fn(|i| p[i] - c[i])).collect();
+        lamps.iter_mut().filter(|l| !l.mirrored).for_each(|l| l.follow(&before, self.went.values()));
+        let plain: Vec<camera::Lamp> = lamps.iter().filter(|l| !l.mirrored).copied().collect();
+        for l in lamps.iter_mut().filter(|l| l.mirrored) {
+            // (Right above or below.)
+            if let Some(o) = plain.iter().find(|o| (o.stands[0] - l.stands[0]).hypot(o.stands[1] - l.stands[1]) < 0.5) {
+                l.mirrors(o);
+            }
+        }
+        *were = plain.iter().map(|l| std::array::from_fn(|i| l.stands[i] + c[i])).collect();
+        self.glares = lists.into_iter().map(|(at, n)| (at, read(at, n).chunks_exact(6).map(|g| camera::whose(g, &lamps, &self.camera)).collect())).collect();
     }
     /// Its blocks made anew for a picture: each with its place.
     fn blocks(&self, p: &Picture) -> Vec<(Kind, u64, Vec<f32>)> {
@@ -408,7 +441,17 @@ impl Drawn {
         let things: Vec<_> = self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| camera::stands(read(b.1, b.2))).collect();
         let anew = |&(k, at, n): &(Kind, u64, usize)| {
             let mut v = read(at, n).to_vec();
+            let known = self.glares.iter().find(|g| k == Kind::Glows && g.0 == at);
+            let before = known.map(|_| v.clone());
             let did = f.block(k, &mut v) | (k == Kind::Own && n == 0x30 && f.halo(&mut v, &things));
+            if let (Some((_, lamps)), Some(before)) = (known, before) {
+                for ((v, was), l) in v.chunks_exact_mut(6).zip(before.chunks_exact(6)).zip(lamps) {
+                    if let Some(l) = l {
+                        v.copy_from_slice(was);
+                        f.glare(v, l);
+                    }
+                }
+            }
             did.then_some((k, at, v))
         };
         let mut l: Vec<_> = self.blocks.iter().filter_map(anew).collect();
@@ -628,6 +671,11 @@ pub fn chosen() -> String {
 /// Where the camera stands, in centimetres.
 pub fn stands() -> Option<[f64; 3]> {
     Some(Camera::of(&view()?)?.place)
+}
+/// Which way the camera looks: round the axis up, and up from level, in degrees.
+pub fn faces() -> Option<[f64; 2]> {
+    let a = Camera::of(&view()?)?.own[0];
+    Some([a[1].atan2(a[0]).to_degrees(), a[2].clamp(-1.0, 1.0).asin().to_degrees()])
 }
 /// (`ISS_BETWEEN=1` to 3, or 9 for as many as there is room for, for tests: from the start.)
 pub fn start() {
@@ -945,7 +993,10 @@ pub fn handed_over(submission: u64) {
     }
     static THREAD: std::sync::Once = std::sync::Once::new();
     THREAD.call_once(|| {
-        let _ = std::thread::Builder::new().name("between".into()).spawn(run);
+        let _ = std::thread::Builder::new().name("between".into()).spawn(|| {
+            sys::cores::mine(sys::cores::Side::Beside);
+            run()
+        });
     });
     let now = Instant::now();
     let mut s = STATE.lock().unwrap();

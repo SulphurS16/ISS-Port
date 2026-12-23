@@ -169,13 +169,19 @@ dependencies = [
  "clib",
  "gnm",
  "host",
+ "keys",
  "miniz_oxide",
+ "settings",
  "sys",
  "upscale",
  "video",
  "watch",
  "window",
 ]
+
+[[package]]
+name = "keys"
+version = "0.0.1"
 
 [[package]]
 name = "lazy_static"
@@ -304,6 +310,10 @@ dependencies = [
  "rpkg-config",
  "sdl3-src",
 ]
+
+[[package]]
+name = "settings"
+version = "0.0.1"
 
 [[package]]
 name = "sha2"

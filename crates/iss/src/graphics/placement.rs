@@ -469,6 +469,13 @@ const STANDING: u32 = 0x7dff1e0;
 fn ring(i: usize) -> *const AtomicU64 {
     (host::at(RENDERER) + RINGS[i]) as *const AtomicU64
 }
+/// A few words of ours among what the processor writes for this frame: where they lie (0: there was no room).
+pub fn for_frame(words: &[u32]) -> u64 {
+    let Some(at) = room(PROCESSORS, words.len() as u64 * 4, 16) else { return 0 };
+    // SAFETY: room just taken.
+    unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), at as *mut u32, words.len()) };
+    at
+}
 /// What the processor wrote into the rings for this frame. (All of it, once the engine hands the frame over: whoever took room earlier
 /// may have written until then.)
 pub fn send_rings() -> u64 {
@@ -590,9 +597,6 @@ for_game! {
     /// (`first`: how much it matters. Whoever finds no room for clothes tries again later by that, or gives the whole package up.)
     fn find_place(a: usize, package: usize, s: *mut u8, first: i32) -> u64 {
         let r = names(|| own::find_place()(a, package, s, first));
-        if crate::clothes::is(package) {
-            crate::clothes::note(format!("a place for {} of package {package:x}: {}", crate::clothes::segment(s as usize), r as u32 as i32));
-        }
         if r as u32 == 1 {
             // SAFETY: the engine's segment, which has its place now.
             unsafe { segment(s) };

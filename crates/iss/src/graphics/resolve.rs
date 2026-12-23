@@ -119,6 +119,23 @@ struct Making {
     key: Key,
     thread: JoinHandle<Result<Box<dyn Backend>, String>>,
 }
+/// The makers' libraries aren't made for two threads at once: one is made after another, and let go so. (Intel's takes more than a second to begin; whoever
+/// goes through the choices faster than that had it at work twice.)
+static ONE: Mutex<()> = Mutex::new(());
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// The upscalers asked for so far: what is no longer wished for when its turn comes isn't made.
+static WISHES: AtomicU32 = AtomicU32::new(0);
+/// Lets go of what isn't used any more, apart from the frames: another one may be under way.
+fn let_go(l: Vec<Made>) {
+    if !l.is_empty() {
+        let _ = std::thread::Builder::new().name("upscaler".into()).spawn(move || {
+            let _one = one_at_a_time();
+            drop(l);
+        });
+    }
+}
 #[derive(Default)]
 struct State {
     made: Option<Made>,
@@ -138,7 +155,9 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     let s = s.get_or_insert_default();
     let g = core().g;
     let done = g.finished();
-    s.old.retain(|o| o.0 > done);
+    let (old, rest) = std::mem::take(&mut s.old).into_iter().partition(|o| o.0 <= done);
+    s.old = rest;
+    let_go(old.into_iter().map(|o: (u64, Made)| o.1).collect());
     if m == Method::Off {
         if let Some(x) = s.made.take() {
             s.old.push((g.next_submission() + 8, x));
@@ -157,9 +176,18 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
         other => {
             // (One of another kind or size still under way: let go once it is there.)
             if let Some(x) = other {
-                std::thread::spawn(move || drop(x.thread.join()));
+                std::thread::spawn(move || {
+                    let made = x.thread.join();
+                    let _one = one_at_a_time();
+                    drop(made);
+                });
             }
+            let wish = WISHES.fetch_add(1, Relaxed) + 1;
             let make = move || {
+                let _one = one_at_a_time();
+                if WISHES.load(Relaxed) != wish {
+                    return Err("another one is wished for".into());
+                }
                 upscale::available(m)?;
                 upscale::make(m, key)
             };
@@ -454,7 +482,7 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     c.viewports(&[Viewport { x: 0.0, y: 0.0, width: b.width as f32, height: b.height as f32, min: 0.0, max: 1.0 }], &[all]);
     c.plain_state();
     let face = StencilFace { ops: [0; 3], compare: 7 };
-    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0 }, None);
+    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, clamp: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0 }, None);
     c.words(0, &[a.width, a.height, b.width, b.height, i.depth.slots.first]);
     c.draw(3, 1, 0, 0);
     c.end();

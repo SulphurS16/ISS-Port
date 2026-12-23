@@ -18,6 +18,15 @@ pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
     *SCREEN.lock().unwrap() = Some(c);
     Ok(())
 }
+/// How frames wait for the display.
+pub fn mode(m: Present) {
+    if let Some(c) = SCREEN.lock().unwrap().as_mut()
+        && c.mode != m
+    {
+        c.mode = m;
+        CHANGED.store(true, Relaxed);
+    }
+}
 pub fn sized(w: u32, h: u32) {
     SIZE[0].store(w, Relaxed);
     SIZE[1].store(h, Relaxed);

@@ -25,8 +25,9 @@ pub fn start() {
     ON.store(std::env::var("ISS_WATCH").is_ok_and(|v| v == "1"), Relaxed);
 }
 
-/// Events whose pictures are kept, the strongest; what only one picture has, its neighbours not, counts for more.
-const MOST: usize = 40;
+/// Events of each kind whose pictures are kept, the strongest; what only one picture has, its neighbours not, counts for more. (By kinds: a flame that
+/// dances, a `Flicker`, is in many places and would leave no room for the rest.)
+const MOST: usize = 10;
 
 /// Pictures of an event that are wanted: the one it was found in, and those it was put between.
 struct Want {
@@ -261,11 +262,20 @@ fn worth(f: &Found) -> f32 {
         Kind::Uneven => 20.0,
         Kind::Back | Kind::Twice => 2.0,
         Kind::Pop => 45.0,
+        // (Ghosting is a fault however little of the picture it takes.)
+        Kind::Double => 10.0,
+        Kind::Flicker => 2.0,
     }
 }
 fn line(e: &Event, told: &str) -> String {
     let f = &e.worst;
-    let far = if f.span > 1 { ", against those four before and after" } else { "" };
+    let far = if f.kind == Kind::Flicker {
+        format!(", restless in {:.0} % of them", 100.0 * f.often)
+    } else if f.span > 1 {
+        ", against those four before and after".into()
+    } else {
+        String::new()
+    };
     format!(
         "#{} {} of {:.0} ({:.1} times what counts) in {} of the pictures {} to {}, the worst {}, at {} {} to {} {}{far}; {told}",
         e.id,
@@ -286,7 +296,14 @@ fn line(e: &Event, told: &str) -> String {
 fn stretch(s: &Seen, set: &str) -> String {
     let (still, moving) = (s.still.max(1) as f64, s.moving.max(1) as f64);
     let between = if s.between > 0 { format!("; {} between while moving, on average {:.3} of the way", s.between, s.on_the_way / s.between as f64) } else { String::new() };
-    format!("{} pictures: {} standing (detail {:.2}, {:.3} from one to the next), {} moving (detail {:.2}){between}; {set}", s.pictures, s.still, s.detail[0] / still, s.restless / still, s.moving, s.detail[1] / moving)
+    // (How many of the parts that move show the picture before as well: of the game's own pictures, of those between.)
+    let part = |k: usize| 100.0 * s.double[k] as f64 / s.parts[k].max(1) as f64;
+    let double = if s.parts[0] + s.parts[1] > 0 {
+        format!("; double {:.2} % of the {} parts that move in the game's pictures, {:.2} % of {} in those between", part(1), s.parts[1], part(0), s.parts[0])
+    } else {
+        String::new()
+    };
+    format!("{} pictures: {} standing (detail {:.2}, {:.3} from one to the next), {} moving (detail {:.2}){between}{double}; {set}", s.pictures, s.still, s.detail[0] / still, s.restless / still, s.moving, s.detail[1] / moving)
 }
 
 /// What the thread that reads the card's words keeps of the run.
@@ -297,7 +314,7 @@ struct Notes {
     /// What is told of each event that is still open, by its number.
     told: HashMap<u32, String>,
     /// The files kept, by their events: how much each is worth.
-    kept: Vec<(u32, f32, PathBuf)>,
+    kept: Vec<(u32, f32, PathBuf, Kind)>,
     /// Events counted before the pictures' size last changed.
     before: u32,
     set: String,
@@ -373,15 +390,15 @@ impl Notes {
         let file = self.folder.join(format!("{id:03}-{}{}.png", f.kind.name(), if e.times > 1 { "-worst" } else { "" }));
         if let Some(k) = self.kept.iter_mut().find(|k| k.2 == file) {
             k.1 = w;
-        } else if self.kept.len() < MOST {
-            self.kept.push((id, w, file.clone()));
+        } else if self.kept.iter().filter(|k| k.3 == f.kind).count() < MOST {
+            self.kept.push((id, w, file.clone(), f.kind));
         } else {
-            let i = (0..self.kept.len()).min_by(|&a, &b| self.kept[a].1.total_cmp(&self.kept[b].1)).unwrap();
+            let i = (0..self.kept.len()).filter(|&k| self.kept[k].3 == f.kind).min_by(|&a, &b| self.kept[a].1.total_cmp(&self.kept[b].1)).unwrap();
             if self.kept[i].1 >= w {
                 return;
             }
             let _ = std::fs::remove_file(&self.kept[i].2);
-            self.kept[i] = (id, w, file.clone());
+            self.kept[i] = (id, w, file.clone(), f.kind);
         }
         let _ = std::fs::create_dir_all(&self.folder);
         if let Some(e) = EYE.lock().unwrap().as_mut() {
@@ -391,6 +408,7 @@ impl Notes {
 }
 /// The thread that reads the card's words.
 fn judging(from: mpsc::Receiver<Job>) {
+    sys::cores::mine(sys::cores::Side::Away);
     let folder = crate::places::get().own.join("watch");
     let mut n = Notes { folder, file: None, judge: None, told: HashMap::new(), kept: vec![], before: 0, set: String::new(), looked: 0 };
     for job in from {

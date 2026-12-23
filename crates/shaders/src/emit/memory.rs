@@ -286,6 +286,16 @@ fn offset(tr: &mut T, at: Word, by: Word) -> R<Word> {
     Ok(a)
 }
 
+/// Four numbers at the address (the card's) in user registers `r`, `r + 1`.
+pub fn plane(tr: &mut T, r: u32) -> R<Word> {
+    let (lo, hi) = (user_register(tr, r)?, user_register(tr, r + 1)?);
+    let v = e(tr.b.composite_construct(tr.t.v2u, None, [lo, hi]))?;
+    let at = e(tr.b.bitcast(tr.t.u64, None, v))?;
+    let w = load(tr, at, 0, 4, false)?;
+    let l: Vec<Word> = w.into_iter().map(|w| tr.to_f(w)).collect::<R<_>>()?;
+    e(tr.b.composite_construct(tr.t.v4f, None, l))
+}
+
 /// Two words: number `n` of the list whose address (the card's) stands in registers `r`, `r + 1`.
 pub fn record(tr: &mut T, r: u32, n: Word) -> R<Word> {
     let (lo, hi) = (tr.sreg(r)?, tr.sreg(r + 1)?);

@@ -55,6 +55,8 @@ pub(crate) struct Spec {
     /// PA_CL_VS_OUT_CNTL: which extra position exports carry clip or cull distances.
     pub vs_out_cntl: u32,
     pub ps_input_addr: u32,
+    /// Which side of a surface a pixel is on comes as all bits or none (SPI_BARYC_CNTL.FRONT_FACE_ALL_BITS), else as the sign of a number.
+    pub side_in_all_bits: bool,
     pub barycentric: bool,
     pub subgroup_size: u32,
     pub max_reconverge: bool,
@@ -215,6 +217,8 @@ pub(crate) struct T<'a> {
     pub mrt_mask: u32,
     pub dist: DistLayout,
     pub out_clip: Option<Word>,
+    /// The plane that cuts what is drawn, and which of the distances is the one from it.
+    pub plane: Option<(Word, u32)>,
     pub out_cull: Option<Word>,
     pub pc_var: Word,
     pub exit_block: Option<Word>,
@@ -1228,6 +1232,7 @@ fn spec_of(p: &Program, o: &Options, v: &Variant) -> Spec {
         user_sgprs: p.user_registers(),
         vs_out_cntl: 0,
         ps_input_addr: 0,
+        side_in_all_bits: false,
         barycentric: o.barycentric,
         subgroup_size: o.subgroup_size,
         max_reconverge: o.max_reconverge,
@@ -1245,6 +1250,7 @@ fn spec_of(p: &Program, o: &Options, v: &Variant) -> Spec {
         Stage::Vertex => s.vs_out_cntl = r(6) & 0x00E0_FFFF,
         Stage::Pixel => {
             s.ps_input_addr = r(7);
+            s.side_in_all_bits = r(9) >> 24 & 1 != 0;
             let control = r(10);
             let z = (control >> 4) & 3;
             s.early_tests = (z == 1 || z == 3 || control & (1 << 12) != 0) && control & 1 == 0 && control & (1 << 6) == 0;
@@ -1405,6 +1411,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         mrt_mask: 0,
         dist: if spec.stage == Stage::Vertex { dist_layout(spec.vs_out_cntl) } else { DistLayout::default() },
         out_clip: None,
+        plane: None,
         out_cull: None,
         pc_var: 0,
         exit_block: None,
@@ -1516,17 +1523,20 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
     }
     if spec.stage == Stage::Vertex {
         let exported = code.iter().filter(|i| i.enc == Enc::Exp).fold(0u64, |m, i| m | 1 << i.exp_target().min(63));
-        if tr.dist.vec_target.iter().flatten().any(|&t| exported & (1 << t) != 0) {
-            if tr.dist.clip_count > 0 {
-                tr.b.capability(Capability::ClipDistance);
-                let n = tr.dist.clip_count;
-                tr.out_clip = Some(tr.dist_array(n, BuiltIn::ClipDistance)?);
-            }
-            if tr.dist.cull_count > 0 {
-                tr.b.capability(Capability::CullDistance);
-                let n = tr.dist.cull_count;
-                tr.out_cull = Some(tr.dist_array(n, BuiltIn::CullDistance)?);
-            }
+        let own = tr.dist.vec_target.iter().flatten().any(|&t| exported & (1 << t) != 0);
+        // (The plane's distance behind the program's own.)
+        let n = if own { tr.dist.clip_count } else { 0 } + variant.cut as u32;
+        if n > 0 {
+            tr.b.capability(Capability::ClipDistance);
+            tr.out_clip = Some(tr.dist_array(n, BuiltIn::ClipDistance)?);
+        }
+        if variant.cut {
+            tr.plane = Some((memory::plane(&mut tr, crate::PLANE_REGISTER)?, n - 1));
+        }
+        if own && tr.dist.cull_count > 0 {
+            tr.b.capability(Capability::CullDistance);
+            let n = tr.dist.cull_count;
+            tr.out_cull = Some(tr.dist_array(n, BuiltIn::CullDistance)?);
         }
     }
     // Body.

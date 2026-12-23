@@ -165,6 +165,40 @@ impl Driver {
                 }
             }
             "limit" => display::LIMIT.store(number(0, None)? as u32, Relaxed),
+            // (Keys and the mouse, as the window would tell them.)
+            "key" | "keydown" | "keyup" => {
+                let b = keys::bound(w.first().ok_or("which key?")?)?;
+                let Some(keys::Input::Key(k) | keys::Input::Either(k, _)) = b.first().map(|b| b.input) else { return Err("a key by its name".into()) };
+                if what != "keyup" {
+                    crate::pads::key(k as u32, true);
+                }
+                if what == "key" {
+                    wait(number(1, Some(0.1))?);
+                }
+                if what != "keydown" {
+                    crate::pads::key(k as u32, false);
+                }
+            }
+            "click" => {
+                let n = number(0, Some(1.0))? as u8;
+                crate::pads::mouse_button(n, true);
+                wait(number(1, Some(0.1))?);
+                crate::pads::mouse_button(n, false);
+            }
+            "mouse" => {
+                // (So many counts sideways and down, all at once or evenly over some seconds.)
+                let (x, y, s) = (number(0, None)?, number(1, Some(0.0))?, number(2, Some(0.0))?);
+                let n = (s * 250.0).max(1.0) as u32;
+                for _ in 0..n {
+                    crate::mouse::moved(x as f64 / n as f64, y as f64 / n as f64);
+                    if n > 1 {
+                        wait(s / n as f32);
+                    }
+                }
+            }
+            "set" => crate::settings::set(w.first().ok_or("which setting?")?, w.get(1..).unwrap_or_default().join(" ").as_str())?,
+            "faces" => say!("the camera faces {:?}", crate::graphics::between::faces().map(|a| a.map(|v| (v * 100.0).round() / 100.0))),
+            "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home or split")?)),
             "say" => {}
             "turn" => {
                 let a = [number(0, None)?, number(1, None)?, number(2, None)?];
@@ -279,6 +313,13 @@ impl Driver {
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => frame::COUNTS_LATE.store(rest != "early", Relaxed),
+            "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
+            "points" => gnm::context::POINTS.store(rest != "off", Relaxed),
+            "lost" => crate::graphics::core().g.as_if_lost(),
+            "late" => {
+                display::LATE[1].store(number(0, None)? as u32, Relaxed);
+                display::LATE[0].store(number(1, Some(1.0))? as u32, Relaxed);
+            }
             "heap" => say!("the port's heap: {}", crate::heap::sizes()),
             "work" => done(&format!("work in {rest}"), 60, || frame::work(rest)),
             "compare" => done(&format!("compared in {rest}"), 60, || frame::compare(rest)),

@@ -167,6 +167,64 @@ impl Went {
         std::array::from_fn(|r| if r < 3 { [t[r][0], t[r][1], t[r][2], 0.0] } else { [way[0], way[1], way[2], 1.0] })
     }
 }
+/// A lamp with a glare. The card counts how much is seen of a small shape in its place, and the glare, a round light laid over the picture, is as bright:
+/// all that is given for it is a point of the picture. Where the lamp stands is found by the shape that was drawn there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    /// Where it stands, less the camera's place (of one in the mirror image, where that image stands).
+    pub stands: V3,
+    pub mirrored: bool,
+    /// How the thing went that it hangs on.
+    pub with: Option<Went>,
+}
+/// Further from a thing's middle than this (6 m), a lamp doesn't hang on it.
+const HANGS: f64 = 600.0;
+impl Lamp {
+    /// By the matrix that takes its shape into the picture. None: these numbers are something else.
+    pub fn of(v: &[f32], from: &Camera) -> Option<Lamp> {
+        let g = times(&matrix(v.get(..16).filter(|v| some(v))?, 0), &back(&from.matrix(from.shift)));
+        let t = thirds(&g);
+        let fits = (0..3).all(|r| g[r][3].abs() <= 1e-3 * dot(t[r], t[r]).sqrt()) && (g[3][3] - 1.0).abs() < 2e-3;
+        fits.then(|| Lamp { stands: [g[3][0], g[3][1], g[3][2]], mirrored: dot(cross(t[0], t[1]), t[2]) < 0.0, with: None })
+    }
+    /// Where it is a part `f` of its thing's next step further.
+    fn on(&self, f: f64) -> V3 {
+        self.with.map_or(self.stands, |w| changed(self.stands, &w.on(f)))
+    }
+    /// Finds out how it got there: `before` are the places of the lamps in the frame before, less the camera's of now.
+    pub fn follow<'a>(&mut self, before: &[V3], things: impl Iterator<Item = &'a Went>) {
+        let apart = |a: V3, b: V3| dot(plus(a, b, -1.0), plus(a, b, -1.0)).sqrt();
+        let near = |p: V3| before.iter().map(|b| apart(*b, p)).fold(f64::MAX, f64::min);
+        if near(self.stands) < 0.3 {
+            return;
+        }
+        // (What hangs on a thing was where that thing's step came from.)
+        let with = things.filter(|w| apart(w.at, self.stands) < HANGS).map(|w| (w, near(changed(self.stands, &w.on(-1.0))))).filter(|x| x.1 < 3.0);
+        self.with = with.min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| *x.0);
+    }
+    /// The mirror image of one that went so: up and down the other way round.
+    pub fn mirrors(&mut self, other: &Lamp) {
+        self.with = other.with.map(|w| {
+            let turn = |a: V3| [a[0], a[1], -a[2]];
+            // (Of an axis and a way round it: the image turns the other way round the image of the axis.)
+            Went { at: plus(self.stands, turn(plus(w.at, other.stands, -1.0)), 1.0), way: turn(w.way), axis: turn(w.axis), angle: -w.angle }
+        });
+    }
+}
+fn changed(p: V3, m: &M4) -> V3 {
+    std::array::from_fn(|c| (0..3).map(|k| p[k] * m[k][c]).sum::<f64>() + m[3][c])
+}
+/// Where a place less a camera's is in its picture, in parts of it from the upper left. None: behind it.
+fn on_picture(p: V3, into: &M4) -> Option<[f64; 2]> {
+    let c: [f64; 4] = std::array::from_fn(|c| (0..3).map(|k| p[k] * into[k][c]).sum::<f64>() + into[3][c]);
+    (c[3] > 1e-3).then(|| [0.5 + 0.5 * c[0] / c[3], 0.5 - 0.5 * c[1] / c[3]])
+}
+/// Which of these lamps the glare at this point of the picture is.
+pub fn whose(at: &[f32], lamps: &[Lamp], from: &Camera) -> Option<Lamp> {
+    let into = from.matrix(from.shift);
+    let off = |l: &Lamp| on_picture(l.stands, &into).map_or(f64::MAX, |p| (p[0] - at[0] as f64).hypot(p[1] - at[1] as f64));
+    lamps.iter().map(|l| (l, off(l))).filter(|x| x.1 < 1e-3).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| *x.0)
+}
 /// The matrix into the picture a thing is drawn with, to the last bit: every step that draws it has the same.
 pub type Drawn = [u32; 16];
 /// Bones a part `f` of their last step further (three rows of four each, in the world); one that was put somewhere else stays. `way`: how far the
@@ -305,6 +363,8 @@ pub enum Kind {
     Own,
     /// Corners the game worked out less the camera's place itself (what hides much else, drawn first).
     Corners,
+    /// The plane that cuts the mirror image off at the ground, in the picture's space.
+    Cut,
 }
 
 /// A block bound as constants (else a buffer).
@@ -313,11 +373,16 @@ pub const CONSTANTS: u32 = 1 << 31;
 pub const VERTICES: u32 = 1 << 30;
 /// Of three numbers each, in the first slot of the vertices' stage.
 pub const CORNERS: u32 = VERTICES | 2 << 24 | 12;
+/// Four numbers of the port's own: the plane that cuts a pass's triangles (no slot of the game's: `calls::clip_plane`).
+pub const CUT: u32 = CONSTANTS | 2 << 24 | 0xff << 16 | 16;
 /// What a block noted while it was bound is (`calls::noted`): constants or a buffer, the stage (0 compute, 1 pixels, 2 vertices), the slot,
 /// an entry's size. None: nothing in it follows the camera, or only steps read it that are done once.
 pub fn kind(what: u32, bytes: u32) -> Option<Kind> {
     if what & VERTICES != 0 {
         return None;
+    }
+    if what == CUT {
+        return Some(Kind::Cut);
     }
     let (stage, slot, entry) = (what >> 24 & 0x3f, what >> 16 & 0xff, what & 0x3fff);
     match (what & CONSTANTS != 0, stage, slot, entry, bytes) {
@@ -445,7 +510,7 @@ impl Follow {
                 self.onward(v, 32, 41);
             }),
             Kind::Panels => entries(v, 0x70 / 4, &|v| self.onward(v, 0, 9)),
-            // (How far away they are isn't known: only how fast they fade.)
+            // (Those whose lamp isn't known: `glare`. How far away they are isn't known then.)
             Kind::Glows => entries(v, 0x18 / 4, &|v| {
                 if let Some(at) = self.seen([v[0] as f64, v[1] as f64]) {
                     put(v, 0, &at);
@@ -469,6 +534,14 @@ impl Follow {
             }
             Kind::Own => self.own(v),
             Kind::Corners => entries(v, 3, &|v| self.less(v, 0, 1.0)),
+            // (How far a point of the picture is from it stays, seen from the new one. The mirrored camera's way from picture to picture is the
+            // camera's own: both turn over what lies between.)
+            Kind::Cut => entries(v, 4, &|v| {
+                let back = back(&self.across);
+                let p: [f64; 4] = std::array::from_fn(|k| v[k] as f64);
+                let q: [f64; 4] = std::array::from_fn(|r| (0..4).map(|k| back[r][k] * p[k]).sum());
+                put(v, 0, &q);
+            }),
         }
     }
     /// A place less the camera's, less what the camera moved (`up`: -1 where the camera is a mirrored one, below the ground).
@@ -534,6 +607,15 @@ impl Follow {
             None => self.less(v, at, up),
         }
         up
+    }
+    /// A lamp's glare: where it is on the picture, one over the square of its size there, its colour.
+    pub fn glare(&self, v: &mut [f32], lamp: &Lamp) -> bool {
+        let there = lamp.on(self.parts[0]);
+        let less = plus(there, self.d, -1.0);
+        let Some(at) = on_picture(less, &self.into[1]) else { return false };
+        put(v, 0, &at);
+        v[2] *= (dot(less, less) / dot(lamp.stands, lamp.stands).max(1.0)) as f32;
+        true
     }
     /// Where a point of the picture (in parts of it), far away, is in the new one.
     fn seen(&self, at: [f64; 2]) -> Option<[f64; 2]> {
@@ -957,6 +1039,75 @@ mod tests {
             for (x, y) in v.iter().zip(&w) {
                 assert!((x - y).abs() < 0.02, "{v:?} is not {w:?}");
             }
+        }
+    }
+    #[test]
+    fn a_glare_stays_on_its_lamp() {
+        let (a, b) = two();
+        // A car that turns a little on its way, 12 m ahead, a lamp on it, and a street lamp.
+        let car = |turned: f64, x: f64| -> M4 {
+            let (s, c) = turned.sin_cos();
+            let p = plus(plus(a.place, a.ahead, 1200.0), [x, 0.3 * x, 0.0], 1.0);
+            [[c, s, 0.0, 0.0], [-s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [p[0], p[1], p[2], 1.0]]
+        };
+        let less = |m: &M4| times(m, &moved(by(a.place, -1.0)));
+        let (was, now, next) = (car(0.10, 0.0), car(0.12, 40.0), car(0.14, 80.0));
+        let went = Went::of(&less(&now), &less(&was)).unwrap();
+        let on_car = [200.0, 70.0, 40.0];
+        let street = plus(a.place, a.ahead, 900.0);
+        let shape = |p: V3, up: f64| -> Vec<f32> {
+            let m: M4 = [[8.0, 0.0, 0.0, 0.0], [0.0, 8.0, 0.0, 0.0], [0.0, 0.0, 8.0 * up, 0.0], [p[0] - a.place[0], p[1] - a.place[1], p[2] - a.place[2], 1.0]];
+            times(&m, &a.matrix(a.shift)).as_flattened().iter().map(|x| *x as f32).collect()
+        };
+        let before = [plus(changed(on_car, &was), a.place, -1.0), plus(street, a.place, -1.0)];
+        let mut f = Follow::new(&a, &b, None, (1920, 1080));
+        f.parts = [0.5, 0.0];
+        let half = |p: V3, q: V3| plus(by(p, 0.5), q, 0.5);
+        for (stands, there) in [(changed(on_car, &now), half(changed(on_car, &now), changed(on_car, &next))), (street, street)] {
+            let mut l = Lamp::of(&shape(stands, 1.0), &a).unwrap();
+            assert!(!l.mirrored && near(&l.stands, &plus(stands, a.place, -1.0), 0.05));
+            l.follow(&before, [went].iter());
+            assert_eq!(l.with.is_some(), stands != street);
+            let p = on_picture(plus(stands, a.place, -1.0), &a.matrix(a.shift)).unwrap();
+            let mut v = [p[0] as f32, p[1] as f32, 400.0, 1.0, 0.5, 0.2];
+            assert_eq!(whose(&v, &[l], &a), Some(l));
+            assert!(f.glare(&mut v, &l));
+            let q = on_picture(plus(there, b.place, -1.0), &b.matrix(b.shift)).unwrap();
+            assert!((v[0] as f64 - q[0]).hypot(v[1] as f64 - q[1]) < 2e-4, "{v:?} isn't at {q:?}");
+        }
+        // (Its mirror image: the same way, up and down turned over.)
+        let mut m = Lamp::of(&shape(changed(on_car, &now), -1.0), &a).unwrap();
+        assert!(m.mirrored);
+        let mut l = Lamp { mirrored: false, ..m };
+        l.follow(&before, [went].iter());
+        m.mirrors(&l);
+        let (x, y) = (plus(l.on(1.0), l.stands, -1.0), plus(m.on(1.0), m.stands, -1.0));
+        close(&y, &[x[0], x[1], -x[2]], 0.02);
+        // Numbers that are no such matrix.
+        assert_eq!(Lamp::of(&[0.7; 16], &a), None);
+    }
+    #[test]
+    fn a_cutting_plane_stays_where_it_is() {
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        // The ground at 2000, seen from the camera's mirror image below it; what is above it stays.
+        let made = |c: &Camera| -> M4 {
+            let mut m = c.matrix(c.shift);
+            m[2] = m[2].map(|x| -x);
+            let place = [c.place[0], c.place[1], 4000.0 - c.place[2]];
+            times(&moved(by(place, -1.0)), &m)
+        };
+        let plane = |m: &M4| -> Vec<f32> {
+            let back = back(m);
+            let q: [f64; 4] = std::array::from_fn(|r| (0..4).map(|k| back[r][k] * [0.0, 0.0, 1.0, -2000.0][k]).sum());
+            q.map(|x| x as f32).to_vec()
+        };
+        let (mut v, w) = (plane(&made(&a)), plane(&made(&b)));
+        assert!(f.block(Kind::Cut, &mut v));
+        for p in [[-87500.0, -59200.0, 2300.0], [-88000.0, -59400.0, 1950.0], [-80000.0, -52000.0, 2001.0]] {
+            let q: [f64; 4] = std::array::from_fn(|c| (0..3).map(|k| p[k] * made(&b)[k][c]).sum::<f64>() + made(&b)[3][c]);
+            let far = |v: &[f32]| (0..4).map(|k| v[k] as f64 * q[k]).sum::<f64>();
+            assert!((far(&v) - (p[2] - 2000.0)).abs() < 0.5 && (far(&w) - (p[2] - 2000.0)).abs() < 0.5, "{} and {} from {}", far(&v), far(&w), p[2] - 2000.0);
         }
     }
     #[test]

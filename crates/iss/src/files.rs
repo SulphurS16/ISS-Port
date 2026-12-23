@@ -224,6 +224,7 @@ fn start_threads() {
                 let name = name.clone();
                 move || {
                     threads::enter(&name);
+                    sys::cores::mine(sys::cores::Side::Away);
                     read_for_ever()
                 }
             };

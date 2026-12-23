@@ -65,9 +65,16 @@ pub fn inputs(tr: &mut T) -> R<()> {
                         12 => {
                             let ff = tr.input(tr.t.bool_, Some(BuiltIn::FrontFacing), None);
                             let f = e(tr.b.load(tr.t.bool_, None, ff, None, []))?;
-                            let (one, m1) = (tr.f(1.0), tr.f(-1.0));
-                            let s = e(tr.b.select(tr.t.f32, None, f, one, m1))?;
-                            tr.to_u(s)?
+                            if tr.spec.side_in_all_bits {
+                                // (Compared with 0 as a whole number: so in all 313 programs of the game that ask. As 1.0 and -1.0, which it was until
+                                // 2026-12-23, the backs of cloth, hair and leaves were lit as if they were the front.)
+                                let (front, back) = (tr.u(u32::MAX), tr.u(0));
+                                e(tr.b.select(tr.t.u32, None, f, front, back))?
+                            } else {
+                                let (one, m1) = (tr.f(1.0), tr.f(-1.0));
+                                let s = e(tr.b.select(tr.t.f32, None, f, one, m1))?;
+                                tr.to_u(s)?
+                            }
                         }
                         _ => tr.u(0),
                     };
@@ -364,7 +371,15 @@ pub fn export(tr: &mut T, ins: &Inst) -> R<()> {
             };
             let c: Vec<Word> = vals.iter().map(|&v| tr.to_f(v)).collect::<R<_>>()?;
             let p = e(tr.b.composite_construct(tr.t.v4f, None, c))?;
-            ok(tr.b.store(var, p, None, []))
+            ok(tr.b.store(var, p, None, []))?;
+            // How far it is before the plane that cuts (behind it: below 0, and gone).
+            if let (Some((plane, i)), Some(out)) = (tr.plane, tr.out_clip) {
+                let d = e(tr.b.dot(tr.t.f32, None, p, plane))?;
+                let i = tr.u(i);
+                let to = e(tr.b.access_chain(tr.t.out_f32, None, out, [i]))?;
+                ok(tr.b.store(to, d, None, []))?;
+            }
+            Ok(())
         }
         13..=15 => {
             if let Some(v) = tr.dist.vec_target.iter().position(|t| *t == Some(tgt)) {

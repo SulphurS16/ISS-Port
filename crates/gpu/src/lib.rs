@@ -257,6 +257,9 @@ pub struct RasterState {
     pub cull_front: bool,
     pub cull_back: bool,
     pub front_ccw: bool,
+    /// What lies before the near plane or behind the far one is drawn at that depth, else cut away. (Only where that is set while recording,
+    /// `Caps::dynamic_clamp`; else it's the pipeline's.)
+    pub clamp: bool,
     pub bias: [f32; 3],
     pub depth_test: bool,
     pub depth_write: bool,

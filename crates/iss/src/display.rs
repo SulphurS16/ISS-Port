@@ -11,6 +11,17 @@ use std::time::{Duration, Instant};
 pub static LIMIT: AtomicU32 = AtomicU32::new(60);
 /// Frames shown since the start.
 pub static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// For a test: how many of the next frames come late, and by how many milliseconds.
+pub static LATE: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+/// Holds a frame up that is to come late, before the first thing is drawn in it.
+pub fn hold_up() {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SHOWN.load(Relaxed);
+    if LATE[0].load(Relaxed) > 0 && LAST.swap(now, Relaxed) != now {
+        LATE[0].fetch_sub(1, Relaxed);
+        std::thread::sleep(Duration::from_millis(LATE[1].load(Relaxed) as u64));
+    }
+}
 
 struct Pace {
     next: Instant,

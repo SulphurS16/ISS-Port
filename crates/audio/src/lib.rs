@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -86,6 +87,15 @@ pub fn stop() {
     output().playing = false;
     TAKEN.notify_all();
 }
+/// The devices that can play, by name.
+pub fn devices() -> Vec<String> {
+    device::devices()
+}
+/// Which device plays: the system's own choice (nothing here), or the first whose name holds this; and on how many channels (None: as many as it has).
+/// Some: it plays on another one now, which.
+pub fn choose(device: &str, channels: Option<usize>) -> Result<Option<String>, String> {
+    device::choose(device, channels)
+}
 /// Writes what is played into a WAV file too.
 pub fn record(to: &Path) -> std::io::Result<()> {
     let mut f = File::create(to)?;
@@ -109,6 +119,26 @@ fn header(bytes: u32) -> Vec<u8> {
     h.extend(b"data");
     h.extend(bytes.to_le_bytes());
     h
+}
+
+/// How loud everything is, 1 as the game has it.
+static LOUD: AtomicU32 = AtomicU32::new(0x3f80_0000);
+pub fn loud(v: f32) {
+    LOUD.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+/// Makes a block as loud as that, going over from what the last one was, so that nothing clicks.
+fn loudness(b: &mut [f32], channels: usize) {
+    static LAST: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    let to = f32::from_bits(LOUD.load(Ordering::Relaxed));
+    let from = f32::from_bits(LAST.swap(to.to_bits(), Ordering::Relaxed));
+    if (from, to) == (1.0, 1.0) {
+        return;
+    }
+    let n = (b.len() / channels.max(1)).max(1) as f32;
+    for (i, f) in b.chunks_mut(channels.max(1)).enumerate() {
+        let v = from + (to - from) * (i as f32 + 1.0) / n;
+        f.iter_mut().for_each(|x| *x *= v);
+    }
 }
 
 /// A port's number, from 1 on.
@@ -219,10 +249,57 @@ mod device {
     unsafe impl Send for Stream {}
     static STREAM: Mutex<Option<Stream>> = Mutex::new(None);
 
+    /// Which device the player wants (a part of its name; empty: the system's own choice) and how many channels (None: as many as it has).
+    static WISH: Mutex<(String, Option<usize>)> = Mutex::new((String::new(), None));
+
+    /// The devices that can play, by number and name.
+    fn all() -> Vec<(SDL_AudioDeviceID, String)> {
+        let mut n = 0;
+        // SAFETY: SDL's list, copied and given back; its texts are copied at once.
+        unsafe {
+            let l = SDL_GetAudioPlaybackDevices(&mut n);
+            if l.is_null() {
+                return Vec::new();
+            }
+            let name = |d: SDL_AudioDeviceID| {
+                let t = SDL_GetAudioDeviceName(d);
+                if t.is_null() { String::new() } else { CStr::from_ptr(t).to_string_lossy().into_owned() }
+            };
+            let out = (0..n.max(0) as usize).map(|i| *l.add(i)).map(|d| (d, name(d))).collect();
+            SDL_free(l.cast());
+            out
+        }
+    }
+    pub fn devices() -> Vec<String> {
+        all().into_iter().map(|d| d.1).collect()
+    }
+    /// Another device or number of channels, at once if something plays.
+    pub fn choose(device: &str, channels: Option<usize>) -> Result<Option<String>, String> {
+        {
+            let mut w = WISH.lock().unwrap_or_else(|e| e.into_inner());
+            if *w == (device.to_string(), channels) {
+                return Ok(None);
+            }
+            *w = (device.to_string(), channels);
+        }
+        if STREAM.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            return Ok(None);
+        }
+        close();
+        let r = open();
+        if r.is_err() {
+            // (Blocks pass by the clock then, unheard.)
+            output().playing = false;
+            crate::TAKEN.notify_all();
+        }
+        r.map(Some)
+    }
+
     unsafe extern "C" fn wanted(_: *mut c_void, s: *mut SDL_AudioStream, more: c_int, _total: c_int) {
         let channels = output().channels;
         let mut b = Vec::new();
         take((more.max(0) as usize).div_ceil(4 * channels), &mut b);
+        crate::loudness(&mut b, channels);
         // SAFETY: the stream that asks, and our samples.
         unsafe { SDL_PutAudioStreamData(s, b.as_ptr().cast(), (b.len() * 4) as c_int) };
     }
@@ -237,10 +314,13 @@ mod device {
             if !SDL_InitSubSystem(SDL_INIT_AUDIO) {
                 return Err(error());
             }
-            let id = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+            let (name, most) = WISH.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            // (One that isn't there now: the system's own choice.)
+            let found = (!name.is_empty()).then(all).and_then(|l| l.into_iter().find(|d| d.1.to_lowercase().contains(&name.to_lowercase())));
+            let id = found.as_ref().map_or(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, |d| d.0);
             let mut has = SDL_AudioSpec { format: SDL_AUDIO_F32, channels: 2, freq: RATE as c_int };
             SDL_GetAudioDeviceFormat(id, &mut has, std::ptr::null_mut());
-            let channels = match has.channels {
+            let channels = match most.unwrap_or(has.channels.max(0) as usize) {
                 8.. => 8,
                 6..=7 => 6,
                 _ => 2,
@@ -257,7 +337,8 @@ mod device {
                 output().playing = false;
                 return Err(error());
             }
-            Ok(format!("{channels} channels (the device has {}, at {} Hz)", has.channels, has.freq))
+            let which = found.map_or("the system's own choice of device".into(), |d| d.1);
+            Ok(format!("{which}, {channels} channels (the device has {}, at {} Hz)", has.channels, has.freq))
         }
     }
     pub fn close() {

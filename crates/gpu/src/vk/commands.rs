@@ -269,6 +269,18 @@ impl Gpu {
         self.recordings.load(Relaxed)
     }
 
+    /// For a library that uses a queue of the device by itself: `f` runs while nobody else uses `q` (one that isn't known here: any of them).
+    pub fn alone<T>(&self, q: vk::Queue, f: impl FnOnce() -> T) -> T {
+        for l in [Some(&self.queue), self.side.as_ref().map(|s| &s.0)].into_iter().flatten() {
+            let g = l.lock();
+            if *g == q {
+                return f();
+            }
+        }
+        let _all = (self.side.as_ref().map(|s| s.0.lock()), self.queue.lock());
+        f()
+    }
+
     /// Submits recordings in order as one; waits for what `wait` names first (an image to draw on), signals what `signal`
     /// names after. Returns the submission's number.
     pub fn submit(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>) -> Result<u64, String> {
@@ -594,6 +606,9 @@ impl Commands {
             if new(|a, b| a.front_ccw == b.front_ccw) {
                 d.cmd_set_front_face(c, if s.front_ccw { vk::FrontFace::COUNTER_CLOCKWISE } else { vk::FrontFace::CLOCKWISE });
             }
+            if self.gpu.caps.dynamic_clamp && new(|a, b| a.clamp == b.clamp) {
+                self.gpu.dynamic.cmd_set_depth_clamp_enable(c, s.clamp);
+            }
             if new(|a, b| a.bias == b.bias) {
                 let on = s.bias[0] != 0.0 || s.bias[2] != 0.0;
                 d.cmd_set_depth_bias_enable(c, on);
@@ -631,6 +646,7 @@ impl Commands {
             cull_front: false,
             cull_back: false,
             front_ccw: false,
+            clamp: false,
             bias: [0.0; 3],
             depth_test: false,
             depth_write: false,
@@ -644,18 +660,6 @@ impl Commands {
         };
         self.raster(&s, None);
         self.blend_constants([0.0; 4]);
-        if self.gpu.caps.dynamic_clamp {
-            self.clamp_depth(false);
-        }
-    }
-
-    /// Depth beyond the viewport's range clamped instead of cut off (`Caps::dynamic_clamp`).
-    pub fn clamp_depth(&mut self, on: bool) {
-        if self.compute_only {
-            return;
-        }
-        // SAFETY: recording.
-        unsafe { self.gpu.dynamic.cmd_set_depth_clamp_enable(self.cmd, on) };
     }
 
     pub fn blend_constants(&mut self, c: [f32; 4]) {

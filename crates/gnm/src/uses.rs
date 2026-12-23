@@ -3,7 +3,7 @@
 //! port, gathered by going through the whole game, and the player's own, which every run adds to.
 //!
 //! A line of a list: `visit` (a run begins, or in a test another place; `visits <n>`: so many), or a program's key and what is known of it: how many visits used it
-//! (`x<n>`; once where nothing is said), and the special ways it is used in (`<n>,<n>,<n>,<n>`).
+//! (`x<n>`; once where nothing is said), and the special ways it is used in (`<n>,<n>,<n>,<n>`, with a fifth where that isn't 0).
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -11,8 +11,9 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering::*};
 
-/// A special use of a program (`Programs::variant`): inputs missing, targets of the other kind of number, the register of a counted draw's pointer, a second colour.
-pub type Way = (u32, u8, u8, bool);
+/// A special use of a program (`Programs::variant`): inputs missing, targets of the other kind of number, the register of a counted draw's pointer, a second
+/// colour, a plane that cuts what it draws.
+pub type Way = (u32, u8, u8, bool, bool);
 
 #[derive(Default)]
 struct List {
@@ -34,8 +35,8 @@ impl List {
                         once = false;
                         if let Some(n) = t.strip_prefix('x') {
                             e.0 += n.parse::<u32>().unwrap_or(0);
-                        } else if let [m, f, r, two] = t.split(',').filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>()[..] {
-                            let way = (m, f as u8, r as u8, two != 0);
+                        } else if let [m, f, r, two, ref cut @ ..] = t.split(',').filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>()[..] {
+                            let way = (m, f as u8, r as u8, two != 0, cut.first().is_some_and(|c| *c != 0));
                             if !e.1.contains(&way) {
                                 e.1.push(way);
                             }
@@ -58,7 +59,7 @@ impl List {
     }
 }
 fn text(w: &Way) -> String {
-    format!("{},{},{},{}", w.0, w.1, w.2, w.3 as u8)
+    format!("{},{},{},{}{}", w.0, w.1, w.2, w.3 as u8, if w.4 { ",1" } else { "" })
 }
 
 #[derive(Default)]
@@ -163,14 +164,15 @@ mod tests {
             }
             if run == 0 {
                 u.used(0xdd, &marks[1]);
-                u.way(0xdd, (1, 0, 255, true));
-                u.way(0xaa, (0, 0, 2, false));
+                u.way(0xdd, (1, 0, 255, true, false));
+                u.way(0xdd, (0, 0, 255, false, true));
+                u.way(0xaa, (0, 0, 2, false, false));
             }
         }
         let u = Uses::default();
         u.keep(&file, shipped);
         assert_eq!([0xaa, 0xbb, 0xcc, 0xdd, 0xee].map(|k| u.rarity(k)), [0, 1, 0, 1, 2]);
-        assert_eq!((u.ways(0xdd), u.ways(0xaa), u.ways(0xee)), (vec![(1, 0, 255, true)], vec![(0, 0, 2, false)], vec![]));
+        assert_eq!((u.ways(0xdd), u.ways(0xaa), u.ways(0xee)), (vec![(1, 0, 255, true, false), (0, 0, 255, false, true)], vec![(0, 0, 2, false, false)], vec![]));
         // (Told together by now, but for the last runs.)
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("visits ") && text.lines().filter(|l| *l == "visit").count() < 9, "{text}");

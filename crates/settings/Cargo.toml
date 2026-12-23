@@ -1,0 +1,9 @@
+[package]
+name = "settings"
+description = "A program's settings: each defined once, kept in a text file the player may edit, changed while the program runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
