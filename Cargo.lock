@@ -171,6 +171,7 @@ dependencies = [
  "sys",
  "upscale",
  "video",
+ "watch",
  "window",
 ]
 
@@ -380,6 +381,13 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "sys",
+]
+
+[[package]]
+name = "watch"
+version = "0.0.1"
+dependencies = [
+ "gpu",
 ]
 
 [[package]]

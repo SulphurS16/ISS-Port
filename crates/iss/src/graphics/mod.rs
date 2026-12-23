@@ -13,6 +13,8 @@ pub mod placement;
 pub mod quality;
 pub mod resolve;
 pub mod screen;
+pub mod size;
+pub mod watching;
 
 use crate::say;
 use gnm::Core;
@@ -56,12 +58,15 @@ pub fn start(own: &Path) -> Result<(), String> {
     c.programs.remember(own.join("images.txt"));
     c.programs.keep_pipelines(own.join("pipelines.txt"));
     let _ = CACHE.set(cache);
+    size::start();
+    watching::start();
     between::start();
     resolve::start();
     Ok(())
 }
 /// Keeps what was made for the card for the next start, where the driver doesn't.
 pub fn stop() {
+    watching::finish();
     let (Some(c), Some(f)) = (CORE.get(), CACHE.get()) else { return };
     if crate::prepare::driver_keeps() {
         let _ = std::fs::remove_file(f);

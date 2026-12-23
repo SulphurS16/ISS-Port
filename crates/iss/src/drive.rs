@@ -47,6 +47,7 @@ use crate::graphics::frame;
 use crate::pads::{Held, button, hold};
 use crate::{display, say};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
@@ -354,6 +355,12 @@ fn done(text: &str, most: u64, ask: impl FnOnce()) {
     }
 }
 
+/// The step the script is at, since when, and what it says.
+static AT: Mutex<Option<(u32, f64, String)>> = Mutex::new(None);
+pub fn now() -> String {
+    AT.lock().unwrap().as_ref().map_or("no script".into(), |(n, since, l)| format!("step {n}, {:.1} s into `{l}`", crate::log::seconds() - since))
+}
+
 pub fn start(file: PathBuf) {
     crate::log::keep();
     crate::files::KEEP.store(std::env::var("ISS_CENSUS").is_ok_and(|v| v == "1"), Relaxed);
@@ -372,6 +379,10 @@ pub fn start(file: PathBuf) {
                 continue;
             }
             say!("> {line}");
+            {
+                let mut a = AT.lock().unwrap();
+                *a = Some((a.as_ref().map_or(1, |x| x.0 + 1), crate::log::seconds(), line.clone()));
+            }
             if let Err(e) = d.go(&line) {
                 say!("{line}: {e}");
             }

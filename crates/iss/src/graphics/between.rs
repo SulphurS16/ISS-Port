@@ -579,6 +579,17 @@ pub fn set(n: u32) {
         say!("{} pictures between two frames from now on", if n == AUTO { "as many as there is room for".into() } else { n.to_string() });
     }
 }
+/// How many are chosen, for a line of text.
+pub fn chosen() -> String {
+    match MODE.load(Relaxed) {
+        AUTO => "as many as there is room for".into(),
+        n => n.to_string(),
+    }
+}
+/// Where the camera stands, in centimetres.
+pub fn stands() -> Option<[f64; 3]> {
+    Some(Camera::of(&view()?)?.place)
+}
 /// (`ISS_BETWEEN=1` to 3, or 9 for as many as there is room for, for tests: from the start.)
 pub fn start() {
     if let Some(n) = std::env::var("ISS_BETWEEN").ok().and_then(|v| v.parse().ok()) {
@@ -1020,6 +1031,7 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
         if let Some(b) = film {
             super::frame::filmed(b, sent, true);
         }
+        super::watching::take(&i, Some(part));
         count(MADE, 1);
         if let Some(l) = LINE.lock().unwrap().as_mut() {
             (l.0, l.1) = (p.from.clone(), part);

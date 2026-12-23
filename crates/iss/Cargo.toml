@@ -11,6 +11,7 @@ audio = { path = "../audio", default-features = false }
 clib = { path = "../clib" }
 gnm = { path = "../gnm" }
 upscale = { path = "../upscale" }
+watch = { path = "../watch" }
 window = { path = "../window", default-features = false }
 host = { path = "../host" }
 sys = { path = "../sys" }

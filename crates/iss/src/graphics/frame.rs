@@ -839,6 +839,9 @@ pub fn submit(shown: Option<u32>) {
     if let Some(t) = to {
         screen::present(t);
     }
+    if let Some(p) = shown.and_then(picture) {
+        super::watching::take(&p, None);
+    }
     // (A test: the card ends each frame before the next begins.)
     if std::env::var("ISS_SERIAL").is_ok_and(|v| v == "1") && n != 0 {
         c.g.wait(n);
@@ -1031,7 +1034,7 @@ pub fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
     }
 }
 /// Four bytes a pixel, the last of which (how clear it is) is left away.
-fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
+pub fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity((w as usize * 3 + 1) * h as usize);
     for line in px.chunks_exact(w as usize * 4) {
         raw.push(0);
