@@ -1,0 +1,29 @@
+#version 460
+// Where rain, smoke, fire and dust changed the lit picture, and by how much. DLSS, FSR and XeSS put many pictures together; what such particles do stands in no
+// picture of how things moved, so they took rain for noise and left it out. Where this says so they go by the present picture instead.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+// The lit picture before those particles and behind them; `strong`: how much a change counts, 0: there were none.
+layout(push_constant) uniform Words { uvec2 size; uint before, behind, to; float strong; };
+
+float most(vec3 v) { return max(v.x, max(v.y, v.z)); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    float m = 0.0;
+    if (strong > 0.0) {
+        vec3 a = texelFetch(images[before], p, 0).rgb, b = texelFetch(images[behind], p, 0).rgb;
+        // As a share of the brighter one: it doesn't go by how bright the scene is. (Less than a hundredth is the numbers' ends, and mist.)
+        float light = max(most(a), most(b));
+        float share = light > 0.0 ? most(abs(a - b)) / light : 0.0;
+        m = clamp((share - 0.01) * strong, 0.0, 0.9);
+        if (!(m >= 0.0)) m = 0.0;
+    }
+    imageStore(stores[to], p, vec4(m));
+}

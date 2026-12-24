@@ -216,7 +216,7 @@ pub struct Tape {
     /// What each pass draws to, in order; while frames are kept also what compute steps that make pictures write, and while that is asked
     /// (`Core::learning`) what they look at.
     pub pictures: Vec<Pictures>,
-    /// Which of the frame's passes it is, by the game's numbers, if the port's part says so.
+    /// Which of the frame's passes it is, by the game's numbers, if the port's part says so; else -1.
     pub part: i32,
 }
 /// A pass or a compute step: whether a frame drawn again does it again, the pictures it writes and reads.

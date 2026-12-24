@@ -231,7 +231,10 @@ impl Textures {
             let mut all = self.all.write();
             due.iter().map(|&i| all[i as usize].take()).collect()
         };
-        // (Their entries in the card's table are free again once the card is done with them.)
+        // (Their entries in the card's table are free again once the card is done with them. They show nothing from now on, whoever has them next: `whose`.)
+        for t in old.iter().flatten() {
+            (t.slots.first..t.slots.first + t.slots.count).for_each(|i| self.shown[i as usize].store(0, Relaxed));
+        }
         drop(old);
         self.numbers.lock().gone(&due, now);
     }
@@ -533,6 +536,20 @@ impl Textures {
         if !l.contains(&t.format.family()) {
             l.push(t.format.family());
             gpu::say(1, &format!("targets of the format {:?} are read by their own passes ({}, by {by})", t.format, t.name));
+        }
+    }
+
+    /// A program is about to read what this number shows: told, a few times, if that is no picture (any more). It would read nothing there, or whatever picture gets
+    /// the number next. (The first sixteen are nobody's on purpose.)
+    pub fn known(&self, number: u32, by: &str) {
+        if number < 16 || number == shaders::ANY || self.whose(number) != 0 {
+            return;
+        }
+        static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let mut l = TOLD.lock();
+        if l.len() < 20 && !l.iter().any(|x| x == by) {
+            l.push(by.to_string());
+            gpu::say(1, &format!("FAULT: {by} reads number {number}, which is no picture's"));
         }
     }
 

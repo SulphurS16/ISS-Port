@@ -749,7 +749,8 @@ impl Context {
             for t in touches {
                 let Touch::Image { number, how } = t else { continue };
                 match self.core.textures.by_number(number) {
-                    Some((t, _)) if t.name.contains("target") || how != How::Read || crate::trail::VALUES.load(std::sync::atomic::Ordering::Relaxed) => l.push(format!("{}{}", if how == How::Read { "" } else { "written: " }, t.name)),
+                    Some((t, _)) if t.name.contains("target") || how != How::Read || crate::trail::VALUES.load(std::sync::atomic::Ordering::Relaxed) => l.push(format!("{}{}{}", if how == How::Read { "" } else { "written: " }, t.name, if crate::trail::VALUES.load(std::sync::atomic::Ordering::Relaxed) { format!(" (number {number}, image {:x})", Arc::as_ptr(&t.image) as usize) } else { String::new() })),
+                    None if crate::trail::VALUES.load(std::sync::atomic::Ordering::Relaxed) => l.push(format!("number {number} that is no picture's")),
                     _ => others += 1,
                 }
             }
@@ -914,6 +915,7 @@ impl Context {
         let made = self.core.textures.made();
         for t in touches {
             let Touch::Image { number, how } = t else { continue };
+            self.core.textures.known(number, &p.name);
             if let Some(t) = made.iter().find(|t| (t.slots.first..t.slots.first + t.slots.count).contains(&number)) {
                 if how == How::Read { read.push(t.clone()) } else { written.push(t.clone()) }
             }

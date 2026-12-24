@@ -596,7 +596,10 @@ fn whole(c: &mut Context) -> Tape {
 }
 /// The next of the frame's lists: which of its passes it is, by the engine's numbers.
 pub fn add(c: &mut Context, part: i32) {
-    let (front, mut t) = (c.front(), whole(c));
+    let (mut front, mut t) = (c.front(), whole(c));
+    // (What stands in front of it belongs to the same pass. It kept the number of its last use until 2026-12-24: whenever that was by chance the last pass an
+    // upscaler looks for, it rested for a frame, a few times in a hundred frames with smoke or fire in them.)
+    front.iter_mut().for_each(|f| f.part = part);
     t.part = part;
     let mut l = LISTS.lock().unwrap();
     l.extend(front);
@@ -1301,6 +1304,33 @@ pub fn take_targets(l: &mut Vec<Submission>, only: &[u64]) -> Vec<(String, Arc<B
             say!("the target at {at:#x} can't be taken: {e}");
         }
     }
+    // (What compute programs write is no target: asked for by address, every level of it.)
+    for t in core().textures.made().iter().filter(|t| only.contains(&t.t.address) && !t.is_depth() && t.image.desc.kind == ImageKind::D2) {
+        let d = t.image.desc;
+        for mip in 0..d.mips {
+            let (w, h) = ((d.width >> mip).max(1), (d.height >> mip).max(1));
+            let mut go = || -> Result<(), String> {
+                let b = Arc::new(g.readback_buffer((w * h * 8) as u64)?);
+                let to = g.image(&ImageDesc { kind: ImageKind::D2, format: Format(10), width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: usage::SAMPLED, cube: false })?;
+                let of = |mip| Region { mip, layer: 0, layers: 1, offset: [0; 3], size: [w, h, 1] };
+                let mut c = g.commands()?;
+                c.buffers(Access::All, Access::CopyFrom);
+                c.image(&to, Access::Nothing, Access::CopyTo);
+                c.barriers();
+                c.blit(&t.image, &of(mip), &to, &of(0), false);
+                c.buffers(Access::CopyTo, Access::CopyFrom);
+                c.barriers();
+                c.copy_from_image(&to, &of(0), &b, 0, false);
+                c.buffers(Access::CopyTo, Access::All);
+                l.push(c.finish());
+                out.push((format!("{} level {mip}", t.name), b, w, h, false));
+                Ok(())
+            };
+            if let Err(e) = go() {
+                say!("{} can't be taken: {e}", t.name);
+            }
+        }
+    }
     out
 }
 pub fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, submission: u64) {
@@ -1326,6 +1356,11 @@ pub fn save_targets(name: &str, l: Vec<(String, Arc<Buffer>, u32, u32, bool)>, s
                 let s = unsafe { std::slice::from_raw_parts(b.ptr().add((w * h * 4) as usize), (w * h) as usize) };
                 let s: Vec<u8> = s.iter().flat_map(|v| [(v & 7) * 36, (v >> 3 & 7) * 36, (v >> 6) * 85, 255]).collect();
                 let _ = std::fs::write(folder.join(format!("{} stencil.png", label.replace(['/', ':', '|'], "_"))), png(w, h, &s));
+            }
+            // (The numbers themselves too, where not every pass is asked for.)
+            if n < 60 {
+                let raw: Vec<u8> = d.iter().flat_map(|v| v.to_le_bytes()).collect();
+                let _ = std::fs::write(folder.join(format!("{} {w}x{h}.f32", label.replace(['/', ':', '|'], "_"))), raw);
             }
             d.iter().flat_map(|v| [byte(v.powf(0.5)); 3].into_iter().chain([255])).collect()
         } else {

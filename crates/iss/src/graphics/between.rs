@@ -312,6 +312,8 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
 enum Step {
     /// Tiny lamps are held steady.
     Hold,
+    /// The picture is kept as it is before rain, smoke and other flat particles.
+    Keep,
     /// The upscaler's work.
     Smooth,
     /// The finished picture is brought to the size shown.
@@ -323,6 +325,7 @@ impl Step {
     fn commands(self, i: Option<&resolve::Inputs>, p: Option<&resolve::Picture>) -> Option<Submission> {
         let r = match self {
             Step::Hold => resolve::hold(i?, p?),
+            Step::Keep => resolve::keep(i?),
             Step::Smooth => resolve::commands(i?, p?),
             Step::Scale => return size::scaled().unwrap_or_else(|e| {
                 say!("the picture isn't scaled: {e}");
@@ -375,8 +378,15 @@ fn smoothed(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<res
         Some((k, i)) => {
             let behind = lists.split_off(k + 1);
             let field = lists.iter().position(|t| FIELD.contains(&t.part)).unwrap_or(k);
-            let rest = lists.split_off(field);
-            (vec![(lists, Some(Step::Hold)), (rest, Some(Step::Smooth)), (behind, None)], Some(i))
+            let mut rest = lists.split_off(field);
+            let mut l = vec![(lists, Some(Step::Hold))];
+            if i.flat {
+                let flat = rest.iter().position(|t| t.part == FLAT).unwrap_or(0);
+                let from = rest.split_off(flat);
+                l.push((std::mem::replace(&mut rest, from), Some(Step::Keep)));
+            }
+            l.extend([(rest, Some(Step::Smooth)), (behind, None)]);
+            (l, Some(i))
         }
         None => {
             // (What comes next has nothing to do with the last picture it saw.)
@@ -385,6 +395,8 @@ fn smoothed(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<res
         }
     }
 }
+/// The pass that draws all flat particles.
+const FLAT: i32 = 25;
 /// The pass that draws how far everything moved.
 const MOTION: i32 = 29;
 /// What a frame has for it, and the list that draws the last of that.
@@ -398,7 +410,7 @@ fn inputs(lists: &[Tape]) -> Option<(usize, resolve::Inputs)> {
         Some((m.clone(), p.written.iter().find(|t| whole(t) && t.is_depth())?.clone()))
     })?;
     let lit = lists[..k].iter().rev().flat_map(|t| t.pictures.iter().rev()).find_map(|p| p.written.iter().find(|t| whole(t) && t.format == gnm::gpu::Format::RGBA16F).cloned())?;
-    Some((k, resolve::Inputs { lit, depth, motion, over: size::shown() }))
+    Some((k, resolve::Inputs { lit, depth, motion, over: size::shown(), flat: lists[..k].iter().any(|t| t.part == FLAT) }))
 }
 /// The line of pictures an upscaler goes along: the last one, the game's or one between: its camera, how far it was on the way to the game's next, and
 /// when the game's last frame came.

@@ -342,6 +342,11 @@ pub fn export(tr: &mut T, ins: &Inst) -> R<()> {
                 for x in &mut c {
                     *x = tr.to_f(*x)?;
                 }
+                // (`Variant::show`: a program that draws shows what it is asked for in its first target.)
+                for (i, &p) in tr.shown.clone().iter().enumerate().take(3).filter(|_| tgt == 0) {
+                    let v = e(tr.b.load(tr.t.u32, None, p, None, []))?;
+                    c[i] = tr.to_f(v)?;
+                }
             }
             let v = e(tr.b.composite_construct(if whole { tr.t.v4u } else { tr.t.v4f }, None, c))?;
             ok(tr.b.store(var, v, None, []))

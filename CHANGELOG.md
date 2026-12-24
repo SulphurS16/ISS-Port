@@ -4,6 +4,10 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Rain falls, splashes, and smoke, steam and dust are there: none of the game's flat particles were drawn before, only their solid sparks and shards.
+- Rain, smoke, fire and dust stay in the picture with DLSS, FSR and XeSS, which took them for noise.
+- With an upscaler, or a render scale other than 100 %: no fine stripes on walls and kerbs in the rain any more (they came every second time an upscaler was switched on), and light keeps to the edges of people and things.
+- With an upscaler the picture no longer twitches for single frames while flames or smoke are about.
+- The game can't stop any more when the resolution, the menus' or the HUD's size or its distance from the edges is changed (seen once).
 - Smoke, fire and sparks that start on a body start there: their first moments could be born where something else had stood.
 - The camera shakes after shots and explosions as fast as on the PS4 at every frame rate; it shook more than half as fast again at 240. While it shook, everything that stands still was drawn twice in pictures between frames, and smeared by the upscalers.
 - The Paper Trail's fifth mission no longer ends the game (a text on something in the world was taken for one of the HUD).

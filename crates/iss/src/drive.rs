@@ -400,6 +400,7 @@ impl Driver {
             "fetch" => crate::graphics::placement::FETCHED.store(rest != "off", Relaxed),
             "lap" => crate::display::lap(rest),
             "formats" => gnm::sets::FORMATS.store(rest != "off", Relaxed),
+            "fed" => crate::graphics::resolve::INSTEAD.store(match rest { "mask" => 1, "picture" => 2, _ => 0 }, Relaxed),
             "fight" => {
                 crate::fighter::fight(number(0, Some(30.0))?, w.get(1) == Some(&"alive"));
                 *self = Driver::default();

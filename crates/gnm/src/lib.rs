@@ -191,7 +191,6 @@ impl Core {
     /// A list with nothing in it but a stretch, for what is put in front of that (`tape::Tape::in_front`).
     pub fn place(&self) -> tape::Tape {
         let mut t = self.tape();
-        t.part = -1;
         t.kind(true);
         t.state(Default::default());
         t
@@ -214,7 +213,9 @@ impl Core {
     }
     /// An empty list.
     pub(crate) fn tape(&self) -> tape::Tape {
-        self.tapes.lock().pop().unwrap_or_default()
+        let mut t = self.tapes.lock().pop().unwrap_or_default();
+        t.part = -1;
+        t
     }
 
     /// A frame has ended: what was given back long enough ago goes.

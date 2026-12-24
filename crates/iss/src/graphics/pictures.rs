@@ -228,8 +228,13 @@ pub static LOST: AtomicU32 = AtomicU32::new(0);
 
 /// Word 6 bit 24 is the library's own (it says the PS4 Pro's way of tiling is meant).
 const THEIRS: u32 = 1 << 24;
+/// How many targets' pictures were let go of so far. (A target of the same size may be made again at the same place: descriptions somewhere in the engine's memory
+/// that are the same word for word would go on naming the picture that is no more. So a number given for a target counts until the next one goes.)
+static GONE: AtomicU32 = AtomicU32::new(0);
 fn check(w: &[u32; 8]) -> u32 {
-    (w[..6].iter().fold(0x811c_9dc5u32, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(7)) | 1 << 31) & !THEIRS
+    let target = w[0] >= (size::ALL_NAMES >> 8) as u32;
+    let from = if target { 0x811c_9dc5u32 ^ GONE.load(Relaxed) } else { 0x811c_9dc5 };
+    (w[..6].iter().fold(from, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(7)) | 1 << 31) & !THEIRS
 }
 
 fn lost(what: &str, t: &sharp::Texture, why: &str) {
@@ -529,6 +534,9 @@ impl All {
 /// Gives a picture back, with all looks at it. (Helpers may still be unpacking its pixels, and its number may be given to the
 /// next picture made: what is on its way is waited for first.)
 fn drop_picture(k: &Known) {
+    if k.target {
+        GONE.fetch_add(1, Relaxed);
+    }
     unpacked();
     k.looks.iter().for_each(|x| core().textures.drop(x.1));
     core().textures.drop(k.id);
@@ -734,6 +742,8 @@ const FIRST: usize = 0x28;
 const EACH: usize = 0xd0;
 const TEXTURE: usize = 0x8c;
 const STENCIL: usize = 0xac;
+/// A depth target's 13 words. The second one's lowest bit: it has a stencil.
+const DEPTH: usize = 0x4c;
 const FLAGS: usize = 0xcc;
 const COUNT: usize = 0x778;
 
@@ -749,6 +759,10 @@ pub unsafe fn make_targets(set: usize) {
     for i in 0..rd(COUNT).min(8) as usize {
         let e = FIRST + i * EACH;
         let depth = rd(e + FLAGS) & 2 != 0;
+        // (Only then does the engine describe one: else that part of the entry holds whatever lay there before, by chance another target's stencil. Until 2026-12-24
+        // it was believed: with the scene at any other size the main picture's stencil was let go of for one that doesn't exist, and rain, which leaves out what
+        // is marked in it, read nothing there, or whatever picture had its number next.)
+        let stencil = (depth && rd(e + DEPTH + 4) & 1 != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4))));
         let w: [u32; 8] = std::array::from_fn(|k| rd(e + TEXTURE + k * 4));
         let mut t = sharp::Texture::read(&w);
         // (CB_COLOR_INFO's order of channels: 1, blue first.)
@@ -758,7 +772,7 @@ pub unsafe fn make_targets(set: usize) {
         }
         if let Some(l) = ANEW.lock().unwrap().as_mut() {
             l.push((t.address, (t.width, t.height)));
-            l.extend((depth && rd(e + STENCIL) != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4)))).map(|s| (s.address, (s.width, s.height))));
+            l.extend(stencil.map(|s| (s.address, (s.width, s.height))));
         }
         let same = |k: &Known, m: u32, _: u32| m == 0 && (k.t.width, k.t.height) == (t.width, t.height) && (k.use_ == Use::Depth) == depth && k.native() && (depth || alike(&k.t, &t));
         if a.at(t.address, same).is_some_and(|x| x.0.t.address == t.address) {
@@ -769,7 +783,6 @@ pub unsafe fn make_targets(set: usize) {
         a.as_large_as(&k);
         let l = a.described.entry(t.address).or_default();
         l.retain(|d| !same(&d.k, 0, 0));
-        let stencil = (depth && rd(e + STENCIL) != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4))));
         l.push(Described { k, stencil });
         // (Programs' descriptions of what lies there are looked at anew.)
         a.forget_seen(t.address, 1);

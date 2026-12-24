@@ -70,7 +70,7 @@ pub fn top_name() -> u64 {
     name_of(top())
 }
 /// The things of the menus and the HUD of a class. (The engine's lists by class: the first at 16 bytes each, the next object at +0x88. The menus' plainest
-/// class is 0x2a, a menu 0x2b, all made from it lie below 0x3c.) For the game's main thread.
+/// class is 0x2a, a menu 0x2b, all made from it lie below 0x3b.) For the game's main thread.
 pub fn of_class(class: usize) -> impl Iterator<Item = usize> {
     chain(get(host::at(at::OBJECTS) + at::BY_CLASS + class * 16), at::NEXT, 20_000)
 }
@@ -110,7 +110,9 @@ pub fn texts_of(thing: usize) -> Vec<usize> {
 pub fn each(f: impl FnMut(usize)) {
     CLASSES.flat_map(|c| of_class(c as usize)).for_each(f);
 }
-const CLASSES: std::ops::Range<i32> = 0x2a..0x3c;
+/// (By the engine's own table of classes, 0x80 bytes each from 0xce56a0 on: what one is made from, its number, the last of those made from it, at +0x7c its bytes. 0x3b
+/// begins another family, 0x500 bytes long: it was among these until 2026-12-24, and what was read behind its end was chance, or nothing at all.)
+const CLASSES: std::ops::RangeInclusive<i32> = 0x2a..=0x3a;
 /// Every text on them, with its thing.
 pub fn each_text(mut f: impl FnMut(usize, usize)) {
     each(|o| texts_of(o).into_iter().for_each(|t| f(o, t)));

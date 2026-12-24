@@ -35,6 +35,7 @@ pub use upscale::Method;
 use upscale::{Backend, Frame, Img, Key};
 
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
+static MASK: Own = Own::new("what the upscalers are to look at anew", include_bytes!("../../programs/mask.spv"));
 static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));
 pub(super) static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
 static OVER: Own = Own::new("the scene at the size shown", include_bytes!("../../programs/over.spv"));
@@ -109,6 +110,9 @@ struct Made {
     lamps: [Ours; 2],
     turn: usize,
     held: Ours,
+    /// The lit picture before rain, smoke and other flat particles were drawn into it; where and how much they changed it.
+    kept: Ours,
+    mask: Ours,
     /// The images are as they were made; nothing went through the upscaler yet, nor through the memory.
     new: bool,
     fresh: bool,
@@ -164,7 +168,7 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
         }
         return false;
     }
-    let key = Key { render: size, output, ldr: false, exposed: false, masked: false, preset: 0 };
+    let key = Key { render: size, output, ldr: false, exposed: false, masked: true, preset: 0 };
     if s.made.as_ref().is_some_and(|x| (x.method, x.key) == (m, key)) {
         return true;
     }
@@ -208,12 +212,12 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     };
     let ours = || {
         let four = |size| Ours::new(Format::RGBA16F, size);
-        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?]))
+        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?], four(size)?, Ours::new(R8, size)?))
     };
     match ours() {
-        Ok((depth, motion, output, held, lamps)) => {
+        Ok((depth, motion, output, held, lamps, kept, mask)) => {
             say!("{} is ready: {}x{} from {}x{}", m.name_for(size, key.output), key.output.0, key.output.1, size.0, size.1);
-            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, new: true, fresh: true, empty: true });
+            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, kept, mask, new: true, fresh: true, empty: true });
             true
         }
         Err(e) => fails(m, &e),
@@ -312,6 +316,7 @@ pub unsafe fn view_set(view: usize, size: (u32, u32)) {
     static AS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(1)];
     if AS[0].swap(by.to_bits(), Relaxed) != by.to_bits() || AS[1].swap(looks, Relaxed) != looks {
         AS[1].store(looks, Relaxed);
+        say!("surfaces read their textures {:.2} levels finer from now on, with {looks} looks along their slant at least", -by);
         let g = core().g;
         super::between::alone(|| {
             super::frame::done_so_far();
@@ -340,6 +345,8 @@ pub struct Inputs {
     pub motion: Arc<Texture>,
     /// The same at the size shown, where that is another.
     pub over: Option<super::size::Shown>,
+    /// Flat particles are drawn into it (`keep` comes before them).
+    pub flat: bool,
 }
 /// A picture to be smoothed.
 pub struct Picture {
@@ -359,7 +366,7 @@ impl Made {
     /// Their first use: into the layout every image here keeps.
     fn ready(&mut self, c: &mut gnm::gpu::Commands) {
         if std::mem::take(&mut self.new) {
-            for x in [&self.depth, &self.motion, &self.output, &self.held].into_iter().chain(&self.lamps) {
+            for x in [&self.depth, &self.motion, &self.output, &self.held, &self.kept, &self.mask].into_iter().chain(&self.lamps) {
                 c.image(&x.image, Access::Nothing, Access::Storage);
             }
         }
@@ -400,6 +407,32 @@ pub fn hold(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     m.empty = false;
     Ok(Some(c.finish()))
 }
+/// The commands that keep the lit picture as it is before rain, smoke and other flat particles are drawn into it.
+pub fn keep(i: &Inputs) -> Result<Option<Submission>, String> {
+    let mut s = STATE.lock().unwrap();
+    let Some(m) = s.as_mut().and_then(|s| s.made.as_mut()) else { return Ok(None) };
+    let (g, size) = (core().g, m.key.render);
+    if (i.lit.image.desc.width, i.lit.image.desc.height) != size {
+        return Ok(None);
+    }
+    let Some(lay) = LAY.pipeline(g) else { return Err("the port's own programs aren't there".into()) };
+    let mut c = g.commands()?;
+    c.buffers(Access::All, Access::All);
+    m.ready(&mut c);
+    c.compute(lay, &[size.0, size.1, i.lit.slots.first, m.kept.slots.first], size.0.div_ceil(8), size.1.div_ceil(8), 1);
+    c.buffers(Access::Storage, Access::All);
+    Ok(Some(c.finish()))
+}
+/// For tests: `fed mask`, `fed picture`: what is shown in place of what an upscaler that enlarges makes, point for point: the mask, or the lit picture as it is
+/// before the flat particles.
+pub static INSTEAD: AtomicU32 = AtomicU32::new(0);
+/// How much of a change those particles make counts for the upscalers. (`ISS_MASK`: in percent, 0: they aren't told, as before 2026-12-24.)
+fn strong() -> f32 {
+    static STRONG: std::sync::LazyLock<f32> = std::sync::LazyLock::new(|| std::env::var("ISS_MASK").ok().and_then(|v| v.parse().ok()).unwrap_or(400.0) / 100.0);
+    *STRONG
+}
+/// One number a point, from 0 to 1.
+const R8: Format = Format(61);
 /// The commands that smooth it, behind everything that is lit.
 pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let mut s = STATE.lock().unwrap();
@@ -413,7 +446,7 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     if (i.lit.image.desc.width, i.lit.image.desc.height) != size || m.key.output != goes {
         return plain();
     }
-    let (Some(inputs), Some(lay)) = (INPUTS.pipeline(g), LAY.pipeline(g)) else { return Err("the port's own programs aren't there".into()) };
+    let (Some(inputs), Some(mask), Some(lay)) = (INPUTS.pipeline(g), MASK.pipeline(g), LAY.pipeline(g)) else { return Err("the port's own programs aren't there".into()) };
     if !views.iter().any(|v| Arc::ptr_eq(&v.0, &i.lit)) {
         let d = i.lit.image.desc;
         views.retain(|v| Arc::strong_count(&v.0) > 1);
@@ -431,14 +464,16 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let same = p.game == p.before && p.part == 1.0;
     words[24..].copy_from_slice(&[size.0, size.1, i.depth.slots.first, i.motion.slots.first, m.depth.slots.first, m.motion.slots.first, (p.part as f32).to_bits(), same as u32]);
     c.compute(inputs, &words, groups[0], groups[1], 1);
+    let strong = if i.flat { strong() } else { 0.0 };
+    c.compute(mask, &[size.0, size.1, m.kept.slots.first, i.lit.slots.first, m.mask.slots.first, strong.to_bits()], groups[0], groups[1], 1);
     c.buffers(Access::Storage, Access::All);
     c.barriers();
-    let (depth, motion, output) = (m.depth.img(), m.motion.img(), m.output.img());
+    let (depth, motion, output, mask) = (m.depth.img(), m.motion.img(), m.output.img(), m.mask.img());
     let f = Frame {
         color: &lit,
         mv: &motion,
         depth: &depth,
-        mask: None,
+        mask: Some(&mask),
         exposure: None,
         output: &output,
         size,
@@ -452,6 +487,12 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
         fov_y: p.from.angle(),
         metres: 0.01,
     };
+    // (`ISS_FED=1`, a test: what the upscaler is told, frame by frame.)
+    static TOLD: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_FED").is_ok_and(|v| v == "1"));
+    if *TOLD {
+        let shift = p.from.shift.map(|s| s * 1e3);
+        say!("fed: {:?} drawn {:.3} {:.3} points off (shift {:.3?}), {:.1} ms, sees {:.2} degrees{}{}{}", size, f.jitter.0, f.jitter.1, shift, f.dt_ms, f.fov_y.to_degrees(), if f.reset { ", anew" } else { "" }, if same { "" } else { ", its own way" }, if i.over.is_some() { ", over" } else { "" });
+    }
     let mut r = Ok(());
     // (The makers' libraries take it in the general layout.)
     c.writing(&[&i.lit.image], |c| c.lend(|cb| r = m.backend.evaluate(cb, &f)));
@@ -459,7 +500,12 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     m.fresh = false;
     c.buffers(Access::All, Access::All);
     if let Some(o) = &i.over {
-        return over(c, i, o, m.output.slots.first).map(Some);
+        let picture = match INSTEAD.load(Relaxed) {
+            1 => &m.mask,
+            2 => &m.kept,
+            _ => &m.output,
+        };
+        return over(c, i, o, picture.slots.first).map(Some);
     }
     c.barriers();
     c.writing(&[&i.lit.image], |c| c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1));

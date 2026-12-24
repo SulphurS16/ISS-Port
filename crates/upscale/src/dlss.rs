@@ -298,7 +298,7 @@ pub fn range(render: (u32, u32), output: (u32, u32)) -> Result<((u32, u32), (u32
         let f = p.get_ptr("DLSSOptimalSettingsCallback").ok_or("DLSS says no render sizes")?;
         p.set_ui("Width", output.0);
         p.set_ui("Height", output.1);
-        p.set_i("PerfQualityValue", perf_quality(Key { render, output, ldr: false, exposed: false, masked: false, preset: 0 }));
+        p.set_i("PerfQualityValue", perf_quality(Key { render, output, ldr: false, exposed: false, masked: true, preset: 0 }));
         p.set_i("RTXValue", 0);
         // SAFETY: the callback NGX names for this, with its own parameters.
         let r = unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut Param) -> u32>(f)(cap) };

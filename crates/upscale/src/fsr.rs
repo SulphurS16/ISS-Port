@@ -151,6 +151,7 @@ fn surface_format(f: vk::Format) -> u32 {
         vk::Format::R16G16B16A16_SFLOAT => 4,
         vk::Format::R16G16_SFLOAT => 18,
         vk::Format::R32_SFLOAT => 28,
+        vk::Format::R8_UNORM => 25,
         vk::Format::R32G32_SFLOAT => 6,
         vk::Format::R8G8B8A8_UNORM => 10,
         // (The finished picture's possible formats, upscaling.)
