@@ -48,7 +48,14 @@ pub fn shown() {
         say!("{:.1} frames a second, longest {:.1} ms", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3);
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
-    let limit = LIMIT.load(Relaxed);
+    // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then
+    // shows every second picture; the engine also asks that for some moments of its own, which is not the player's wish.)
+    // SAFETY: a byte of the engine's renderer.
+    let locked = unsafe { *(host::at(0xf1bcd0 + 0xdf0ef8) as *const u8) } != 0;
+    let limit = match LIMIT.load(Relaxed) {
+        n if locked && (n == 0 || n > 30) => 30,
+        n => n,
+    };
     if limit == 0 {
         return;
     }
@@ -78,6 +85,15 @@ for_game! {
         unsafe { *to = 0 };
         0
     }
+    /// How the display bends colours: the player's "Brightness" (`graphics::bend`). The library keeps it in a block of the game's, then puts that in force.
+    fn gamma(settings: *mut f32, _size: u64, gamma: f32) -> i32 {
+        unsafe { *settings = gamma };
+        0
+    }
+    fn adjust(_handle: i32, settings: *const f32, _size: u64) -> i32 {
+        crate::graphics::bend::set(unsafe { *settings });
+        0
+    }
     /// The number of a set of pictures is that of its first one.
     fn register(_handle: i32, first: i32) -> i32 {
         first
@@ -97,8 +113,8 @@ crate::system! {
     sceVideoOutUnregisterBuffers = fine as *const () as usize,
     sceVideoOutModeSetAny_ = fine as *const () as usize,
     sceVideoOutConfigureOutputMode_ = fine as *const () as usize,
-    sceVideoOutColorSettingsSetGamma_ = fine as *const () as usize,
-    sceVideoOutAdjustColor_ = fine as *const () as usize,
+    sceVideoOutColorSettingsSetGamma_ = gamma as *const () as usize,
+    sceVideoOutAdjustColor_ = adjust as *const () as usize,
     sceVideoOutSetFlipRate = fine as *const () as usize,
     sceVideoOutIsFlipPending = fine as *const () as usize,
     sceVideoOutGetFlipStatus = status as *const () as usize,

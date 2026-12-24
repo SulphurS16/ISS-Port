@@ -88,6 +88,10 @@ fn names() -> &'static HashMap<u64, String> {
         l
     })
 }
+/// The name of one of the functions scripts call, if it is one.
+pub fn known(f: u64) -> Option<&'static str> {
+    names().get(&f).map(|s| s.as_str())
+}
 fn name(f: u64) -> String {
     names().get(&f).cloned().unwrap_or_else(|| format!("{:x}", f.wrapping_sub(host::base() as u64)))
 }
@@ -112,6 +116,11 @@ unsafe fn object(o: u64) -> String {
     }
 }
 
+/// A class by name, from its number.
+pub fn kind(number: u32) -> String {
+    // SAFETY: the program's own list of names, 0x402 long.
+    if number < 0x402 { unsafe { string(word(host::at(CLASS_NAMES + number * 8) as u64) as *const u8) } } else { format!("class {number:x}") }
+}
 /// An object's class by name.
 ///
 /// # Safety
@@ -120,7 +129,7 @@ unsafe fn class_of(o: u64) -> String {
     // SAFETY: as the caller says; the sixth function of the class table tells its class's number, as the interpreter asks it.
     unsafe {
         let class = std::mem::transmute::<usize, game_fn!(fn(u64) -> u32)>(word(word(o) + 0x28) as usize)(o);
-        if class < 0x402 { string(word(host::at(CLASS_NAMES + class * 8) as u64) as *const u8) } else { format!("class {class:x}") }
+        kind(class)
     }
 }
 
@@ -195,6 +204,8 @@ pub static PLAYER: AtomicU64 = AtomicU64::new(0);
 host::theirs! {
     /// Whether the hero is in play (0x266d90 holds its deadline while he isn't).
     in_play: 0x211420, fn(u64) -> u8;
+    /// Which of a character's clips has a name: the clips it has, the name's number.
+    clip_of: 0x61f40, fn(u64, u64) -> i32;
 }
 
 /// A tandem (0x521160...: several objects play one scene together): what it does, and how far each is.
@@ -307,6 +318,8 @@ unsafe fn threads() -> String {
             }
             let _ = writeln!(s, "{} of {me}: {why}\n    in {}", half(t + 0xdc), calls.join(" < "));
         }
+        // (And those under way that no thread waits for.)
+        tandems.extend(crate::menus::of_class(0x97).map(|o| o as u64).filter(|o| half(o + 0x204) == 2));
         tandems.sort_unstable();
         tandems.dedup();
         for t in tandems {
@@ -779,6 +792,21 @@ ours! {
     enter(also): 0x475e10, fn(u64), enter;
     contact_damage(also): 0x1158d0, fn(u64, u64), contact_damage;
     bullet_update(also): 0x117370, fn(u64) -> i32, bullet_update;
+    to_clip(also): 0x522d80, fn(u64, u64), to_clip;
+}
+for_game! {
+    /// For test runs: a scene (`CTandemUsable`) is sent to one of its clips by name (a door that was opened): into the log, with what it is doing then and
+    /// which of each player's clips has that name.
+    fn to_clip(tandem: u64, name: u64) {
+        // SAFETY: the scene as the script hands it over; its players as the function itself goes through them.
+        let (state, play, clips) = unsafe {
+            let list = word(tandem + 0x1d0);
+            let clips: Vec<String> = (0..(half(tandem + 0x1d8) as u64).min(8)).map(|i| format!("{} {}", object(word(list + i * 0xc0 + 0x50)), theirs::clip_of()(word(list + i * 0xc0 + 0x78), name))).collect();
+            (half(tandem + 0x204), word(tandem + 0x1c8), clips)
+        };
+        say!("the scene {tandem:x} is sent to {name:016x}: state {state}, its play {play:x}, clips {}", clips.join(", "));
+        own::to_clip()(tandem, name)
+    }
 }
 
 /// For test runs: whether each bullet's place goes into the log after its update each frame (`bullets on`/`bullets off`).

@@ -1,10 +1,11 @@
 //! The finished picture in the window: scaled to fit, black where the window is wider or higher than it.
 
-use super::core;
+use super::{bend, core, hdr};
 use crate::say;
-use gnm::gpu::{Access, Image, Present, Presented, Region, Submission, Surface, Swapchain};
+use gnm::gpu::{Access, Commands, Image, Present, Presented, Region, Submission, Surface, Swapchain};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 static SCREEN: Mutex<Option<Swapchain>> = Mutex::new(None);
 /// The window's size as it was last told, and whether that is new.
@@ -13,6 +14,7 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 
 pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
     let c = core().g.swapchain(s, size, mode, false)?;
+    hdr::TAKEN.store(c.offers_hdr10(), Relaxed);
     sized(size.0, size.1);
     CHANGED.store(false, Relaxed);
     *SCREEN.lock().unwrap() = Some(c);
@@ -55,9 +57,19 @@ fn fit(p: (u32, u32), w: (u32, u32)) -> ([i32; 3], [u32; 3]) {
 pub fn draw(p: &Image, l: &mut Vec<Submission>, patient: bool) -> Option<Presented> {
     let mut s = SCREEN.lock().unwrap();
     let c = s.as_mut()?;
-    if CHANGED.swap(false, Relaxed) {
+    // (The display may be switched to HDR and back while the game runs.)
+    static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut asked = ASKED.lock().unwrap();
+    if asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+        *asked = Some(Instant::now());
+        hdr::TAKEN.store(c.offers_hdr10(), Relaxed);
+    }
+    drop(asked);
+    // (The window's pictures are of the game's kind: it is in HDR only where the display takes that.)
+    let wide = hdr::on() && hdr::TAKEN.load(Relaxed);
+    if CHANGED.swap(false, Relaxed) || c.hdr.is_some() != wide {
         let size = (SIZE[0].load(Relaxed), SIZE[1].load(Relaxed));
-        match c.resize(size, c.mode, false) {
+        match c.resize(size, c.mode, wide) {
             Ok(true) => {}
             // (Nothing to be seen of it: asked again with the next change.)
             Ok(false) => return None,
@@ -84,6 +96,7 @@ pub fn draw(p: &Image, l: &mut Vec<Submission>, patient: bool) -> Option<Present
     let (d, w) = (p.desc, (i.desc.width, i.desc.height));
     let (at, size) = fit((d.width, d.height), w);
     let whole = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [d.width, d.height, 1] };
+    let put = |k: &mut Commands, p: &Image| k.blit(p, &whole, i, &Region { offset: at, size, ..whole }, size != [d.width, d.height, 1]);
     let mut k = core().g.commands().map_err(|e| say!("the picture can't be shown: {e}")).ok()?;
     k.buffers(Access::All, Access::CopyFrom);
     k.image(i, Access::Nothing, Access::CopyTo);
@@ -93,7 +106,10 @@ pub fn draw(p: &Image, l: &mut Vec<Submission>, patient: bool) -> Option<Present
         k.image(i, Access::CopyTo, Access::CopyTo);
         k.barriers();
     }
-    k.blit(p, &whole, i, &Region { offset: at, size, ..whole }, size != [d.width, d.height, 1]);
+    match bend::now() {
+        Some(gamma) => bend::through(&mut k, p, to.index, gamma, put).map_err(|e| say!("the picture can't be shown: {e}")).ok()?,
+        None => put(&mut k, p),
+    }
     k.image(i, Access::CopyTo, Access::Present);
     k.buffers(Access::CopyFrom, Access::All);
     l.push(k.finish());

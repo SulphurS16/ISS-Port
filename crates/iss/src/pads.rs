@@ -598,7 +598,9 @@ for_game! {
         if !feels {
             crate::hand::hold(&mut h);
         }
-        let h = crate::pages::hands(and_taps(h));
+        let mut h = and_taps(h);
+        crate::hand::thumb(&mut h);
+        let h = crate::pages::hands(h);
         let stick = |v: f32| ((v.clamp(-1.0, 1.0) * 127.5) + 127.5).round() as u8;
         let trigger = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let mut finger = [Finger { x: 0, y: 0, number: 0, _a: [0; 3] }; 2];

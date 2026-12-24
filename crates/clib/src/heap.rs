@@ -21,6 +21,51 @@ pub fn given_out() -> usize {
     OUT.load(Relaxed)
 }
 
+/// For finding code that takes the lower 32 bits of an address, or of a distance, for the whole (development): every piece of a few KB up to a MB has the same lower
+/// half of its address, each 4 GB behind the one before. (From the owner's First Light port, `crates/clib/src/heap.rs`.)
+pub mod far {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use sys::{Access, memory};
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    /// Where they lie: far from everything the system gives by itself.
+    const FROM: usize = 0x2000_0000_0000;
+    const APART: usize = 4 << 30;
+    const MOST: usize = 0x5000_0000_0000 / APART;
+    /// Places that are free again, and the first one never used.
+    static FREE: Mutex<(Vec<usize>, usize)> = Mutex::new((Vec::new(), 0));
+    pub fn on() {
+        ON.store(true, Relaxed);
+    }
+    pub(super) fn takes(size: usize) -> bool {
+        ON.load(Relaxed) && (4096..=1 << 20).contains(&size)
+    }
+    pub(super) fn is(at: usize) -> bool {
+        (FROM..FROM + MOST * APART).contains(&at)
+    }
+    /// So many bytes of zeroes, at a multiple of 64 KB.
+    pub(super) fn take(size: usize) -> Option<*mut u8> {
+        let mut l = FREE.lock().unwrap();
+        for _ in 0..64 {
+            let n = l.0.pop().or_else(|| (l.1 < MOST).then(|| { l.1 += 1; l.1 - 1 }))?;
+            let (at, size) = (FROM + n * APART + (1 << 20), memory::pages(size));
+            if memory::take(at, size).is_some() {
+                if memory::fill(at, size, Access::Write) {
+                    return Some(at as *mut u8);
+                }
+                memory::give_back(at, size);
+            }
+        }
+        None
+    }
+    pub(super) fn give(at: *mut u8, size: usize) {
+        let at = at as usize;
+        memory::give_back(at, memory::pages(size));
+        FREE.lock().unwrap().0.push((at - FROM) / APART);
+    }
+}
+
 /// A piece of zeroes; null when there is no memory.
 pub fn take(size: usize, align: usize) -> *mut u8 {
     let align = align.max(16);
@@ -31,7 +76,7 @@ pub fn take(size: usize, align: usize) -> *mut u8 {
     let Ok(l) = Layout::from_size_align(size + align, align) else { return std::ptr::null_mut() };
     // SAFETY: never of size zero; `Before` lies within the first step.
     unsafe {
-        let p = alloc_zeroed(l);
+        let p = if far::takes(size) { far::take(size + align) } else { None }.unwrap_or_else(|| alloc_zeroed(l));
         if p.is_null() {
             return p;
         }
@@ -56,6 +101,9 @@ pub unsafe fn give(piece: *mut u8) {
         assert!(back == align && align.is_power_of_two(), "memory given back that wasn't given out, or written over in front ({piece:p})");
         (*b).back = 0;
         OUT.fetch_sub(size, Relaxed);
+        if far::is(piece as usize) {
+            return far::give(piece.sub(back), size + align);
+        }
         dealloc(piece.sub(back), Layout::from_size_align_unchecked(size + align, align));
     }
 }

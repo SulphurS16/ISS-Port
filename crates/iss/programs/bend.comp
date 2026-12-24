@@ -1,0 +1,19 @@
+#version 460
+// What the game asks of the display: every colour to a power (the player's "Brightness"). A television gets more than eight bits a colour from a PS4;
+// half a step of noise, the same in every picture, keeps smooth areas smooth here.
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words { uvec2 size; uint from, to; float by; };
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    vec3 c = pow(texelFetch(images[from], p, 0).rgb, vec3(by));
+    float noise = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715)))) - 0.5;
+    imageStore(stores[to], p, vec4(clamp(c + noise / 255.0, 0.0, 1.0), 1.0));
+}

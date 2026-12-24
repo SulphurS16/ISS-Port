@@ -51,7 +51,7 @@ use crate::{display, say};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn buttons(names: &str) -> Result<u32, String> {
     names.split('+').try_fold(0, |v, n| {
@@ -156,6 +156,48 @@ impl Driver {
                     (self.sticks[i], self.sticks[i + 1]) = (0.0, 0.0);
                     self.show();
                 }
+            }
+            // On foot to a place (`walk <x>,<y> [<within so many cm> [<seconds at most>]]`): the left stick towards it as the camera stands, the camera turned
+            // along; a jump whenever he hasn't come nearer for a second.
+            "walk" => {
+                let to: Vec<f32> = w.first().ok_or("where to?")?.split(',').filter_map(|n| n.parse().ok()).collect();
+                let &[x, y, ..] = to.as_slice() else { return Err("where to? (x,y)".into()) };
+                let (within, most) = (number(1, Some(150.0))?, number(2, Some(30.0))?);
+                let began = Instant::now();
+                let (mut nearest, mut since) = (f32::MAX, began);
+                let left = loop {
+                    let hero = crate::scripts::hero() as usize;
+                    let at = if hero == 0 { None } else { crate::probe::in_world(hero).ok() };
+                    if let (Some(p), Some([round, _])) = (at, crate::graphics::between::faces()) {
+                        let (dx, dy) = (x - p[0], y - p[1]);
+                        let far = dx.hypot(dy);
+                        if far < within {
+                            break 0.0;
+                        }
+                        if began.elapsed().as_secs_f32() > most {
+                            break far;
+                        }
+                        // (How far to the right of where the camera looks, in radians.)
+                        let right = (round.to_radians() as f32 - dy.atan2(dx) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                        self.sticks = [right.sin(), -right.cos(), if right.abs() > 0.15 { (right * 0.9).clamp(-0.8, 0.8) } else { 0.0 }, 0.0];
+                        if far < nearest - 60.0 {
+                            (nearest, since) = (far, Instant::now());
+                        } else if since.elapsed().as_secs_f32() > 1.0 {
+                            self.buttons |= button::CROSS;
+                            self.show();
+                            wait(0.25);
+                            self.buttons &= !button::CROSS;
+                            since = Instant::now();
+                        }
+                        self.show();
+                    } else if began.elapsed().as_secs_f32() > most {
+                        break f32::MAX;
+                    }
+                    wait(0.03);
+                };
+                self.sticks = [0.0; 4];
+                self.show();
+                say!("walk: {} after {:.1} s", if left == 0.0 { "there".into() } else { format!("still {:.1} m away", left / 100.0) }, began.elapsed().as_secs_f32());
             }
             "limit" => display::LIMIT.store(number(0, None)? as u32, Relaxed),
             // (Keys and the mouse, as the window would tell them.)
@@ -329,7 +371,7 @@ impl Driver {
             "peek" => crate::probe::peek(w.first().ok_or("which place?")?, w.get(1).unwrap_or(&"x"), number(2, Some(1.0))? as u32)?,
             "poke" => crate::probe::poke(w.first().ok_or("which place?")?, w.get(1).ok_or("which kind?")?, w.get(2..).unwrap_or_default())?,
             "call" => crate::probe::call(w.first().ok_or("which function?")?, w.get(1..).unwrap_or_default())?,
-            "goto" => crate::probe::goto(w.first().ok_or("which place?")?, number(1, Some(200.0))? as f32, number(2, Some(0.0))? as f32)?,
+            "goto" => crate::probe::goto(w.first().ok_or("which place?")?, number(1, Some(200.0))? as f32, number(2, Some(0.0))? as f32, w.get(3).map(|r| r.parse()).transpose().map_err(|_| "from where?")?)?,
             "writes" => crate::probe::writes(w.first().ok_or("which place?")?, w.get(1) == Some(&"rise"))?,
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
@@ -388,6 +430,14 @@ impl Driver {
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
             "pretend" => crate::steps::pretend(number(0, None)? as u32),
             "find" => crate::steps::find(rest)?,
+            "around" => {
+                let n = w.first().ok_or("which number?")?;
+                let n = match n.strip_prefix('#') {
+                    Some(n) => crate::probe::number(n),
+                    None => u64::from_str_radix(n, 16).map_err(|e| e.to_string())?,
+                };
+                crate::steps::around(n, number(1, Some(1024.0))? as usize & !7)?
+            }
             "objects" => crate::steps::objects(rest)?,
             "holds" => crate::probe::holds(w.first().ok_or("which place?")?, number(1, Some(0.0))? as u64)?,
             "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,

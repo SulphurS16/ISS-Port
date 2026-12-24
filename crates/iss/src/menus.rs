@@ -8,9 +8,10 @@
 //! under the pointer gets the focus, as if one had gone there with the stick; a click on it is the button that confirms, the right button goes back
 //! (`button`, for `pads`).
 
+use crate::hand::Wants;
 use host::{for_game, ours, theirs};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 mod at {
     /// The menu on top (nought: none is open). (0x27d890 opens one.)
@@ -63,7 +64,7 @@ pub fn top_name() -> u64 {
 }
 /// The things of the menus and the HUD of a class. (The engine's lists by class: the first at 16 bytes each, the next object at +0x88. The menus' plainest
 /// class is 0x2a, a menu 0x2b, all made from it lie below 0x3c.) For the game's main thread.
-fn of_class(class: usize) -> impl Iterator<Item = usize> {
+pub fn of_class(class: usize) -> impl Iterator<Item = usize> {
     chain(get(host::at(at::OBJECTS) + at::BY_CLASS + class * 16), at::NEXT, 20_000)
 }
 /// One after another from `first` on, each saying at `next` where the one behind it is, until there is none (or `most` were seen).
@@ -163,6 +164,89 @@ fn rectangle(low: [f32; 3], high: [f32; 3], middle: [f32; 3], times: f32, m: &[[
         r = [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])];
     }
     r
+}
+/// The prompt of the HUD that says what a button does here ("Drain Shard"): a moving picture of the console's button over a label. Which of the engine's
+/// controls it was made for stands in it. (That from First Light, `crates/ifl/src/menus.rs`.)
+const PROMPT: u64 = 0x9c32_3e2f_0e40_22c4;
+/// It has an entry of 16 bytes for each of the engine's buttons (by its bit): the number of what the button does here, -1 where it does nothing.
+const FOR_BUTTONS: usize = 0x748;
+/// The one that wants a finger drawn over the touchpad ("Open Door"): its label, and on it the arrow.
+const STROKE: u64 = 0xa5a2_ce95_74dd_af62;
+const ARROW: u64 = 0x002c_f6f9_f0df_904b;
+/// The prompt that was drawn in this frame: where its label begins, how strong the picture is, and which sign belongs there.
+static PROMPTED: Mutex<Option<([f32; 2], f32, u32)>> = Mutex::new(None);
+/// Tells what the prompts want of the touchpad (`hand`). With another thing in hand than the console's controller the button's picture isn't drawn (its shapes
+/// are made as small as a point), and `prompt` puts the player's own key there.
+fn other_prompt(step: usize, [_, view, _, range]: [usize; 4]) {
+    if get::<i32>(step + at::PASS) != 0x22 {
+        return;
+    }
+    let larger: f32 = get(host::at(at::LARGER));
+    let (shapes, order): (usize, usize) = (get(view + at::SHAPES), get(view + at::ORDER));
+    for i in range as u32 as usize..range >> 32 {
+        let e = shapes + get::<u16>(order + 8 * i) as usize * 0x80;
+        let part: usize = get(e + 0x10);
+        let owner: usize = get(part + 0x88);
+        if owner == 0 || !is_theirs(owner) {
+            continue;
+        }
+        let thing = match name_of(owner) {
+            PROMPT | STROKE => owner,
+            ARROW => get(owner + at::ON),
+            _ => 0,
+        };
+        if thing != 0 {
+            let head: usize = get(get::<usize>(e + 0x18));
+            prompted(thing, part, e, rectangle(get(head + 0x20), get(head + 0x2c), get(head + 0x38), get::<f32>(head + 0x44) * larger, &get(e + 0x40)));
+        }
+    }
+}
+/// (One shape of it: `entry` of the view's list, the rectangle it takes. `owner` has the label.)
+fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
+    // (Its label is the wide one.)
+    if r[2] - r[0] > (r[3] - r[1]) * 2.5 {
+        return;
+    }
+    let Some(text) = texts_of(owner).into_iter().find(|t| get::<i32>(t + 0x170) > 0) else { return };
+    let mut m = [[0f32; 4]; 4];
+    theirs::stands()(&mut m, text);
+    let ([left, _, right, _], wide): ([f32; 4], f32) = (get(text + 0x214), get(text + 0x188));
+    let left = match get::<i32>(text + 0x1cc) {
+        0 => left,
+        1 => (left + right - wide) * 0.5,
+        _ => right - wide,
+    };
+    let strong = theirs::strong()(owner, get(part + 0xec));
+    // (While it fades away it stands for no button any more: then the last one still.)
+    static LAST: AtomicU32 = AtomicU32::new(0xf098);
+    let (sign, wants) = if name_of(owner) == STROKE {
+        (0xf098, Some(Wants::Stroke))
+    } else {
+        match (0..32).find(|b| get::<u64>(owner + FOR_BUTTONS + 16 * b) != u64::MAX) {
+            Some(17) => (0xf098, Some(Wants::BothThumbs)),
+            Some(16 | 18) => (0xf098, Some(Wants::Press)),
+            Some(b) => (theirs::sign_of()(1 << b) & 0xffff, None),
+            None => (LAST.load(Relaxed), None),
+        }
+    };
+    LAST.store(sign, Relaxed);
+    if let Some(w) = wants.filter(|_| strong > 0.3) {
+        crate::hand::prompted(w);
+    }
+    if crate::pads::shown() == crate::pads::Hand::PlayStation {
+        return;
+    }
+    let mut p = PROMPTED.lock().unwrap();
+    *p = Some(([m[3][0] + left * m[0][0], m[3][1]], p.map_or(0.0, |x| x.1).max(strong), sign));
+    // SAFETY: the shape's matrix in the view's list for this frame.
+    (0..3).for_each(|k| unsafe { ((entry + 0x40 + k * 16) as *mut [f32; 4]).write_unaligned([0.0; 4]) });
+}
+/// What stands there instead: above the label, from where that begins.
+pub fn prompt() -> Vec<pages::Draw> {
+    let Some(([x, y], strong, sign)) = PROMPTED.lock().unwrap().take() else { return Vec::new() };
+    let Some(sign) = char::from_u32(sign).filter(|_| strong > 0.004) else { return Vec::new() };
+    let all = pages::Rect::new(-4000.0, -540.0, 4000.0, 540.0);
+    vec![pages::Draw::Text { x: x - 4.0, y: y + 62.0, style: pages::Style { font: 1, size: 76.0 }, colour: [1.0, 1.0, 1.0, strong], text: sign.to_string(), clip: all }]
 }
 fn gather(step: usize, [_, view, _, range]: [usize; 4]) {
     if get::<i32>(step + at::PASS) != 0x22 {
@@ -374,6 +458,7 @@ pub fn name_of(thing: usize) -> u64 {
 for_game! {
     /// Draws shapes `what[3]` (from, to) of the view `what[1]`.
     fn draw(step: usize, what: *const [usize; 4]) {
+        other_prompt(step, unsafe { *what });
         own::draw()(step, what);
         let what = unsafe { *what };
         if TELL.load(Relaxed) {
@@ -418,6 +503,11 @@ theirs! {
     focus: 0x27e4d0, fn(usize, i64);
     /// The menu makes one of its sounds.
     sounds: 0x482f30, fn(usize, *const *const [u32; 2], u64);
+    /// Where a thing or a part of one stands on the screen; how strong a thing is drawn with all it hangs on (a joint of it).
+    stands: 0x5ab1f0, fn(*mut [[f32; 4]; 4], usize) -> usize;
+    strong: 0x562850, fn(usize, i32) -> f32;
+    /// A button's letter among the signs.
+    sign_of: 0x1cb720, fn(u32) -> u32;
 }
 fn note(step: usize, [_, view, _, range]: [usize; 4]) {
     let mut t = format!("step {step:x} pass {:x} bones {} places {}, shapes {} to {}\n", get::<i32>(step + at::PASS), get::<u8>(get::<usize>(step + 0xf0) + 7) >> 5 & 1, get::<i32>(step + 0x11c), range as u32, range >> 32);

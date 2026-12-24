@@ -336,27 +336,32 @@ pub fn sources(only: Option<i32>) -> Result<(), String> {
 /// axis (+0x160, its forward one, level; from a power source of the last `sources`, towards where the hero stands), so many higher, and
 /// turned to face it. The place as the game's own setter does it (0x5ad8d0:
 /// written at +0x120, then the function at +0x118 of the object's table with 1), the heading by the game's setter of it (0x5abe80).
-pub fn goto(at: &str, ahead: f32, up: f32) -> Result<(), String> {
+/// Three numbers with commas between them are a place too: `goto 382,-8791,778 150`. A third number says from where instead: so many degrees round it from the
+/// world's first axis (90: from the second one's side).
+pub fn goto(at: &str, ahead: f32, up: f32, round: Option<f32>) -> Result<(), String> {
     let at = at.to_string();
     let told = there(move || -> Result<String, String> {
-        let o = place(&at)?;
+        let numbers: Vec<f32> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+        let free = <[f32; 3]>::try_from(numbers).ok();
+        let o = if free.is_some() { 0 } else { place(&at)? };
         let hero = crate::scripts::hero() as usize;
         if hero == 0 {
             return Err("the hero isn't in the world".into());
         }
         // (A power source of the last `sources` has no axes of its own: there the way from it towards where the hero stands.)
         let listed = SOURCES.lock().unwrap().iter().find(|s| s.0 == o as u64).map(|s| s.1);
-        let (p, (fx, fy)) = match listed {
+        let (p, (fx, fy)) = match free.or(listed) {
+            Some(p) if free.is_some() => (p, (1.0, 0.0)),
             Some(p) => {
                 let me = in_world(hero)?;
                 (p, (me[0] - p[0], me[1] - p[1]))
             }
             None => (in_world(o)?, (float(o + 0x160)?, float(o + 0x164)?)),
         };
-        let n = (fx * fx + fy * fy).sqrt();
-        if !(n > 1e-3) {
-            return Err(format!("{at} has no forward axis to go by"));
-        }
+        // (A place a scene starts from has no axis: along the first of the world then.)
+        let (fx, fy) = if fx.hypot(fy) > 1e-3 { (fx, fy) } else { (1.0, 0.0) };
+        let (fx, fy) = round.map_or((fx, fy), |r| (r.to_radians().cos(), r.to_radians().sin()));
+        let n = fx.hypot(fy);
         let to = [p[0] + fx / n * ahead, p[1] + fy / n * ahead, p[2] + up];
         let mut b = Vec::new();
         to.iter().for_each(|x| b.extend(x.to_le_bytes()));

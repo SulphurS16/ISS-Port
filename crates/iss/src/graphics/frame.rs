@@ -1125,7 +1125,15 @@ pub fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
         }
         // SAFETY: the card is done with the buffer, which holds four bytes for each pixel.
         let px = unsafe { std::slice::from_raw_parts(b.ptr(), (w * h * 4) as usize) };
-        let png = png(w, h, px);
+        let mut plain = Vec::new();
+        if super::hdr::on() {
+            plain.extend_from_slice(px);
+            super::hdr::plain(&mut plain);
+        } else if let Some(gamma) = super::bend::now() {
+            plain.extend_from_slice(px);
+            super::bend::bent(&mut plain, gamma);
+        }
+        let png = png(w, h, if plain.is_empty() { px } else { &plain });
         for n in names {
             match std::fs::write(places::get().own.join(format!("{n}.png")), &png) {
                 Ok(()) => say!("picture {n}"),

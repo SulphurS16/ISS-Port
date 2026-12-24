@@ -487,6 +487,59 @@ pub fn find(how: &str) -> Result<(), String> {
 /// The objects the last `objects` found, the nearest to the hero first.
 pub static FOUND: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
+/// Where a number of eight bytes stands in the game's memory, and what lies around it (`around <number> <bytes to each side>`): in a script's code the names
+/// of what it calls there. Into `<own folder>/around-<number>.txt`.
+pub fn around(number: u64, side: usize) -> Result<(), String> {
+    let told = Arc::new(Mutex::new(String::new()));
+    let out = told.clone();
+    at_frames(Box::new(move || {
+        let l = spans();
+        let found: Vec<u64> = spread(l.len(), |i| {
+            let (at, n) = l[i];
+            words(at, n).map_or(vec![], |w| w.iter().enumerate().filter(|x| *x.1 == number).map(|(k, _)| at + k as u64 * 8).collect())
+        });
+        let mut t = String::new();
+        for a in found.iter().take(40) {
+            t += &format!("== {number:016x} at {a:x}\n");
+            for (k, w) in words(a - side as u64, side * 2).unwrap_or_default().iter().enumerate() {
+                let f = [f32::from_bits(*w as u32), f32::from_bits((*w >> 32) as u32)].map(|f| if f != 0.0 && f.abs() > 1e-4 && f.abs() < 1e6 { format!("{f}") } else { "-".into() });
+                let name = crate::scripts::known(*w).map_or_else(|| what(*w, 2).unwrap_or_default(), |n| n.to_string());
+                t += &format!("{:+6x} {w:016x} {} {} {name}\n", k as i64 * 8 - side as i64, f[0], f[1]);
+            }
+        }
+        *out.lock().unwrap() = format!("{} places\n{t}", found.len());
+        true
+    }))?;
+    let t = told.lock().unwrap();
+    say!("{number:016x} stands at {}", t.lines().next().unwrap_or_default());
+    std::fs::write(crate::places::get().own.join(format!("around-{number:016x}.txt")), &*t).map_err(|e| e.to_string())
+}
+
+/// What stands where an address of the game's memory points: an object's class, name and place, read without calling anything (its class
+/// table's sixth function says the class's number: `mov eax, <number>`; `ret`), or what the first word there points at, so many steps far.
+fn what(at: u64, steps: u32) -> Option<String> {
+    if at & 7 != 0 || at >> 47 != 0 || at < 0x1_0000 {
+        return None;
+    }
+    let first = words(at, 8)?[0];
+    let base = host::base() as u64;
+    let program = base..base + 0x900_0000;
+    if program.contains(&at) {
+        return None;
+    }
+    let kind = || {
+        let code = words(words(first + 0x28, 8).filter(|_| program.contains(&first))?[0], 8)?[0];
+        (code & 0xff == 0xb8 && code >> 40 & 0xff == 0xc3).then_some((code >> 8) as u32)
+    };
+    let Some(kind) = kind() else {
+        return (steps > 0).then(|| what(first, steps - 1)).flatten().map(|w| format!("-> {w}")).or_else(|| Some(format!("({first:x})")));
+    };
+    let through = |a: u64, k: u64| words(a + k, 8).map(|w| w[0]).filter(|w| *w != 0 && *w >> 47 == 0 && w & 7 == 0);
+    let named = through(at, 0x30).and_then(|a| through(a, 0x28)).and_then(|a| words(a + 0x18, 8)).map_or(String::new(), |n| format!(" named {:016x}", n[0]));
+    let place = crate::probe::in_world(at as usize).map_or(String::new(), |p| format!(" at {:.1} {:.1} {:.1}", p[0], p[1], p[2]));
+    Some(format!("{} {at:x}{named}{place}", crate::scripts::kind(kind)))
+}
+
 /// Objects of one class (`objects <its table> [<place in the object>...]`): every place in the game's memory that begins with the
 /// class's table of functions (its offset in the program, as the class's constructor writes it at +0), with where the object is in the
 /// world (centimetres) and the eight bytes at each place asked for, the nearest to the hero first; into the log and
@@ -526,6 +579,10 @@ pub fn objects(how: &str) -> Result<(), String> {
         for o in found {
             let Some(p) = at(o) else { continue };
             let mut line = format!("{o:x} at {:.1} {:.1} {:.1}, {:.1} m away", p[0], p[1], p[2], far(o) / 100.0);
+            // (Its name's number, where it has one.)
+            if let Some((_, n)) = what(o, 0).as_deref().and_then(|w| w.split_once(" named ")) {
+                line += &format!(" named {}", n.split(' ').next().unwrap_or_default());
+            }
             for &k in &fields {
                 if let Some(v) = words(o + k, 8) {
                     line += &format!(" +{k:x}={:x}", v[0]);

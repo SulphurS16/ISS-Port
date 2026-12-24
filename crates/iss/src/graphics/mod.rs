@@ -4,12 +4,14 @@
 
 pub mod ahead;
 pub mod behind;
+pub mod bend;
 pub mod between;
 pub mod both;
 pub mod calls;
 pub mod camera;
 pub mod crisp;
 pub mod frame;
+pub mod hdr;
 pub mod pictures;
 pub mod placement;
 pub mod quality;

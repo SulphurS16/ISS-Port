@@ -1,6 +1,7 @@
-//! The controller as a hand would hold it, for who has none that feels how it is held: keyboard and mouse, an Xbox controller.
+//! The controller as a hand would hold it, for who has none that feels how it is held: keyboard and mouse, an Xbox controller; and the finger on its touchpad,
+//! for who has no touchpad (`thumb`).
 //!
-//! Only the graffiti ask for it. The PS4 has the controller laid on its side, shaken like a can, and pointed like one while R2 sprays. Which of the three is
+//! Only the graffiti ask for how it is held. The PS4 has the controller laid on its side, shaken like a can, and pointed like one while R2 sprays. Which of the three is
 //! wanted the engine says by the texts it shows (`asked`). Here the controller lies on its side by itself, the mouse moved fast or the attack button held
 //! shakes it, and the mouse (or the right stick) points it.
 
@@ -122,9 +123,110 @@ pub fn hold(h: &mut Held) {
     HAND.lock().unwrap().hold(h, Instant::now());
 }
 
+// --- The finger on the touchpad -----------------------------------------------------------------------------------------------------------
+
+/// What the prompt on the screen wants of the touchpad: its button (with one thumb or both), or a finger drawn over it (a door: `menus` reads it off the prompt).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Wants {
+    Press,
+    BothThumbs,
+    Stroke,
+}
+static WANTS: Mutex<Option<(Wants, Instant)>> = Mutex::new(None);
+/// A prompt is on the screen: said again with every picture of it.
+pub fn prompted(what: Wants) {
+    *WANTS.lock().unwrap() = Some((what, Instant::now()));
+}
+/// After so long without its picture a prompt is gone.
+const SEEN: Duration = Duration::from_millis(250);
+/// A stroke: so long under way, then so long at its end, and so long off the pad before the next one, in seconds. (The game measures from the first look at the
+/// finger to the last, so its end must be there at 30 pictures a second too, and a new one begins only after a look at an empty pad.)
+const GOES: f32 = 0.2;
+const STAYS: f32 = 0.12;
+const RESTS: f32 = 0.1;
+/// To the right, to the left, up and down: which one is wanted only the game's script knows. It follows the finger as it goes (an arrow fills up), and a stroke
+/// another way does nothing.
+const WAYS: [[f32; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
+
+/// The finger of who has no touchpad: while its button is held a finger lies on it, as a thumb that presses it does; where the game wants a finger drawn over
+/// it, one is drawn instead, one way after another until the button is let go (one that has begun is finished: a tap is enough for it).
+struct Thumb {
+    began: Option<Instant>,
+    /// Which way comes next, and when the game last wanted one.
+    way: usize,
+    wanted: Option<Instant>,
+}
+static THUMB: Mutex<Thumb> = Mutex::new(Thumb { began: None, way: 0, wanted: None });
+impl Thumb {
+    fn lay(&mut self, h: &mut Held, wants: Option<Wants>, now: Instant) {
+        // (A touchpad of the player's own has a finger on it.)
+        if h.fingers[0].is_some() {
+            self.began = None;
+            return;
+        }
+        let pressed = h.buttons & button::TOUCHPAD != 0;
+        if wants == Some(Wants::Stroke) {
+            if self.wanted.is_none_or(|t| now.saturating_duration_since(t) > Duration::from_secs(2)) {
+                self.way = 0;
+            }
+            self.wanted = Some(now);
+            if pressed && self.began.is_none() {
+                self.began = Some(now);
+            }
+        }
+        if let Some(b) = self.began {
+            // (The button itself isn't pressed meanwhile: a finger that glides doesn't.)
+            h.buttons &= !button::TOUCHPAD;
+            let t = now.saturating_duration_since(b).as_secs_f32() / std::env::var("ISS_SLOW").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32);
+            if t < GOES + STAYS {
+                let along = 0.04 + 0.92 * (t / GOES).min(1.0);
+                let [x, y] = WAYS[self.way % 4].map(|d| if d == 0.0 { 0.5 } else if d > 0.0 { along } else { 1.0 - along });
+                h.fingers[0] = Some((1, x, y));
+            } else if t >= GOES + STAYS + RESTS {
+                self.began = None;
+                self.way += 1;
+            }
+        } else if pressed {
+            h.fingers = if wants == Some(Wants::BothThumbs) { [Some((1, 0.25, 0.5)), Some((2, 0.75, 0.5))] } else { [Some((1, 0.5, 0.5)), None] };
+        }
+    }
+}
+/// Puts it where it belongs, in what the player holds.
+pub fn thumb(h: &mut Held) {
+    let now = Instant::now();
+    let wants = WANTS.lock().unwrap().filter(|w| now.saturating_duration_since(w.1) < SEEN).map(|w| w.0);
+    THUMB.lock().unwrap().lay(h, wants, now);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finger_is_drawn_over_the_pad_where_the_game_wants_one() {
+        let mut thumb = Thumb { began: None, way: 0, wanted: None };
+        let t = Instant::now();
+        let mut look = |ms: u64, buttons: u32, wants: Option<Wants>| {
+            let mut h = Held { buttons, ..Held::NOTHING };
+            thumb.lay(&mut h, wants, t + Duration::from_millis(ms));
+            (h.buttons, h.fingers)
+        };
+        // In play: a thumb presses the pad, or two.
+        assert_eq!(look(0, 0, None), (0, [None; 2]));
+        assert_eq!(look(10, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, 0.5, 0.5)), None]));
+        assert_eq!(look(20, button::TOUCHPAD, Some(Wants::BothThumbs)).1.iter().flatten().count(), 2);
+        assert_eq!(look(30, 0, None).1, [None; 2]);
+        // At a door, at 30 pictures a second: a tap draws one stroke to its end, and the button isn't pressed by it.
+        let l: Vec<_> = (0..12).map(|i| look(100 + 33 * i, if i < 2 { button::TOUCHPAD } else { 0 }, Some(Wants::Stroke))).collect();
+        assert!(l.iter().all(|x| x.0 == 0));
+        let x: Vec<f32> = l.iter().map_while(|x| x.1[0].map(|f| f.1)).collect();
+        assert!(x.windows(2).all(|w| w[1] >= w[0]) && x[0] < 0.05 && *x.last().unwrap() > 0.95 && x.len() < 11, "{x:?}");
+        // Held on: the next ways, each from an empty pad.
+        let l: Vec<_> = (0..60).map(|i| look(600 + 20 * i, button::TOUCHPAD, Some(Wants::Stroke)).1[0]).collect();
+        let strokes: Vec<_> = l.split(|f| f.is_none()).filter(|s| !s.is_empty()).map(|s| (s[0].unwrap(), s.last().unwrap().unwrap())).collect();
+        let went: Vec<[f32; 2]> = strokes.iter().map(|(a, b)| [(b.1 - a.1).round(), (b.2 - a.2).round()]).collect();
+        assert_eq!(went, [[-1.0, 0.0], [0.0, -1.0], [0.0, 1.0]]);
+    }
 
     #[test]
     fn a_can_is_turned_shaken_and_pointed() {

@@ -67,6 +67,12 @@ impl Gpu {
 }
 
 impl Swapchain {
+    /// Whether the display takes HDR10 pictures now: it may be switched while the program runs.
+    pub fn offers_hdr10(&self) -> bool {
+        // SAFETY: asks alone.
+        let l = unsafe { self.gpu.surface.get_physical_device_surface_formats(self.gpu.pdev, self.surface.raw) }.unwrap_or_default();
+        l.iter().any(|f| f.format == vk::Format::A2B10G10R10_UNORM_PACK32 && f.color_space == vk::ColorSpaceKHR::HDR10_ST2084_EXT)
+    }
     /// Made again for a new size or mode; `hdr`: for HDR pictures if the display is set to them. Ok(false): nothing to present on
     /// now (minimized).
     pub fn resize(&mut self, size: (u32, u32), mode: Present, hdr: bool) -> Result<bool, String> {

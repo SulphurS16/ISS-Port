@@ -146,6 +146,11 @@ struct Both {
     colors: [[u32; 16]; 2],
 }
 static BOTH: Mutex<Option<Both>> = Mutex::new(None);
+/// All sets are to be described anew although the sizes stay: in HDR what is shown has other formats.
+static ANEW: AtomicBool = AtomicBool::new(false);
+pub fn anew() {
+    ANEW.store(true, Relaxed);
+}
 /// While all sets are described anew: which they are.
 static SETS: Mutex<Option<Vec<usize>>> = Mutex::new(None);
 
@@ -301,10 +306,11 @@ host::for_game! {
         core().programs.plays();
         let s = wished();
         *SHOWN.lock().unwrap() = None;
-        if s.0 == s.1 && BOTH.lock().unwrap().is_none() {
+        let anew = ANEW.swap(false, Relaxed);
+        if s.0 == s.1 && !anew && BOTH.lock().unwrap().is_none() {
             return own::passes()(frame, context);
         }
-        if BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s) {
+        if anew || BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s) {
             // SAFETY: the engine's main thread, before the passes.
             let b = unsafe { describe(s) };
             *BOTH.lock().unwrap() = Some(b);
