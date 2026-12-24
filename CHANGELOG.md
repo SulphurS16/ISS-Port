@@ -10,6 +10,9 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - PC settings on pages of the game's own menu, in its letters and colours: display, graphics, mouse, every key and controller button, sound, Quit Game. They open with triangle (Y, F1) from the game's options. A mouse pointer works on them, and the hints show the keys or buttons of what you have in hand.
 - The game's texts show your own keys, an Xbox controller's buttons or the PlayStation's, changing with what you have in hand; or always the same, if you prefer.
 - The mouse is a real pointer in the pause menu and the options: click a page, a button's sign, a value or a bar, scroll with the wheel.
+- New settings, all at once in the game: field of view, camera distance, shadow detail and distance, detail distance, texture filtering, sharpening, motion blur, depth of field, bloom, lens flares, vignette, film grain, HUD size and place, a performance overlay, pausing in the background.
+- The game starts in your system's language, if your copy has it.
+- The logos before the title are shown as on the PlayStation 4, and can be skipped.
 - The map can be pulled with the mouse; a click brings a place under its cursor, another one sets a waypoint, the wheel zooms. On the page of powers whatever the mouse points at is selected, and the chart can be pulled or scrolled.
 - The map is as sharp as the screen allows.
 - The chart of powers moves at the same speed at every frame rate; it went the faster the more frames there were.

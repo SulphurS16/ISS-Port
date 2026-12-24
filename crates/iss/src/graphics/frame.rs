@@ -972,6 +972,7 @@ pub fn submit(shown: Option<u32>) {
         super::between::handed_over(n);
         tell();
         display::shown();
+        super::shadows::look();
     }
 }
 

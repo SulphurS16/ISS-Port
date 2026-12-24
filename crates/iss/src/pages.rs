@@ -232,7 +232,7 @@ fn page(name: &'static str) -> Page {
                 vec![Row::heading("DISPLAY")],
                 of(&["display.mode", "display.resolution", "display.frame_limit", "display.v_sync", "display.pictures_between", "display.overlay"]),
                 vec![Row::heading("GRAPHICS")],
-                of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening", "graphics.texture_filtering", "graphics.detail_distance"]),
+                of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening", "graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance"]),
                 vec![Row::heading("EFFECTS")],
                 of(&["graphics.motion_blur", "graphics.depth_of_field", "graphics.bloom", "graphics.lens_flares", "graphics.vignette", "graphics.film_grain"]),
             ]
@@ -320,7 +320,7 @@ fn called(s: &Setting, value: &str) -> String {
         ("game.prompts", "keyboard") => "Keyboard and mouse".into(),
         ("game.prompts", "xbox") => "Xbox".into(),
         ("game.prompts", "playstation") => "PlayStation".into(),
-        ("graphics.smoothing" | "graphics.texture_filtering", "game") => "The game's own".into(),
+        ("graphics.smoothing" | "graphics.texture_filtering" | "graphics.shadows", "game") => "The game's own".into(),
         ("graphics.texture_filtering", v) => v.into(),
         ("graphics.smoothing", "dlss") => "NVIDIA DLSS".into(),
         ("graphics.smoothing", "fsr") => "AMD FSR".into(),

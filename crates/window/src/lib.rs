@@ -62,6 +62,23 @@ pub fn desktop() -> Option<(u32, u32)> {
     }
 }
 
+/// The languages the player's system speaks, the best first, as in `de-DE` or `fr`.
+pub fn languages() -> Vec<String> {
+    let mut l = Vec::new();
+    // SAFETY: SDL's own list, copied at once and let go.
+    unsafe {
+        let mut n = 0;
+        let list = SDL_GetPreferredLocales(&mut n);
+        for i in 0..if list.is_null() { 0 } else { n as usize } {
+            let one = **list.add(i);
+            let text = |p: *const std::ffi::c_char| (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
+            l.extend(text(one.language).map(|a| text(one.country).map_or(a.clone(), |b| format!("{a}-{b}"))));
+        }
+        SDL_free(list.cast());
+    }
+    l
+}
+
 impl Window {
     /// Over the whole display it is on, without a frame; or a window again.
     pub fn fullscreen(&self, on: bool) {

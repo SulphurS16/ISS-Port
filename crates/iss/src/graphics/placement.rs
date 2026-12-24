@@ -296,6 +296,9 @@ fn together<T>(most: u64, f: impl FnOnce() -> T) -> T {
 
 for_game! {
     fn take_piece(pool: usize, size: u64, align: u64) -> u64 {
+        if let Some(at) = super::shadows::place(size, align) {
+            return at;
+        }
         let align = align.max(1);
         let at = if TAKES_RINGS.get() && FRAMES.load(Relaxed) + size <= FRAMES_SIZE as u64 {
             FRAMES_AT as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)

@@ -49,6 +49,7 @@ for_game! {
         0
     }
     fn play(blocks: *const Block, n: u32) -> i32 {
+        crate::settings::wait_in_front();
         let frames = FRAMES.load(std::sync::atomic::Ordering::Relaxed) as usize;
         let l: Vec<(usize, &[f32])> = unsafe { std::slice::from_raw_parts(blocks, n as usize) }
             .iter()

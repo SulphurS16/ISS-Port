@@ -1,6 +1,7 @@
 //! What the game asks the PS4 about its user, its language and itself; what it does online; and how far it is installed. On a PC:
 //! one player, everything there, nobody signed in.
 
+use crate::say;
 use host::{for_game, ours};
 use std::sync::atomic::{AtomicI32, Ordering::*};
 use std::time::Duration;
@@ -22,6 +23,52 @@ const NO_ADD_ON: i32 = 0x80d9_0005u32 as i32;
 pub const PLAYER: i32 = 1;
 /// The system's number for a language (1: American English). The game looks in its own files which it has.
 pub static LANGUAGE: AtomicI32 = AtomicI32::new(1);
+
+/// The engine's names for them, each at the system's number.
+pub const LANGUAGES: [&str; 23] = [
+    "japanese", "english", "french", "spanish", "german", "italian", "dutch", "portuguese", "russian", "korean", "chinese", "chinese_s", "finnish", "swedish", "danish",
+    "norwegian", "polish", "brazilian", "british", "turkish", "latino", "arabic", "quebecois",
+];
+/// The numbers that suit a language of the player's system (`de-DE`), the best first.
+fn numbers_for(language: &str) -> Vec<i32> {
+    let l = language.to_lowercase();
+    let (l, land) = l.split_once(['-', '_']).unwrap_or((&l, ""));
+    let names: &[&str] = match (l, land) {
+        ("ja", _) => &["japanese"],
+        ("en", "us" | "ca" | "ph" | "") => &["english", "british"],
+        ("en", _) => &["british", "english"],
+        ("fr", "ca") => &["quebecois", "french"],
+        ("fr", _) => &["french", "quebecois"],
+        ("es", "es" | "") => &["spanish", "latino"],
+        ("es", _) => &["latino", "spanish"],
+        ("de", _) => &["german"],
+        ("it", _) => &["italian"],
+        ("nl", _) => &["dutch"],
+        ("pt", "br") => &["brazilian", "portuguese"],
+        ("pt", _) => &["portuguese", "brazilian"],
+        ("ru", _) => &["russian"],
+        ("ko", _) => &["korean"],
+        ("zh", "cn" | "sg" | "hans") => &["chinese_s", "chinese"],
+        ("zh", _) => &["chinese", "chinese_s"],
+        ("fi", _) => &["finnish"],
+        ("sv", _) => &["swedish"],
+        ("da", _) => &["danish"],
+        ("no" | "nb" | "nn", _) => &["norwegian"],
+        ("pl", _) => &["polish"],
+        ("tr", _) => &["turkish"],
+        ("ar", _) => &["arabic"],
+        _ => &[],
+    };
+    names.iter().filter_map(|n| LANGUAGES.iter().position(|l| l == n)).map(|n| n as i32).collect()
+}
+/// The first of the system's languages that the player's copy has texts in. (The game's own option for it stands above that.)
+pub fn speak(languages: &[String]) {
+    let there = |n: &i32| crate::places::read(&format!("/app0/art/cache/lang_{}_text.xpps", LANGUAGES[*n as usize])).is_some_and(|p| p.is_file());
+    if let Some(n) = languages.iter().flat_map(|l| numbers_for(l)).find(there) {
+        LANGUAGE.store(n, Relaxed);
+    }
+    say!("the system speaks {}: {}", languages.join(", "), LANGUAGES[LANGUAGE.load(Relaxed) as usize]);
+}
 
 // SAFETY, for all of these: places of the game's own.
 for_game! {
@@ -88,16 +135,30 @@ for_game! {
         0
     }
 
-    /// How far the game is installed: wholly. (The object: where the engine looks up parts of the game by number; without any it
-    /// takes all of them to be there.)
-    fn start_installation(o: *mut u8) -> bool {
-        unsafe {
-            *o.add(0x130) = 1;
-            *o.add(0x132) = 1;
-        }
-        let languages_known: host::game_fn!(fn(usize)) = unsafe { std::mem::transmute(host::at(0x122480)) };
-        languages_known(host::at(0xe15e70));
-        true
+    // How far the game is installed, part by part: wholly. (The engine reads which parts there are in `playgo.pgm`, and with them who this product was made
+    // for: its region, its languages.)
+    fn scePlayGoOpen(to: *mut i32, _about: usize) -> i32 {
+        unsafe { *to = 1 };
+        0
+    }
+    /// Where each of `n` parts lies: on the fastest disk.
+    fn scePlayGoGetLocus(_of: i32, _parts: *const u16, n: u32, to: *mut i8) -> i32 {
+        (0..n as usize).for_each(|i| unsafe { *to.add(i) = 3 });
+        0
+    }
+    /// How much of them is there, of how much.
+    fn scePlayGoGetProgress(_of: i32, _parts: *const u16, _n: u32, to: *mut [u64; 2]) -> i32 {
+        unsafe { *to = [1, 1] };
+        0
+    }
+    fn scePlayGoGetEta(_of: i32, _parts: *const u16, _n: u32, to: *mut i64) -> i32 {
+        unsafe { *to = 0 };
+        0
+    }
+    /// What is still to be fetched, and in which order: nothing.
+    fn scePlayGoGetToDoList(_of: i32, _to: usize, _room: u32, n: *mut u32) -> i32 {
+        unsafe { *n = 0 };
+        0
     }
     /// Trophies aren't there yet: the engine goes without.
     fn start_trophies(o: *mut u8) {
@@ -128,7 +189,6 @@ for_game! {
     }
 }
 ours! {
-    start_installation: 0x3c1ec0, fn(*mut u8) -> bool, start_installation;
     start_trophies: 0x55b1c0, fn(*mut u8), start_trophies;
     start_network: 0x5ed1f0, fn(), nothing_online;
     end_network: 0x5ed4d0, fn(), nothing_online;
@@ -144,6 +204,12 @@ system! {
     sceAppContentGetAddcontInfo = add_on as *const () as usize,
     sceSystemServiceParamGetInt, sceSystemServiceParamGetString, sceUserServiceGetInitialUser, sceUserServiceGetLoginUserIdList,
     sceUserServiceGetEvent, sceSystemServiceGetStatus, sceSystemServiceGetDisplaySafeAreaInfo,
+    scePlayGoOpen, scePlayGoGetLocus, scePlayGoGetProgress, scePlayGoGetEta, scePlayGoGetToDoList,
+    scePlayGoInitialize = nothing_to_do as *const () as usize,
+    scePlayGoTerminate = nothing_to_do as *const () as usize,
+    scePlayGoClose = nothing_to_do as *const () as usize,
+    scePlayGoSetToDoList = nothing_to_do as *const () as usize,
+    scePlayGoSetLanguageMask = nothing_to_do as *const () as usize,
     sceUserServiceInitialize = nothing_to_do as *const () as usize,
     sceUserServiceTerminate = nothing_to_do as *const () as usize,
     sceCommonDialogInitialize = nothing_to_do as *const () as usize,
@@ -160,4 +226,17 @@ system! {
 #[allow(dead_code)]
 pub fn waits() -> usize {
     wait_a_little as *const () as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn languages_by_the_systems_words() {
+        let one = |l: &str| numbers_for(l).iter().map(|n| LANGUAGES[*n as usize]).collect::<Vec<_>>();
+        assert_eq!([one("de-AT"), one("nb"), one("xx")], [vec!["german"], vec!["norwegian"], vec![]]);
+        assert_eq!([one("en-GB")[0], one("en-US")[0], one("pt-BR")[0], one("es-419")[0], one("zh_Hans")[0]], ["british", "english", "brazilian", "latino", "chinese_s"]);
+        // (The console's own numbers.)
+        assert_eq!((LANGUAGES[16], LANGUAGES[18], LANGUAGES[19]), ("polish", "british", "turkish"));
+    }
 }

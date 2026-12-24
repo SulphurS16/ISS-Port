@@ -168,7 +168,12 @@ static OPEN: RwLock<Option<Numbers<Arc<Open>>>> = RwLock::new(None);
 /// Archives whose files lie under a path of the game's: the number, the path, the archive.
 static MOUNTED: RwLock<Vec<(i32, String, Arc<Archive>)>> = RwLock::new(Vec::new());
 
+/// The makers' logos before the title are left out (a setting). They are a movie; where it isn't there the game goes on without it.
+pub static NO_LOGOS: AtomicBool = AtomicBool::new(false);
 fn open(name: &str) -> Result<Open, i32> {
+    if NO_LOGOS.load(Relaxed) && name.contains("/cutscene/splash_") {
+        return Err(NO_FILE);
+    }
     for (_, under, a) in MOUNTED.read().unwrap().iter().rev() {
         if let Some(i) = name.strip_prefix(under.as_str()).and_then(|n| a.find(n)) {
             return Ok(Open::InArchive(a.clone(), i));
@@ -467,7 +472,9 @@ for_game! {
                         (0, 0)
                     }
                     Err(e) => {
-                        say!("no file {name}");
+                        if !(NO_LOGOS.load(Relaxed) && name.contains("/splash_")) {
+                            say!("no file {name}");
+                        }
                         (e, 0)
                     }
                 })

@@ -750,6 +750,17 @@ pub fn targets() -> Vec<(u64, Arc<Texture>)> {
     l.filter_map(|(at, id)| Some((at, core().textures.get(id)?))).collect()
 }
 
+/// Whatever targets were described or drawn at a part of the addresses are no more.
+pub fn forget_targets(from: u64, bytes: u64) {
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let l: Vec<u64> = a.known.range(from..from + bytes).map(|x| *x.0).collect();
+    l.iter().filter_map(|at| a.known.remove(at)).flatten().for_each(|k| drop_picture(&k));
+    let l: Vec<u64> = a.described.range(from..from + bytes).map(|x| *x.0).collect();
+    l.iter().for_each(|at| drop(a.described.remove(at)));
+    a.forget_seen(from, bytes);
+}
+
 /// A colour target's picture, level, layers and format, by the console's 16 words for it.
 pub fn color(w: &[u32; 16]) -> Option<(Arc<Texture>, u32, u32, u32, Format)> {
     let address = (w[0] as u64) << 8;

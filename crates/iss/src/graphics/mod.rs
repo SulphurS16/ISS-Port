@@ -15,6 +15,7 @@ pub mod placement;
 pub mod quality;
 pub mod resolve;
 pub mod screen;
+pub mod shadows;
 pub mod size;
 pub mod watching;
 

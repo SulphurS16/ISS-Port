@@ -1387,7 +1387,7 @@ pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> 
     let Some(t) = a.as_mut() else {
         drop(a);
         // (Wanted, not at work: it is what looks whether a frame has what an upscaler takes that wakes one that rests.)
-        return match (on(), resolve::wanted() || size::apart()) {
+        return match (on(), resolve::wanted() || size::apart() || crisp::on()) {
             (true, _) => kept(lists, shown, plain),
             (false, true) => parts(lists, plain),
             _ => plain(lists),

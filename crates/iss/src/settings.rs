@@ -18,7 +18,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 33] = [
+static ALL: [Setting; 37] = [
     now(
         "display.mode",
         "Display mode",
@@ -85,6 +85,14 @@ static ALL: [Setting; 33] = [
         "game",
         "How sharp the ground and walls stay where you see them at a slant: as in the game, or with anisotropic filtering of at least so much.",
     ),
+    now(
+        "graphics.shadows",
+        "Shadow detail",
+        Kind::Choice(&["low", "game", "high", "highest"]),
+        "game",
+        "How fine shadows are: half as fine as on the PS4, as there, with maps twice as fine, or four times as fine for the sun's.",
+    ),
+    now("graphics.shadow_distance", "Shadow distance", Kind::Number(&[], 50, 300), "100", "How far off the sun's shadows are drawn, in percent of the game's own distance."),
     now("graphics.detail_distance", "Detail distance", Kind::Number(&[], 50, 300), "100", "How far off things keep their detail, and are drawn at all, in percent of the game's own distance."),
     now("graphics.motion_blur", "Motion blur", Kind::Number(&[], 0, 100), "100", "How much of the game's motion blur there is, in percent. 0 is off; so for the five below."),
     now("graphics.depth_of_field", "Depth of field", Kind::Number(&[], 0, 100), "100", "How much what the game's camera isn't focused on is blurred: in scenes, and while aiming."),
@@ -112,6 +120,8 @@ static ALL: [Setting; 33] = [
         "100",
         "On screens wider than 16:9, how far out the HUD lies: 0 is as on a 16:9 screen, 100 at the screen's own edges.",
     ),
+    now("game.skip_logos", "Skip the logos", Kind::Switch, "off", "The makers' logos before the title are left out."),
+    now("game.hold_behind", "Pause in the background", Kind::Switch, "off", "The game stands still while another program is in front."),
     now("sound.device", "Sound device", Kind::Text, "", "Which device plays: the system's own choice, followed when it changes (nothing here), or a device by its name or a part of it. The log lists them."),
     now(
         "sound.speakers",
@@ -241,6 +251,14 @@ fn limit() {
 pub static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 /// Another program is in front.
 pub static BEHIND: AtomicBool = AtomicBool::new(false);
+/// The game stands still behind other programs (a setting).
+static HOLD: AtomicBool = AtomicBool::new(false);
+/// Whether it does now: whoever makes its frames and its sound waits until it doesn't.
+pub fn wait_in_front() {
+    while HOLD.load(Relaxed) && BEHIND.load(Relaxed) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 /// How loud it is now.
 pub fn loudness() {
     let s = get();
@@ -267,6 +285,14 @@ fn put(key: &str) {
             crate::meter::set(&s.get(key));
             Ok(())
         }
+        "game.skip_logos" => {
+            crate::files::NO_LOGOS.store(s.on(key), Relaxed);
+            Ok(())
+        }
+        "game.hold_behind" => {
+            HOLD.store(s.on(key), Relaxed);
+            Ok(())
+        }
         k if crate::effects::set(k, number(k) as u32) || crate::hud::set(k, number(k) as u32) => Ok(()),
         "graphics.field_of_view" => {
             crate::lens::set(number(key) as f32);
@@ -274,6 +300,14 @@ fn put(key: &str) {
         }
         "graphics.texture_filtering" => {
             graphics::resolve::looks(s.get(key).trim_end_matches('x').parse().unwrap_or(1));
+            Ok(())
+        }
+        "graphics.shadows" => {
+            graphics::shadows::fine(match s.get(key).as_str() { "low" => 1, "high" => 4, "highest" => 8, _ => 2 });
+            Ok(())
+        }
+        "graphics.shadow_distance" => {
+            graphics::shadows::reach(number(key) as u32);
             Ok(())
         }
         "graphics.sharpening" => {
