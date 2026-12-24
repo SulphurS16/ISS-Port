@@ -10,6 +10,7 @@ const PS_INPUT_VGPRS: [u32; 16] = [2, 2, 2, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 
 
 pub fn inputs(tr: &mut T) -> R<()> {
     match tr.spec.stage {
+        Stage::Vertex if tr.variant.corners => super::corners::begin(tr)?,
         Stage::Vertex => {
             // v0 the vertex, v1 to v3 the instance (the game never divides it by a step rate). Both count from zero: where a
             // draw's arguments say to begin goes into a register if the program names one (the first instance; none names one
@@ -269,6 +270,9 @@ pub fn export(tr: &mut T, ins: &Inst) -> R<()> {
     let (tgt, en) = (ins.exp_target(), ins.exp_en());
     let f = tr.t.f32;
     let vals: Vec<Word> = (0..4).map(|k| tr.vreg(ins.exp_vsrc(k) as u32)).collect::<R<_>>()?;
+    if tr.variant.corners && tr.spec.stage == Stage::Vertex {
+        return if tgt == 12 { super::corners::leave(tr, &vals) } else { Ok(()) };
+    }
     // Fragments switched off end at the export that carries the valid mask. (A program that never writes EXEC has none: a
     // discard would cost depth-only draws their early tests.)
     if tr.spec.stage == Stage::Pixel && ins.exp_vm() && tr.exec_written {

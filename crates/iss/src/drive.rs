@@ -384,7 +384,7 @@ impl Driver {
             }),
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
-            "counts" => frame::COUNTS_LATE.store(rest != "early", Relaxed),
+            "counts" => crate::graphics::particles::set(rest),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
             "trophy" => crate::trophies::as_if(number(0, None)? as u32),
             "points" => gnm::context::POINTS.store(rest != "off", Relaxed),

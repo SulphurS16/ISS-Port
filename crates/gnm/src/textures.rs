@@ -9,7 +9,7 @@ use gpu::{Buffer, Commands, Format, FormatClass, Gpu, IDENTITY, Image, ImageDesc
 use parking_lot::{Mutex, RwLock};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// What a texture is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,8 @@ pub struct Texture {
     /// The T# as it was when the texture was made.
     pub t: sharp::Texture,
     pub format: Format,
+    /// So many of the texture's largest levels aren't there (`Textures::reduced`): the image's first one is this one of the game's.
+    pub less: u32,
 }
 
 impl Texture {
@@ -49,7 +51,9 @@ impl Texture {
         let key = (mip, layer, layers, format);
         let mut l = self.targets.lock();
         if !l.iter().any(|x| x.0 == key) {
-            let d = ViewDesc { kind: if layers > 1 { ViewKind::D2Array } else { ViewKind::D2 }, format, mip, mips: 1, layer, layers, stencil: false, swizzle: IDENTITY, usage: if self.is_depth() { usage::DEPTH } else { usage::COLOR } };
+            // (One that is read meanwhile is to say both.)
+            let own = if self.image.desc.usage & usage::OWN != 0 { usage::OWN | usage::SAMPLED } else { 0 };
+            let d = ViewDesc { kind: if layers > 1 { ViewKind::D2Array } else { ViewKind::D2 }, format, mip, mips: 1, layer, layers, stencil: false, swizzle: IDENTITY, usage: if self.is_depth() { usage::DEPTH } else { usage::COLOR } | own };
             l.push((key, Box::new(self.image.gpu().view(&self.image, &d)?)));
         }
         let v: *const View = &*l.iter().find(|x| x.0 == key).unwrap().1;
@@ -92,6 +96,8 @@ pub struct Textures {
     shown: Box<[AtomicU64]>,
     /// The image its twin shows, where it has one.
     twinned: Box<[AtomicU64]>,
+    /// Large textures out of files come without their largest level, for cards with little memory. (Set before the first is made.)
+    pub reduced: AtomicBool,
 }
 
 /// All layers the memory of a texture holds (faces counted).
@@ -117,6 +123,17 @@ pub fn levels_of(t: &sharp::Texture) -> Vec<tiling::MipLevel> {
     tiling::mip_levels(t.width, t.height, t.pitch, block, bytes * 8, t.tiling, t.padded, t.last_mip + 1, slices, kind)
 }
 
+/// Families of the targets that draws of this engine read while they draw to them, on the console a matter of course: colours of four channels with 8 and with
+/// 16 bits (the surfaces, by the decals drawn onto them; light, by see-through things), and depth. (`Caps::loops`; found by `Context::reads_own`, which tells of
+/// others.)
+const LOOPED: [Format; 3] = [Format(27), Format(9), Format(19)];
+/// Whether a texture out of a file can do without its largest level: what is on surfaces, compressed in blocks, with levels down to small ones, its sides whole
+/// pairs of blocks, so that the next level is exactly half. (What the interface is made of has no such levels, and what is seen in reflections is asked for
+/// by the levels' numbers. After the owner's First Light port, 812bc9a.)
+fn can_be_less(t: &sharp::Texture) -> bool {
+    let block = t.format().is_some_and(|f| f.is_block());
+    block && matches!(t.kind, Kind::D2 | Kind::D2Array) && t.last_mip >= 4 && t.width.max(t.height) >= 1024 && t.width.is_multiple_of(8) && t.height.is_multiple_of(8)
+}
 /// Frames a texture given back is kept for: lists recorded before may still name it.
 const KEPT: u64 = 4;
 /// Frames its number rests after that: pixels for a texture let go may still come, and must not find another one under its number.
@@ -155,7 +172,7 @@ impl Textures {
         g.empty_slots(0, g.table_size());
         // (The first sixteen stay empty: a T# nobody gave a texture leads there, with whatever level it names first.)
         std::mem::forget(g.slots(16));
-        Textures { g, all: RwLock::new(vec![None]), numbers: Mutex::default(), frame: AtomicU64::new(0), waiting: Mutex::default(), shown: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect(), twinned: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect() }
+        Textures { g, all: RwLock::new(vec![None]), numbers: Mutex::default(), frame: AtomicU64::new(0), waiting: Mutex::default(), shown: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect(), twinned: (0..g.table_size()).map(|_| AtomicU64::new(0)).collect(), reduced: AtomicBool::new(false) }
     }
 
     /// The texture with a number (0: none).
@@ -219,9 +236,9 @@ impl Textures {
         self.numbers.lock().gone(&due, now);
     }
 
-    /// A texture as its T# describes it, `layers` (faces counted) deep in memory. Returns its number; what belongs into the
-    /// T#'s last word is `number_for`.
-    pub fn make(&self, name: &str, t: sharp::Texture, layers: u32, use_: Use, beside: bool) -> Result<u32, String> {
+    /// A texture as its T# describes it, `layers` (faces counted) deep in memory; `whole`: with its largest level whatever the player chose. Returns its number;
+    /// what belongs into the T#'s last word is `number_for`.
+    pub fn make(&self, name: &str, t: sharp::Texture, layers: u32, use_: Use, beside: bool, whole: bool) -> Result<u32, String> {
         let format = if use_ == Use::Depth { Format(20) } else { t.format().ok_or_else(|| format!("{name}: no format for {}/{}", t.data, t.number))? };
         let block = format.is_block();
         // (Targets and what programs write are looked at in other formats of the same family too.)
@@ -235,15 +252,19 @@ impl Textures {
         } else if use_ != Use::File && !block {
             u |= usage::STORAGE;
         }
+        if u & (usage::COLOR | usage::DEPTH) != 0 && self.g.caps.loops && LOOPED.contains(&made.family()) {
+            u |= usage::OWN;
+        }
         let deep = t.kind == Kind::D3;
+        let less = (!whole && use_ == Use::File && self.reduced.load(Relaxed) && can_be_less(&t)) as u32;
         let d = ImageDesc {
             kind: if deep { ImageKind::D3 } else { ImageKind::D2 },
             format: made,
-            width: t.width,
-            height: t.height,
+            width: t.width >> less,
+            height: t.height >> less,
             depth: if deep { t.depth } else { 1 },
             layers: if deep { 1 } else { layers.max(1) },
-            mips: t.last_mip + 1,
+            mips: t.last_mip + 1 - less,
             samples: 1,
             usage: u,
             cube: t.kind == Kind::Cube,
@@ -256,7 +277,7 @@ impl Textures {
             w.new.push(image.clone());
             w.new.extend(beside.clone());
         }
-        self.add(name, t, image, beside, use_, format, false)
+        self.add(name, t, image, beside, use_, format, false, less)
     }
 
     /// Another look at a texture: its levels, layers, format, or a depth texture's stencil.
@@ -264,21 +285,23 @@ impl Textures {
         let p = self.get(of).ok_or_else(|| format!("{name}: a view of a texture that isn't there"))?;
         let stencil = p.is_depth() && t.data == 1;
         let format = if p.is_depth() { p.format } else { t.format().ok_or_else(|| format!("{name}: no format for {}/{}", t.data, t.number))? };
-        self.add(name, t, p.image.clone(), p.beside.clone(), p.use_, format, stencil)
+        self.add(name, t, p.image.clone(), p.beside.clone(), p.use_, format, stencil, p.less)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn add(&self, name: &str, t: sharp::Texture, image: Arc<Image>, beside: Option<Arc<Image>>, use_: Use, format: Format, stencil: bool) -> Result<u32, String> {
+    fn add(&self, name: &str, t: sharp::Texture, image: Arc<Image>, beside: Option<Arc<Image>>, use_: Use, format: Format, stencil: bool, less: u32) -> Result<u32, String> {
         let (d, (first, layers), read) = Self::reads(&t, &image, use_);
-        let slots = self.g.slots(d.mips)?;
+        // (An entry for each of the game's levels: where one isn't there, the next smaller one stands in.)
+        let slots = self.g.slots(d.mips + less)?;
         let (mut views, mut puts) = (Vec::new(), Vec::new());
         // (Levels above the first one shown may still come, as they are loaded: every level has its entry from the start.)
         let from = if use_ == Use::File { 0 } else { t.first_mip };
-        let last_mip = t.last_mip.min(d.mips - 1);
+        let last_mip = t.last_mip.min(d.mips + less - 1);
         for mip in from..=last_mip {
+            let (entry, mip, last_mip) = (slots.first + mip, mip.saturating_sub(less), last_mip - less);
             for &(kind, n) in &read {
                 let v = ViewDesc { kind, format, mip, mips: last_mip + 1 - mip, layer: first, layers: n, stencil, swizzle: t.swizzle(), usage: usage::SAMPLED };
-                puts.push((slots.first + mip, views.len(), false));
+                puts.push((entry, views.len(), false));
                 views.push(self.g.view(&image, &v)?);
             }
             let store = if d.usage & usage::STORAGE != 0 && !stencil { Some(&image) } else { beside.as_ref() };
@@ -289,7 +312,7 @@ impl Textures {
                 for &kind in kinds {
                     let n = if kind == ViewKind::D2Array { layers } else { 1 };
                     let v = ViewDesc { kind, format: f, mip, mips: 1, layer: first, layers: n, stencil: false, swizzle: IDENTITY, usage: usage::STORAGE };
-                    puts.push((slots.first + mip, views.len(), true));
+                    puts.push((entry, views.len(), true));
                     views.push(self.g.view(i, &v)?);
                 }
             }
@@ -300,7 +323,7 @@ impl Textures {
             self.shown[i as usize].store(Arc::as_ptr(&image) as u64, Relaxed);
             self.twinned[i as usize].store(0, Relaxed);
         }
-        Ok(self.keep(Texture { name: name.to_string(), image, beside, slots, _views: views, targets: Mutex::default(), twins: Default::default(), use_, t, format }))
+        Ok(self.keep(Texture { name: name.to_string(), image, beside, slots, _views: views, targets: Mutex::default(), twins: Default::default(), use_, t, format, less }))
     }
 
     /// Which image a T# with this number shows: the same for all that look at one image (and for what programs write in place of
@@ -336,13 +359,14 @@ impl Textures {
             let (d, layers, read) = Self::reads(&x.t, &x.image, x.use_);
             let f = x.format.srgb_pair().filter(|_| !x.is_depth()).map_or(x.format, |p| p.1);
             let (mut views, mut puts) = (Vec::new(), Vec::new());
-            let last_mip = x.t.last_mip.min(d.mips - 1);
+            let last_mip = x.t.last_mip.min(d.mips + x.less - 1);
             for mip in if x.use_ == Use::File { 0 } else { x.t.first_mip }..=last_mip {
+                let (entry, mip, last_mip) = (x.slots.first + mip, mip.saturating_sub(x.less), last_mip - x.less);
                 for &(kind, n) in &read {
                     let v = ViewDesc { kind, format: f, mip, mips: last_mip + 1 - mip, layer: layers.0, layers: n, stencil: false, swizzle: x.t.swizzle(), usage: usage::SAMPLED };
                     match self.g.view(&x.image, &v) {
                         Ok(v) => {
-                            puts.push((x.slots.first + mip, views.len()));
+                            puts.push((entry, views.len()));
                             views.push(v);
                         }
                         Err(e) => gpu::say(2, &format!("{}, as light: {e}", x.name)),
@@ -412,8 +436,9 @@ impl Textures {
         let bytes = sharp::texel(t.data).0;
         let deep = d.kind == ImageKind::D3;
         let l = levels_of(t);
+        let parts: Vec<_> = parts.iter().filter(|p| p.0 >= x.less).copied().collect();
         let (mut places, mut size) = (Vec::with_capacity(parts.len()), 0u64);
-        for (mip, layer, _) in parts {
+        for (mip, layer, _) in &parts {
             let m = l.get(*mip as usize).ok_or("a level that isn't there")?;
             if *layer >= if deep { (d.depth >> mip).max(1) } else { d.layers } {
                 return Err(format!("{}: slice {layer} of level {mip} isn't there: {d:?}", x.name));
@@ -440,7 +465,7 @@ impl Textures {
             }
             let px = [(t.width >> mip).max(1), (t.height >> mip).max(1), 1];
             let (layer, z) = if deep { (0, layer) } else { (layer, 0) };
-            copies.push(Copy { image: x.image.clone(), region: Region { mip, layer, layers: 1, offset: [0, 0, z as i32], size: px }, from: b.clone(), at });
+            copies.push(Copy { image: x.image.clone(), region: Region { mip: mip - x.less, layer, layers: 1, offset: [0, 0, z as i32], size: px }, from: b.clone(), at });
         }
         self.waiting.lock().copies.extend(copies);
         Ok(size)
@@ -495,6 +520,28 @@ impl Textures {
             crate::context::copy_levels(c, to, *layer, from);
         }
         c.buffers(gpu::Access::CopyTo, gpu::Access::All);
+        for i in images.iter().filter(|i| i.apart()) {
+            c.image(i, gpu::Access::CopyTo, gpu::Access::All);
+        }
+    }
+
+    /// A draw reads what it draws to, and the image wasn't made for that: told once for each format, so that it gets into `LOOPED`.
+    #[cold]
+    pub fn found_looped(&self, t: &Texture, by: &str) {
+        static FOUND: Mutex<Vec<Format>> = Mutex::new(Vec::new());
+        let mut l = FOUND.lock();
+        if !l.contains(&t.format.family()) {
+            l.push(t.format.family());
+            gpu::say(1, &format!("targets of the format {:?} are read by their own passes ({}, by {by})", t.format, t.name));
+        }
+    }
+
+    /// The image a T# with this number shows, if a program that writes to it has to take it out of a layout of its own first (`Image::apart`).
+    pub fn apart(&self, number: u32) -> Option<Arc<Image>> {
+        if self.g.caps.one_layout || !self.g.caps.loops {
+            return None;
+        }
+        self.by_number(number).map(|x| x.0.image.clone()).filter(|i| i.apart())
     }
 
     /// What programs wrote beside a depth texture becomes its depth (and the other way round with `back`).
@@ -519,6 +566,17 @@ impl Textures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only what is on surfaces does without its largest level.
+    #[test]
+    fn what_can_be_less() {
+        let t = |w: u32, h: u32, last_mip: u32, data: u8, kind| sharp::Texture { width: w, height: h, last_mip, data, kind, ..sharp::Texture::read(&[0; 8]) };
+        let bc7 = 41;
+        assert!(can_be_less(&t(2048, 1024, 11, bc7, Kind::D2)) && can_be_less(&t(1024, 1024, 10, bc7, Kind::D2Array)));
+        for x in [t(512, 512, 9, bc7, Kind::D2), t(2048, 2048, 0, bc7, Kind::D2), t(1024, 1024, 10, bc7, Kind::Cube), t(1024, 1024, 10, 10, Kind::D2), t(1024, 1028, 10, bc7, Kind::D2)] {
+            assert!(!can_be_less(&x), "{x:?}");
+        }
+    }
 
     /// A number is offered again only when its texture has gone and it has rested, and never to two.
     #[test]

@@ -426,3 +426,14 @@ The game reads your controls as late as it can: no picture stands in line for th
 Trophies
 Those you have earned, and what the others ask for.
 Trophy earned
+Texture detail
+How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine. Reduced is for graphics cards with little memory.
+Reduced
+Ray-traced sun shadows
+Ray-traced ambient occlusion
+What the sun sees, worked out with rays: shadows are sharp close to what throws them and softer farther off. Much more work for the graphics card.\n\nNear: not for what is far away, for about half of that work.
+How much light reaches corners, cracks and the ground under things, worked out with rays: more exact than the game's own way, and much more work for the graphics card.
+Menu size
+How large the game's menus and these pages are.
+Near
+Everywhere

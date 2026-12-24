@@ -10,7 +10,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 44] = [
+static ALL: [Setting; 48] = [
     now(
         "display.window",
         "Window",
@@ -92,6 +92,13 @@ static ALL: [Setting; 44] = [
         "game",
         "How sharp the ground and walls stay where you see them at a slant: as in the game, or with anisotropic filtering of at least so much.",
     ),
+    later(
+        "graphics.texture_detail",
+        "Texture detail",
+        Kind::Choice(&["reduced", "game"]),
+        "game",
+        "How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine each way. Reduced needs less of the graphics card's memory.",
+    ),
     now(
         "graphics.shadows",
         "Shadow detail",
@@ -100,6 +107,20 @@ static ALL: [Setting; 44] = [
         "How fine shadows are: half as fine as on the PS4, as there, with maps twice as fine, or four times as fine for the sun's.",
     ),
     now("graphics.shadow_distance", "Shadow distance", Kind::Number(&[], 50, 300), "100", "How far off the sun's shadows are drawn, in percent of the game's own distance."),
+    now(
+        "graphics.ray_traced_shadows",
+        "Ray-traced sun shadows",
+        Kind::Choice(&["off", "near", "on"]),
+        "off",
+        "What the sun sees, worked out with rays: sharp near what throws a shadow and softer farther from it. Near: as far as you see such things well. On: at any distance. Much more work for the graphics card, which has to have ray tracing.",
+    ),
+    now(
+        "graphics.ray_traced_occlusion",
+        "Ray-traced ambient occlusion",
+        Kind::Switch,
+        "off",
+        "How much light corners, cracks and the ground under things get, worked out with rays: more exact than the game's own way, and much more work for the graphics card, which has to have ray tracing.",
+    ),
     now("graphics.detail_distance", "Detail distance", Kind::Number(&[], 50, 300), "100", "How far off things keep their detail, and are drawn at all, in percent of the game's own distance."),
     now("graphics.motion_blur", "Motion blur", Kind::Number(&[], 0, 100), "100", "How much of the game's motion blur there is, in percent. 0 is off; so for the five below."),
     now("graphics.depth_of_field", "Depth of field", Kind::Number(&[], 0, 100), "100", "How much what the game's camera isn't focused on is blurred: in scenes, and while aiming."),
@@ -138,7 +159,8 @@ static ALL: [Setting; 44] = [
         "auto",
         "Which buttons the game's texts show. Auto: those of what you have in hand, changing as you change it, with your own keys. Or always the same.",
     ),
-    now("game.hud_size", "HUD size", Kind::Number(&[], 50, 150), "100", "How large the HUD is, in percent: health, map, tasks. The reticle and the menus keep their size."),
+    now("game.menu_size", "Menu size", Kind::Number(&[], 70, 100), "100", "How large the game's menus and the pages of PC Settings are, in percent."),
+    now("game.hud_size", "HUD size", Kind::Number(&[], 50, 150), "100", "How large the HUD is, in percent: health, map, tasks. The reticle keeps its size, the menus have their own."),
     now("game.hud_edges", "HUD distance from the edges", Kind::Number(&[], 0, 20), "0", "How far the HUD stays away from the screen's edges, in percent of the picture's height, besides the game's own margin."),
     now(
         "game.hud_width",

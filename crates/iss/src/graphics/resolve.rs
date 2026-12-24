@@ -395,7 +395,7 @@ pub fn hold(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     c.compute(hold, &words, groups[0], groups[1], 1);
     c.buffers(Access::Storage, Access::All);
     c.barriers();
-    c.compute(lay, &[size.0, size.1, m.held.slots.first, i.lit.slots.first], groups[0], groups[1], 1);
+    c.writing(&[&i.lit.image], |c| c.compute(lay, &[size.0, size.1, m.held.slots.first, i.lit.slots.first], groups[0], groups[1], 1));
     c.buffers(Access::Storage, Access::All);
     m.empty = false;
     Ok(Some(c.finish()))
@@ -453,7 +453,8 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
         metres: 0.01,
     };
     let mut r = Ok(());
-    c.lend(|cb| r = m.backend.evaluate(cb, &f));
+    // (The makers' libraries take it in the general layout.)
+    c.writing(&[&i.lit.image], |c| c.lend(|cb| r = m.backend.evaluate(cb, &f)));
     r.map_err(|e| format!("{e} (drawn {:.3} {:.3} points off, {:.1} ms, sees {:.1} degrees)", f.jitter.0, f.jitter.1, f.dt_ms, f.fov_y.to_degrees()))?;
     m.fresh = false;
     c.buffers(Access::All, Access::All);
@@ -461,7 +462,7 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
         return over(c, i, o, m.output.slots.first).map(Some);
     }
     c.barriers();
-    c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1);
+    c.writing(&[&i.lit.image], |c| c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1));
     c.buffers(Access::Storage, Access::All);
     Ok(Some(c.finish()))
 }
@@ -473,7 +474,8 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     let (a, b) = (i.lit.image.desc, o.lit.image.desc);
     c.buffers(Access::All, Access::All);
     c.barriers();
-    c.compute(p, &[a.width, a.height, b.width, b.height, made, i.lit.slots.first, i.motion.slots.first, o.lit.slots.first, o.motion.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1);
+    let words = [a.width, a.height, b.width, b.height, made, i.lit.slots.first, i.motion.slots.first, o.lit.slots.first, o.motion.slots.first];
+    c.writing(&[&o.lit.image, &o.motion.image], |c| c.compute(p, &words, b.width.div_ceil(8), b.height.div_ceil(8), 1));
     // The depth is drawn: programs can't write to such a picture.
     let depth = o.depth.image.desc.format;
     static DRAWN: std::sync::OnceLock<Result<Pipeline, String>> = std::sync::OnceLock::new();
@@ -489,7 +491,7 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     c.viewports(&[Viewport { x: 0.0, y: 0.0, width: b.width as f32, height: b.height as f32, min: 0.0, max: 1.0 }], &[all]);
     c.plain_state();
     let face = StencilFace { ops: [0; 3], compare: 7 };
-    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, clamp: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0 }, None);
+    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, clamp: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0, own: 0 }, None);
     c.words(0, &[a.width, a.height, b.width, b.height, i.depth.slots.first]);
     c.draw(3, 1, 0, 0);
     c.end();

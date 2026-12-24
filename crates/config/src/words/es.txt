@@ -426,3 +426,14 @@ El juego lee tus controles lo más tarde posible: ninguna imagen espera a la pan
 Trofeos
 Los que has conseguido y lo que piden los demás.
 Trofeo conseguido
+Detalle de las texturas
+Qué tan finas son las imágenes de las superficies: como en la PS4, o las grandes la mitad de finas. Reducido es para tarjetas gráficas con poca memoria.
+Reducido
+Sombras del sol con trazado de rayos
+Oclusión ambiental con trazado de rayos
+Lo que ve el sol, calculado con rayos: las sombras son nítidas cerca de lo que las proyecta y más suaves más lejos. Mucho más trabajo para la tarjeta gráfica.\n\nDe cerca: no para lo que está lejos, por más o menos la mitad de ese trabajo.
+Cuánta luz llega a las esquinas, las grietas y el suelo bajo los objetos, calculada con rayos: más exacto que el método del juego y mucho más trabajo para la tarjeta gráfica.
+Tamaño de los menús
+El tamaño de los menús del juego y de estas páginas.
+De cerca
+En todas partes

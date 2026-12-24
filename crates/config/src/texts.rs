@@ -73,7 +73,7 @@ pub fn help(key: &str) -> Option<&'static str> {
     HELP.iter().find(|h| h.0 == key).map(|h| say(h.1))
 }
 
-const HELP: [(&str, &str); 44] = [
+const HELP: [(&str, &str); 48] = [
     ("display.low_latency", "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to."),
     ("game.folder", "The folder your copy of the game lies in."),
     ("display.window", "Borderless: over the whole screen, and quick to leave.\n\nWindowed: in a frame.\n\nExclusive: the screen is the game's alone, with the resolution and refresh rate chosen here.\n\nAlt+Enter and F11 change between a window and the whole screen."),
@@ -90,8 +90,11 @@ const HELP: [(&str, &str); 44] = [
     ("graphics.smoothing", "What smooths edges: the game's own way, NVIDIA DLSS (GeForce RTX cards), AMD FSR or Intel XeSS (all cards). The last three also bring a smaller scene back to the full size."),
     ("graphics.sharpening", "Brings out fine detail."),
     ("graphics.texture_filtering", "How sharp the ground and walls stay where you see them at a slant (anisotropic filtering). It costs little on most graphics cards."),
+    ("graphics.texture_detail", "How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine. Reduced is for graphics cards with little memory."),
     ("graphics.shadows", "How fine shadows are: half as fine as on the PS4, as there, twice as fine, or four times as fine for the sun's."),
     ("graphics.shadow_distance", "How far off the sun's shadows are drawn. 100 is as on the PS4."),
+    ("graphics.ray_traced_shadows", "What the sun sees, worked out with rays: shadows are sharp close to what throws them and softer farther off. Much more work for the graphics card.\n\nNear: not for what is far away, for about half of that work."),
+    ("graphics.ray_traced_occlusion", "How much light reaches corners, cracks and the ground under things, worked out with rays: more exact than the game's own way, and much more work for the graphics card."),
     ("graphics.detail_distance", "How far off things keep their detail, and are drawn at all. 100 is as on the PS4; more needs a faster PC."),
     ("graphics.motion_blur", "How much fast movement is blurred. 0 is off, 100 the game's own."),
     ("graphics.depth_of_field", "How much is blurred that the camera isn't focused on: in scenes, and while aiming."),
@@ -111,6 +114,7 @@ const HELP: [(&str, &str); 44] = [
     ("saves.backups", "All saves are copied by themselves, at each start and while you play. So many of these backups are kept."),
     ("game.language", "The language of voices and texts.\n\nAuto: the one your system is set to, if the game has it."),
     ("game.prompts", "The buttons the game shows.\n\nAuto: those of what you have in hand, with your own keys, changing as you change it."),
+    ("game.menu_size", "How large the game's menus and these pages are."),
     ("game.hud_size", "How large the HUD is: health, map, tasks. The reticle and the menus keep their size."),
     ("game.hud_edges", "How far the HUD stays away from the screen's edges."),
     ("game.hud_width", "On screens wider than 16:9, how far out the HUD lies.\n\n0: as on a 16:9 screen. 100: at the screen's own edges."),

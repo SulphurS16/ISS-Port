@@ -1,0 +1,29 @@
+// Things that several programs of the card wrote, each into two arrays of its own (a longer record and a shorter one), brought together one behind the other: of
+// each as many as the card counted. The places that are left get an empty one. Every lane takes each 64th place.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer From { uint w[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer To { uint w[]; };
+// Where the two arrays begin, where the number of things in them stands, and how many there can be at most.
+struct Part { uvec2 longer, shorter, count; uint most, none; };
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Parts { Part p[]; };
+// `empty`: an empty one, the longer record and behind it the shorter one. `words`: how many each has.
+layout(push_constant) uniform Words { uvec2 parts, empty, longer, shorter; uvec2 words; uint n, places; };
+void put(uvec2 a, uint i, uvec2 b, uint k, uint at) {
+    for (uint j = 0; j < words.x; j++) To(longer).w[at * words.x + j] = From(a).w[i * words.x + j];
+    for (uint j = 0; j < words.y; j++) To(shorter).w[at * words.y + j] = From(b).w[k + j];
+}
+void main() {
+    uint start = 0;
+    for (uint i = 0; i < n; i++) {
+        Part p = Parts(parts).p[i];
+        uint have = min(min(From(p.count).w[0], p.most), places - start);
+        for (uint at = start + ((gl_LocalInvocationIndex - start) & 63u); at < start + have; at += 64u)
+            put(p.longer, at - start, p.shorter, (at - start) * words.y, at);
+        start += have;
+    }
+    for (uint at = start + ((gl_LocalInvocationIndex - start) & 63u); at < places; at += 64u)
+        put(empty, 0, empty, words.x, at);
+}

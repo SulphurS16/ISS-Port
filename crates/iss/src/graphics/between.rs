@@ -27,7 +27,7 @@ use super::camera::{self, Camera, Follow, Kind, VIEW, kind};
 use super::{core, crisp, marks, placement, poses, resolve, size};
 use crate::{places, say};
 use gnm::Kept;
-use gnm::gpu::{Access, Buffer, Image, Region, Submission};
+use gnm::gpu::{Access, Buffer, Image, ImageDesc, Region, Submission, usage};
 use gnm::tape::{Mark, Tape};
 use gnm::textures::Texture;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -156,7 +156,8 @@ fn copy(c: &mut gnm::gpu::Commands, from: &Image, to: &Image) {
 /// Another picture of the same kind.
 fn like(i: &Image) -> Option<Arc<Image>> {
     let g = core().g;
-    let new = g.image(&i.desc).inspect_err(|e| say!("no room to keep a picture: {e}")).ok()?;
+    // (Nothing is drawn to it.)
+    let new = g.image(&ImageDesc { usage: i.desc.usage & !usage::OWN, ..i.desc }).inspect_err(|e| say!("no room to keep a picture: {e}")).ok()?;
     let mut c = g.commands().ok()?;
     c.image(&new, Access::Nothing, Access::CopyTo);
     c.barriers();

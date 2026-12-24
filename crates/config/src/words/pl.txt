@@ -426,3 +426,14 @@ Gra odczytuje sterowanie tak późno, jak się da: żaden obraz nie czeka na ekr
 Trofea
 Te, które już masz, i czego wymagają pozostałe.
 Zdobyto trofeum
+Szczegółowość tekstur
+Jak dokładne są obrazy na powierzchniach: jak na PS4 albo te duże o połowę mniej. Zmniejszona jest dla kart graficznych z małą ilością pamięci.
+Zmniejszona
+Cienie słońca ze śledzeniem promieni
+Okluzja otoczenia ze śledzeniem promieni
+To, co widzi słońce, obliczone promieniami: cienie są ostre blisko tego, co je rzuca, i miększe dalej. O wiele więcej pracy dla karty graficznej.\n\nBlisko: nie dla tego, co daleko, za mniej więcej połowę tej pracy.
+Ile światła dociera do kątów, szczelin i podłoża pod przedmiotami, obliczone promieniami: dokładniej niż sposobem gry i ze znacznie większą pracą karty graficznej.
+Rozmiar menu
+Jak duże są menu gry i te strony.
+Blisko
+Wszędzie

@@ -51,6 +51,24 @@ pub enum Draw {
     Text { x: f32, y: f32, style: Style, colour: Colour, text: String, clip: Rect },
 }
 
+impl Rect {
+    /// As much larger, about the middle of everything.
+    pub fn sized(&self, by: f32) -> Rect {
+        Rect::new(self.left * by, self.bottom * by, self.right * by, self.top * by)
+    }
+}
+impl Draw {
+    /// The same as much larger, about the middle of everything.
+    pub fn sized(mut self, by: f32) -> Draw {
+        match &mut self {
+            Draw::Box { at, clip, .. } => (*at, *clip) = (at.sized(by), clip.sized(by)),
+            Draw::Shape { corners, clip, .. } => (*corners, *clip) = (corners.map(|c| c.map(|v| v * by)), clip.sized(by)),
+            Draw::Text { x, y, style, clip, .. } => (*x, *y, style.size, *clip) = (*x * by, *y * by, style.size * by, clip.sized(by)),
+        }
+        self
+    }
+}
+
 /// How pages look.
 #[derive(Clone, Debug)]
 pub struct Look {

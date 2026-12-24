@@ -2,7 +2,8 @@
 //!
 //! What the HUD is made of hangs on things pegged to the screen's edges and corners (`ENGINE.md`, "Menus and HUD"). One function of the engine works out where
 //! such a thing is (0x564cf0), and all that hangs on it follows; the player's wishes are added right behind it: as much larger or smaller about the corner it is
-//! pegged to, and as much further in. What stands in the middle (the reticle, the texts) and the menus stay as they are.
+//! pegged to, and as much further in. What stands in the middle (the reticle, the texts) stays as it is. The menus have a size of their own (`menus`): that same
+//! function makes them smaller where a screen is too narrow for them, and here they are made as small as the player wants them.
 //!
 //! The engine asks that function only when something of a thing has changed, so after a change of the wishes every pegged thing is told that it has (`look`). (After the owner's First Light port, `crates/ifl/src/hud.rs`.)
 
@@ -22,6 +23,10 @@ pub fn set(key: &str, hundredths: u32) -> bool {
         "game.hud_size" => &SIZE,
         "game.hud_edges" => &EDGES,
         "game.hud_width" => &WIDTH,
+        "game.menu_size" => {
+            menus::set_size(hundredths);
+            return true;
+        }
         _ => return false,
     };
     if to.swap(hundredths, Relaxed) != hundredths {
@@ -29,7 +34,7 @@ pub fn set(key: &str, hundredths: u32) -> bool {
     }
     true
 }
-/// The screen has another shape: everything pegged to its edges has to go there.
+/// The screen has another shape, or the menus another size: everything that goes by that has to go to its place anew.
 pub fn again() {
     CHANGED.store(true, Relaxed);
 }
@@ -107,7 +112,7 @@ pub fn look() {
     let mut l = Vec::new();
     menus::each(|o| {
         // SAFETY: from the engine's own lists.
-        if unsafe { pegs_of(o) }.is_some() {
+        if unsafe { pegs_of(o) }.is_some() || menus::sized(o) {
             l.push(o);
         }
     });
@@ -124,7 +129,11 @@ for_game! {
     /// Where a thing of the menus' and the HUD's is on the screen: its axes, then its place (0x564cf0).
     fn pegged(to: *mut Place, o: usize) -> *mut Place {
         let r = own::pegged()(to, o);
-        let w = wishes();
+        let (w, size) = (wishes(), menus::size());
+        if size != 1.0 && menus::sized(o) {
+            // SAFETY: the place the engine has just worked out for one of its menus.
+            unsafe { Put { by: size, about: [0.0; 2], on: [0.0; 2] }.of(&mut *to) };
+        }
         if w != [100, 0, 100] {
             // SAFETY: the engine's own thing, and the place it has just worked out for it.
             unsafe {

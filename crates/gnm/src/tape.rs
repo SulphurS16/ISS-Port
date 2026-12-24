@@ -4,7 +4,8 @@
 
 use crate::Core;
 use crate::order::{self, Run};
-use crate::programs::{Planned, Program, Programs};
+use crate::programs::{Planned, Program};
+use crate::rays::{Casts, Sending};
 use crate::textures::Texture;
 use crate::trail::{self, Times};
 use gpu::{Access, Buffer, Commands, Load, Pass, Pipeline, RasterState, Rect, Submission, Topology, View, Viewport};
@@ -74,6 +75,8 @@ pub struct Step {
     pub own: (u32, u32),
     /// The part of the frame it belongs to, where names are kept (`trail::naming`).
     pub name: Option<Box<str>>,
+    /// Images it writes that have to go out of a layout of their own for that (`Textures::apart`).
+    pub apart: Vec<Arc<gpu::Image>>,
 }
 
 #[derive(Clone, Copy)]
@@ -90,14 +93,14 @@ impl Step {
     pub fn place(&self) -> usize {
         self.pipeline.map_or(self.program.map_or(0, |p| p as *const Program as usize), |p| p as *const Pipeline as usize)
     }
-    fn play(&self, c: &mut Commands, last: &mut usize, programs: &Programs) {
+    fn play(&self, c: &mut Commands, last: &mut usize, core: &Core) {
         c.barriers();
         let words = &self.words[..self.count as usize];
         if let What::Write { b, at, .. } = self.what {
             return c.write_buffer(b, at, words);
         }
         if self.place() != *last {
-            match self.pipeline.or_else(|| programs.compute(self.program?)) {
+            match self.pipeline.or_else(|| core.programs.compute(self.program?)) {
                 Some(p) => c.pipeline(p),
                 // (It can't be made: said there.)
                 None if self.program.is_some() => return,
@@ -106,11 +109,16 @@ impl Step {
             *last = self.place();
         }
         c.words(0, words);
+        if !self.apart.is_empty() {
+            self.apart.iter().for_each(|i| c.image(i, Access::All, Access::Storage));
+            c.barriers();
+        }
         match self.what {
             What::Groups([x, y, z]) => c.dispatch(x, y, z),
             What::Indirect { b, at, .. } => c.dispatch_indirect(b, at),
             What::Write { .. } => {}
         }
+        self.apart.iter().for_each(|i| c.image(i, Access::Storage, Access::All));
     }
     pub fn title(&self) -> String {
         let name = match (&self.what, self.program) {
@@ -122,8 +130,11 @@ impl Step {
     }
 }
 
-enum Op {
+pub(crate) enum Op {
     Begin(u32),
+    /// The same, with rays for its step made ready in front of it, and the step's draw (`rays`).
+    BeginRays { pass: u32, n: u32 },
+    DrawRays(u32),
     End,
     Pipeline(&'static Planned),
     Raster(u32),
@@ -178,11 +189,13 @@ impl When {
 
 #[derive(Default)]
 pub struct Tape {
-    ops: Vec<Op>,
-    words: Vec<u32>,
-    passes: Vec<Begun>,
-    rasters: Vec<RasterState>,
-    views: Vec<(Viewport, Rect)>,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) words: Vec<u32>,
+    pub(crate) passes: Vec<Begun>,
+    pub(crate) rasters: Vec<RasterState>,
+    pub(crate) views: Vec<(Viewport, Rect)>,
+    /// What takes the place of some of its steps.
+    pub(crate) rays: Vec<Arc<Sending>>,
     counted: Vec<Counted>,
     others: Vec<Other>,
     states: Vec<State>,
@@ -257,6 +270,7 @@ impl Tape {
         self.front.clear();
         self.marks.clear();
         self.pictures.clear();
+        self.rays.clear();
     }
     /// From here on it is work that a frame drawn again does `again`, or that is done once a frame. A list for draws says right after it how
     /// things stand (`state`): there it can be cut.
@@ -363,7 +377,7 @@ impl Tape {
     /// What it holds, for deciding where it may run: steps, steps that touch images, passes, other work (copies, uploads).
     pub fn kinds(&self) -> (usize, usize, usize, usize) {
         let images = self.steps.iter().filter(|s| self.touches[s.own.0 as usize..s.own.1 as usize].iter().any(|t| matches!(t, Touch::Image { .. }))).count();
-        let passes = self.ops.iter().filter(|o| matches!(o, Op::Begin(_))).count();
+        let passes = self.ops.iter().filter(|o| matches!(o, Op::Begin(_) | Op::BeginRays { .. })).count();
         let other = self.ops.iter().filter(|o| matches!(o, Op::Other(_) | Op::Carry)).count();
         (self.steps.len(), images, passes, other)
     }
@@ -410,7 +424,7 @@ impl Tape {
     }
 
     /// Makes commands of a part of the list, from where `state` stands (none: its beginning).
-    fn play(&self, part: Range<usize>, state: Option<u32>, c: &mut Commands, times: &mut Times, programs: &Programs) {
+    fn play(&self, part: Range<usize>, state: Option<u32>, c: &mut Commands, times: &mut Times, core: &Core) {
         let mut raster: Option<RasterState> = None;
         let (mut inside, mut work) = (None, None);
         // (Whether the pipeline in place could be made: draws without one are left out.)
@@ -422,7 +436,7 @@ impl Tape {
                 (inside, work) = (Some(p), crate::trail::begin_work(c));
             }
             if let Some(p) = s.pipeline {
-                match p.get(programs) {
+                match p.get(core.programs) {
                     Some(p) => c.pipeline(p),
                     None => drawable = false,
                 }
@@ -453,13 +467,19 @@ impl Tape {
                     self.passes[*p as usize].begin(c, false);
                     (inside, work) = (Some(*p), crate::trail::begin_work(c));
                 }
+                Op::BeginRays { pass, n } => {
+                    self.rays[*n as usize].work(core, c);
+                    times.note(c, || "rays: triangles sorted".to_string());
+                    self.passes[*pass as usize].begin(c, false);
+                    (inside, work) = (Some(*pass), crate::trail::begin_work(c));
+                }
                 Op::End => {
                     crate::trail::end_work(c, work.take(), || self.title(inside));
                     c.end();
                     times.note(c, || self.title(inside));
                     inside = None;
                 }
-                Op::Pipeline(p) => match p.get(programs) {
+                Op::Pipeline(p) => match p.get(core.programs) {
                     Some(p) => {
                         c.pipeline(p);
                         drawable = true;
@@ -479,6 +499,7 @@ impl Tape {
                 Op::Words { at, n, from } => c.words(*at as u32, &self.words[*from as usize..*from as usize + *n as usize]),
                 Op::Index(b, at, wide) => c.index_buffer(b, *at, *wide),
                 Op::Draw { .. } | Op::DrawIndexed { .. } | Op::Indirect { .. } | Op::Counted(_) if !drawable => {}
+                Op::DrawRays(n) => self.rays[*n as usize].draw(core, c),
                 Op::Draw { count, instances, first, first_instance } => c.draw(*count, *instances, *first, *first_instance),
                 Op::DrawIndexed { count, instances, first, first_instance } => c.draw_indexed(*count, *instances, *first, 0, *first_instance),
                 Op::Indirect { b, at, indexed } => c.draw_indirect(b, *at, *indexed, 1, 0),
@@ -487,7 +508,7 @@ impl Tape {
                     c.draw_counted(d.b, d.at, d.n, d.n_at, d.most, 20);
                 }
                 Op::Step(i) => {
-                    self.steps[*i as usize].play(c, &mut 0, programs);
+                    self.steps[*i as usize].play(c, &mut 0, core);
                     times.note(c, || self.steps[*i as usize].title());
                 }
                 Op::Order(a, b) => c.buffers(*a, *b),
@@ -526,7 +547,7 @@ enum Part {
 }
 
 /// Compute work in its new order.
-fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times: &mut Times, programs: &Programs) {
+fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times: &mut Times, core: &Core) {
     let l = &r.placed;
     if part.start == 0 {
         c.buffers(Access::All, Access::Compute);
@@ -551,7 +572,7 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
             (level, first) = (on, i);
             c.buffers(Access::Compute, Access::Compute);
         }
-        lists[t as usize].steps[s as usize].play(c, &mut last, programs);
+        lists[t as usize].steps[s as usize].play(c, &mut last, core);
     }
     times.note(c, || format!("level {level}: {}", title(first..part.end)));
     if part.end == l.len() {
@@ -598,6 +619,8 @@ pub struct Frame {
     waiting: usize,
     /// Recorded for the second queue, beside drawing (`gpu::Gpu::submit_beside`).
     pub beside: bool,
+    /// What rays may meet, while some take the place of its steps (`rays`).
+    casts: Casts,
 }
 
 /// Entries that are worth making commands of before the frame's end: enough for every thread of the crew.
@@ -609,8 +632,11 @@ impl Frame {
         if self.beside { core.g.commands_beside() } else { core.g.commands() }
     }
     /// A list handed over.
-    pub fn add(&mut self, core: &Core, l: Tape) {
+    pub fn add(&mut self, core: &'static Core, mut l: Tape) {
         self.waiting += l.ops.len();
+        if core.rays.on() && !self.beside {
+            core.rays.look(core, &mut l, &mut self.casts);
+        }
         self.scan(l);
         if self.waiting >= BATCH {
             self.waiting = 0;
@@ -722,8 +748,8 @@ impl Frame {
                 }
                 for p in &shares[i].0 {
                     match p {
-                        Part::Entries(t, r, state) => lists[*t].play(r.clone(), *state, &mut c, &mut times, core.programs),
-                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core.programs),
+                        Part::Entries(t, r, state) => lists[*t].play(r.clone(), *state, &mut c, &mut times, core),
+                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core),
                         Part::Front(t, i, which) => {
                             (lists[*t].front[*i].1[*which])(&mut c);
                             times.note(&mut c, || "a picture kept as it is".to_string());
@@ -745,9 +771,12 @@ impl Frame {
 
     /// The frame's last list has come: its commands, in order, and the lists (for their memory).
     /// Where it is kept, also what a frame drawn again hands in once more, each with whether something was left out right before it.
-    pub fn finish(mut self, core: &Core, last: Option<Tape>) -> (Vec<Submission>, Vec<Tape>, Vec<(Submission, bool)>) {
+    pub fn finish(mut self, core: &'static Core, last: Option<Tape>) -> (Vec<Submission>, Vec<Tape>, Vec<(Submission, bool)>) {
         let t = std::time::Instant::now();
-        if let Some(l) = last {
+        if let Some(mut l) = last {
+            if core.rays.on() && !self.beside {
+                core.rays.look(core, &mut l, &mut self.casts);
+            }
             self.scan(l);
         }
         self.make(core, true);

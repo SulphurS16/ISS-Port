@@ -276,6 +276,22 @@ fn in_queue(f: impl FnOnce(&mut Recording)) {
     let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     f(q.get_or_insert_with(|| Box::new(Recording::new())))
 }
+/// So many bytes of the queue's memory for work that is to be handed over next, as the engine takes it. None: it hasn't as much in all.
+pub(super) fn room(q: usize, bytes: u64) -> Option<u64> {
+    let c = (q + queue::COMMANDS) as Commands;
+    // SAFETY: the engine's queue, on its main thread.
+    unsafe {
+        let mut at = (*c).at.next_multiple_of(16);
+        if at + bytes > (*c).end {
+            if !queue_full(c, bytes.div_ceil(4) as u32, q) {
+                return None;
+            }
+            at = (*c).at.next_multiple_of(16);
+        }
+        (*c).at = at + bytes;
+        Some(at)
+    }
+}
 /// Something of the port's own among the compute queue's work.
 pub(super) fn beside(f: impl FnOnce(&mut Context)) {
     in_queue(|r| f(&mut r.c))
@@ -612,6 +628,7 @@ for_game! {
                 pictures::texture(t, false);
                 // (Not left to a helper for later either.)
                 pictures::unpacked();
+                crate::movies::put_forward(t, (address as u64) << 8);
             }
         }
     }
@@ -931,7 +948,7 @@ for_game! {
     fn queue_done(q: usize) {
         unsafe {
             let n: u32 = rd(q + queue::NUMBER);
-            if !frame::needs_no_wait() {
+            if !super::particles::needs_no_wait() {
                 frame::wait_for(n);
             }
             wr(rd::<usize>(host::at(LABELS)) + rd::<i32>(q + queue::LABEL) as usize * 8, n as u64);
@@ -967,7 +984,6 @@ for_game! {
     }
 }
 /// Where the compute queue's object lies.
-#[allow(dead_code)]
 pub fn the_queue() -> usize {
     host::at(queue::AT)
 }
@@ -1114,7 +1130,7 @@ const NOTHING: &[(u32, &str)] = &[
 /// All of the library's functions that ours stand in for.
 pub fn all() -> Vec<Replace> {
     let mut l = table();
-    l.extend(frame::table());
+    l.extend(super::particles::table());
     l.extend(NOTHING.iter().map(|(at, name)| Replace { at: *at, name, ours: nothing as *const () as usize, own: None }));
     l
 }

@@ -49,7 +49,7 @@ pub fn commands() -> Result<Option<Submission>, String> {
     k.compute(crisp, &[d.width, d.height, picture.0.slots.first, ours.slots.first, (by as f32 / 100.0).to_bits()], groups[0], groups[1], 1);
     k.buffers(Access::Storage, Access::All);
     k.barriers();
-    k.compute(lay, &[d.width, d.height, ours.slots.first, picture.0.slots.first], groups[0], groups[1], 1);
+    k.writing(&[&picture.0.image], |k| k.compute(lay, &[d.width, d.height, ours.slots.first, picture.0.slots.first], groups[0], groups[1], 1));
     k.buffers(Access::Storage, Access::All);
     Ok(Some(k.finish()))
 }

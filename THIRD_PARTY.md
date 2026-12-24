@@ -7,7 +7,7 @@ What, whose, version, license, where. No code from other people's GPL projects. 
 | --- | --- | --- | --- |
 | FFmpeg, its H.264 decoder and nothing else, unchanged, as a library of its own beside the program (`h264.dll`), which anyone can replace by one built with `tools/video/build.sh` | 9.1 | LGPL 2.1 or later | `tools/video`, loaded by `crates/video` |
 | SDL 3, with the bindings sdl3-sys and their copy of its source, sdl3-src | 3.4.22; 0.7.4 | Zlib | `crates/audio`, `crates/window`, `crates/sdl` |
-| ash (Vulkan's interface), with libloading | 0.38.0; 0.8.9 | MIT or Apache-2.0; ISC | `crates/gpu` |
+| ash (Vulkan's interface), libloading (loads a driver by its file, for tests) | 0.38.0; 0.8.9 | MIT or Apache-2.0; ISC | `crates/gpu` |
 | parking_lot, with parking_lot_core, lock_api, scopeguard, smallvec, cfg-if | 0.12.5 | MIT or Apache-2.0 | `crates/sync`, `crates/gpu`, `crates/gnm` |
 | iced-x86, with lazy_static | 1.22.0 | MIT; MIT or Apache-2.0 | `crates/host` |
 | rspirv, with spirv and rustc-hash | 0.13.0 | Apache-2.0; rustc-hash Apache-2.0 or MIT | `crates/shaders` |

@@ -426,3 +426,14 @@ Het spel leest je besturing zo laat mogelijk: geen beeld staat langer dan nodig 
 Trofeeën
 Welke je al hebt en wat de andere vragen.
 Trofee behaald
+Textuurdetail
+Hoe fijn de afbeeldingen op oppervlakken zijn: zoals op de PS4, of de grote half zo fijn. Verminderd is voor videokaarten met weinig geheugen.
+Verminderd
+Zonneschaduwen met raytracing
+Omgevingsocclusie met raytracing
+Wat de zon ziet, met stralen berekend: schaduwen zijn scherp dicht bij wat ze werpt en zachter verder weg. Veel meer werk voor de grafische kaart.\n\nDichtbij: niet voor wat ver weg is, voor ongeveer de helft van dat werk.
+Hoeveel licht hoeken, spleten en de grond onder dingen bereikt, berekend met stralen: nauwkeuriger dan de manier van het spel, en veel meer werk voor de videokaart.
+Grootte van de menu's
+Hoe groot de menu's van het spel en deze pagina's zijn.
+Dichtbij
+Overal

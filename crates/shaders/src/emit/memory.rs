@@ -77,8 +77,8 @@ pub fn declare(tr: &mut T) -> R<()> {
     tr.b.decorate(v, Decoration::DescriptorSet, [Operand::LiteralBit32(0)]);
     tr.b.decorate(v, Decoration::Binding, [Operand::LiteralBit32(GLOBALS_BINDING)]);
     tr.mem.globals = v;
-    // User registers: 16 words for the vertex or compute program, then 16 for the pixel program.
-    let n = tr.u(16);
+    // User registers: 16 words for the vertex or compute program, then 16 for the pixel program. (Behind a corners' program's own what `corners` is told.)
+    let n = tr.u(if tr.variant.corners { super::corners::FROM + super::corners::WORDS } else { 16 });
     let arr = declare_type(tr, spirv::Op::TypeArray, vec![Operand::IdRef(u), Operand::IdRef(n)]);
     tr.b.decorate(arr, Decoration::ArrayStride, [Operand::LiteralBit32(4)]);
     let st = declare_type(tr, spirv::Op::TypeStruct, vec![Operand::IdRef(arr)]);

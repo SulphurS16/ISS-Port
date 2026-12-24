@@ -426,3 +426,14 @@ Spillet læser din styring så sent som muligt: intet billede står i kø til sk
 Trofæer
 Dem, du har fået, og hvad de andre kræver.
 Trofæ opnået
+Teksturdetaljer
+Hvor fine billederne på overflader er: som på PS4, eller de store halvt så fine. Reduceret er til grafikkort med lidt hukommelse.
+Reduceret
+Solskygger med raytracing
+Omgivende okklusion med raytracing
+Det, solen ser, beregnet med stråler: skygger er skarpe tæt på det, der kaster dem, og blødere længere væk. Meget mere arbejde for grafikkortet.\n\nTæt på: ikke for det, der er langt væk, for omkring halvdelen af det arbejde.
+Hvor meget lys der når hjørner, sprækker og jorden under ting, beregnet med stråler: mere præcist end spillets egen måde og meget mere arbejde for grafikkortet.
+Menustørrelse
+Hvor store spillets menuer og disse sider er.
+Tæt på
+Overalt

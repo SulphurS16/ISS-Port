@@ -426,3 +426,14 @@ Peli lukee ohjauksesi niin myöhään kuin voi: mikään kuva ei odota näyttö�
 Trophyt
 Ansaitsemasi ja se, mitä muut vaativat.
 Trophy ansaittu
+Tekstuurien tarkkuus
+Kuinka tarkkoja pintojen kuvat ovat: kuten PS4:llä, tai suuret puolet karkeampina. Pienennetty on näytönohjaimille, joissa on vähän muistia.
+Pienennetty
+Auringon varjot säteenseurannalla
+Ympäristön peitto säteenseurannalla
+Mitä aurinko näkee, säteillä laskettuna: varjot ovat teräviä lähellä sitä, mikä ne heittää, ja pehmeämpiä kauempana. Paljon enemmän työtä näytönohjaimelle.\n\nLähellä: ei sille, mikä on kaukana, noin puolella siitä työstä.
+Kuinka paljon valoa pääsee nurkkiin, rakoihin ja esineiden alle, säteillä laskettuna: tarkemmin kuin pelin omalla tavalla ja paljon enemmän työtä näytönohjaimelle.
+Valikoiden koko
+Kuinka suuria pelin valikot ja nämä sivut ovat.
+Lähellä
+Kaikkialla

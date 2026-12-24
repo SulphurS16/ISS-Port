@@ -226,10 +226,19 @@ impl Gpu {
     pub fn join(&'static self, parts: [Arc<Part>; 4]) -> Result<Pipeline, String> {
         let raw = parts.each_ref().map(|p| p.raw);
         let mut l = vk::PipelineLibraryCreateInfoKHR::default().libraries(&raw);
-        let info = [vk::GraphicsPipelineCreateInfo::default().layout(self.layout).push_next(&mut l)];
+        let info = [vk::GraphicsPipelineCreateInfo::default().layout(self.layout).flags(self.looped()).push_next(&mut l)];
         // SAFETY: plain object creation.
         let p = unsafe { self.dev.create_graphics_pipelines(vk::PipelineCache::null(), &info, None) }.map_err(|e| format!("joined pipeline: {}", e.1))?;
         Ok(Pipeline { gpu: self, raw: p[0], compute: false, parts: parts.into(), name: None })
+    }
+
+    /// That a pipeline's draws may read what they draw to, where they can't be told one by one.
+    fn looped(&self) -> vk::PipelineCreateFlags {
+        if self.caps.loops && !self.caps.loops_told {
+            vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT | vk::PipelineCreateFlags::DEPTH_STENCIL_ATTACHMENT_FEEDBACK_LOOP_EXT
+        } else {
+            vk::PipelineCreateFlags::empty()
+        }
     }
 
     /// `part`: which part alone, None for a whole pipeline. What doesn't belong to a part is ignored by the interface's rules.
@@ -278,10 +287,10 @@ impl Gpu {
             D::DEPTH_BIAS_ENABLE,
             D::DEPTH_BIAS,
             D::BLEND_CONSTANTS,
-            D::DEPTH_CLAMP_ENABLE_EXT,
         ];
-        // (The last one only where the device has it.)
-        let dy = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic[..dynamic.len() - !self.caps.dynamic_clamp as usize]);
+        // (The last two only where the device has them.)
+        let dynamic: Vec<_> = dynamic.into_iter().chain(self.caps.dynamic_clamp.then_some(D::DEPTH_CLAMP_ENABLE_EXT)).chain(self.caps.loops_told.then_some(D::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT)).collect();
+        let dy = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
         let depth = vk_format(d.depth);
         let stencil = if d.depth.class() == FormatClass::DepthStencil { depth } else { vk::Format::UNDEFINED };
         let mut ri = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats).depth_attachment_format(depth).stencil_attachment_format(stencil);
@@ -297,10 +306,11 @@ impl Gpu {
             .color_blend_state(&cb)
             .dynamic_state(&dy)
             .layout(self.layout)
+            .flags(self.looped())
             .push_next(&mut ri);
         if part.is_some() {
             // (Joined without link-time optimization only: nothing more is kept for it.)
-            info = info.flags(vk::PipelineCreateFlags::LIBRARY_KHR).push_next(&mut lib);
+            info = info.flags(vk::PipelineCreateFlags::LIBRARY_KHR | self.looped()).push_next(&mut lib);
         }
         let at: *mut vk::GraphicsPipelineCreateInfo = &mut info;
         let cache = if self.binaries.is_some() { vk::PipelineCache::null() } else { self.cache };

@@ -28,5 +28,7 @@ impl Own {
 pub static QUADS: Own = Own::new("quads", include_bytes!("../programs/quads.spv"));
 /// Records taken a part further of the way their things went (`shaders::Moves`).
 pub static WAYS: Own = Own::new("ways", include_bytes!("../programs/ways.spv"));
+/// Things that several programs wrote, each into arrays of its own, brought together one behind the other.
+pub static GATHER: Own = Own::new("gather", include_bytes!("../programs/gather.spv"));
 /// A frame's lamps, made anew for another camera.
 pub static LAMPS: Own = Own::new("lamps", include_bytes!("../programs/lamps.spv"));

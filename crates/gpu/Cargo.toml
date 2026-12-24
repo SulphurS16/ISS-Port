@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 ash = { version = "0.38", default-features = false, features = ["std", "loaded", "debug"] }
+# (As `ash` itself uses it: for a driver that is loaded without Vulkan's loader, in tests.)
+libloading = "0.8"
 parking_lot = "0.12"
 miniz_oxide = "0.8"
 # (Only to unpack what NVIDIA's driver packed with a dictionary: `vk/binary.rs`.)

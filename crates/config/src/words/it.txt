@@ -426,3 +426,14 @@ Il gioco legge i tuoi comandi il più tardi possibile: nessuna immagine aspetta 
 Trofei
 Quelli che hai ottenuto e cosa chiedono gli altri.
 Trofeo ottenuto
+Dettaglio delle texture
+Quanto sono fini le immagini sulle superfici: come su PS4, oppure la metà per quelle grandi. Ridotto è per schede grafiche con poca memoria.
+Ridotto
+Ombre del sole in ray tracing
+Occlusione ambientale in ray tracing
+Ciò che vede il sole, calcolato con raggi: le ombre sono nitide vicino a ciò che le proietta e più morbide più lontano. Molto più lavoro per la scheda grafica.\n\nDa vicino: non per ciò che è lontano, per circa la metà di quel lavoro.
+Quanta luce arriva negli angoli, nelle fessure e sul terreno sotto gli oggetti, calcolata con i raggi: più esatta del metodo del gioco, ma molto più lavoro per la scheda grafica.
+Dimensione dei menu
+Quanto sono grandi i menu del gioco e queste pagine.
+Da vicino
+Ovunque

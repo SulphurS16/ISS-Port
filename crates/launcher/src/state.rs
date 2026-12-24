@@ -779,7 +779,7 @@ impl State {
                 match r {
                     Ok((set, about)) => {
                         // (What it leaves out is to be as it comes.)
-                        let own = ["graphics.render_scale", "graphics.smoothing", "graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance"];
+                        let own = ["graphics.render_scale", "graphics.smoothing", "graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance", "graphics.texture_detail"];
                         for k in own.iter().filter(|k| !set.iter().any(|s| s.0 == **k)) {
                             let v = self.settings.about(k).map_or("", |s| s.default);
                             self.set(k, v);

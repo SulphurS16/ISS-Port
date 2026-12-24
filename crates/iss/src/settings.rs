@@ -194,6 +194,8 @@ fn put(key: &str) {
             graphics::shadows::reach(number(key) as u32);
             Ok(())
         }
+        "graphics.ray_traced_shadows" => graphics::rays::shadows(&s.get(key)),
+        "graphics.ray_traced_occlusion" => graphics::rays::occlusion(s.on(key)),
         "graphics.sharpening" => {
             graphics::crisp::set(number(key) as u32);
             Ok(())

@@ -426,3 +426,14 @@ O jogo lê seus comandos o mais tarde possível: nenhuma imagem espera pela tela
 Troféus
 Os que você conquistou e o que os outros pedem.
 Troféu conquistado
+Detalhe das texturas
+A nitidez das imagens nas superfícies: como no PS4, ou as grandes com metade dela. Reduzido é para placas de vídeo com pouca memória.
+Reduzido
+Sombras do sol com traçado de raios
+Oclusão ambiental com traçado de raios
+O que o sol vê, calculado com raios: as sombras são nítidas perto do que as projeta e mais suaves mais longe. Muito mais trabalho para a placa de vídeo.\n\nDe perto: não para o que está longe, por cerca da metade desse trabalho.
+Quanta luz chega aos cantos, às fendas e ao chão sob os objetos, calculada com raios: mais exato que o método do jogo e muito mais trabalho para a placa de vídeo.
+Tamanho dos menus
+O tamanho dos menus do jogo e destas páginas.
+De perto
+Em toda parte

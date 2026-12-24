@@ -426,3 +426,14 @@ Spillet leser styringen din så sent som mulig: ingen bilder står i kø til skj
 Trofeer
 De du har fått, og hva de andre krever.
 Trofé oppnådd
+Teksturdetaljer
+Hvor fine bildene på overflater er: som på PS4, eller de store halvparten så fine. Redusert er for skjermkort med lite minne.
+Redusert
+Solskygger med strålesporing
+Omgivelsesokklusjon med strålesporing
+Det solen ser, beregnet med stråler: skygger er skarpe nær det som kaster dem og mykere lenger unna. Mye mer arbeid for grafikkortet.\n\nI nærheten: ikke for det som er langt unna, for omtrent halvparten av det arbeidet.
+Hvor mye lys som når hjørner, sprekker og bakken under ting, beregnet med stråler: mer nøyaktig enn spillets egen måte, og mye mer arbeid for skjermkortet.
+Menystørrelse
+Hvor store spillets menyer og disse sidene er.
+I nærheten
+Overalt

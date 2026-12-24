@@ -113,6 +113,8 @@ pub struct Variant {
     /// pointer. A vertex program finds there the card's address of a list of such pointers instead, takes the one of its draw's
     /// number, and hands it on at location `RECORD_LOCATION`; a pixel program takes what it is handed.
     pub record: Option<u8>,
+    /// Vertex programs: made a compute program that leaves only where the corners of a draw's triangles come to lie, three floats each (`emit::corners`).
+    pub corners: bool,
     /// For looking for faults: before the instruction at each of these places (bytes) count the lanes at work, and keep a
     /// register (from 256 on a vector register) of one of them. Two words each in the buffer `ROW_IMAGES` names in words 2, 3.
     pub probes: Vec<(u32, Option<u16>)>,
@@ -123,7 +125,7 @@ pub struct Variant {
 
 /// Where a vertex program made for that finds the plane that cuts its triangles (`Variant::cut`).
 pub const PLANE_REGISTER: u32 = 14;
-pub use emit::{ANY, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};
+pub use emit::{ANY, CORNER_FROM, CORNER_LANES, CORNER_WORDS, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};
 
 /// A translated program.
 #[derive(Clone, Debug)]

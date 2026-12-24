@@ -8,7 +8,7 @@ use gnm::{Context, Counts};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
@@ -655,66 +655,6 @@ fn batching() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("ISS_BATCH").is_ok_and(|v| v == "1"))
 }
-host::ours! {
-    particles_begin(also): 0x3ee7d0, fn(usize, usize), particles_begin_;
-    particles_counted(also): 0x3edef0, fn(usize), particles_counted_;
-}
-/// The engine's step that starts the frame's particles hands their work over effect by effect; the one that reads their counts
-/// hands over copies effect by effect. What they handed over goes to the card when each is through.
-fn particles_begin(effects: usize, x: usize) {
-    own::particles_begin()(effects, x);
-    send_held();
-}
-fn particles_counted(effects: usize) {
-    if COUNTS_LATE.load(Relaxed) {
-        // (`particles_over` does it.)
-        return;
-    }
-    own::particles_counted()(effects);
-    send_held();
-}
-/// Whether the counts are read as late as they can be (`ISS_COUNTS=early`, or the script's `counts early`: where the game reads them).
-///
-/// The game's main thread waits for the card there, for the frame's particles, then helps its other threads to fill the frame's passes. On the PS4
-/// the wait was short; here it was up to half of the main thread's time. Nothing between that place and the end of the frame's effects looks at the
-/// counts (0x4873f0, 0x1f2e30, 0x41b790 and 0x41b3f0 don't reach any of the functions that do, and the passes' jobs have been running since before),
-/// so the passes are filled first, while the card is at it. What the counts lead to (copies of lamps, the collisions the game works out itself) is
-/// asked for after that, and the game waited a second time, until the card had made those copies: only the card needs them, and it does its
-/// work in order.
-pub static COUNTS_LATE: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(|| AtomicBool::new(!std::env::var("ISS_COUNTS").is_ok_and(|v| v == "early")));
-/// The wait at hand is for the card's own order alone.
-static NO_WAIT: AtomicBool = AtomicBool::new(false);
-pub fn needs_no_wait() -> bool {
-    NO_WAIT.load(Relaxed)
-}
-host::theirs! {
-    effects_over: 0x3ee470, fn(usize);
-}
-fn particles_over(effects: usize) {
-    if !COUNTS_LATE.load(Relaxed) {
-        return theirs::effects_over()(effects);
-    }
-    own::particles_counted()(effects);
-    send_held();
-    NO_WAIT.store(true, Relaxed);
-    theirs::effects_over()(effects);
-    NO_WAIT.store(false, Relaxed);
-}
-/// The call at the end of the main loop's step for the effects.
-pub fn calls() -> Vec<host::Call> {
-    vec![host::Call { at: 0x29cd56, from: 0x3ee470, ours: particles_over_ as *const () as usize }]
-}
-host::for_game! {
-    fn particles_begin_(effects: usize, x: usize) {
-        particles_begin(effects, x)
-    }
-    fn particles_counted_(effects: usize) {
-        particles_counted(effects)
-    }
-    fn particles_over_(effects: usize) {
-        particles_over(effects)
-    }
-}
 /// Microseconds the threads that hand the compute queue's work over spent making and sending it, and how many times.
 static SENDING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 fn send(l: Vec<Tape>, numbers: &[u32]) {
@@ -833,6 +773,11 @@ fn record_beside(l: Vec<Tape>, numbers: &[u32], u: gnm::Uploads) {
         core().submit_beside(build_beside(l, u))
     };
     numbered(numbers, n);
+}
+/// Whether the card is through with the compute queue's work of that number (it may not even be sent yet).
+pub fn done(number: u32) -> bool {
+    let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
+    HELD.lock().unwrap().0.is_empty() && !send_apart() && core().g.is_done(n)
 }
 pub fn wait_for(number: u32) {
     send_held();
@@ -1271,6 +1216,10 @@ fn tell() {
     let (translating, parts, variants, in_variants) = (ms(0), ms(1), p.spent[2].swap(0, Relaxed), ms(3));
     let (joined, join_ms) = (p.joined.0.swap(0, Relaxed), p.joined.1.swap(0, Relaxed) / 1000);
     let waited = p.parts_waited.swap(0, Relaxed);
+    let (l, late) = c.rays.met();
+    if !l.is_empty() {
+        say!("  rays in the place of steps: {} triangles; {late} draws in all whose programs weren't made yet", l.iter().map(|x| format!("{} of {} draws", x.0, x.1)).collect::<Vec<_>>().join(", "));
+    }
     let k = std::mem::take(&mut *KINDS.lock().unwrap());
     if k.0 > 0 {
         say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work; {} handed over on drawing's queue", k.0, k.1, k.2, k.3, k.4);
@@ -1280,6 +1229,9 @@ fn tell() {
         say!("{l}");
     }
     if let Some(l) = compute_times() {
+        say!("{l}");
+    }
+    if let Some(l) = super::particles::told() {
         say!("{l}");
     }
     let built: Vec<u32> = gnm::tape::BUILT.iter().map(|b| b.swap(0, Relaxed) / 1000).collect();

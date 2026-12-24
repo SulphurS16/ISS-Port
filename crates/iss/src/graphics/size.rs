@@ -488,7 +488,7 @@ pub fn scaled() -> Result<Option<Submission>, String> {
     let mut k = g.commands()?;
     k.buffers(Access::All, Access::All);
     k.barriers();
-    k.compute(p, &[a.width, a.height, b.width, b.height, from.0.slots.first, to.0.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1);
+    k.writing(&[&to.0.image], |k| k.compute(p, &[a.width, a.height, b.width, b.height, from.0.slots.first, to.0.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1));
     k.buffers(Access::Storage, Access::All);
     Ok(Some(k.finish()))
 }

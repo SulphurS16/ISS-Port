@@ -324,7 +324,7 @@ impl All {
             self.described.remove(&base);
         }
         let (t, depth) = (d.k.t, d.k.use_ == Use::Depth);
-        let Some(id) = self.make(if depth { "a depth target" } else { "a target" }, t, d.k.use_) else { return };
+        let Some(id) = self.make(if depth { "a depth target" } else { "a target" }, t, d.k.use_, true) else { return };
         self.known.get_mut(&t.address).into_iter().flatten().filter(|k| k.id == id).for_each(|k| (k.target, k.exchanged) = (true, d.k.exchanged));
         if let Some(s) = d.stencil {
             // (Its stencil, seen as a texture of its own, is another look at the same picture, with a number of its own: the picture's own number
@@ -410,10 +410,10 @@ impl All {
         self.forget_seen(from, bytes);
     }
 
-    /// Makes a picture of a description.
-    fn make(&mut self, name: &str, t: sharp::Texture, use_: Use) -> Option<u32> {
+    /// Makes a picture of a description; `whole`: others are copied into it, or it is drawn.
+    fn make(&mut self, name: &str, t: sharp::Texture, use_: Use, whole: bool) -> Option<u32> {
         let name = format!("{name} {:x} {}x{}", t.address, t.width, t.height);
-        match core().textures.make(&name, t, layers_of(&t), use_, false) {
+        match core().textures.make(&name, t, layers_of(&t), use_, false, whole) {
             Ok(id) => {
                 self.keep(Known::new(id, t, use_));
                 Some(id)
@@ -483,7 +483,7 @@ impl All {
         }
         let made = self.placed.contains_key(&t.address);
         let use_ = if written { Use::Written } else if made { Self::for_copies(&t) } else { Use::File };
-        let Some(id) = self.make("a texture", t, use_) else { return 0 };
+        let Some(id) = self.make("a texture", t, use_, made || written) else { return 0 };
         if super::behind::is_gathered(t.address) {
             // (Only what was copied together so far.)
             let k = self.known.get(&t.address).and_then(|l| l.iter().find(|k| k.id == id));
@@ -512,7 +512,7 @@ impl All {
             if address >= t.address + end(&t, &levels_of(&t)) {
                 return None;
             }
-            self.make("a texture to copy into", t, Self::for_copies(&t))?;
+            self.make("a texture to copy into", t, Self::for_copies(&t), true)?;
         }
         let (k, mip, layer) = self.at(address, |_, _, _| true)?;
         Some((k.id, k.use_, mip, layer, k.levels[mip as usize].slice_bytes))

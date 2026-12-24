@@ -52,10 +52,10 @@ const ROW: f32 = 37.2;
 const HEADING: f32 = 49.5;
 const TITLE: f32 = 97.4;
 /// The game's own yellow.
-const ACCENT: [f32; 4] = [0.96, 0.72, 0.06, 1.0];
+pub const ACCENT: [f32; 4] = [0.96, 0.72, 0.06, 1.0];
 /// Where the list of options stands: left, bottom, right, top; and the help's panel.
 const LIST: Rect = Rect::new(-644.0, -447.0, 97.0, 447.0);
-const HELP: Rect = Rect::new(146.0, -300.0, 854.0, 447.0);
+pub const HELP: Rect = Rect::new(146.0, -300.0, 854.0, 447.0);
 
 /// Where the pages lie: over the game's own list of options (that menu, and how strong it was), over the title, or anywhere (tests; and what the game asks the
 /// PS4's system for, `dialogs`).
@@ -239,7 +239,9 @@ fn page(name: &'static str) -> Page {
                 vec![heading("Graphics")],
                 of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening"]),
                 vec![config::shown::quality_row(settings::get())],
-                of(&["graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance"]),
+                of(&["graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance", "graphics.texture_detail"]),
+                // (Only where the card can.)
+                if crate::graphics::rays::can() { of(&["graphics.ray_traced_shadows", "graphics.ray_traced_occlusion"]) } else { Vec::new() },
                 vec![heading("Effects")],
                 of(&["graphics.motion_blur", "graphics.depth_of_field", "graphics.bloom", "graphics.lens_flares", "graphics.vignette", "graphics.film_grain"]),
             ]
@@ -367,7 +369,7 @@ const PROMPTS_FROM: f32 = 818.0;
 const WHOLE: Rect = Rect::new(-4000.0, -540.0, 4000.0, 540.0);
 
 /// A panel as the game's: dark, with a thin light frame, a small square at its upper left corner and a thicker piece of the frame at the upper right.
-fn panel(r: Rect, strength: f32, dark: f32, out: &mut Vec<Draw>) {
+pub fn panel(r: Rect, strength: f32, dark: f32, out: &mut Vec<Draw>) {
     let mut part = |at: Rect, colour: [f32; 4]| out.push(Draw::Box { at, colour: [colour[0], colour[1], colour[2], colour[3] * strength], clip: WHOLE });
     const LINE: [f32; 4] = [0.95, 0.95, 0.95, 0.95];
     part(Rect::new(r.left, r.bottom, r.right, r.top), [0.045, 0.05, 0.062, dark]);
@@ -406,8 +408,13 @@ pub fn fault(main: bool) {
     }
 }
 static FAULT: AtomicBool = AtomicBool::new(false);
-/// Everything for this frame: what the player did since the last one, then the page as it is.
+/// Everything for this frame: what the player did since the last one, then the page as it is, as large as the player has the menus.
 pub fn draw() -> Vec<Draw> {
+    let size = menus::size();
+    let l = drawn(size);
+    if size == 1.0 { l } else { l.into_iter().map(|d| d.sized(size)).collect() }
+}
+fn drawn(size: f32) -> Vec<Draw> {
     if FAULT.load(Relaxed) {
         fault(false);
     }
@@ -444,7 +451,7 @@ pub fn draw() -> Vec<Draw> {
             return out;
         };
         if !WANTED.swap(false, Relaxed) {
-            s.sign = Some(prompts(&[(button::TRIANGLE, "PC Settings")], false, 1.0, &mut out));
+            s.sign = Some(prompts(&[(button::TRIANGLE, "PC Settings")], false, 1.0, &mut out).sized(size));
             return out;
         }
         sounds::play(sounds::PAGE);
@@ -477,7 +484,7 @@ pub fn draw() -> Vec<Draw> {
         ok: pressed(button::CROSS),
         back: pressed(button::CIRCLE),
         reset: pressed(button::TRIANGLE),
-        pointer: s.pointer,
+        pointer: s.pointer.map(|p| p.map(|v| v / size)),
         moved: std::mem::take(&mut s.moved),
         click: std::mem::take(&mut s.click),
         held: s.held,
@@ -598,7 +605,8 @@ pub fn draw() -> Vec<Draw> {
     let (name, book) = s.open.last().unwrap();
     // The panels, as the game's list of options has them; over the title and in tests with a shade over everything behind.
     if !matches!(place, Place::Options { .. }) {
-        out.push(Draw::Box { at: WHOLE, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: WHOLE });
+        let all = WHOLE.sized(1.0 / size);
+        out.push(Draw::Box { at: all, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: all });
     }
     let p = page(name);
     if let Some((at, text)) = own {

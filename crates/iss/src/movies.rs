@@ -1,10 +1,12 @@
 //! The movies' decoder as the engine's movie thread uses it: coded pictures in, pictures out in the order they are shown. The
-//! engine reads the files, keeps ten pictures and shows them by itself.
+//! engine reads the files, keeps ten pictures and shows them by itself. And which of them is on show (below).
 
+use crate::graphics::calls::rd;
 use crate::say;
 use host::for_game;
+use std::cell::Cell;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use video::{Decoder, Took};
 
@@ -80,7 +82,15 @@ static ROOMS: Mutex<Vec<(usize, std::ops::Range<u64>, i64)>> = Mutex::new(Vec::n
 pub fn taken(at: u64) {
     static LAST: Mutex<Vec<(usize, i64)>> = Mutex::new(Vec::new());
     static BACK: AtomicU32 = AtomicU32::new(0);
-    let Some((movie, number)) = ROOMS.lock().unwrap().iter().find(|r| r.1.start == at).map(|r| (r.0, r.2)) else { return };
+    let Some((movie, number, long)) = ROOMS.lock().unwrap().iter().find(|r| r.1.start == at).map(|r| (r.0, r.2, r.1.end - at)) else { return };
+    // (Black is 16 there: nothing but zeroes is no picture, and is shown green.)
+    // SAFETY: the engine's room for it, whole.
+    if (0..64).all(|i| unsafe { *((at + long / 65 * i) as *const u8) } == 0) {
+        static EMPTY: AtomicU32 = AtomicU32::new(0);
+        if EMPTY.fetch_add(1, Relaxed) < 20 {
+            say!("a movie's picture {number} is empty when it is shown ({at:#x})");
+        }
+    }
     let mut l = LAST.lock().unwrap();
     match l.iter_mut().find(|x| x.0 == movie) {
         Some(x) => {
@@ -100,8 +110,152 @@ pub fn taken(at: u64) {
 /// until then it is safe.
 pub fn has(at: u64) -> bool {
     // (`ISS_MOVIES=later`: as it was, to see the fault.)
-    static LATER: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_MOVIES").is_ok_and(|v| v == "later"));
+    static LATER: LazyLock<bool> = LazyLock::new(|| std::env::var("ISS_MOVIES").is_ok_and(|v| v == "later"));
     !*LATER && ROOMS.lock().unwrap().iter().any(|r| r.1.contains(&at))
+}
+
+// ---------------------------------------------------------------------------
+// Which picture is on show
+
+/// A picture's two descriptions, its brightness and its colour.
+type Pair = [[u32; 8]; 2];
+/// What was put forward, for whoever draws.
+///
+/// The engine has two pairs of descriptions for a movie and takes turns: its thread waits until a frame has gone out, puts one pair forward, and at once wipes the
+/// other for the next picture. Whoever draws asks which pair it is, and reads it after that. At the PS4's pace the thread was long done by then. Here a frame can
+/// follow the last in two milliseconds, and when the thread wakes late, the pair is wiped between the asking and the reading: that frame was green (seen twice in
+/// one of 71 test runs). So whoever asks gets a copy, made when the pair was put forward and left alone while a frame may still read it.
+struct Forward {
+    /// Where the engine's pairs lie, and which copy belongs to each.
+    of: Vec<([usize; 2], usize)>,
+    next: usize,
+}
+static FORWARD: Mutex<Forward> = Mutex::new(Forward { of: Vec::new(), next: 0 });
+/// So many are put forward before a copy is written again.
+const COPIES: usize = 256;
+static COPY: LazyLock<usize> = LazyLock::new(|| Box::leak(vec![[[0u32; 8]; 2]; COPIES].into_boxed_slice()).as_mut_ptr() as usize);
+fn copy(n: usize) -> *mut Pair {
+    (*COPY + n * size_of::<Pair>()) as *mut Pair
+}
+/// A movie's description is complete: its place is written and the picture is on the card.
+///
+/// # Safety
+/// `t` is the engine's.
+pub unsafe fn put_forward(t: *const [u32; 8], at: u64) {
+    // (Brightness first, by the same thread.)
+    thread_local!(static FIRST: Cell<Option<(usize, [u32; 8])>> = const { Cell::new(None) });
+    // SAFETY: the caller's word.
+    let its = unsafe { t.read_unaligned() };
+    if ROOMS.lock().unwrap().iter().any(|r| r.1.start == at) {
+        FIRST.set(Some((t as usize, its)));
+        return;
+    }
+    let Some((first, brightness)) = FIRST.take() else { return };
+    let mut f = FORWARD.lock().unwrap();
+    let n = f.next;
+    f.next = (n + 1) % COPIES;
+    // SAFETY: ours; whoever got this one last has drawn long ago.
+    unsafe { copy(n).write([brightness, its]) };
+    let pair = [first, t as usize];
+    match f.of.iter_mut().find(|x| x.0 == pair) {
+        Some(x) => x.1 = n,
+        None => f.of.push((pair, n)),
+    }
+}
+/// The copy of a pair of the engine's; the pair itself if it never came by (nothing is shown then, or `ISS_MOVIES=theirs`: as it was).
+fn instead(pair: [usize; 2]) -> [usize; 2] {
+    static THEIRS: LazyLock<bool> = LazyLock::new(|| std::env::var("ISS_MOVIES").is_ok_and(|v| v == "theirs" || v == "later"));
+    if *THEIRS {
+        return pair;
+    }
+    let f = FORWARD.lock().unwrap();
+    f.of.iter().find(|x| x.0 == pair).map_or(pair, |x| [copy(x.1) as usize, copy(x.1) as usize + size_of::<[u32; 8]>()])
+}
+/// To bring the fault about (`ISS_MOVIE_LATE=<ms>`): the movies' thread hears so much later that a frame has gone out, as it does on a busy PC, and a frame takes so
+/// much longer between asking and drawing.
+static LATE: LazyLock<u64> = LazyLock::new(|| std::env::var("ISS_MOVIE_LATE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+/// How often the engine's own pair was wiped between the asking and the end of drawing, of so many frames of films.
+static WIPED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// What the engine says of the movie on show: its kind (3 a film, 4 a menu's, below 3 the TVs'), how many pictures are beside and below each other in it, its pair.
+#[repr(C)]
+#[derive(Default)]
+struct OnShow {
+    kind: i32,
+    _one: i32,
+    _beside: [i32; 2],
+    pair: [usize; 2],
+}
+const FILM: i32 = 3;
+/// The program that draws a film over the whole picture, the main thread's list, and how dark the picture is.
+const FILMS: u32 = 0x7d4_bf30;
+const LIST: u32 = 0xf3_9970;
+const DARK: u32 = 0x7d4_4d60;
+for_game! {
+    fn on_show(player: usize, to: *mut OnShow) {
+        own::on_show()(player, to);
+        // SAFETY: the caller's room for it.
+        let to = unsafe { &mut *to };
+        to.pair = instead(to.pair);
+    }
+    /// A film's frame, whole. (The engine's own, 0x28fb80, but for the copy.)
+    fn film(player: usize) -> bool {
+        let mut on = OnShow::default();
+        own::on_show()(player, &mut on);
+        if on.kind != FILM {
+            return false;
+        }
+        // SAFETY: the engine's descriptions, which it never gives back while a film runs.
+        let now = || unsafe { on.pair.map(|t| (t as *const [u32; 8]).read_unaligned()) };
+        let (asked, pair) = (now(), instead(on.pair));
+        if *LATE > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(*LATE));
+        }
+        // SAFETY: the engine's own objects, on its main thread.
+        unsafe { theirs::draw()(rd(host::at(FILMS)), rd(host::at(LIST)), pair[0], pair[1]) };
+        theirs::dark()(0.0, host::at(DARK));
+        WIPED[0].fetch_add((now() != asked) as u32, Relaxed);
+        WIPED[1].fetch_add(1, Relaxed);
+        true
+    }
+    /// A frame has gone out: the movies' thread is woken.
+    fn gone_out(player: usize) {
+        if *LATE == 0 {
+            return own::gone_out()(player);
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(*LATE));
+            own::gone_out()(player);
+        });
+    }
+    /// For the TVs in the world, and for the menus.
+    fn tv(player: usize, brightness: *mut usize, colour: *mut usize) -> bool {
+        let there = own::tv()(player, brightness, colour);
+        renamed(there, brightness, colour);
+        there
+    }
+    fn menu(player: usize, brightness: *mut usize, colour: *mut usize) -> bool {
+        let there = own::menu()(player, brightness, colour);
+        renamed(there, brightness, colour);
+        there
+    }
+}
+fn renamed(there: bool, brightness: *mut usize, colour: *mut usize) {
+    if there {
+        // SAFETY: the caller's room for both.
+        unsafe { [*brightness, *colour] = instead([*brightness, *colour]) };
+    }
+}
+host::ours! {
+    on_show(also): 0x28fa30, fn(usize, *mut OnShow), on_show;
+    film(also): 0x28fb80, fn(usize) -> bool, film;
+    gone_out(also): 0x28eb20, fn(usize), gone_out;
+    tv(also): 0x28ec40, fn(usize, *mut usize, *mut usize) -> bool, tv;
+    menu(also): 0x28fc40, fn(usize, *mut usize, *mut usize) -> bool, menu;
+}
+host::theirs! {
+    draw: 0x4575b0, fn(usize, usize, usize, usize);
+    dark: 0x431200, fn(f32, usize);
 }
 
 // SAFETY, for all of these: the engine's own objects.
@@ -193,7 +347,8 @@ fn picture(m: &mut Movie, room: *const Room, about: *mut About) -> i32 {
             let c = &mut m.counted;
             c.1 += 1;
             if c.0.elapsed().as_secs() >= 10 {
-                say!("a movie of {}x{}: {} pictures in {:.1} s", c.2, c.3, c.1, c.0.elapsed().as_secs_f64());
+                let [wiped, frames] = [0, 1].map(|i| WIPED[i].swap(0, Relaxed));
+                say!("a movie of {}x{}: {} pictures in {:.1} s; {frames} frames of films, {wiped} of them while their pair was wiped", c.2, c.3, c.1, c.0.elapsed().as_secs_f64());
                 (c.0, c.1) = (std::time::Instant::now(), 0);
             }
             let i = m.times.iter().position(|t| t.0 == p.time);
@@ -212,4 +367,37 @@ crate::system! {
     sceVideodecDecode = decode as *const () as usize,
     sceVideodecFlush = flush as *const () as usize,
 }
-const _: () = assert!(std::mem::offset_of!(Needs, picture) == 0x28 && std::mem::offset_of!(Needs, aligned) == 0x30 && std::mem::offset_of!(About, times) == 0x20 && std::mem::offset_of!(Coded, times) == 0x18);
+const _: () = assert!(std::mem::offset_of!(Needs, picture) == 0x28 && std::mem::offset_of!(Needs, aligned) == 0x30 && std::mem::offset_of!(About, times) == 0x20 && std::mem::offset_of!(Coded, times) == 0x18 && size_of::<OnShow>() == 0x20);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever asked keeps a whole pair, whatever the engine's thread does with its own meanwhile.
+    #[test]
+    fn a_pair_that_was_asked_for_stays() {
+        let place = 0x7_0000_0000u64;
+        ROOMS.lock().unwrap().push((1, place..place + 0x1000, 1));
+        let mut theirs = [[[0u32; 8]; 2]; 2];
+        let forward = |p: &mut Pair, n: u32| {
+            *p = [[n; 8], [n + 100; 8]];
+            // SAFETY: this test's own.
+            unsafe {
+                put_forward(&p[0], place);
+                put_forward(&p[1], place + 0x800);
+            }
+        };
+        let of = |p: &Pair| [&raw const p[0] as usize, &raw const p[1] as usize];
+        // SAFETY: as above, or a copy.
+        let read = |p: [usize; 2]| p.map(|a| unsafe { *(a as *const [u32; 8]) }[0]);
+        // (Nobody put it forward yet.)
+        assert_eq!(instead(of(&theirs[0])), of(&theirs[0]));
+        forward(&mut theirs[0], 1);
+        let first = instead(of(&theirs[0]));
+        forward(&mut theirs[1], 2);
+        theirs[0] = [[0; 8]; 2];
+        assert_eq!((read(first), read(instead(of(&theirs[1])))), ([1, 101], [2, 102]));
+        forward(&mut theirs[0], 3);
+        assert_eq!((read(first), read(instead(of(&theirs[0])))), ([1, 101], [3, 103]));
+    }
+}

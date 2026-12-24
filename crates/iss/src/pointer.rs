@@ -12,6 +12,8 @@
 //!   closer and farther.
 //! * **The powers**: what the pointer is on is chosen, a click on it buys it, the chart is pulled along or rolled by the wheel.
 //!
+//! All of it goes by the units of the menu that is open: as if that had the game's own size (`menus::size_of`), whatever size the player gave it.
+//!
 //! Everything here runs on the game's main thread, before the engine works its menu. (After the owner's First Light port, `crates/ifl/src/pointer.rs`.)
 
 use crate::menus;
@@ -36,6 +38,11 @@ theirs! {
     stands: 0x5ab1f0, fn(*mut [[f32; 4]; 4], usize) -> usize;
 }
 
+/// Where a thing is, in the units of the menu it hangs on.
+fn place_of(o: usize) -> [f32; 2] {
+    let size = menus::size_of(o);
+    menus::place_of(o).map(|v| v / size)
+}
 /// The list on the page of options, and its rows: one to press, one with values, one with a bar.
 const LIST: u64 = 0xffbd_6b92_06f5_3740;
 const ROWS: [(u64, Kind); 3] = [(0x8283_4ad6_9c0b_64b8, Kind::Press), (0x7dcc_9708_afae_190b, Kind::Values), (0x8283_4aff_fd33_5867, Kind::Bar)];
@@ -107,9 +114,10 @@ struct Seen {
     sign: Option<u32>,
     alone: bool,
 }
-/// All of them, on the menu `top` and what hangs on it.
+/// All of them, on the menu `top` and what hangs on it, in its units.
 fn seen(top: usize) -> Vec<Seen> {
     let mut out = Vec::new();
+    let size = menus::size_of(top);
     let sentences = menus::top_name() == menus::PAUSE;
     menus::each_text(|o, text| {
         let lines: i32 = get(text + 0x170);
@@ -129,7 +137,7 @@ fn seen(top: usize) -> Vec<Seen> {
         let words = menus::words(text);
         let signs: Vec<u32> = words.chars().map(|c| c as u32).filter(|c| (0xf080..0xf0f0).contains(c)).collect();
         let at = |p: [f32; 2]| [p[0] * m[0][0] + p[1] * m[1][0] + m[3][0], p[0] * m[0][1] + p[1] * m[1][1] + m[3][1]];
-        let (a, b) = (at([x, y - tall * 0.5]), at([x + wide, y + tall * 0.5]));
+        let [a, b] = [at([x, y - tall * 0.5]), at([x + wide, y + tall * 0.5])].map(|p| p.map(|v| v / size));
         out.push(Seen {
             at: Rect::new(a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])),
             // (Two more letters stand for "yes" and "back", which change places in Japan.)
@@ -161,7 +169,7 @@ fn button_under(l: &[Seen], p: [f32; 2]) -> Option<u32> {
 struct Scroll {
     /// How far the list has gone up for the pointer. None: as the script has it.
     mine: Option<f32>,
-    /// What the script wants, and what was put there last: of the list, and of the mark at its side that says how far down it is.
+    /// What the script wants, and what was put there last, on the screen: of the list, and of the mark at its side that says how far down it is.
     list: [f32; 2],
     side: [f32; 2],
     /// How far it can go up.
@@ -189,14 +197,15 @@ pub fn placed(o: usize) {
     }
     let mut s = SCROLL.lock().unwrap();
     let at = get::<usize>(o + 0x288) + 64 + 52;
+    let size = menus::size_of(o);
     if list {
         let wants = wanted(get(at), &mut s.list);
-        let to = s.mine.unwrap_or(wants);
+        let to = s.mine.map_or(wants, |m| m * size);
         s.list[1] = to;
         put(at, to);
     } else {
         let wants = wanted(get(at), &mut s.side);
-        let to = s.mine.map_or(wants, |m| SIDE[0] + m * SIDE[1]);
+        let to = s.mine.map_or(wants, |m| (SIDE[0] + m * SIDE[1]) * size);
         s.side[1] = to;
         put(at, to);
     }
@@ -269,11 +278,11 @@ impl Map {
     /// The one on the pause menu, if it is open wide: it stands in the middle then.
     fn now(menu: usize) -> Option<Map> {
         let map = menus::map_on(menu)?;
-        let cursor = menus::place_of(map);
+        let cursor = place_of(map);
         let mut m = [[0f32; 4]; 4];
         theirs::stands()(&mut m, map);
         let half: f32 = get(map + 0x5d0);
-        let large = m[0][0].hypot(m[0][1]);
+        let large = m[0][0].hypot(m[0][1]) / menus::size_of(map);
         (cursor[0].abs() < 4.0 && half > 1.0).then(|| Map { way: get(map + 0x5d4), scale: get::<i32>(map + 0x5ec) as f32 * large / (2.0 * half), middle: get(map + 0x5c0), half, cursor })
     }
     /// From a way on the screen to the same in the world, and back.
@@ -290,8 +299,7 @@ impl Map {
         [self.middle[0] + d[0], self.middle[1] + d[1]]
     }
 }
-fn map_goes(p: &mut Pointer, m: &Map, click: bool) {
-    let Some(at) = p.at else { return };
+fn map_goes(p: &mut Pointer, m: &Map, at: [f32; 2], click: bool) {
     if click && MAP_AT.has(at) && !REGION.has(at) {
         p.grabs = Some((m.place(at), at, false));
         p.goes = None;
@@ -391,9 +399,9 @@ fn on_chart(p: [f32; 2]) -> [f32; 2] {
     std::array::from_fn(|i| (p[i] - POWERS_AT[i]) / CHART_LARGE)
 }
 /// The pause menu's page of powers, if it is open wide: what the pointer does there. True: the click was the chart's.
-fn powers(menu: usize, p: &mut Pointer, click: bool) -> bool {
-    let open = menus::thing_on(menu, POWERS).is_some_and(|o| (0..2).all(|i| (menus::place_of(o)[i] - POWERS_AT[i]).abs() < 2.0));
-    let at = p.at.filter(|a| open && (CHART_AT.has(*a) || p.chart.is_some()));
+fn powers(menu: usize, p: &mut Pointer, at: Option<[f32; 2]>, click: bool) -> bool {
+    let open = menus::thing_on(menu, POWERS).is_some_and(|o| (0..2).all(|i| (place_of(o)[i] - POWERS_AT[i]).abs() < 2.0));
+    let at = at.filter(|a| open && (CHART_AT.has(*a) || p.chart.is_some()));
     let mut c = CHART.lock().unwrap();
     c.at = at.map(on_chart);
     ON_CHART.store(at.is_some(), Relaxed);
@@ -494,16 +502,17 @@ pub fn look(menu: usize) -> bool {
     let name = menus::top_name();
     if p.at.is_none() {
         if ON_CHART.load(Relaxed) {
-            powers(menu, &mut p, false);
+            powers(menu, &mut p, None, false);
         }
         return true;
     }
-    let Some(at) = p.at else { return true };
+    let size = menus::size_of(menu);
+    let Some(at) = p.at.map(|p| p.map(|v| v / size)) else { return true };
     let options = menus::is_options(name);
     // (Of any other menu only the signs, while it has no items of its own.)
     let mut click = std::mem::take(&mut p.click);
     if name == menus::PAUSE {
-        click &= !powers(menu, &mut p, click);
+        click &= !powers(menu, &mut p, Some(at), click);
         if ON_CHART.load(Relaxed) {
             p.moved = false;
             return true;
@@ -515,7 +524,7 @@ pub fn look(menu: usize) -> bool {
         HALF_NOW.store(m.half as u32, Relaxed);
         // (Once it was taken hold of or is on its way it goes on wherever the pointer is.)
         if p.grabs.is_some() || p.goes.is_some() || p.zooms.is_some() {
-            map_goes(&mut p, m, click);
+            map_goes(&mut p, m, at, click);
             p.moved = false;
             return true;
         }
@@ -538,10 +547,10 @@ pub fn look(menu: usize) -> bool {
     }
     if name == menus::PAUSE {
         if let Some(m) = map {
-            map_goes(&mut p, &m, click);
+            map_goes(&mut p, &m, at, click);
         } else if click {
             // (While one is opened wide, none is where the front one stands.)
-            let front = CARDS.iter().filter_map(|n| menus::thing_on(menu, *n)).any(|o| (menus::place_of(o)[0] + 398.0).abs() < 6.0);
+            let front = CARDS.iter().filter_map(|n| menus::thing_on(menu, *n)).any(|o| (place_of(o)[0] + 398.0).abs() < 6.0);
             let b = [(FRONT, button::CROSS), (NEXT, button::R2), (BEFORE, button::L2)].into_iter().find(|(r, _)| r.has(at)).map(|x| x.1);
             if let Some(b) = b.filter(|_| front) {
                 pads::tap(&[b]);
@@ -555,7 +564,7 @@ pub fn look(menu: usize) -> bool {
         p.click = click;
         return false;
     }
-    let mut rows: Vec<(usize, Kind, f32)> = ROWS.iter().flat_map(|(n, k)| menus::things_on(menu, *n).into_iter().map(|o| (o, *k, menus::place_of(o)[1]))).collect();
+    let mut rows: Vec<(usize, Kind, f32)> = ROWS.iter().flat_map(|(n, k)| menus::things_on(menu, *n).into_iter().map(|o| (o, *k, place_of(o)[1]))).collect();
     rows.sort_by(|a, b| b.2.total_cmp(&a.2));
     // A bar that is pulled goes on wherever the pointer is.
     if let Some((o, was)) = p.pulls {
@@ -578,9 +587,9 @@ pub fn look(menu: usize) -> bool {
     {
         let mut s = SCROLL.lock().unwrap();
         if p.moved && s.mine.is_none() {
-            s.mine = Some(s.list[1]);
+            s.mine = Some(s.list[1] / size);
         }
-        s.most = (LOWEST - (rows.last().unwrap().2 - s.list[1])).max(0.0);
+        s.most = (LOWEST - (rows.last().unwrap().2 - s.list[1] / size)).max(0.0);
     }
     let under = rows.iter().position(|r| (r.2 - at[1]).abs() <= HALF);
     let Some(to) = under else {

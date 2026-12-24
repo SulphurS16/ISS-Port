@@ -12,6 +12,7 @@ pub mod order;
 pub mod own;
 pub mod programs;
 pub mod quads;
+pub mod rays;
 pub mod sharp;
 pub mod space;
 pub mod tape;
@@ -32,6 +33,8 @@ pub struct Core {
     pub g: &'static Gpu,
     pub space: space::Space,
     pub textures: textures::Textures,
+    /// Rays in the place of some of the frame's steps.
+    pub rays: rays::Rays,
     pub arena: arena::Arena,
     frames: std::sync::OnceLock<frames::Frames>,
     /// Threads that make commands of the lists.
@@ -101,6 +104,7 @@ impl Core {
             g,
             space: space::Space::new(g, kept)?,
             textures: textures::Textures::new(g),
+            rays: Default::default(),
             arena: arena::Arena::new(g),
             frames: Default::default(),
             // (The game's own threads keep five busy; a few are enough.)
@@ -144,11 +148,11 @@ impl Core {
     }
 
     /// Commands of a whole frame: its uploads, then its lists in their order (`last`: the one that came with the flip).
-    pub fn build(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> Vec<Submission> {
+    pub fn build(&'static self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> Vec<Submission> {
         self.build_kept(u, f, last).0
     }
     /// The same; the frame is kept where it says so (`Frame::kept`).
-    pub fn build_kept(&self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> (Vec<Submission>, Option<Kept>) {
+    pub fn build_kept(&'static self, u: Uploads, f: tape::Frame, last: Option<tape::Tape>) -> (Vec<Submission>, Option<Kept>) {
         let kept = f.kept;
         let mut out = vec![];
         if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {

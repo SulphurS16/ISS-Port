@@ -63,6 +63,7 @@ pub fn shown() {
         p.next = if p.next + step < now { now } else { p.next + step };
         sys::time::sleep_until(p.next);
     }
+    crate::graphics::particles::settle();
     // (From here on the game is at its next frame.)
     crate::begins::begin(crate::graphics::screen::frame() + 1);
 }

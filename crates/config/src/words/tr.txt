@@ -426,3 +426,14 @@ Oyun kontrollerini olabildiğince geç okur: hiçbir görüntü ekranı (V-Sync)
 Kupalar
 Kazandıkların ve diğerlerinin ne istediği.
 Kupa kazanıldı
+Doku ayrıntısı
+Yüzeylerdeki resimlerin inceliği: PS4'teki gibi ya da büyük olanlar yarısı kadar ince. Azaltılmış, belleği az olan ekran kartları içindir.
+Azaltılmış
+Işın izlemeli güneş gölgeleri
+Işın izlemeli ortam kapatma
+Güneşin gördükleri, ışınlarla hesaplanır: gölgeler onları düşürenin yakınında keskin, uzağında daha yumuşaktır. Ekran kartı için çok daha fazla iş.\n\nYakında: uzaktakiler için değil, bu işin yaklaşık yarısı karşılığında.
+Köşelere, çatlaklara ve eşyaların altındaki zemine ne kadar ışık ulaştığı, ışınlarla hesaplanır: oyunun kendi yönteminden daha doğru, ekran kartı için çok daha fazla iş.
+Menü boyutu
+Oyunun menülerinin ve bu sayfaların ne kadar büyük olduğu.
+Yakında
+Her yerde

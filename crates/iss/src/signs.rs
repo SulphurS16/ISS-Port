@@ -43,10 +43,20 @@ pub fn button_of(code: u32) -> Option<u32> {
 }
 /// What is to stand where the game has the sign `code`. None: that sign.
 pub fn cap(code: u32) -> Option<Cap> {
+    cap_in(code, crate::menus::open())
+}
+/// The same for the keys that count in menus, or for those while playing.
+pub fn cap_in(code: u32, menu: bool) -> Option<Cap> {
     match pads::shown() {
         Hand::PlayStation => None,
         Hand::Xbox => {
             let key = |t: &str| Some(Cap::Key(t.into()));
+            // (The sticks, moved.)
+            match code {
+                0xf08a => return Some(Cap::Round("L")),
+                0xf08c => return Some(Cap::Round("R")),
+                _ => {}
+            }
             match button_of(code)? {
                 button::CROSS => Some(Cap::Round("A")),
                 button::CIRCLE => Some(Cap::Round("B")),
@@ -66,7 +76,7 @@ pub fn cap(code: u32) -> Option<Cap> {
         Hand::Keys => match code {
             0xf08a => Some(Cap::Key(pads::moving())),
             0xf08c => Some(Cap::Key("Mouse".into())),
-            _ => pads::key_for(button_of(code)?, crate::menus::open()).map(Cap::Key),
+            _ => pads::key_for(button_of(code)?, menu).map(Cap::Key),
         },
     }
 }

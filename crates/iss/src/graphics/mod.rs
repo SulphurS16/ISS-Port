@@ -15,10 +15,12 @@ pub mod frame;
 pub mod hdr;
 pub mod line;
 pub mod marks;
+pub mod particles;
 pub mod pictures;
 pub mod placement;
 pub mod poses;
 pub mod quality;
+pub mod rays;
 pub mod resolve;
 pub mod screen;
 pub mod shadows;
@@ -82,6 +84,9 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     }
     let window = |a: u64| (a >> 32) as usize % gnm::shaders::WINDOWS as usize;
     let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
+    // (`ISS_TEXTURES`: another choice, for tests.)
+    let detail = std::env::var("ISS_TEXTURES").unwrap_or_else(|_| crate::settings::get().get("graphics.texture_detail"));
+    c.textures.reduced.store(detail == "reduced", std::sync::atomic::Ordering::Relaxed);
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
     c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));

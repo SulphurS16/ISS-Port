@@ -43,6 +43,10 @@ pub fn choose(d: &Device) -> Vec<(&'static str, String)> {
     let quality = &crate::list::QUALITY;
     let as_it_comes = &quality[1].1;
     let mut l: Vec<(&str, String)> = quality[[0, 1, 1, 2][n]].1.iter().filter(|x| !as_it_comes.contains(x)).map(|(k, v)| (*k, v.to_string())).collect();
+    // (With less than about 5 GB the textures as on the PS4 would push other things out of the card's memory; graphics in the processor share the PC's.)
+    if if d.discrete { d.video < 5000 } else { d.memory != 0 && d.memory < 11_000 } {
+        l.push(("graphics.texture_detail", "reduced".into()));
+    }
     // As many points as the scene may have: a card of 16 GB and more is taken to be quick enough for 4K.
     let most: u64 = [1_100_000, 2_100_000, 3_700_000, if d.video >= 15_000 { 8_300_000 } else { 4_000_000 }][n];
     let points = d.picture[0] as u64 * d.picture[1] as u64;

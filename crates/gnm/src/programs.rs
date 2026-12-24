@@ -43,6 +43,10 @@ pub struct Program {
     wanted: std::sync::atomic::AtomicU8,
     /// The last visit that used it (`Uses`).
     visit: AtomicU32,
+    /// A vertex program run for its corners (`rays`).
+    corners: OnceLock<Option<Pipeline>>,
+    /// Which targets of its own pass it was seen reading (1 colours, 2 depth), and above that how often it was drawn with (`Context::reads_own`).
+    pub(crate) own: AtomicU32,
 }
 
 /// A program in one of its forms, as pipelines take it. The driver's finished work for it is kept by names (`Made`): its module is only made where the driver has
@@ -67,6 +71,7 @@ fn form_key(program: u64, v: &Variant) -> u64 {
     let mix = |h: u64, x: u64| (h ^ x).wrapping_mul(0x100_0000_01b3).rotate_left(23);
     let h = [v.missing_inputs as u64, v.flip_targets as u64, v.two_colors as u64 | (v.degamma as u64) << 1, v.record.map_or(0, |r| r as u64 + 1)].into_iter().fold(program, mix);
     let h = if v.cut { mix(h, 1 << 52) } else { h };
+    let h = if v.corners { mix(h, 1 << 53) } else { h };
     v.images.iter().fold(h, |h, i| mix(h, i.0 as u64 | (SHAPES.iter().position(|s| *s == i.1).unwrap_or(0) as u64) << 32 | (CLASSES.iter().position(|c| *c == i.2).unwrap_or(0) as u64) << 40 | 1 << 48))
 }
 
@@ -150,6 +155,9 @@ pub struct Planned {
 }
 
 impl Planned {
+    pub(crate) fn key(&self) -> &Key {
+        &self.key
+    }
     /// The pipeline, made now if nobody has begun it; None: it can't be made.
     pub fn get(&self, p: &Programs) -> Option<&Pipeline> {
         if let Some(x) = self.made.get() {
@@ -181,6 +189,8 @@ pub struct Programs {
     /// Variants of programs for counted draws to make ahead: the program, the register of the draw's own pointer, whether it is
     /// a pixel program.
     ahead: Mutex<VecDeque<(&'static Program, u8, bool)>>,
+    /// Vertex programs wanted for their corners (`corners`).
+    cornered: Mutex<VecDeque<&'static Program>>,
     /// Programs for a special use: pixel programs joined with a vertex program that lacks some of their inputs, or with targets
     /// of another kind, and those for draws of the card's own making (program, way, made again for its images, light).
     variants: Mutex<HashMap<(usize, Way, bool, bool), &'static Form>>,
@@ -251,6 +261,8 @@ const FRONT_PART: u8 = 1;
 const LINES_PART: u8 = 2;
 /// A compute program's pipeline, in the store.
 const COMPUTE_KIND: u8 = 3;
+/// A vertex program's as one that leaves its corners.
+const CORNERS_KIND: u8 = 4;
 fn variant_of((missing, flip, record, two, cut): Way, images: Vec<(u32, Shape, Class)>, degamma: bool) -> Variant {
     Variant { missing_inputs: missing, flip_targets: flip, two_colors: two, cut, degamma, images, record: (record != NO_RECORD).then_some(record), ..Default::default() }
 }
@@ -288,6 +300,7 @@ impl Programs {
             slots: Mutex::default(),
             store: Mutex::default(),
             ahead: Mutex::default(),
+            cornered: Mutex::default(),
             variants: Mutex::default(),
             store_made: Made::default(),
             translated: AtomicUsize::new(0),
@@ -371,6 +384,8 @@ impl Programs {
             ahead: std::sync::atomic::AtomicBool::new(later),
             wanted: Default::default(),
             visit: AtomicU32::new(0),
+            own: AtomicU32::new(0),
+            corners: OnceLock::new(),
         }));
         if let Some(k) = self.known.read().0.get(&h) {
             p.images.set(k.clone()).ok();
@@ -410,6 +425,13 @@ impl Programs {
                     if let Some(s) = planned {
                         drop(q);
                         s.made.get_or_init(|| self.make(&s.key).map_err(|e| gpu::say(2, &e)).ok());
+                        q = self.queue.lock();
+                        continue;
+                    }
+                    let cornered = self.cornered.lock().pop_front();
+                    if let Some(p) = cornered {
+                        drop(q);
+                        p.corners.get_or_init(|| self.make_corners(p));
                         q = self.queue.lock();
                         continue;
                     }
@@ -836,6 +858,39 @@ impl Programs {
             .as_ref();
         self.note(t);
         r
+    }
+
+    /// A vertex program as one that leaves its corners (`shaders::Variant::corners`), if it is made by now; else a helper begins with it.
+    pub fn corners(&self, p: &'static Program) -> Option<&'static Pipeline> {
+        if let Some(x) = p.corners.get() {
+            return x.as_ref();
+        }
+        if p.wanted.fetch_or(8, Relaxed) & 8 == 0 {
+            self.cornered.lock().push_back(p);
+            let _q = self.queue.lock();
+            self.more.notify_one();
+        }
+        None
+    }
+    fn make_corners(&self, p: &'static Program) -> Option<Pipeline> {
+        let v = Variant { images: p.images.get().cloned().unwrap_or_default(), corners: true, ..Default::default() };
+        let key = kind_key(form_key(p.hash, &v), CORNERS_KIND);
+        self.made.fetch_add(1, Relaxed);
+        let known = self.store_made.name(key).and_then(|n| self.g.compute_known(&n, 0));
+        let new = || self.timed(p, &v, "its corners").and_then(|s| self.g.compute(&self.g.module(&s.spirv)?, 0)).inspect(|x| self.store_made.put_name(key, x.name()));
+        known.map_or_else(new, Ok).map_err(|e| gpu::say(1, &format!("{} for its corners: {e}", p.name))).ok()
+    }
+    /// A draw's pipeline with another pixel program than its own, one of the port's.
+    pub fn with_pixel(&self, x: &Planned, pixel: &Module) -> Result<Pipeline, String> {
+        let k = &x.key;
+        // SAFETY: programs are never freed; the key was made from references to them.
+        let v: &'static Program = unsafe { &*(k.vertex as *const Program) };
+        let mut d = PipelineDesc { depth: k.depth, colors: k.colors, topology: k.topology, samples: 1, clamp_depth: true, ..Default::default() };
+        for i in 0..8 {
+            d.blend[i] = blend(k.blend[i], (k.mask >> (4 * i) & 15) as u8);
+        }
+        let vertex = self.module(self.form(v)).ok_or_else(|| format!("{}: no vertex program", v.name))?;
+        self.g.graphics(&PipelineDesc { vertex: Some(vertex), pixel: Some(pixel), ..d })
     }
 
     /// A compute program's pipeline with probes in it, for looking for faults.

@@ -426,3 +426,14 @@ Le jeu lit vos commandes le plus tard possible : aucune image n'attend l'écran 
 Trophées
 Ceux que vous avez obtenus, et ce que demandent les autres.
 Trophée obtenu
+Détail des textures
+La finesse des images sur les surfaces : comme sur la PS4, ou deux fois moins pour les grandes. Réduit convient aux cartes graphiques avec peu de mémoire.
+Réduit
+Ombres du soleil par lancer de rayons
+Occlusion ambiante par lancer de rayons
+Ce que le soleil éclaire, calculé par des rayons : les ombres sont nettes près de ce qui les projette et plus douces au loin. Beaucoup plus de travail pour la carte graphique.\n\nDe près : pas pour ce qui est loin, pour environ la moitié de ce travail.
+La lumière qui atteint les coins, les fissures et le sol sous les objets, calculée par lancer de rayons : plus exact que la méthode du jeu, mais bien plus lourd pour la carte graphique.
+Taille des menus
+La taille des menus du jeu et de ces pages.
+De près
+Partout

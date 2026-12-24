@@ -426,3 +426,14 @@ Das Spiel liest deine Eingaben so spät wie möglich: Kein Bild steht länger al
 Trophäen
 Welche du schon hast und was die anderen verlangen.
 Trophäe erhalten
+Texturdetails
+Wie fein die Bilder auf Oberflächen sind: wie auf der PS4, oder die großen nur halb so fein. Reduziert ist für Grafikkarten mit wenig Speicher.
+Reduziert
+Sonnenschatten mit Raytracing
+Umgebungsverdeckung mit Raytracing
+Was die Sonne sieht, mit Strahlen berechnet: Schatten sind scharf nahe dem, was sie wirft, und weicher weiter weg. Viel mehr Arbeit für die Grafikkarte.\n\nIn der Nähe: nicht für weit Entferntes, für etwa die Hälfte dieser Arbeit.
+Wie viel Licht in Ecken, Ritzen und auf den Boden unter Dingen fällt, mit Strahlen berechnet: genauer als die Art des Spiels, und viel mehr Arbeit für die Grafikkarte.
+Menügröße
+Wie groß die Menüs des Spiels und diese Seiten sind.
+In der Nähe
+Überall

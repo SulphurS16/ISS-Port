@@ -426,3 +426,14 @@ Spelet läser din styrning så sent som möjligt: ingen bild står i kö till sk
 Troféer
 De du har fått och vad de andra kräver.
 Trofé erhållen
+Texturdetaljer
+Hur fina bilderna på ytor är: som på PS4, eller de stora hälften så fina. Reducerad är för grafikkort med lite minne.
+Reducerad
+Solskuggor med strålspårning
+Omgivningsocklusion med strålspårning
+Det solen ser, beräknat med strålar: skuggor är skarpa nära det som kastar dem och mjukare längre bort. Mycket mer arbete för grafikkortet.\n\nNära: inte för det som är långt bort, för ungefär hälften av det arbetet.
+Hur mycket ljus som når hörn, springor och marken under saker, beräknat med strålar: mer exakt än spelets eget sätt, och mycket mer arbete för grafikkortet.
+Menystorlek
+Hur stora spelets menyer och de här sidorna är.
+Nära
+Överallt

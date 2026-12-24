@@ -3,6 +3,17 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Ray tracing, where the graphics card can: the sun's shadows are sharp close to what throws them and softer farther off, for what is near or everywhere, and ambient occlusion is worked out from the scene itself. Two settings, off at first.
+- Leaves, splinters and other particles that fall on something stay there. They used to fall through roofs, awnings and the ground.
+- The game no longer stands still in the middle of each frame until the graphics card has counted its particles.
+- Films can't show a green picture for a moment any more on a busy PC.
+- The menus can be made smaller, down to 70 %: the pause menu with map and powers, the options, questions and the port's own pages. The mouse points right at any size.
+- On very wide screens (21:9, 32:9) the bands behind the button hints reach the edge.
+- The page of options shows your own keys, or your controller's buttons, for each of the game's controls, where it always showed the PlayStation's controller.
+- The signs over an enemy who gives up, and round button signs, look like the game's own.
+- Textures can be kept at half their size, for graphics cards with little memory; the port chooses that by itself on a first start there.
+- AMD graphics cards: every shader program the game is known to use was made with AMD's own Windows driver without a fault, and pictures are handled the way that driver asks for. Nobody has played on one yet.
+- People and things keep their pace better at very high frame rates: a short frame is no longer cut into as many physics steps as a long one.
 - The Paper Trail can be played: the game no longer needs its website, which was closed in 2018. Each piece of evidence you send opens the next mission at once.
 - Pictures drawn between frames: people, cars and everything else that moves stand exactly between two of the game's frames, together with their shadows and the signs of the HUD. No dark backs, no stretched arms, no strange picture behind a cut, no smeared ones in slow motion.
 - The game needs 2 to 3 GB less of the PC's memory.

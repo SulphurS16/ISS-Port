@@ -11,7 +11,7 @@ mod vk;
 pub use format::{Format, FormatClass};
 pub use vk::BINARIES;
 pub use vk::{
-    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, SAMPLER_TWINS, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, View, TELL_MORE,
+    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, SAMPLER_TWINS, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
 
 /// What a device can do beyond the base path.
@@ -58,6 +58,14 @@ pub struct Caps {
     pub import: u64,
     /// Images may stay in one layout for every use at no cost.
     pub one_layout: bool,
+    /// Draws may read what their own pass draws to, by Vulkan's rules too, from images made for it (`usage::OWN`). Without it they do so all the same, and what
+    /// a card then gives is its maker's own affair. (Where images can't stay in one layout for that, these stay in the one made for it: `Image::apart`.)
+    pub loops: bool,
+    /// Each draw is told whether it does (`RasterState::own`); else every pipeline is made as if.
+    pub loops_told: bool,
+    /// Triangles can be sorted for rays and rays sent from programs (`Gpu::tree`, `Commands::build`), and what the memory a build works in must be a multiple of.
+    pub rays: bool,
+    pub scratch_align: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,6 +80,8 @@ pub mod usage {
     pub const STORAGE: u32 = 2;
     pub const COLOR: u32 = 4;
     pub const DEPTH: u32 = 8;
+    /// Read by draws that draw to it (only with `Caps::loops`; some cards keep such an image unpacked).
+    pub const OWN: u32 = 16;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -135,6 +145,10 @@ pub enum Access {
     Input,
     /// Everything compute programs do: read and write, their groups counted by the card; and small writes among them.
     Compute,
+    /// Triangles are sorted for rays: read, and the trees written.
+    Build,
+    /// Rays are sent, by programs of any stage.
+    Trace,
     /// Everything: a full stop between all that comes before and all that comes after.
     All,
 }
@@ -272,6 +286,8 @@ pub struct RasterState {
     pub front: StencilFace,
     pub back: StencilFace,
     pub stencil_ref: u8,
+    /// Which targets of its own pass a draw reads: 1 colours, 2 depth and stencil (`Caps::loops_told`).
+    pub own: u8,
 }
 
 /// What happens to a target when a pass begins.

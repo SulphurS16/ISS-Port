@@ -37,11 +37,11 @@ pub type Four = core::arch::x86_64::__m128;
 #[repr(C, align(16))]
 pub struct Four([f32; 4]);
 
-fn floats(v: Four) -> [f32; 4] {
+pub fn floats(v: Four) -> [f32; 4] {
     // SAFETY: sixteen bytes either way.
     unsafe { std::mem::transmute::<Four, [f32; 4]>(v) }
 }
-fn four(v: [f32; 4]) -> Four {
+pub fn four(v: [f32; 4]) -> Four {
     // SAFETY: as above.
     unsafe { std::mem::transmute::<[f32; 4], Four>(v) }
 }

@@ -258,6 +258,7 @@ impl Context {
                 front: face,
                 back: face,
                 stencil_ref: 0,
+                own: 0,
             },
             cut: false,
             plane: 0,
@@ -1097,6 +1098,8 @@ impl Context {
         self.stencil_values(&mut raster);
         raster.depth_test &= has_depth;
         raster.stencil &= has_depth;
+        self.raster.own = self.reads_own();
+        raster.own = self.raster.own;
         self.place(pipeline, &raster);
         let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
@@ -1113,6 +1116,27 @@ impl Context {
         true
     }
 
+    /// Which targets of its own pass the draw reads: 1 colours, 2 depth. A program does or doesn't: it is looked at as it comes first, and now and then again, as
+    /// what it is handed may differ from pass to pass. (`ISS_OWN=1`: also where the card needn't know, to tell of targets that weren't made for it.)
+    fn reads_own(&self) -> u8 {
+        static LOOK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_OWN").is_ok_and(|v| v == "1"));
+        let Some(p) = self.stages[PIXEL].program.filter(|_| self.core.g.caps.loops_told || *LOOK) else { return 0 };
+        let n = p.own.fetch_add(4, Relaxed);
+        let mut own = n & 3;
+        if n >> 2 < 8 || (n >> 2) % 512 == 0 {
+            let (_, read) = self.looked_at(PIXEL);
+            let mine = |t: &Target| {
+                let yes = read.iter().any(|r| Arc::ptr_eq(&r.image, &t.texture.image));
+                if yes && t.texture.image.desc.usage & gpu::usage::OWN == 0 {
+                    self.core.textures.found_looped(&t.texture, &p.name);
+                }
+                yes
+            };
+            own |= self.colors.iter().flatten().filter(|t| mine(t)).count().min(1) as u32 | (self.depth.as_ref().is_some_and(|t| mine(t)) as u32) << 1;
+            p.own.fetch_or(own, Relaxed);
+        }
+        own as u8
+    }
     /// Tells the card a draw's pipeline and state, as far as it doesn't know them.
     #[inline]
     fn place(&mut self, pipeline: &'static Planned, raster: &RasterState) {
@@ -1443,7 +1467,7 @@ impl Context {
         for (w, address) in self.turned.drain(..) {
             let mut words = [0; 16];
             words[..5].copy_from_slice(&w);
-            t.step(Step { pipeline: Some(p), program: None, what: What::Groups([1; 3]), words, count: 5, own: (0, 0), name: None }, &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
+            t.step(Step { pipeline: Some(p), program: None, what: What::Groups([1; 3]), words, count: 5, own: (0, 0), name: None, apart: Vec::new() }, &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
         }
         t.buffers(Access::All, Access::All);
         Some(t)
@@ -1468,7 +1492,7 @@ impl Context {
             crate::watch::say(self.core, "dispatch", &p.name, &self.stages[COMPUTE].user);
         }
         let words = self.stages[COMPUTE].user;
-        self.add(Step { pipeline: probed.or(pipeline), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None }, &[]);
+        self.add(Step { pipeline: probed.or(pipeline), program: Some(p), what, words, count: p.registers.clamp(1, 16) as u8, own: (0, 0), name: None, apart: Vec::new() }, &[]);
         if crate::trail::looking() {
             self.look_at_written(p, &words[..p.registers.clamp(1, 16) as usize]);
         }
@@ -1481,6 +1505,27 @@ impl Context {
             self.wait = true;
         }
         true
+    }
+    /// Images a compute step writes that have a layout of their own (only where the card's images can't do everything in one).
+    fn written_apart(&self, s: &Step, touches: &[Touch]) -> Vec<Arc<gpu::Image>> {
+        if self.core.g.caps.one_layout || !self.core.g.caps.loops {
+            return Vec::new();
+        }
+        let mut l = touches.to_vec();
+        if let Some((p, x)) = s.program.and_then(|p| Some((p, self.core.programs.shader(p)?))).filter(|x| x.1.images.iter().any(|i| i.storage)) {
+            x.reach.look(&s.words[..(p.registers as usize).clamp(1, 16)], &|a| self.core.space.read(a), &mut l);
+        }
+        let mut out: Vec<Arc<gpu::Image>> = Vec::new();
+        for t in l {
+            if let Touch::Image { number, how } = t
+                && how != How::Read
+                && let Some(i) = self.core.textures.apart(number)
+                && !out.iter().any(|o| Arc::ptr_eq(o, &i))
+            {
+                out.push(i);
+            }
+        }
+        out
     }
     fn add(&mut self, mut s: Step, touches: &[Touch]) {
         self.worked = true;
@@ -1503,6 +1548,7 @@ impl Context {
         if crate::trail::naming() {
             s.name = Some(self.part.join(" / ").into());
         }
+        s.apart = self.written_apart(&s, touches);
         self.tape.step(s, touches);
         self.counts.dispatches += 1;
         // (It may be moved into other lists of commands: draws that follow tell the card everything anew.)
@@ -1539,7 +1585,7 @@ impl Context {
     pub fn run(&mut self, name: &str, p: &'static Pipeline, words: &[u32], groups: [u32; 3], touches: &[Touch]) {
         let mut w = [0; 16];
         w[..words.len()].copy_from_slice(words);
-        self.add(Step { pipeline: Some(p), program: None, what: What::Groups(groups), words: w, count: words.len() as u8, own: (0, 0), name: None }, touches);
+        self.add(Step { pipeline: Some(p), program: None, what: What::Groups(groups), words: w, count: words.len() as u8, own: (0, 0), name: None, apart: Vec::new() }, touches);
         self.did(|s| format!("{} {name}", s.part.join(" / ")));
         self.mark(|_| format!("{groups:?} of {name}"));
         self.step(None, |_| format!("dispatch {groups:?} of {name}"));
@@ -1684,7 +1730,7 @@ impl Context {
         self.step(None, |_| format!("label {address:#x} = {:x?}", &words[..n]));
         let t = Touch::Memory { from: address, to: address + n as u64 * 4, how: How::Written };
         let shared = self.core.space.shared(address);
-        self.add(Step { pipeline: None, program: None, what: What::Write { b, at, shared }, words: w, count: n as u8, own: (0, 0), name: None }, &[t]);
+        self.add(Step { pipeline: None, program: None, what: What::Write { b, at, shared }, words: w, count: n as u8, own: (0, 0), name: None, apart: Vec::new() }, &[t]);
         self.barrier();
         true
     }

@@ -182,6 +182,10 @@ impl Program {
     pub fn user_registers(&self) -> u16 {
         (self.rsrc2() >> 1 & 0x1F) as u16
     }
+    /// A pixel program that leaves some of what it is drawn over open (by its own word for the depth tests: KILL_ENABLE).
+    pub fn leaves_out(&self) -> bool {
+        self.stage == Stage::Pixel && self.registers.get(10).is_some_and(|r| r >> 6 & 1 != 0)
+    }
     /// Vertex programs: the user register a draw's first instance arrives in.
     pub fn instance_register(&self) -> Option<u8> {
         let r = self.registers.get(7).map_or(0, |r| r >> 28);
