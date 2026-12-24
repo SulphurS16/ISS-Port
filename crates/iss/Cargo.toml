@@ -13,6 +13,7 @@ gnm = { path = "../gnm" }
 upscale = { path = "../upscale" }
 watch = { path = "../watch" }
 keys = { path = "../keys" }
+pages = { path = "../pages" }
 settings = { path = "../settings" }
 window = { path = "../window", default-features = false }
 host = { path = "../host" }

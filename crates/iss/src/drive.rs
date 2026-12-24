@@ -173,7 +173,8 @@ impl Driver {
                 }
             }
             "click" => {
-                let n = number(0, Some(1.0))? as u8;
+                // (1 left, 2 right, 3 the middle one, as the settings name them; the window numbers them as SDL does.)
+                let n = match number(0, Some(1.0))? as u8 { 2 => 3, 3 => 2, n => n };
                 crate::pads::mouse_button(n, true);
                 wait(number(1, Some(0.1))?);
                 crate::pads::mouse_button(n, false);
@@ -201,6 +202,14 @@ impl Driver {
             "menus" => crate::menus::tell(w.first().unwrap_or(&"menus")),
             "faces" => say!("the camera faces {:?}", crate::graphics::between::faces().map(|a| a.map(|v| (v * 100.0).round() / 100.0))),
             "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home or split")?)),
+            "page" => {
+                if let Err(e) = crate::pages::show(Some(rest).filter(|n| *n != "off")) {
+                    say!("page {rest}: {e}");
+                }
+            }
+            "notch" => crate::pads::wheel(number(0, Some(1.0))?),
+            "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
+            "sounds" => crate::sounds::TELL.store(rest != "off", Relaxed),
             "say" => {}
             "turn" => {
                 let a = [number(0, None)?, number(1, None)?, number(2, None)?];

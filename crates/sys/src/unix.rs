@@ -245,3 +245,13 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
 pub fn memory_of_this_program() -> Option<(u64, u64)> {
     None
 }
+
+pub fn local_time(seconds: i64) -> [i32; 5] {
+    // SAFETY: plain numbers in and out.
+    let t = unsafe {
+        let mut t: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&(seconds as libc::time_t), &mut t);
+        t
+    };
+    [t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min]
+}

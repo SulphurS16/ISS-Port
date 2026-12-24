@@ -24,6 +24,7 @@ mod at {
     /// Of a thing: what it hangs on; what describes it (the hash of its name at +0x18).
     pub const ON: usize = 0x38;
     pub const ABOUT: usize = 0x28;
+    pub const STRENGTH: usize = 0x4fc;
     /// Of a step that draws: which of the kinds of passes it is for (0x22: the menus and the HUD on the screen), how it places things.
     pub const PASS: usize = 0x110;
     /// How much larger everything's numbers are read (as good as 1).
@@ -38,8 +39,25 @@ fn get<T: Copy>(at: usize) -> T {
 }
 
 /// The menu on top (nought: none is open).
-fn top() -> usize {
+pub fn top() -> usize {
     if host::base() == 0 { 0 } else { get(host::at(at::TOP)) }
+}
+/// Names of the engine's menus (its hashes): the list of options, the title's menu.
+pub const OPTIONS: u64 = 0xafd2_9c6e_627d_f6f4;
+pub const TITLE: u64 = 0x002c_f6fa_4d5b_ea5b;
+/// The name of the menu on top (nought: none is open).
+pub fn top_name() -> u64 {
+    name_of(top())
+}
+/// How strong a thing is drawn, with all that hangs on it (its own share, 0 to 1; 0x562850 works out the whole).
+pub fn strength(thing: usize) -> f32 {
+    get(thing + at::STRENGTH)
+}
+pub fn set_strength(thing: usize, to: f32) {
+    if strength(thing) != to {
+        // SAFETY: a field of an object of the engine's.
+        unsafe { ((thing + at::STRENGTH) as *mut f32).write_unaligned(to) };
+    }
 }
 /// Whether a menu is open: keys and the mouse mean something else then.
 pub fn open() -> bool {
@@ -57,7 +75,9 @@ static MOVED: AtomicBool = AtomicBool::new(false);
 static UNDER: AtomicU32 = AtomicU32::new(0);
 /// `at`: in parts of the picture's height from its middle, right and up.
 pub fn point(at: Option<[f32; 2]>) {
-    *POINTER.lock().unwrap() = at.map(|a| a.map(|v| v * 1080.0));
+    let at = at.map(|a| a.map(|v| v * 1080.0));
+    crate::pages::point(at);
+    *POINTER.lock().unwrap() = at;
     MOVED.store(at.is_some(), Relaxed);
 }
 /// What a button of the mouse does in the menu that is open (1 left, 2 right): the controller's button it is, 0 for none.
@@ -202,7 +222,9 @@ for_game! {
     }
     /// The menu on top is worked, once a frame.
     fn work(menu: usize) {
-        look(menu);
+        if !crate::pages::open() {
+            look(menu);
+        }
         own::work()(menu);
     }
 }

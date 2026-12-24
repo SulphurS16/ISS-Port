@@ -171,6 +171,7 @@ dependencies = [
  "host",
  "keys",
  "miniz_oxide",
+ "pages",
  "settings",
  "sys",
  "upscale",
@@ -222,6 +223,10 @@ checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
 dependencies = [
  "adler2",
 ]
+
+[[package]]
+name = "pages"
+version = "0.0.1"
 
 [[package]]
 name = "parking_lot"

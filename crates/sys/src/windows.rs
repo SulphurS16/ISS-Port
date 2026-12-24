@@ -492,3 +492,18 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
     let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast::<PROCESS_MEMORY_COUNTERS>(), n) };
     (ok != 0).then_some((c.PrivateUsage as u64, c.WorkingSetSize as u64))
 }
+
+pub fn local_time(seconds: i64) -> [i32; 5] {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // (Counted in 100 ns since 1601.)
+    let n = ((seconds + 11_644_473_600) as u64).wrapping_mul(10_000_000);
+    let f = FILETIME { dwLowDateTime: n as u32, dwHighDateTime: (n >> 32) as u32 };
+    // SAFETY: plain numbers in and out; without a zone it is the one in force here.
+    let t = unsafe {
+        let (mut all, mut here): (SYSTEMTIME, SYSTEMTIME) = (std::mem::zeroed(), std::mem::zeroed());
+        FileTimeToSystemTime(&f, &mut all);
+        if SystemTimeToTzSpecificLocalTime(std::ptr::null(), &all, &mut here) != 0 { here } else { all }
+    };
+    [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute].map(|v| v as i32)
+}

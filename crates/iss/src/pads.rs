@@ -5,7 +5,7 @@
 use crate::say;
 use host::for_game;
 use keys::{Bound, Look};
-use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use window::pads::{BUTTONS, Pad, Stand};
@@ -100,9 +100,68 @@ pub static CONTROLS: [Control; 20] = [
     control("right", "Directional button right", Does::Button(button::RIGHT), "Right", "Right"),
     control("left_stick", "The left stick pressed", Does::Button(button::L3), "C", "LS"),
 ];
-/// In a menu these do the same whatever is set, so that nobody can lock themselves out: Enter confirms, Escape and Backspace go back, the arrows go about.
-const IN_MENUS: [(u16, u32); 7] =
-    [(40, button::CROSS), (41, button::CIRCLE), (42, button::CIRCLE), (82, button::UP), (81, button::DOWN), (80, button::LEFT), (79, button::RIGHT)];
+/// In a menu these do the same whatever is set, so that nobody can lock themselves out: Enter and Space confirm, Escape and Backspace go back, the arrows go
+/// about, Q and E go to the pages beside, F1 does what triangle does. (The mouse's buttons and its wheel: `with_keyboard`.)
+const IN_MENUS: [(u16, u32); 12] = {
+    use button::*;
+    [(40, CROSS), (88, CROSS), (44, CROSS), (41, CIRCLE), (42, CIRCLE), (82, UP), (81, DOWN), (80, LEFT), (79, RIGHT), (20, L2), (8, R2), (58, TRIANGLE)]
+};
+/// What the player had in hand last.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hand {
+    Keys,
+    PlayStation,
+    Xbox,
+}
+static IN_HAND: AtomicU32 = AtomicU32::new(0);
+pub fn hand() -> Hand {
+    match IN_HAND.load(Relaxed) {
+        1 => Hand::Keys,
+        2 => Hand::Xbox,
+        // (Lists of steps press the console's own buttons.)
+        _ => Hand::PlayStation,
+    }
+}
+/// A page of the settings waits for a key, or for a controller's button: the next one is its, and nobody else hears it.
+#[derive(Clone, PartialEq, Debug)]
+enum Catch {
+    Off,
+    Key,
+    Pad,
+    /// Its name, as the settings have it; nothing: Escape, which sets nothing.
+    Got(String),
+}
+static CATCH: Mutex<Catch> = Mutex::new(Catch::Off);
+/// Waits for one (`pad`: a controller's), or no longer.
+pub fn catch(pad: Option<bool>) {
+    *CATCH.lock().unwrap() = match pad {
+        None => Catch::Off,
+        Some(false) => Catch::Key,
+        Some(true) => Catch::Pad,
+    };
+}
+/// What was pressed, once.
+pub fn caught() -> Option<String> {
+    let mut c = CATCH.lock().unwrap();
+    match std::mem::replace(&mut *c, Catch::Off) {
+        Catch::Got(n) => Some(n),
+        other => {
+            *c = other;
+            None
+        }
+    }
+}
+/// One was pressed: whether somebody waited for it.
+fn waited(pad: bool, name: impl FnOnce() -> Option<String>) -> bool {
+    let mut c = CATCH.lock().unwrap();
+    if *c != if pad { Catch::Pad } else { Catch::Key } {
+        return false;
+    }
+    if let Some(n) = name() {
+        *c = Catch::Got(n);
+    }
+    true
+}
 
 /// The settings of all this, as they are now.
 struct Layout {
@@ -145,15 +204,47 @@ static PRESSED: Mutex<keys::Held> = Mutex::new(keys::Held::NOTHING);
 static MENU: Mutex<(bool, Vec<u16>)> = Mutex::new((false, Vec::new()));
 /// A key went down or up, by its place (USB's number, as SDL tells it).
 pub fn key(place: u32, down: bool) {
+    let name = || match place {
+        41 => Some(String::new()),
+        225 | 229 => Some("Shift".into()),
+        224 | 228 => Some("Ctrl".into()),
+        226 | 230 => Some("Alt".into()),
+        _ => keys::key_name(place as u16),
+    };
+    if down {
+        IN_HAND.store(1, Relaxed);
+    }
+    // (Escape sets nothing, also where a controller's button is waited for.)
+    if down && (waited(false, name) || place == 41 && waited(true, || Some(String::new()))) {
+        return;
+    }
     PRESSED.lock().unwrap().key(place as u16, down);
 }
 /// A button of the mouse went down or up, as SDL numbers them (1 left, 2 middle, 3 right, 4 and 5 at the side).
 pub fn mouse_button(number: u8, down: bool) {
-    PRESSED.lock().unwrap().button(match number { 2 => 3, 3 => 2, n => n }, down);
+    let number = match number { 2 => 3, 3 => 2, n => n };
+    if down {
+        IN_HAND.store(1, Relaxed);
+    }
+    if down && waited(false, || Some(format!("Mouse{number}"))) {
+        return;
+    }
+    // (On a page of the settings, and on the sign that opens them, the left one is the pointer's.)
+    if number == 1 && crate::pages::click(down) {
+        return;
+    }
+    PRESSED.lock().unwrap().button(number, down);
 }
-/// The wheel was turned.
-pub fn wheel(up: bool) {
-    PRESSED.lock().unwrap().wheel(up);
+/// The wheel was turned, by so many notches (up is more).
+pub fn wheel(by: f32) {
+    IN_HAND.store(1, Relaxed);
+    if waited(false, || Some(if by > 0.0 { "WheelUp" } else { "WheelDown" }.into())) {
+        return;
+    }
+    if crate::pages::open() {
+        return crate::pages::wheel(by);
+    }
+    PRESSED.lock().unwrap().wheel(by > 0.0);
 }
 /// The window lost the keyboard: nothing stays held.
 pub fn let_all_go() {
@@ -279,6 +370,7 @@ pub fn device(e: &window::Event) {
             l.all.retain(|p| p.0.id != id);
             l.new.retain(|n| n.0 != id);
         }
+        window::Event::PadButton { button, .. } if waited(true, || keys::PAD.get(button as usize).map(|n| n.to_string())) => {}
         window::Event::PadButton { pad, button } if (button as u32) < BUTTONS => PADS.lock().unwrap().new.push((pad, button)),
         _ => {}
     }
@@ -304,6 +396,14 @@ fn controller() -> (Held, bool) {
     let used = |s: &Stand| s.buttons != 0 || s.fingers[0].is_some() || s.axes.iter().any(|a| (*a as i32).abs() > 12_000);
     if let Some((id, ..)) = stands.iter().find(|(id, s, _)| *id != last && used(s)).filter(|_| !stands.iter().any(|(id, s, _)| *id == last && used(s))) {
         l.last = *id;
+    }
+    if stands.iter().any(|(_, s, _)| used(s)) {
+        let kind = l.all.iter().find(|p| p.0.id == l.last).map(|p| p.0.kind);
+        IN_HAND.store(if matches!(kind, Some(window::pads::Kind::Ps4 | window::pads::Kind::Ps5)) { 0 } else { 2 }, Relaxed);
+    }
+    // (A trigger far in counts as pressed for whoever waits for a button.)
+    if let Some(n) = stands.iter().find_map(|(_, s, _)| [4, 5].into_iter().find(|a| s.axes[*a] > 20_000)) {
+        waited(true, || Some(keys::PAD[BUTTONS as usize + n - 4].into()));
     }
     let Some((_, s, turned)) = stands.iter().find(|s| s.0 == l.last).or(stands.first()) else { return (Held::NOTHING, false) };
     (Held { turned: *turned, ..from_sdl(s, &layout()) }, s.turning.is_some() && s.pushed.is_some())
@@ -403,6 +503,7 @@ for_game! {
         if !feels {
             crate::hand::hold(&mut h);
         }
+        let h = crate::pages::hands(h);
         let stick = |v: f32| ((v.clamp(-1.0, 1.0) * 127.5) + 127.5).round() as u8;
         let trigger = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let mut finger = [Finger { x: 0, y: 0, number: 0, _a: [0; 3] }; 2];

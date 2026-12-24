@@ -230,6 +230,11 @@ pub mod fault {
     }
 }
 
+/// A moment (seconds since 1970) as clocks here show it: year, month, day, hour, minute.
+pub fn local_time(seconds: i64) -> [i32; 5] {
+    own::local_time(seconds)
+}
+
 /// Ends the program at once, whatever its threads are doing: a game's go on until the last moment, and what they use must not be
 /// taken away from under them. (Nothing is tidied up: files that matter have to be written before.)
 pub fn leave(code: i32) -> ! {

@@ -12,6 +12,7 @@
 // (What the program asks its system for has the system's names.)
 #![allow(non_snake_case)]
 
+mod dialogs;
 mod display;
 mod drive;
 mod files;
@@ -25,7 +26,9 @@ mod mouse;
 mod moves;
 mod movies;
 mod packages;
+mod pages;
 mod pads;
+mod paper;
 mod places;
 mod prepare;
 mod probe;
@@ -35,6 +38,7 @@ mod saves;
 mod settings;
 mod scripts;
 mod sound;
+mod sounds;
 mod stalls;
 mod steps;
 mod system;
@@ -187,9 +191,9 @@ fn main() {
     settings::begin();
 
     let t = Instant::now();
-    let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
+    let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), menus::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), menus::table(), paper::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 
@@ -223,6 +227,9 @@ fn main() {
                 if until.is_some_and(|t| Instant::now() >= t) {
                     stop("the time is up");
                 }
+                if QUIT.load(std::sync::atomic::Ordering::Relaxed) {
+                    stop("the player ends the game");
+                }
                 settings::look();
                 hands.look(&win);
             }
@@ -235,6 +242,12 @@ fn main() {
             None => clib::threads::join(main),
         },
     }
+}
+
+/// The player wants to end the game (a page of the settings).
+static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn quit() {
+    QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// What the player does with the window: keyboard, mouse, controllers. (Never in test runs: nothing of the kind is told then.)
@@ -270,7 +283,7 @@ impl Hands {
             Mouse { by, .. } if self.turns => mouse::moved(by.0 as f64, by.1 as f64),
             Mouse { at, .. } if self.front => menus::point(graphics::screen::on_picture(at)),
             Button { number, down } => pads::mouse_button(number, down),
-            Wheel(by) if by != 0.0 => pads::wheel(by > 0.0),
+            Wheel(by) if by != 0.0 => pads::wheel(by),
             e => pads::device(&e),
         }
     }
@@ -285,7 +298,7 @@ impl Hands {
             win.fullscreen(full);
         }
         // (While in front, the mouse turns the game's camera; in a menu it points.)
-        let turns = self.front && !menus::open();
+        let turns = self.front && !menus::open() && !pages::open();
         if turns != self.turns {
             self.turns = turns;
             win.raw_mouse(turns);

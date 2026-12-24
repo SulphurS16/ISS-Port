@@ -101,7 +101,7 @@ Start, Back, Guide, Share, Touchpad, Paddle1 to Paddle4.",
     ),
 ];
 /// All of them: those above, and a control's keys and buttons each (`pads::CONTROLS`).
-fn all() -> &'static [Setting] {
+pub fn all() -> &'static [Setting] {
     let one = |section: &str, c: &crate::pads::Control, fits: fn(&str) -> Result<String, String>, default| Setting {
         key: format!("{section}.{}", c.name).leak(),
         ..now("", c.label, Kind::Checked(fits), default, "")
@@ -148,6 +148,13 @@ pub fn screen(size: Option<(u32, u32)>) {
     if let Some(s) = size {
         let _ = SCREEN.set(s);
     }
+}
+pub fn screen_size() -> Option<(u32, u32)> {
+    SCREEN.get().copied()
+}
+/// Pictures a second it shows, in thousandths (0: not known).
+pub fn screen_rate() -> u32 {
+    RATE.load(Relaxed)
 }
 /// How large the picture is, and how large the scene is drawn, in percent of that: at the start.
 pub fn sizes() -> ((u32, u32), f64) {

@@ -73,6 +73,39 @@ unsafe fn text(t: *const *const Text) -> String {
     unsafe { if t.is_null() || (*t).is_null() { String::new() } else { string((&raw const (**t).text).cast()) } }
 }
 
+/// What a save says about itself: its title and what else, whether the game or the player made it, and when.
+#[derive(Default, Debug)]
+pub struct About {
+    pub title: String,
+    pub detail: String,
+    pub kind: String,
+    pub when: String,
+}
+pub fn about(name: &str) -> About {
+    let at = folder().join(name);
+    let text = std::fs::read_to_string(at.join("about.txt")).unwrap_or_default();
+    let mut lines = text.lines().map(|l| l.trim().to_string());
+    let (title, detail) = (lines.next().unwrap_or_default(), lines.filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"));
+    let kind = if name.contains("Auto") { "Saved by the game itself" } else { "Saved by you" };
+    let when = std::fs::metadata(at.join("dis.dat")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    // (Year, month, day: the same everywhere.)
+    let when = when.map(|t| sys::local_time(t.as_secs() as i64)).map_or(String::new(), |[y, m, d, h, n]| format!("{y}-{m:02}-{d:02}, {h:02}:{n:02}"));
+    About { title: if title.is_empty() { name.into() } else { title }, detail, kind: kind.into(), when }
+}
+/// The saves there are whose name is like this: % stands for anything.
+pub fn like(pattern: &str) -> Vec<String> {
+    let mut l: Vec<String> = std::fs::read_dir(folder()).into_iter().flatten().flatten().filter(|e| whole(&e.path())).filter_map(|e| e.file_name().into_string().ok()).collect();
+    l.retain(|n| is_like(n, pattern));
+    l.sort();
+    l
+}
+fn is_like(name: &str, pattern: &str) -> bool {
+    match pattern.split_once('%') {
+        None => name == pattern,
+        Some((before, rest)) => name.strip_prefix(before).is_some_and(|n| rest.is_empty() || (0..=n.len()).filter(|i| n.is_char_boundary(*i)).any(|i| is_like(&n[i..], rest))),
+    }
+}
+
 /// Makes the folder a save is written into, with the files it has already.
 fn begin(name: &str, title: &str, detail: &str) -> std::io::Result<String> {
     let (old, new) = (folder().join(name), folder().join(format!("{name}{NEW}")));
@@ -193,3 +226,13 @@ crate::system! {
     sceSaveDataUmount = close as *const () as usize,
 }
 const _: () = assert!(std::mem::offset_of!(Opened, at) == 8 && std::mem::offset_of!(Opened, error) == 0x48 && std::mem::offset_of!(List, n) == 0x1c0 && std::mem::offset_of!(Text, text) == 2);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_are_like_patterns() {
+        assert!(is_like("infamousssUser3", "infamousssUser3") && !is_like("infamousssUser3", "infamousssUser"));
+        assert!(is_like("infamousssUser3", "infamousss%") && is_like("infamousssUser3", "%User%") && is_like("a", "%") && !is_like("infamousssAuto0", "%User%"));
+    }
+}
