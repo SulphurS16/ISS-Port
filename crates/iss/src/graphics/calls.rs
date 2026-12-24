@@ -197,6 +197,12 @@ fn noted(binding: usize, what: u32, first: u32, n: u32, b: *const [u32; 4]) {
         }
     }
 }
+/// What a context draws from here on is done again when the frame is, whatever its shape; or not any more.
+pub fn repeat(context: usize, again: bool) {
+    if let Some(r) = of((context + context::COMMANDS) as Commands) {
+        r.c.repeat = again;
+    }
+}
 /// The recording of the engine's context that has this command buffer.
 #[inline]
 fn of(c: Commands) -> Option<&'static mut Recording> {

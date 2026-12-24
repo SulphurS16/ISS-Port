@@ -50,6 +50,15 @@ impl Known {
             (k % m.slice_bytes == 0 && k / m.slice_bytes < slices_of(&self.t, i as u32) as u64).then_some((i as u32, (k / m.slice_bytes) as u32))
         })
     }
+    /// The slices that bytes from `first` to `last` of it belong to: level, layer.
+    fn slices(&self, first: u64, last: u64) -> Vec<(u32, u32)> {
+        let of = |(mip, m): (usize, &MipLevel)| {
+            let (x, y) = (first.max(m.offset), last.min(m.offset + m.slice_bytes * slices_of(&self.t, mip as u32) as u64));
+            let l = if x < y { (x - m.offset) / m.slice_bytes..(y - m.offset).div_ceil(m.slice_bytes) } else { 0..0 };
+            l.map(move |s| (mip as u32, s as u32))
+        };
+        self.levels.iter().enumerate().flat_map(of).collect()
+    }
     /// A description of it as ours has to be looked at.
     fn ours(&self, mut t: sharp::Texture) -> sharp::Texture {
         if self.exchanged {
@@ -99,6 +108,8 @@ struct All {
     placed: BTreeMap<u64, sharp::Texture>,
     /// Slices of pictures the engine copied others into, in the game's memory: they go to the card before the frame does.
     touched: BTreeMap<u32, BTreeSet<(u32, u32)>>,
+    /// The same where nobody has looked at the picture yet: from, to (`behind::gathers`).
+    early: Vec<(u64, u64)>,
     samplers: HashMap<[u32; 4], u32>,
 }
 static ALL: Mutex<Option<All>> = Mutex::new(None);
@@ -473,7 +484,13 @@ impl All {
         let made = self.placed.contains_key(&t.address);
         let use_ = if written { Use::Written } else if made { Self::for_copies(&t) } else { Use::File };
         let Some(id) = self.make("a texture", t, use_) else { return 0 };
-        if !written {
+        if super::behind::is_gathered(t.address) {
+            // (Only what was copied together so far.)
+            let k = self.known.get(&t.address).and_then(|l| l.iter().find(|k| k.id == id));
+            let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.early).into_iter().partition(|e| e.0 >= t.address && e.0 < t.address + size);
+            self.early = others;
+            self.touched.entry(id).or_default().extend(its.iter().flat_map(|e| k.map(|k| k.slices(e.0 - t.address, e.1 - t.address)).unwrap_or_default()));
+        } else if !written {
             // SAFETY: within the game's memory, looked up above; it stays until the texture leaves (`left`).
             unsafe { unpack_later(id, t, if made { "of a texture made while running" } else { "of a texture" }) };
             TAKEN.fetch_add(1, Relaxed);
@@ -661,16 +678,9 @@ pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
     let known = a.known.range(least..=to).rev().flat_map(|(at, l)| l.iter().rev().map(move |k| (*at, k))).find(|(at, k)| !k.target && to - at < k.size);
     match known {
         Some((at, k)) => {
-            let (first, last) = (to - at, to - at + bytes as u64);
-            let l = a.touched.entry(k.id).or_default();
-            for (mip, m) in k.levels.iter().enumerate() {
-                let n = slices_of(&k.t, mip as u32) as u64;
-                let (x, y) = (first.max(m.offset), last.min(m.offset + m.slice_bytes * n));
-                if x < y {
-                    l.extend(((x - m.offset) / m.slice_bytes..(y - m.offset).div_ceil(m.slice_bytes)).map(|s| (mip as u32, s as u32)));
-                }
-            }
+            a.touched.entry(k.id).or_default().extend(k.slices(to - at, to - at + bytes as u64));
         }
+        None if super::behind::is_gathered(to) => a.early.push((to, to + bytes as u64)),
         // (Nobody has looked at it yet: it becomes a picture with all that lies there then.)
         None => {
             let there = a.placed.range(..=to).next_back().is_some_and(|(at, d)| to - at < end(d, &levels_of(d)));
@@ -679,6 +689,7 @@ pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
             }
         }
     }
+    super::behind::copied(to, bytes as u64);
     // SAFETY: the game's memory on both sides. Pixels of the files stay there, in the console's layout, which both have.
     unsafe { std::ptr::copy(from as *const u8, to as *mut u8, bytes as usize) };
     true
@@ -699,6 +710,9 @@ pub fn flush() {
             Ok(n) => drop(SENT.fetch_add(n, Relaxed)),
             Err(e) => lost("slices of a texture", &k.t, &e),
         }
+    }
+    if a.early.is_empty() {
+        super::behind::copied_sent();
     }
 }
 

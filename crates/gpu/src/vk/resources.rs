@@ -139,8 +139,9 @@ const STORAGE_ARRAYS: u32 = 5;
 const COUNTERS: u32 = 6;
 /// Bytes of the uniform buffer every program sees.
 pub const GLOBALS_BYTES: u64 = 4096;
-/// (As many as the programs' mask for their numbers lets through.)
-const MAX_SAMPLERS: u32 = 2048;
+/// (As many as the programs' mask for their numbers lets through: half of them twins, which read surfaces as `Gpu::surfaces` says.)
+const MAX_SAMPLERS: u32 = 2 * SAMPLER_TWINS;
+pub const SAMPLER_TWINS: u32 = 1024;
 
 /// Free runs of entries by size, and the end of those ever used.
 struct Places {
@@ -544,18 +545,19 @@ impl Gpu {
         }
     }
 
-    /// The table's place of a sampler, made on first use and kept.
+    /// The table's place of a sampler, made on first use and kept, and its twin's (`SAMPLER_TWINS` further on, for where the card picks a texture's level).
     pub fn sampler(&self, d: &SamplerDesc) -> Result<u32, String> {
         let mut g = self.table.samplers.lock();
         if let Some(&i) = g.1.get(d) {
             return Ok(i);
         }
-        if g.0 == MAX_SAMPLERS {
+        if g.0 == SAMPLER_TWINS {
             return Err("the table of samplers is full".into());
         }
         let at = g.0;
-        let s = self.make_sampler(d, *self.table.surfaces.lock())?;
-        self.put_sampler(at, s);
+        let (own, twin) = (self.make_sampler(d, (0.0, 1))?, self.make_sampler(d, *self.table.surfaces.lock())?);
+        self.put_sampler(at, own);
+        self.put_sampler(at + SAMPLER_TWINS, twin);
         g.0 += 1;
         g.1.insert(*d, at);
         Ok(at)
@@ -569,7 +571,7 @@ impl Gpu {
         }
         for (d, &at) in g.1.iter().filter(|x| x.0.anisotropy > 1 || of_surfaces(x.0)) {
             let s = self.make_sampler(d, (finer, looks))?;
-            self.put_sampler(at, s);
+            self.put_sampler(at + SAMPLER_TWINS, s);
         }
         Ok(())
     }

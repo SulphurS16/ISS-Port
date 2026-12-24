@@ -375,7 +375,7 @@ for_game! {
     }
     /// Cubes of the surroundings: pictures. (So are the renderer's targets: `calls::make_targets`.)
     fn cubes(a: usize) {
-        behind::names(|| own::cubes()(a))
+        behind::gathers(|| own::cubes()(a))
     }
     /// (By where it lies: the engine names the pool it believes it in.)
     fn give_piece(pool: usize, at: u64) {

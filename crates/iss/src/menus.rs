@@ -175,6 +175,81 @@ const STROKE: u64 = 0xa5a2_ce95_74dd_af62;
 const ARROW: u64 = 0x002c_f6f9_f0df_904b;
 /// The prompt that was drawn in this frame: where its label begins, how strong the picture is, and which sign belongs there.
 static PROMPTED: Mutex<Option<([f32; 2], f32, u32)>> = Mutex::new(None);
+/// Whose it was.
+static PROMPT_OF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub fn prompt_of() -> usize {
+    PROMPT_OF.load(Relaxed)
+}
+/// What can be done to an enemy who gives up or to somebody hurt ("Subdue", "Execute", "Heal"): one or two lines that stand in the world itself, each with its
+/// button painted on a square before it. The engine says of each line which button it is (4 the square's, 5 the triangle's) and its text's number.
+const DEEDS: u64 = 0x033b_c57c_c3f2_2a42;
+static LINES: Mutex<[(u32, u64); 2]> = Mutex::new([(0, 0); 2]);
+/// Half as wide as that square is.
+const SQUARE: f32 = 20.0;
+/// One of those squares, as it would have been drawn in this frame: its middle and from there to its upper edge (less the camera's place), how strong, the sign.
+struct Deed {
+    at: [f64; 3],
+    up: [f64; 3],
+    strong: f32,
+    sign: char,
+}
+static DONE: Mutex<Vec<Deed>> = Mutex::new(Vec::new());
+/// With another thing in hand than the console's controller the square isn't drawn, and `deeds` puts the player's own key there.
+fn other_deeds([_, view, _, range]: [usize; 4]) {
+    if crate::pads::shown() == crate::pads::Hand::PlayStation {
+        return;
+    }
+    let (shapes, order): (usize, usize) = (get(view + at::SHAPES), get(view + at::ORDER));
+    for i in range as u32 as usize..range >> 32 {
+        let e = shapes + get::<u16>(order + 8 * i) as usize * 0x80;
+        let part: usize = get(e + 0x10);
+        let owner: usize = get(part + 0x88);
+        let head: usize = get(get::<usize>(e + 0x18));
+        // (The other shape is what lies behind the words.)
+        if owner == 0 || !is_theirs(owner) || name_of(owner) != DEEDS || get::<[f32; 2]>(head + 0x2c) != [SQUARE; 2] {
+            continue;
+        }
+        let m: [[f32; 4]; 4] = get(e + 0x40);
+        let middle: [f32; 3] = get(head + 0x38);
+        let at: [f64; 3] = std::array::from_fn(|c| (0..3).map(|r| (middle[r] * m[r][c]) as f64).sum::<f64>() + m[3][c] as f64);
+        // Its line: the text beside it.
+        let Some(camera) = crate::graphics::between::camera() else { return };
+        let high = |t: usize| {
+            let mut m = [[0f32; 4]; 4];
+            theirs::stands()(&mut m, t);
+            (m[3][2] as f64 - camera.place[2] - at[2]).abs()
+        };
+        let line = texts_of(owner).into_iter().filter(|t| get::<i32>(t + 0x170) > 0).min_by(|a, b| high(*a).total_cmp(&high(*b)));
+        let Some(number) = line.map(|t| get::<u64>(t + 0x1a0)) else { continue };
+        let sign = match LINES.lock().unwrap().iter().find(|l| l.1 == number).map(|l| l.0) {
+            Some(4) => '\u{f081}',
+            Some(5) => '\u{f082}',
+            _ => continue,
+        };
+        DONE.lock().unwrap().push(Deed { at, up: std::array::from_fn(|c| (m[1][c] * SQUARE) as f64), strong: theirs::strong()(owner, get(part + 0xec)), sign });
+        // SAFETY: the shape's matrix in the view's list for this frame.
+        (0..3).for_each(|k| unsafe { ((e + 0x40 + k * 16) as *mut [f32; 4]).write_unaligned([0.0; 4]) });
+    }
+}
+/// What stands there instead, each with its place in the world.
+pub fn deeds() -> Vec<([f64; 3], pages::Draw)> {
+    let l = std::mem::take(&mut *DONE.lock().unwrap());
+    let Some(camera) = (!l.is_empty()).then(crate::graphics::between::camera).flatten() else { return Vec::new() };
+    let (half, all) = ([wide() as f64 * 0.5, 540.0], pages::Rect::new(-4000.0, -540.0, 4000.0, 540.0));
+    let on = |p: [f64; 3]| camera.sees(p).map(|s| [s[0] * half[0], s[1] * half[1]]);
+    let one = |d: Deed| {
+        let (a, b) = (on(d.at)?, on(std::array::from_fn(|k| d.at[k] + d.up[k]))?);
+        let high = (b[0] - a[0]).hypot(b[1] - a[1]) as f32;
+        // (As high as the square was. A wide key grows to the left: the words begin right behind it.)
+        let style = pages::Style { font: 1, size: high * 2.0 };
+        let text = d.sign.to_string();
+        let w = pages::Letters::width(&crate::paper::Theirs, style, &text);
+        let x = (a[0] as f32 + high - w).min(a[0] as f32 - w * 0.5);
+        let world = std::array::from_fn(|k| d.at[k] + camera.place[k]);
+        (d.strong > 0.004).then(|| (world, pages::Draw::Text { x, y: a[1] as f32, style, colour: [1.0, 1.0, 1.0, d.strong], text, clip: all }))
+    };
+    l.into_iter().filter_map(one).collect()
+}
 /// Tells what the prompts want of the touchpad (`hand`). With another thing in hand than the console's controller the button's picture isn't drawn (its shapes
 /// are made as small as a point), and `prompt` puts the player's own key there.
 fn other_prompt(step: usize, [_, view, _, range]: [usize; 4]) {
@@ -236,6 +311,7 @@ fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
     if crate::pads::shown() == crate::pads::Hand::PlayStation {
         return;
     }
+    PROMPT_OF.store(owner, Relaxed);
     let mut p = PROMPTED.lock().unwrap();
     *p = Some(([m[3][0] + left * m[0][0], m[3][1]], p.map_or(0.0, |x| x.1).max(strong), sign));
     // SAFETY: the shape's matrix in the view's list for this frame.
@@ -466,8 +542,15 @@ for_game! {
     /// Draws shapes `what[3]` (from, to) of the view `what[1]`.
     fn draw(step: usize, what: *const [usize; 4]) {
         other_prompt(step, unsafe { *what });
+        // (0x20: things of the HUD that stand in the world.)
+        if get::<i32>(step + at::PASS) == 0x20 {
+            other_deeds(unsafe { *what });
+        }
         own::draw()(step, what);
         let what = unsafe { *what };
+        if get::<i32>(step + at::PASS) == 0x22 {
+            crate::graphics::marks::shapes(what[1], what[3]);
+        }
         if TELL.load(Relaxed) {
             note(step, what);
         }
@@ -494,7 +577,16 @@ for_game! {
         own::work()(menu);
     }
 }
+for_game! {
+    /// Which buttons an enemy's lines are for.
+    fn lines(player: usize, to: *mut u32) {
+        own::lines()(player, to);
+        // SAFETY: what the engine has just written: twice a button and, behind it, a text's number.
+        *LINES.lock().unwrap() = [0, 4].map(|i| unsafe { (*to.add(i), to.add(i + 2).cast::<u64>().read_unaligned()) });
+    }
+}
 ours! {
+    lines(also): 0x210e90, fn(usize, *mut u32), lines;
     draw(also): 0x561810, fn(usize, *const [usize; 4]), draw;
     work(also): 0x27f060, fn(usize), work;
     joints(also): 0x47a170, fn(usize), joints;

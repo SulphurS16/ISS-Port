@@ -23,6 +23,8 @@ pub struct Commands {
     memory: vk::MemoryBarrier2<'static>,
     /// For the second queue's family, which computes only.
     pub(crate) compute_only: bool,
+    again: bool,
+    begun: Begun,
 }
 
 // SAFETY: a recording moves between threads only as a whole.
@@ -42,9 +44,37 @@ struct Held {
     compute_only: bool,
     /// The last submission it was part of.
     last: AtomicU64,
+    /// It may be submitted again: what it names has to stay until nobody has it any more.
+    again: bool,
+    begun: Begun,
+}
+/// A recording's number among those begun (`rest`), until it was sent for the last time or thrown away.
+struct Begun(&'static Gpu, u64);
+impl Drop for Begun {
+    fn drop(&mut self) {
+        self.0.garbage.end(self.1);
+    }
+}
+impl Gpu {
+    fn begun(&'static self) -> Begun {
+        Begun(self, self.garbage.begin())
+    }
+}
+impl Held {
+    /// It was submitted as the `n`th.
+    fn sent(&self, n: u64) {
+        if self.last.fetch_max(n, AcqRel) == 0 && !self.again {
+            self.gpu.garbage.end(self.begun.1);
+        }
+    }
 }
 
 impl Submission {
+    /// It names no buffer and no image: kept for good, it holds nothing back that is let go meanwhile.
+    pub fn names_nothing(self) -> Submission {
+        self.held.gpu.garbage.end(self.held.begun.1);
+        self
+    }
     /// Says that this one puts data onto the card that work on either queue may read: submitted first in `submit`, as a
     /// submission of its own that the second queue waits for.
     pub fn as_uploads(mut self) -> Submission {
@@ -176,7 +206,7 @@ impl Gpu {
             Some(r) => r,
             None => self.begin(free)?,
         };
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, again: false, begun: self.begun() })
     }
 
     /// A new recording that may be submitted more than once.
@@ -184,7 +214,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock.lock().take(done);
         let r = self.begin_as(free, self.family, vk::CommandBufferUsageFlags::SIMULTANEOUS_USE)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, again: true, begun: self.begun() })
     }
 
     /// A new recording for the second queue (`submit_beside`): of its family where that isn't drawing's.
@@ -195,7 +225,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock_beside.lock().take(done);
         let r = self.begin_on(free, self.side_family)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, again: false, begun: self.begun() })
     }
 
     /// Where recordings of that kind go once submitted.
@@ -343,7 +373,7 @@ impl Gpu {
 
     /// The recordings of a submission: free to begin again once the device has passed it, and nobody keeps them.
     fn keep(&self, l: Vec<Submission>, n: u64) {
-        l.iter().for_each(|s| { s.held.last.fetch_max(n, AcqRel); });
+        l.iter().for_each(|s| s.held.sent(n));
     }
 
     /// Submits recordings on the second queue, beside drawing (where there is none: as `submit`). Nothing in them may use an
@@ -394,7 +424,7 @@ impl Commands {
         self.barriers();
         // SAFETY: the recording was begun by `commands`.
         let _ = unsafe { self.gpu.dev.end_command_buffer(self.cmd) };
-        Submission { held: Arc::new(Held { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, last: AtomicU64::new(0) }), uploads: false }
+        Submission { held: Arc::new(Held { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, last: AtomicU64::new(0), again: self.again, begun: self.begun }), uploads: false }
     }
 
     pub fn gpu(&self) -> &'static Gpu {

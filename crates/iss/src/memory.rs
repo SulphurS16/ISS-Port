@@ -39,13 +39,15 @@ for_game! {
         let noted = crate::files::KEEP.load(std::sync::atomic::Ordering::Relaxed);
         let Some(at) = PLACES.iter().find_map(|p| if noted { memory::take_noted(*p, n) } else { memory::take(*p, n) }) else { return false };
         BLOCKS.lock().unwrap().push((at, n));
-        if !noted && !memory::fill(at, n, Access::Write) {
+        crate::say!("a block of {} MB at {at:#x}", n >> 20);
+        // (The card's: memory only where something lies, if it lies on the card. Else the card reads all of it here.)
+        let on_card = cards && crate::graphics::placement::card_block(at, n);
+        if !noted && !(on_card && crate::graphics::behind::side(at as u64, n as u64)) && !memory::fill(at, n, Access::Write) {
             crate::say!("there isn't enough memory for a block of {} MB", n >> 20);
             return false;
         }
-        crate::say!("a block of {} MB at {at:#x}", n >> 20);
         // SAFETY: filled just now; the game gives its blocks back only at its end.
-        if cards && crate::graphics::placement::card_block(at, n) {
+        if on_card {
             crate::say!("  it lies on the card");
         } else if let Err(e) = unsafe { crate::graphics::show_memory(at as u64, n as u64) } {
             crate::end(Err(&format!("the card can't be shown the game's memory: {e}")));

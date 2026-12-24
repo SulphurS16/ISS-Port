@@ -24,6 +24,9 @@ pub enum Twin {
     Where(fn(u64) -> bool),
 }
 
+// (What the programs expect of the card's table.)
+const _: () = assert!(shaders::SAMPLER_TWINS == gpu::SAMPLER_TWINS && shaders::SAMPLER_MASK + 1 == 2 * gpu::SAMPLER_TWINS);
+
 pub struct Space {
     globals: Buffer,
     /// Where probes in programs count (`shaders::Variant::probes`).
@@ -57,7 +60,6 @@ impl Space {
         }
         s.row(shaders::ROW_ZEROS, zeros.address, zeros.address + 256);
         s.word(shaders::ROW_IMAGES, 0, g.table_size() - 1);
-        s.word(shaders::ROW_IMAGES, 1, 0f32.to_bits());
         s.word(shaders::ROW_IMAGES, 2, s.probes.address as u32);
         s.word(shaders::ROW_IMAGES, 3, (s.probes.address >> 32) as u32);
         s.word(shaders::ROW_WAYS, 0, s.ways.address as u32);
@@ -87,10 +89,6 @@ impl Space {
     /// The card's address of the notes beside a list of records.
     pub fn ways_of(&self, second: bool) -> u64 {
         self.ways.address + if second { shaders::WAYS as u64 * 16 } else { 0 }
-    }
-    /// What to add to the level of detail of textures (below zero: sharper, for pictures that are scaled up).
-    pub fn set_lod_bias(&self, b: f32) {
-        self.word(shaders::ROW_IMAGES, 1, b.to_bits());
     }
 
     /// Whether no region has a window that [base, base + size) needs, nor will have one. (The first window stays empty for

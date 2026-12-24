@@ -200,6 +200,8 @@ pub struct Context {
     since: Vec<(String, u32)>,
     /// Whether what is recorded now is done again when the frame is drawn once more (`Core::keeping`); None: not said yet.
     kind: Option<bool>,
+    /// What is drawn from here on is done again whatever its shape: the maps of shadows of what moves.
+    pub repeat: bool,
     /// The game has the card count points: that pass stands alone, and isn't done again when the frame is drawn once more.
     counting: bool,
     /// Where the count under way goes, with the questions the card was asked for it so far; and counts that are over, not in memory yet.
@@ -291,6 +293,7 @@ impl Context {
             times: Vec::new(),
             since: Vec::new(),
             kind: None,
+            repeat: false,
             counting: false,
             count: None,
             counted: Vec::new(),
@@ -1019,9 +1022,9 @@ impl Context {
         if self.core.keeping.load(std::sync::atomic::Ordering::Relaxed)
             && let Some(shape) = self.core.again.get()
         {
-            self.kind(shape(p.size.0, p.size.1) && !self.counting);
+            self.kind((self.repeat || shape(p.size.0, p.size.1)) && !self.counting);
         }
-        self.tape.begin(p, self.counting);
+        self.tape.begin(p, self.counting, self.repeat);
         self.in_pass = true;
         self.did(|s| {
             let t: Vec<&str> = s.colors.iter().flatten().chain(&s.depth).map(|t| t.texture.name.as_str()).collect();

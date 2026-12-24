@@ -8,6 +8,7 @@ mod open;
 mod pipeline;
 mod query;
 mod resources;
+mod rest;
 mod spread;
 mod swapchain;
 
@@ -18,14 +19,13 @@ pub use pipeline::{Module, Part, Pipeline};
 pub use query::{Query, Work};
 /// What one piece of work on the device signals and another waits for.
 pub type Semaphore = vk::Semaphore;
-pub use resources::{Buffer, GLOBALS_BYTES, Image, Slots, View};
+pub use resources::{Buffer, GLOBALS_BYTES, Image, SAMPLER_TWINS, Slots, View};
 pub use spread::Parts;
 pub use swapchain::{Present, Refusal, Surface, Swapchain};
 
 use crate::{Caps, gpu_log};
 use ash::{khr, vk};
 use parking_lot::{Condvar, Mutex};
-use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char};
 use std::sync::atomic::{AtomicU64, Ordering::*};
 
@@ -78,7 +78,7 @@ pub struct Gpu {
     pub(crate) uploads_last: AtomicU64,
     finished: AtomicU64,
     /// What to free once the device has passed a submission.
-    garbage: Mutex<VecDeque<(u64, Garbage)>>,
+    garbage: rest::Rest<Garbage>,
     /// How many recordings there are.
     recordings: std::sync::atomic::AtomicUsize,
     /// Asks the cleaner to look what the device is done with.
@@ -677,7 +677,7 @@ impl Gpu {
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
                 uploads_last: AtomicU64::new(0),
                 finished: AtomicU64::new(0),
-                garbage: Mutex::new(VecDeque::new()),
+                garbage: rest::Rest::new(),
                 recordings: Default::default(),
                 clean: (Mutex::new(false), Condvar::new()),
                 fault,
@@ -793,10 +793,10 @@ impl Gpu {
         true
     }
 
+    /// Something is let go: it stays until no recording names it any more (`rest`).
     pub(crate) fn retire(&self, g: Garbage) {
-        // (Recordings not submitted yet may name it: kept for a few submissions more.)
-        let at = self.open.last() + 8;
-        self.garbage.lock().push_back((at, g));
+        // (Both queues' submissions count: those behind it are done when these are.)
+        self.garbage.put(g, self.open.last() + 2);
     }
 
     /// Has what the device no longer uses freed. Called once a frame.
@@ -822,14 +822,11 @@ impl Gpu {
 
     fn free_garbage(&self) {
         let done = self.finished();
-        loop {
-            let g = {
-                let mut q = self.garbage.lock();
-                match q.front() {
-                    Some(x) if x.0 <= done => q.pop_front().unwrap().1,
-                    _ => break,
-                }
-            };
+        let rest::Due { over, lost } = self.garbage.due(|| self.open.last(), done, std::time::Instant::now());
+        if let Some(n) = lost {
+            gpu_log!(1, "recording {n} wasn't sent for half a minute: what was let go since doesn't wait for it any longer");
+        }
+        for g in over {
             // SAFETY: no submission names these any more.
             unsafe {
                 match g {

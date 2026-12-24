@@ -44,6 +44,41 @@ pub fn empty(at: usize, size: usize) -> bool {
     // SAFETY: as above.
     unsafe { VirtualFree(at as *mut c_void, size, MEM_DECOMMIT) != 0 }
 }
+/// The net: from, to; how often it caught something; what, by whom, called from where, the first times.
+static NET: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+static FELL: [[std::sync::atomic::AtomicU64; 3]; 24] = [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; 24];
+pub fn net(from: usize, to: usize) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    NET[0].store(from as u64, SeqCst);
+    // SAFETY: the system's own list of who hears of faults.
+    NET[1].swap(to as u64, SeqCst) != 0 || unsafe { !AddVectoredExceptionHandler(1, Some(fell)).is_null() }
+}
+pub fn caught() -> (u64, Vec<[u64; 3]>) {
+    let n = NET[2].load(std::sync::atomic::Ordering::Relaxed);
+    (n, FELL.iter().take(n as usize).map(|l| [0, 1, 2].map(|i| l[i].load(std::sync::atomic::Ordering::Relaxed))).collect())
+}
+unsafe extern "system" fn fell(p: *mut EXCEPTION_POINTERS) -> i32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    // SAFETY: as the system gives it.
+    let r = unsafe { &*(*p).ExceptionRecord };
+    let at = r.ExceptionInformation[1] as u64;
+    // (8: something was to run there.)
+    if r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r.ExceptionInformation[0] == 8 || !(NET[0].load(Relaxed)..NET[1].load(Relaxed)).contains(&at) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    // (It may end in the next piece.)
+    let from = at as usize & !0xffff;
+    let there = fill(from, 0x1_0000, Access::Write);
+    if from + 0x2_0000 <= NET[1].load(Relaxed) as usize && at & 0xffff > 0xff00 {
+        fill(from + 0x1_0000, 0x1_0000, Access::Write);
+    }
+    if let Some(l) = FELL.get(NET[2].fetch_add(1, Relaxed) as usize) {
+        // SAFETY: the stack of the thread that fell, which waits here.
+        let from = unsafe { ((*(*p).ContextRecord).Rsp as *const u64).read_unaligned() };
+        l.iter().zip([at, r.ExceptionAddress as u64, from]).for_each(|(to, x)| to.store(x, Relaxed));
+    }
+    if there { EXCEPTION_CONTINUE_EXECUTION } else { EXCEPTION_CONTINUE_SEARCH }
+}
 pub fn give_back(at: usize, _size: usize) -> bool {
     // SAFETY: as above.
     unsafe { VirtualFree(at as *mut c_void, 0, MEM_RELEASE) != 0 }

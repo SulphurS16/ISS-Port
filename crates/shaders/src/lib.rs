@@ -5,7 +5,8 @@
 //! - binding 0 `IMAGES`: every texture that is read, of whatever shape; its number stands in the last word of its T#, less
 //!   the first level the T# names (a texture has an entry for each of its levels: from that level to the last);
 //! - binding 1 `STORAGE`: the same numbers for images that are written (an entry is that one level);
-//! - binding 2 `SAMPLERS`: the number stands in bits 12 to 29 of the S#'s last word, unused on the console;
+//! - binding 2 `SAMPLERS`: the number stands in bits 12 to 29 of the S#'s last word, unused on the console. Each has a twin, `SAMPLER_TWINS`
+//!   entries further on, for where the card picks the level: that one may read surfaces finer than the game asks;
 //! - binding 3 `GLOBALS`: rows of four words: `WINDOWS` rows that turn addresses of the game into the card's, then
 //!   `ROW_ZEROS` and `ROW_IMAGES`;
 //! - bindings 4 `IMAGES_ARRAYS` and 5 `STORAGE_ARRAYS`: the same numbers once more, seen as arrays (of flat images or cubes):
@@ -37,13 +38,14 @@ pub const TEXTURE_WORD: u32 = 7;
 /// Where the sampler's number stands in the S#'s last word.
 pub const SAMPLER_SHIFT: u32 = 12;
 pub const SAMPLER_MASK: u32 = 0x7FF;
+pub const SAMPLER_TWINS: u32 = 1024;
 /// Entries for 4 GiB of the game's addresses each, found by the low bits of an address's upper half: words 0 and 1 of an
 /// entry's row are the card's address of where those 4 GiB begin (64 bits); the address's lower half is added. Words 2 and 3:
 /// where what is shown of them ends, 64 bytes early.
 pub const WINDOWS: u32 = 64;
 /// Words 0 and 1: the card's address of at least 16 bytes of zeros.
 pub const ROW_ZEROS: u32 = WINDOWS;
-/// Word 0: the last entry of the image tables; word 1: what to add to the level of detail of textures (a float).
+/// Word 0: the last entry of the image tables.
 pub const ROW_IMAGES: u32 = WINDOWS + 1;
 /// Where programs that move things note their ways (`Moves`): the card's address (two words), then the lower half of the address the second of
 /// the two lists of records begins at.

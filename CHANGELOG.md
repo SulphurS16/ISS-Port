@@ -3,6 +3,11 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- The Paper Trail can be played: the game no longer needs its website, which was closed in 2018. Each piece of evidence you send opens the next mission at once.
+- Pictures drawn between frames: people, cars and everything else that moves stand exactly between two of the game's frames, together with their shadows and the signs of the HUD. No dark backs, no stretched arms, no strange picture behind a cut, no smeared ones in slow motion.
+- The game needs 2 to 3 GB less of the PC's memory.
+- A loss of the graphics card while an area loads (seen once in many hours) is mended at its root.
+- The signs over an enemy who gives up show your own keys too.
 - A launcher that takes you through the first start: it finds and checks your copy of the game (which files are missing or damaged, in plain words), sets the display to suit your PC, prepares the game for your graphics card meanwhile, backs up and brings back saves, has a safe mode and a reset, makes shortcuts, and can take everything off the PC again.
 - Backups of all your saves by themselves, at each start and while you play; bring one back, or import saves from a PS4 or an emulator, in the game or in the launcher. The saves can lie in any folder. With a file `portable.txt` beside the program everything stays in its own folder.
 - The port's own pages, questions and launcher speak the 14 languages the game's texts come in.

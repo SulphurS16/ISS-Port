@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 pub type V3 = [f64; 3];
 type M3 = [V3; 3];
-type M4 = [[f64; 4]; 4];
+pub type M4 = [[f64; 4]; 4];
 
 /// Bytes of the engine's main view that are read.
 pub const VIEW: usize = 0x5bc;
@@ -160,11 +160,90 @@ impl Went {
         // (It grew, or turns too fast: its way alone.)
         Some(if even && angle <= FAST { Went { at, way, axis, angle } } else { Went { at, way, axis: [1.0, 0.0, 0.0], angle: 0.0 } })
     }
+    /// By where it stands now and stands in the frame to come, both less the camera's place of now: the whole way between them.
+    pub fn towards(now: &M4, next: &M4) -> Option<Went> {
+        Some(Went { at: [now[3][0], now[3][1], now[3][2]], ..Went::of(next, now)? })
+    }
+    /// As it went, so many times as far.
+    pub fn times(&self, k: f64) -> Went {
+        Went { way: by(self.way, k), angle: self.angle * k, ..*self }
+    }
     /// What takes places on it, less the camera's, a part `f` of that further.
     fn on(&self, f: f64) -> M4 {
         let t = about(self.axis, self.angle * f);
         let way = plus(plus(self.at, across(self.at, &t), -1.0), self.way, f);
         std::array::from_fn(|r| if r < 3 { [t[r][0], t[r][1], t[r][2], 0.0] } else { [way[0], way[1], way[2], 1.0] })
+    }
+}
+/// A light with a map of the shadows it casts: the place its numbers count from, and its matrix into that map for places less that one.
+#[derive(Clone, Copy, Debug)]
+pub struct Light {
+    pub place: V3,
+    into: M4,
+}
+impl Light {
+    /// So many of the numbers of the engine's view of it.
+    pub const NUMBERS: usize = 0x470 / 4;
+    /// By that view. None: nothing is set there.
+    pub fn of(v: &[f32]) -> Option<Light> {
+        let into = matrix(v.get(0x430 / 4..0x470 / 4).filter(|m| some(m))?, 0);
+        Some(Light { place: row(v, 0x420 / 4), into })
+    }
+    /// Its place and its matrix, for a test's file.
+    pub fn numbers(&self) -> Vec<f32> {
+        self.place.iter().chain(self.into.iter().flatten()).map(|x| *x as f32).collect()
+    }
+}
+/// Things that moved, as they are drawn into maps of shadows.
+#[derive(Default)]
+pub struct Casts {
+    /// From places less the camera's into each map.
+    into: Vec<M4>,
+    /// By the first number of its last row: what a thing is drawn with in one of them; what takes it to its place less the camera's; which map; how it goes;
+    /// what it is drawn with in the picture.
+    all: Vec<(M4, M4, usize, Went, Drawn)>,
+}
+impl Casts {
+    pub fn new(went: &HashMap<Drawn, Went>, lights: &[Light], from: &Camera) -> Casts {
+        if lights.is_empty() || went.is_empty() {
+            return Casts::default();
+        }
+        let away = back(&from.matrix(from.shift));
+        let into: Vec<M4> = lights.iter().map(|l| times(&moved(plus(from.place, l.place, -1.0)), &l.into)).collect();
+        let mut all = Vec::with_capacity(went.len() * into.len());
+        for (key, w) in went {
+            let now = times(&matrix(&key.map(f32::from_bits), 0), &away);
+            all.extend(into.iter().enumerate().map(|(i, l)| (times(&now, l), now, i, *w, *key)));
+        }
+        all.sort_unstable_by(|a, b| a.0[3][0].total_cmp(&b.0[3][0]));
+        Casts { into, all }
+    }
+    /// Which of them these sixteen numbers draw.
+    pub fn find(&self, v: &[f32]) -> Option<usize> {
+        if self.all.is_empty() || !some(v) {
+            return None;
+        }
+        let m = matrix(v, 0);
+        let size = |r: &[f64; 4]| r.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+        // (A few millimetres in a map of twenty metres.)
+        let e = 2e-4 * size(&m[3]);
+        let from = self.all.partition_point(|x| x.0[3][0] < m[3][0] - e);
+        let l = self.all[from..].iter().take_while(|x| x.0[3][0] <= m[3][0] + e);
+        l.enumerate().find(|(_, x)| near(&x.0[3], &m[3], e) && (0..3).all(|r| near(&x.0[r], &m[r], 2e-3 * size(&m[r]) + 1e-9))).map(|(i, _)| from + i)
+    }
+    /// What that one is drawn with a part `f` of its step further.
+    pub fn on(&self, i: usize, f: f64) -> [f32; 16] {
+        let (_, now, light, w, _) = &self.all[i];
+        let m = times(&times(now, &w.on(f)), &self.into[*light]);
+        std::array::from_fn(|k| m[k / 4][k % 4] as f32)
+    }
+    /// How they go is known better now.
+    pub fn go(&mut self, went: &HashMap<Drawn, Went>) {
+        self.all.iter_mut().for_each(|x| x.3 = went.get(&x.4).copied().unwrap_or(x.3));
+    }
+    /// How many there are, for the log.
+    pub fn len(&self) -> usize {
+        self.all.len()
     }
 }
 /// A lamp with a glare. The card counts how much is seen of a small shape in its place, and the glare, a round light laid over the picture, is as bright:
@@ -242,6 +321,34 @@ pub fn bones_on(now: &[f32], before: &[f32], f: f32, way: Option<V3>) -> Vec<f32
     now.chunks_exact(12).zip(before.chunks_exact(12)).flat_map(|(a, b)| bone(a, b)).collect()
 }
 
+/// Bones a part `f` of the way from where they are to where the frame to come has them; one that is put somewhere else in it stays.
+/// (Number by number: every point of a limb goes straight from one place to the other. That is off by a centimetre where an arm swings as fast as it can at 60
+/// frames a second; carried on as it went, it was drawn long.)
+pub fn bones_between(now: &[f32], next: &[f32], f: f32) -> Vec<f32> {
+    let bone = |a: &[f32], b: &[f32]| -> [f32; 12] {
+        let far = [3, 7, 11].iter().any(|i| !((a[*i] - b[*i]).abs() < FAR as f32));
+        std::array::from_fn(|i| if far { a[i] } else { a[i] + f * (b[i] - a[i]) })
+    };
+    now.chunks_exact(12).zip(next.chunks_exact(12)).flat_map(|(a, b)| bone(a, b)).collect()
+}
+/// What takes a thing to its place less the camera's, by what it is drawn with in the picture.
+pub struct Back(M4);
+impl Back {
+    pub fn of(from: &Camera) -> Back {
+        Back(back(&from.matrix(from.shift)))
+    }
+    pub fn place(&self, drawn: &Drawn) -> M4 {
+        times(&matrix(&drawn.map(f32::from_bits), 0), &self.0)
+    }
+}
+/// Four rows from the engine's list, less one camera's place, as they are less another's.
+pub fn less(rows: &[f32; 16], its: &Camera, other: &Camera) -> M4 {
+    let mut m = matrix(rows, 0);
+    (0..3).for_each(|r| m[r][3] = 0.0);
+    m[3][3] = 1.0;
+    times(&m, &moved(plus(its.place, other.place, -1.0)))
+}
+
 impl Camera {
     /// The engine's main view, as it stands in memory. None: nothing is set there yet.
     pub fn of(view: &[u8]) -> Option<Camera> {
@@ -304,6 +411,11 @@ impl Camera {
     /// Whether these sixteen numbers are its matrix for places less its own.
     pub fn draws_with(&self, v: &[f32]) -> bool {
         v.len() >= 16 && matrix(v, 0).iter().zip(&self.matrix(self.shift)).all(|(a, b)| near(a, b, 1e-4))
+    }
+    /// Where a place (less the camera's) is on the screen: to the right and up from its middle, in halves of it. None: it lies behind.
+    pub fn sees(&self, less: V3) -> Option<[f64; 2]> {
+        let far = dot(less, self.ahead);
+        (far > 1.0).then(|| [self.scale[0] * dot(less, self.right) / far, self.scale[1] * dot(less, self.up) / far])
     }
     /// The three ways the picture is drawn along.
     fn ways(&self) -> M3 {
@@ -432,6 +544,15 @@ pub fn went(v: &[f32], from: &Camera) -> Option<(Drawn, Went)> {
     Some((std::array::from_fn(|i| v[0x2c + i].to_bits()), Went::of(&now, &before)?))
 }
 
+/// What a matrix from a thing into the picture says: where the middle of its mesh stood, less the camera's place; how high its own three axes point (the other
+/// way round if the camera was a mirrored one); how it went, if it did.
+#[derive(Clone, Copy)]
+struct Placed {
+    stands: V3,
+    heights: V3,
+    went: Option<Went>,
+}
+
 /// Everything that takes a frame's blocks from one camera to another.
 pub struct Follow {
     from: Camera,
@@ -490,9 +611,9 @@ impl Follow {
             Kind::View => self.view(v),
             Kind::Thing => self.thing(v),
             Kind::Things => entries(v, 0xd4 / 4, &|v| {
-                if let Some((stands, went)) = self.placed(v, 9) {
-                    self.stood(v, 0x94 / 4, stands);
-                    if let Some(w) = went {
+                if let Some(p) = self.placed(v, 9) {
+                    self.stood(v, 0x94 / 4, &p, [v[2], v[5], v[8]]);
+                    if let Some(w) = p.went {
                         self.on(v, [0, 3, 6], Some(0x94 / 4), &w);
                     }
                 }
@@ -571,9 +692,8 @@ impl Follow {
             put(v, p, &plus(row(v, p), w.way, self.parts[0]));
         }
     }
-    /// A matrix from a thing into the picture. Some: it was the camera's (or a mirrored one's); where the thing stood, less the camera's place,
-    /// and how it moved.
-    fn placed(&self, v: &mut [f32], at: usize) -> Option<(V3, Option<Went>)> {
+    /// A matrix from a thing into the picture. Some: it was the camera's (or a mirrored one's).
+    fn placed(&self, v: &mut [f32], at: usize) -> Option<Placed> {
         if !some(&v[at..at + 16]) {
             return None;
         }
@@ -591,12 +711,23 @@ impl Follow {
             Some(w) => times(&times(&g, &w.on(self.parts[0])), &self.onto),
             None => times(&m, &self.across),
         });
-        Some(([g[3][0], g[3][1], g[3][2]], went))
+        Some(Placed { stands: [g[3][0], g[3][1], g[3][2]], heights: [g[0][2], g[1][2], g[2][2]], went })
     }
-    /// A thing's place less the camera's, by where its matrix says it stood. The answer: -1 for a mirrored camera's, below the ground.
-    fn stood(&self, v: &mut [f32], at: usize, stands: V3) -> f64 {
-        let p = row(v, at);
-        let up = if (stands[2] - p[2]).abs() <= (stands[2] + p[2]).abs() { 1.0 } else { -1.0 };
+    /// A thing's place less the camera's, by where its matrix says it stood; `heights`: how high its own three axes point, by its turn beside that place. The
+    /// answer: -1 for a mirrored camera's, below the ground: up and down are the other way round in its matrix.
+    /// (By the axes, not by the places: a thing's corners are given from the middle of its mesh, which for a tree trunk is metres from where it stands. By
+    /// how high both are, a trunk was taken for a mirrored one at some heights of the camera, and sank by twice what that had risen.)
+    fn stood(&self, v: &mut [f32], at: usize, m: &Placed, heights: [f32; 3]) -> f64 {
+        let (p, stands) = (row(v, at), m.stands);
+        let h = heights.map(|x| x as f64);
+        let same = dot(h, m.heights) / (dot(h, h) * dot(m.heights, m.heights)).sqrt();
+        let up = match same {
+            s if s > 0.9 => 1.0,
+            s if s < -0.9 => -1.0,
+            // (What stands there isn't this thing's turn.)
+            _ if (stands[2] - p[2]).abs() <= (stands[2] + p[2]).abs() => 1.0,
+            _ => -1.0,
+        };
         // (Some are still less the place the camera had in the frame before.)
         let late = |b: &(V3, V3)| near(&plus([p[0], p[1], p[2] * up], stands, -1.0), &plus(self.from.place, b.0, -1.0), 0.05) && !near(&p[..2], &stands[..2], 0.05);
         match self.places.as_ref().filter(|b| late(b)) {
@@ -696,7 +827,7 @@ impl Follow {
         let now = matrix(v, 0x2c);
         let placed = self.placed(v, 0x2c);
         let up = match placed {
-            Some((stands, _)) if some(&v[0xc..0xf]) => self.stood(v, 0xc, stands),
+            Some(p) if some(&v[0xc..0xf]) => self.stood(v, 0xc, &p, [v[2], v[6], v[10]]),
             _ => {
                 if some(&v[0xc..0xf]) {
                     self.less(v, 0xc, 1.0);
@@ -704,7 +835,7 @@ impl Follow {
                 1.0
             }
         };
-        if let Some((_, Some(w))) = placed {
+        if let Some(w) = placed.and_then(|p| p.went) {
             let rows = |v: &[f32], at: usize| [at, at + 4, at + 8].into_iter().all(|r| some(&v[r..r + 3]));
             if rows(v, 0) {
                 self.on(v, [0, 4, 8], some(&v[0xc..0xf]).then_some(0xc), &w);
@@ -719,7 +850,7 @@ impl Follow {
             }
         }
         // Its place before, and from it to the camera.
-        let was = placed.is_none_or(|p| p.1.is_none());
+        let was = placed.is_none_or(|p| p.went.is_none());
         for (at, sign) in [(0x1c, 1.0), (0x48, -1.0)].into_iter().filter(|(at, _)| *at != 0x1c || was) {
             if some(&v[at..at + 3]) {
                 let d = [self.d[0], self.d[1], self.d[2] * up];
@@ -1241,6 +1372,102 @@ mod tests {
         }
         // One that was put somewhere else.
         assert_eq!(went(&make(&a, 0.0, -20.0), &a), None);
+    }
+    #[test]
+    fn between_two_known_places() {
+        // It turns by 0.6 about its upright axis and moves by (30, -4, 1); beyond this frame it does something else than before it.
+        let stands = |f: f64| -> M4 {
+            let t = about([0.0, 0.0, 1.0], 0.3 + 0.6 * f);
+            std::array::from_fn(|r| if r < 3 { [5.0 * t[r][0], 5.0 * t[r][1], 5.0 * t[r][2], 0.0] } else { [400.0 + 30.0 * f, -4.0 * f, -90.0 + f, 1.0] })
+        };
+        let w = Went::towards(&stands(0.0), &stands(1.0)).unwrap();
+        for f in [0.0, 0.5, 1.0] {
+            let m = times(&stands(0.0), &w.on(f));
+            assert!((0..4).all(|r| near(&m[r], &stands(f)[r], 1e-9)), "{f}: {m:?}");
+        }
+        assert_eq!(Went::towards(&stands(0.0), &stands(20.0)), None);
+        // An arm that swings by 90 degrees in one frame: carried on it is drawn half as long again, between the two never longer than it is.
+        let hand = |turn: f64| -> Vec<f32> { vec![turn.cos() as f32, -turn.sin() as f32, 0.0, 60.0 * turn.cos() as f32, turn.sin() as f32, turn.cos() as f32, 0.0, 60.0 * turn.sin() as f32, 0.0, 0.0, 1.0, 140.0] };
+        let long = |b: &[f32]| (b[3] as f64).hypot(b[7] as f64);
+        let q = std::f64::consts::FRAC_PI_2;
+        assert!(long(&bones_on(&hand(q), &hand(0.0), 0.5, None)) > 94.0);
+        let m = bones_between(&hand(q), &hand(2.0 * q), 0.5);
+        assert!(long(&m) < 60.0 && (m[3] + 30.0).abs() < 1e-3 && (m[11] - 140.0).abs() < 1e-3, "{m:?}");
+        let mut away = hand(0.0);
+        away[7] += 400.0;
+        assert_eq!(bones_between(&hand(q), &away, 0.5), hand(q));
+    }
+    #[test]
+    fn a_moving_things_shadow_goes_along() {
+        let (a, _) = two();
+        // The sun from a side, 20 m of the street in its map; its numbers count from a place of its own.
+        let ways = about(one([0.3, 0.8, 0.1]), 0.9);
+        let light = Light {
+            place: plus(a.place, [350.0, -120.0, 40.0], 1.0),
+            into: std::array::from_fn(|r| if r < 3 { [ways[r][0] / 1000.0, ways[r][1] / 1000.0, ways[r][2] / 9000.0, 0.0] } else { [0.02, -0.4, 0.5, 1.0] }),
+        };
+        let other = Light { place: a.place, into: std::array::from_fn(|r| if r < 3 { [ways[r][0], ways[r][1], 0.0, ways[r][2]] } else { [0.0, 0.0, 10.0, 0.0] }) };
+        let stands = |x: f64, f: f64| -> M4 {
+            let t = about([0.0, 0.0, 1.0], 0.3 + 0.2 * f);
+            let p = plus(a.place, [x + 30.0 * f, 200.0 - 4.0 * f, -90.0 + f], 1.0);
+            std::array::from_fn(|r| if r < 3 { [t[r][0], t[r][1], t[r][2], 0.0] } else { [p[0], p[1], p[2], 1.0] })
+        };
+        let less = |m: M4, p: V3| times(&m, &moved(by(p, -1.0)));
+        let mut all = HashMap::new();
+        for x in [-400.0, 0.0, 400.0] {
+            let mut v = vec![0f32; 0x50];
+            (0..4).for_each(|r| put(&mut v, 0x10 + 4 * r, &less(stands(x, -1.0), a.place)[r][..3]));
+            put_matrix(&mut v, 0x2c, &times(&less(stands(x, 0.0), a.place), &a.matrix(a.shift)));
+            all.extend(went(&v, &a));
+        }
+        let c = Casts::new(&all, &[light, other], &a);
+        assert_eq!(c.len(), 6);
+        for (l, x) in [(&light, -400.0), (&light, 400.0), (&other, 0.0)] {
+            let drawn = |f: f64| -> Vec<f32> {
+                let mut v = vec![0f32; 16];
+                put_matrix(&mut v, 0, &times(&less(stands(x, f), l.place), &l.into));
+                v
+            };
+            let i = c.find(&drawn(0.0)).unwrap();
+            let size = drawn(0.5)[12..].iter().fold(0f32, |a, b| a.max(b.abs()));
+            for (k, (p, q)) in c.on(i, 0.5).iter().zip(&drawn(0.5)).enumerate() {
+                assert!((p - q).abs() < 3e-5 * size.max(1.0), "{x}, {k}: {p} is not {q}");
+            }
+        }
+        // Something else, a little beside one of them.
+        let mut v = vec![0f32; 16];
+        put_matrix(&mut v, 0, &times(&less(stands(2.0, 0.0), light.place), &light.into));
+        assert_eq!(c.find(&v), None);
+    }
+    #[test]
+    fn a_long_things_middle_is_far_from_where_it_stands() {
+        let (a, b) = two();
+        let to = a.between(&b, 0.5, b.shift);
+        assert!((to.place[2] - a.place[2]).abs() > 0.1);
+        // A trunk that stands 150 below the camera, the middle of its mesh 300 above that: as far above the camera as it stands below.
+        let make = |c: &Camera, up: f64| -> Vec<f32> {
+            let stands = [a.place[0] + 400.0, a.place[1] - 90.0, a.place[2] - 150.0];
+            // (A mirrored camera is as far below the ground, 200 below the camera, as that one is above it.)
+            let ground = a.place[2] - 200.0;
+            let eye = if up > 0.0 { c.place } else { [c.place[0], c.place[1], 2.0 * ground - c.place[2]] };
+            let t = about([0.0, 0.0, 1.0], 0.7);
+            let less = plus(stands, eye, -1.0);
+            let n: M4 = std::array::from_fn(|r| if r < 3 { [2.0 * t[r][0], 2.0 * t[r][1], 2.0 * t[r][2], 0.0] } else { [less[0], less[1], less[2], 1.0] });
+            let mesh = times(&moved([0.0, 0.0, 150.0]), &n);
+            let flipped: M4 = std::array::from_fn(|r| [mesh[r][0], mesh[r][1], mesh[r][2] * up, mesh[r][3]]);
+            let mut v = vec![0f32; 0x50];
+            (0..4).for_each(|r| put(&mut v, 4 * r, &n[r][..3]));
+            put_matrix(&mut v, 0x2c, &times(&flipped, &c.matrix(c.shift)));
+            v
+        };
+        let f = Follow::new(&a, &to, None, (1920, 1080));
+        for up in [1.0, -1.0] {
+            let mut v = make(&a, up);
+            assert!(f.block(Kind::Thing, &mut v));
+            for (i, (x, y)) in v.iter().zip(&make(&to, up)).enumerate() {
+                assert!((x - y).abs() < 0.03, "{up}, {i}: {x} is not {y}");
+            }
+        }
     }
     #[test]
     fn a_view_opens() {

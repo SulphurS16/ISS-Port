@@ -94,13 +94,14 @@ pub fn report() -> String {
     let game = clib::heap::given_out() as u64;
     let (recordings, p) = (c.g.recordings(), c.programs);
     format!(
-        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block",
+        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}",
         mb(promised),
         mb(used),
         mb((given_out() as u64).saturating_sub(game)),
         mb(game),
         p.made.load(Relaxed),
         p.parts_kept(),
-        crate::graphics::behind::held()
+        crate::graphics::behind::held(),
+        crate::graphics::behind::side_holds().map_or(String::new(), |t| format!(", on the processor's side {t}"))
     )
 }

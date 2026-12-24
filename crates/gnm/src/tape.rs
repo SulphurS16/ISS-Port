@@ -214,6 +214,10 @@ pub struct Pictures {
     pub read: Vec<Arc<Texture>>,
     /// The depth target among them is written, not only there. (The game leaves old ones set.)
     pub deep: bool,
+    /// It is emptied first.
+    pub emptied: bool,
+    /// A pass that is done again for the port's part's asking (`Context::repeat`), not for its shape.
+    pub asked: bool,
     /// The list's stretch it belongs to, if one had begun.
     stretch: Option<u32>,
 }
@@ -285,15 +289,16 @@ impl Tape {
     }
     /// A pass or a step that makes pictures, in the stretch under way.
     pub fn note_pictures(&mut self, written: Vec<Arc<Texture>>, read: Vec<Arc<Texture>>) {
-        self.pictures.push(Pictures { again: self.kinds.last().is_some_and(|k| k.1), written, read, deep: true, stretch: (self.kinds.len() as u32).checked_sub(1) });
+        self.pictures.push(Pictures { again: self.kinds.last().is_some_and(|k| k.1), written, read, deep: true, emptied: false, asked: false, stretch: (self.kinds.len() as u32).checked_sub(1) });
     }
 
-    /// `counted`: only for the card to count points: it draws nothing.
-    pub fn begin(&mut self, b: Begun, counted: bool) {
+    /// `counted`: only for the card to count points: it draws nothing. `asked`: `Pictures::asked`.
+    pub fn begin(&mut self, b: Begun, counted: bool, asked: bool) {
         self.ops.push(Op::Begin(self.passes.len() as u32));
         self.note_pictures(if counted { vec![] } else { b.keep.clone() }, vec![]);
         let cleared = b.depth.is_some_and(|(_, d, s, _)| [d, s].iter().any(|l| !matches!(l, Load::Keep)));
-        self.pictures.last_mut().unwrap().deep = cleared || self.rasters.last().is_some_and(writes_depth);
+        let p = self.pictures.last_mut().unwrap();
+        (p.deep, p.emptied, p.asked) = (cleared || self.rasters.last().is_some_and(writes_depth), cleared, asked);
         self.passes.push(b);
     }
     pub fn end(&mut self) {

@@ -6,6 +6,7 @@
 //! (After the owner's First Light port, `crates/ifl/src/signs.rs`.)
 
 use crate::pads::{self, Hand, button};
+use crate::graphics::marks;
 use crate::paper;
 use host::{for_game, ours};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -93,10 +94,21 @@ for_game! {
             paper::caps(writer, batch, text, from);
         }
     }
+    /// Writes a text of the menus or the HUD (`text`), whole.
+    fn text(writer: usize, a: usize, text: usize, b: usize, c: usize, d: usize, e: usize, f: u32, how: i32) {
+        let from = paper::written(writer);
+        own::text()(writer, a, text, b, c, d, e, f, how);
+        // (Its letters have come behind the ones before, if it was written at once.)
+        let n = paper::written(writer) - from;
+        if n > 0 {
+            marks::letters(paper::letters_at(writer, from), n as usize, marks::owner(text));
+        }
+    }
 }
 ours! {
     measure(also): 0x1ce120, fn(f32, f32, usize, u32, u32, *mut Measured), measure;
     corners(also): 0x1cf4e0, fn(usize, usize, usize, usize, usize, i32, i32, usize), corners;
+    text(also): 0x1cfb50, fn(usize, usize, usize, usize, usize, usize, usize, u32, i32), text;
 }
 
 /// Once a frame, before the menus' things are drawn: when other signs are to be shown than before, every text is measured again.

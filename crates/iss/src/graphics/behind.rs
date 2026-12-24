@@ -91,12 +91,149 @@ pub fn names<T>(f: impl FnOnce() -> T) -> T {
     NAMES.set(before);
     r
 }
+thread_local!(static GATHERS: Cell<bool> = const { Cell::new(false) });
+/// The same, for a piece whose pictures the engine copies together one by one, out of the packages: the cubes of the surroundings (256 of them, 174 MB). It has
+/// memory on the processor's side only where something was copied, and until that is on the card.
+pub fn gathers<T>(f: impl FnOnce() -> T) -> T {
+    let before = GATHERS.replace(true);
+    let r = names(f);
+    GATHERS.set(before);
+    r
+}
+static GATHERED: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+/// Whether a place lies in such a piece.
+pub fn is_gathered(at: u64) -> bool {
+    GATHERED.lock().unwrap().range(..=at).next_back().is_some_and(|p| at < *p.1)
+}
+static COPIED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+/// Something is about to be copied there.
+pub fn copied(to: u64, bytes: u64) {
+    if is_gathered(to) {
+        lies(to, to + bytes);
+        COPIED.lock().unwrap().push((to, to + bytes));
+    }
+}
+/// All of that was sent to the card.
+pub fn copied_sent() {
+    COPIED.lock().unwrap().drain(..).for_each(|(a, b)| left(a, b));
+}
+
+// --- The processor's side -----------------------------------------------------------------------------------------------------------------
+
+/// How many pieces and segments lie on each page of the block, as the processor sees it. It has memory there too only as long as one does: the engine keeps
+/// nothing of its own in what it hasn't given out. (Before, all 3,391 MB were asked of the system at the start: it promises what may be touched, used or not,
+/// and a PC with several large programs ran out of promises with memory to spare.)
+struct Side {
+    from: u64,
+    users: Vec<u16>,
+}
+static SIDE: Mutex<Option<Side>> = Mutex::new(None);
+const SIDE_PAGE: u64 = 1 << 16;
+/// From now on that way. False: not here, all of it needs memory at once. (`ISS_SIDE_WHOLE=1`, to compare.)
+pub fn side(from: u64, size: u64) -> bool {
+    if !sys::memory::PROMISES || std::env::var("ISS_SIDE_WHOLE").is_ok_and(|v| v == "1") || !sys::memory::net(from as usize, (from + size) as usize) {
+        return false;
+    }
+    *SIDE.lock().unwrap() = Some(Side { from, users: vec![0; size.div_ceil(SIDE_PAGE) as usize] });
+    true
+}
+impl Side {
+    /// One more, or one less, lies there. The pages for which that is the first, or was the last, as runs.
+    fn counted(&mut self, from: u64, to: u64, more: bool) -> Vec<(u64, u64)> {
+        let mut l: Vec<(u64, u64)> = vec![];
+        for i in from.saturating_sub(self.from) / SIDE_PAGE..(to.saturating_sub(self.from)).div_ceil(SIDE_PAGE) {
+            let Some(n) = self.users.get_mut(i as usize) else { break };
+            let turns = if more { *n == 0 } else { *n == 1 };
+            *n = if more { n.saturating_add(1) } else { n.saturating_sub(1) };
+            if turns {
+                match l.last_mut() {
+                    Some(r) if r.1 == i => r.1 += 1,
+                    _ => l.push((i, i + 1)),
+                }
+            }
+        }
+        l.into_iter().map(|r| (self.from + r.0 * SIDE_PAGE, self.from + r.1 * SIDE_PAGE)).collect()
+    }
+}
+/// Something of the game's lies there from now on.
+fn lies(from: u64, to: u64) {
+    let mut s = SIDE.lock().unwrap();
+    let Some(s) = s.as_mut() else { return };
+    for (a, b) in s.counted(from, to, true) {
+        let (at, n) = (a as usize, (b - a) as usize);
+        if !sys::memory::fill(at, n, sys::Access::Write) {
+            // (The system may still be making room.)
+            let there = (0..200).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                sys::memory::fill(at, n, sys::Access::Write)
+            });
+            if !there {
+                crate::end(Err(&format!("the PC has no memory left ({} MB more were needed)", (n >> 20).max(1))));
+            }
+        }
+    }
+}
+/// What lies nowhere any more: from, to. Its memory goes once no helper can be reading pixels there (`tidy`).
+static LEFT: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+fn left(from: u64, to: u64) {
+    if SIDE.lock().unwrap().is_some() {
+        LEFT.lock().unwrap().push((from, to));
+    }
+}
+/// Once a frame, right behind `pictures::unpacked`: what has left gives its memory back, by a helper.
+pub fn tidy() {
+    let l = std::mem::take(&mut *LEFT.lock().unwrap());
+    if l.is_empty() {
+        return;
+    }
+    super::pictures::later(Box::new(move || {
+        // (A little at a time: whoever takes a piece meanwhile waits for it.)
+        const STEP: u64 = 4 << 20;
+        for (from, to) in l {
+            let mut at = from;
+            while at < to {
+                let end = to.min((at / STEP + 1) * STEP);
+                let mut s = SIDE.lock().unwrap();
+                let Some(s) = s.as_mut() else { return };
+                s.counted(at, end, false).into_iter().for_each(|(a, b)| _ = sys::memory::empty(a as usize, (b - a) as usize));
+                at = end;
+            }
+        }
+    }));
+}
+/// (`ISS_SIDE_TELL=1`: which pieces are only names, and who touched what where nothing lies.)
+static TELL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_SIDE_TELL").is_ok_and(|v| v == "1"));
+/// How much the processor's side has, for the log; and what was touched where nothing lies.
+pub fn side_holds() -> Option<String> {
+    let mb = SIDE.lock().unwrap().as_ref().map(|s| s.users.iter().filter(|n| **n > 0).count() as u64 * SIDE_PAGE >> 20)?;
+    let (n, first) = sys::memory::caught();
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    if n > 0 && *TELL {
+        let from = |a: u64| a.wrapping_sub(host::base() as u64);
+        TOLD.call_once(|| first.iter().for_each(|[what, by, caller]| crate::say!("nothing lies at {what:#x}, but {:#x} (from {:#x}) touched it", from(*by), from(*caller))));
+    }
+    Some(if n == 0 { format!("{mb} MB") } else { format!("{mb} MB ({n} touches where nothing lies)") })
+}
+/// The pieces given out there: from, to.
+static LIES: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+
 /// The pieces that were given out with memory behind them: from, to.
 static PIECES: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
 /// A piece of the card's block was given out.
 pub fn taken(at: u64, size: u64) {
     let (from, to) = block();
-    if size == 0 || at < from || at >= to || !in_parts() || NAMES.get() {
+    if size == 0 || at < from || at >= to || NAMES.get() {
+        if size > 0 && GATHERS.get() {
+            GATHERED.lock().unwrap().insert(at, at + size);
+        }
+        if size > 0 && *TELL && at >= from && at < to {
+            crate::say!("a name for the card: {at:#x} to {:#x}{}", at + size, if GATHERS.get() { ", copied together there" } else { "" });
+        }
+        return;
+    }
+    LIES.lock().unwrap().insert(at, at + size);
+    lies(at, at + size);
+    if !in_parts() {
         return;
     }
     PIECES.lock().unwrap().insert(at, at + size);
@@ -106,9 +243,13 @@ pub fn taken(at: u64, size: u64) {
 }
 /// A piece, or a segment's place, was given back.
 pub fn given(at: u64) {
+    GATHERED.lock().unwrap().remove(&at);
     if let Some(to) = PIECES.lock().unwrap().remove(&at) {
         let base = block().0;
         let_go(&[(at - base, to - base)]);
+    }
+    if let Some(to) = LIES.lock().unwrap().remove(&at) {
+        left(at, to);
     }
     gone(at);
 }
@@ -161,6 +302,7 @@ impl Claim {
 
 /// A segment of a package in the card's block: what of it is for the card's programs.
 struct Segment {
+    at: u64,
     size: u64,
     /// Meshes and other data: all of it, as it is read.
     data: Vec<(u64, u64)>,
@@ -236,7 +378,8 @@ pub unsafe fn segment(s: *const u8) {
         say!("a segment at {:#x}+{:#x} was never given back, and another takes its place at {at:#x}+{size:#x}", s.0, s.1.size);
         GONE.lock().unwrap().push((core().frames_so_far(), s.1));
     }
-    all.insert(at, Arc::new(Segment { size, data, mixed, claim: Mutex::new(Some(Claim::default())), ready: OnceLock::new() }));
+    lies(at, at + size);
+    all.insert(at, Arc::new(Segment { at, size, data, mixed, claim: Mutex::new(Some(Claim::default())), ready: OnceLock::new() }));
 }
 /// The game gives a segment's place back. (Before anybody else can have it.)
 pub fn gone(at: u64) {
@@ -293,6 +436,7 @@ impl Segment {
             let page = behind().map_or(1, |b| b.0.page());
             let l: Vec<(u64, u64)> = old.iter().filter_map(|s| s.1.claim.lock().unwrap().take()).flat_map(|c| c.all()).map(|r| (r.0 * page, r.1 * page)).collect();
             let_go(&l);
+            old.iter().for_each(|s| left(s.1.at, s.1.at + s.1.size));
             self.claims(&self.data, false);
         });
     }
@@ -390,6 +534,17 @@ pub fn send(at: u64, data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_where_something_lies() {
+        let p = SIDE_PAGE;
+        let mut s = Side { from: 10 * p, users: vec![0; 8] };
+        assert_eq!(s.counted(10 * p + 5, 12 * p + 1, true), [(10 * p, 13 * p)]);
+        // (Its neighbour shares a page with it.)
+        assert_eq!(s.counted(12 * p + 1, 14 * p, true), [(13 * p, 14 * p)]);
+        assert_eq!(s.counted(10 * p + 5, 12 * p + 1, false), [(10 * p, 12 * p)]);
+        assert_eq!(s.counted(12 * p + 1, 14 * p, false), [(12 * p, 14 * p)]);
+        assert_eq!(s.counted(16 * p, 30 * p, true), [(16 * p, 18 * p)]);
+    }
 
     #[test]
     fn each_page_is_claimed_once() {

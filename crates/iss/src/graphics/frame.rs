@@ -594,6 +594,7 @@ pub fn add(c: &mut Context, part: i32) {
 fn build(l: Vec<Tape>) -> Vec<Submission> {
     // (Lists for drawing's queue may use textures the helpers are still unpacking.)
     pictures::unpacked();
+    super::behind::tidy();
     let c = core();
     let mut f = Frame::default();
     l.into_iter().for_each(|t| f.add(c, t));

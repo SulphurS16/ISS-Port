@@ -44,6 +44,17 @@ pub mod memory {
     pub fn empty(at: usize, size: usize) -> bool {
         own::empty(at, pages(size))
     }
+    /// Whether this system promises memory for all that may be touched, used or not, and refuses more than it has. (Elsewhere only what is touched counts.)
+    pub const PROMISES: bool = cfg!(windows);
+    /// A net under address space that has memory in parts: where something is touched that has none, it gets some and goes on; `caught` counts it. (Not to be
+    /// relied on: what a function keeps below its stack pointer, as the PS4's may, can be lost there.) False: there is none here.
+    pub fn net(from: usize, to: usize) -> bool {
+        own::net(from, to)
+    }
+    /// How often something fell into it so far, and the first times: what was touched, by code where, called from where (if that code keeps nothing on its stack).
+    pub fn caught() -> (u64, Vec<[u64; 3]>) {
+        own::caught()
+    }
     /// Gives back all that `take` took there.
     pub fn give_back(at: usize, size: usize) -> bool {
         own::give_back(at, pages(size))

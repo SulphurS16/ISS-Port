@@ -76,11 +76,13 @@ pub enum Hand {
     PlayStation,
     Xbox,
 }
-static IN_HAND: AtomicU32 = AtomicU32::new(0);
+/// (3: nothing yet. Then a controller that is connected counts, else the keyboard.)
+static IN_HAND: AtomicU32 = AtomicU32::new(3);
 pub fn hand() -> Hand {
     match IN_HAND.load(Relaxed) {
         1 => Hand::Keys,
         2 => Hand::Xbox,
+        3 if !BY_SCRIPT.load(Relaxed) => Hand::Keys,
         // (Lists of steps press the console's own buttons.)
         _ => Hand::PlayStation,
     }
@@ -452,8 +454,8 @@ fn controller() -> (Held, bool) {
     if let Some((id, ..)) = stands.iter().find(|(id, s, _)| *id != last && used(s)).filter(|_| !stands.iter().any(|(id, s, _)| *id == last && used(s))) {
         l.last = *id;
     }
-    if stands.iter().any(|(_, s, _)| used(s)) {
-        let kind = l.all.iter().find(|p| p.0.id == l.last).map(|p| p.0.kind);
+    if stands.iter().any(|(_, s, _)| used(s)) || IN_HAND.load(Relaxed) == 3 && !stands.is_empty() {
+        let kind = l.all.iter().find(|p| p.0.id == l.last).or(l.all.first()).map(|p| p.0.kind);
         IN_HAND.store(if matches!(kind, Some(window::pads::Kind::Ps4 | window::pads::Kind::Ps5)) { 0 } else { 2 }, Relaxed);
     }
     // (A trigger far in counts as pressed for whoever waits for a button.)
