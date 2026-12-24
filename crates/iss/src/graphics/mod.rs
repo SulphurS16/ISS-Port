@@ -37,6 +37,7 @@ use std::sync::OnceLock;
 
 static CORE: OnceLock<&'static Core> = OnceLock::new();
 static CACHE: OnceLock<PathBuf> = OnceLock::new();
+pub use calls::name_of_compute;
 pub fn core() -> &'static Core {
     CORE.get().expect("the card is opened before the game starts")
 }

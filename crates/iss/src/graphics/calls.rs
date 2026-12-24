@@ -425,6 +425,15 @@ fn program(registers: usize, stage: gnm::shaders::Stage) -> Option<&'static Prog
         Known::Fetching(_) => None,
     }
 }
+/// The name of a compute program by its header, for the log: one that has been used before (its number is kept there, `known`).
+pub fn name_of_compute(head: usize) -> Option<String> {
+    let mut n = [0; 4];
+    let l = PROGRAMS.read().unwrap_or_else(|e| e.into_inner());
+    match l.get((sys::memory::peek(head + 0xc, &mut n) && u32::from_le_bytes(n) != 0).then(|| u32::from_le_bytes(n) as usize - 1)?)? {
+        Known::Whole(p) => Some(p.name.clone()),
+        Known::Fetching(_) => None,
+    }
+}
 impl Fetching {
     /// The program with its vertices fetched the way the small one at an address does it.
     fn with(&self, address: u64) -> Option<&'static Program> {

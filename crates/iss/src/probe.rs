@@ -257,6 +257,70 @@ pub fn poke(at: &str, kind: &str, values: &[&str]) -> Result<(), String> {
     })?
 }
 
+/// The engine's object of particle effects: two tables of places, each with a chain of effects from +0x30 on, the next at +0xb0 (0x3edef0 walks them so once a frame).
+const EFFECTS: u32 = 0x7d3eb10;
+/// Every particle effect there is (`effects`): its definition's name (a hash), how many particles it had and has, how many wait to be born and were born in all, what the
+/// card counted of the frame before (how many live, how many are drawn, the box around them), how many are born a second, and the programs for births and moves. The
+/// fullest first, into `<own folder>/<name>.txt`. (After the owner's First Light port, `probe.rs` there.)
+pub fn effects(name: &str) -> Result<(), String> {
+    let mut l = there(|| -> Result<Vec<(u32, String)>, String> {
+        let mut l = Vec::new();
+        for table in [0x260usize, 0x290] {
+            let at = host::at(EFFECTS) + table;
+            let (all, n) = (word(at)? as usize, word(at + 8)? as u32 as usize);
+            for i in 0..n.min(100_000) {
+                let node = word(all + 8 * i)? as usize;
+                let mut s = if node == 0 { 0 } else { word(node + 0x30)? as usize };
+                while s != 0 && l.len() < 100_000 {
+                    let (def, own, seen) = (word(s + 0x28)? as usize, word(s + 0xe8)? as usize, word(s + 0xf0)? as usize);
+                    let four = |at: usize| word(at).map(|x| x as u32);
+                    let (mut live, mut counted) = (0, "nothing counted".to_string());
+                    if seen != 0 {
+                        let b: Vec<f32> = (0..6).map(|i| float(seen + 0x10 + 4 * i)).collect::<Result<_, _>>()?;
+                        live = four(seen + 4)?;
+                        counted = format!("{live} live, {} drawn from {} on, x {:.0}..{:.0} y {:.0}..{:.0} z {:.0}..{:.0}", four(seen + 0xc)?, four(seen + 8)?, b[0], b[3], b[1], b[4], b[2], b[5]);
+                    }
+                    let named = |at: usize| {
+                        let p = word(s + at).ok().and_then(|p| word(p as usize + 8).ok()).and_then(|p| word(p as usize + 0x30).ok()).unwrap_or(0) as usize;
+                        crate::graphics::name_of_compute(p).unwrap_or("-".into())
+                    };
+                    let rate = format!("{} to {} a second over {} s", float(s + 0x44)?, float(s + 0x48)?, float(s + 0x40)?);
+                    // (What its emitter gives its programs, from 0x200 on: the clock, how old its particles get, how bright they are...)
+                    let given = word(s + 0x30).and_then(|e| word(e as usize + 0x70)).and_then(|b| (0..24).map(|i| float(b as usize + 0x200 + 4 * i)).collect::<Result<Vec<_>, _>>()).unwrap_or_default();
+                    l.push((live, format!(
+                        "{:016x} ({table:x}, flags {:x}): had {}, has {}, {} wait to be born, {} born in all; {counted}; {rate}; from {:016x}; births {}, moves {}; {given:?}",
+                        word(def + 0x18)?, four(def + 0x60)?, four(own + 8)?, four(own + 4)?, four(s + 0x78)? as i32, four(s + 0x84)?, word(def + 0x108)?, named(0xa0), named(0xa8)
+                    )));
+                    s = word(s + 0xb0)? as usize;
+                }
+            }
+        }
+        Ok(l)
+    })??;
+    l.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let to = crate::places::get().own.join(format!("{name}.txt"));
+    std::fs::write(&to, l.iter().map(|x| x.1.as_str()).collect::<Vec<_>>().join("\n") + "\n").map_err(|e| e.to_string())?;
+    crate::say!("effects in {name}: {} of them, {} particles live", l.len(), l.iter().map(|x| x.0 as u64).sum::<u64>());
+    Ok(())
+}
+/// Where the particles of the first effect of that name lie for the card, as it left them last (`card <name> <bytes> effect:<its name>`).
+pub fn particles_of(name: &str) -> Result<usize, String> {
+    for table in [0x260usize, 0x290] {
+        let at = host::at(EFFECTS) + table;
+        let (all, n) = (word(at)? as usize, word(at + 8)? as u32 as usize);
+        for i in 0..n.min(100_000) {
+            let node = word(all + 8 * i)? as usize;
+            let mut s = if node == 0 { 0 } else { word(node + 0x30)? as usize };
+            while s != 0 {
+                if format!("{:016x}", word(word(s + 0x28)? as usize + 0x18)?) == name && word(s + 0xf8)? != 0 {
+                    return Ok(word(s + 0xf8)? as usize);
+                }
+                s = word(s + 0xb0)? as usize;
+            }
+        }
+    }
+    Err(format!("no effect {name} lives"))
+}
 fn float(at: usize) -> Result<f32, String> {
     let mut b = [0; 4];
     if sys::memory::peek(at, &mut b) { Ok(f32::from_le_bytes(b)) } else { Err(format!("nothing lies at {at:#x}")) }

@@ -439,3 +439,5 @@ De perto
 Em toda parte
 Brilho HDR
 O brilho da imagem em uma tela com HDR.\n\nComo na área de trabalho: o branco é tão brilhante quanto no resto desta tela.\n\n100 %: como no PS4, onde era feito para uma sala escura.
+As definições e os jogos guardados foram trazidos de {}. Nada foi alterado lá.
+Não foi possível trazer todas as definições e jogos guardados de {}: {}. Continuam lá.

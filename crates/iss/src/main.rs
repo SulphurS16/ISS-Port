@@ -279,14 +279,24 @@ fn main() {
     let test = w.behind || w.drive.is_some();
     settings::TEST.store(test, Relaxed);
     pads::BY_SCRIPT.store(test, Relaxed);
+    let mut taken = None;
     let paths = match &w.own {
         Some(own) => Paths::in_one(own),
         // (Whatever a test forgets, it stays away from the player's things.)
         None if test && Paths::here().how == config::paths::How::Installed => Paths::in_one(&std::env::current_exe().unwrap_or_default().with_file_name("data")),
-        None => Paths::here(),
+        // (Started before the launcher of a new copy was.)
+        None => {
+            let (p, t) = config::carry::here(&std::env::current_exe().unwrap_or_default());
+            taken = t;
+            p
+        }
     };
     log::start(&paths.log(std::time::SystemTime::now()), w.console);
     say!("version {} for {}, {}", config::VERSION, std::env::consts::OS, sys::about());
+    if let Some(t) = &taken {
+        let from = config::paths::nobodys(&t.from.display().to_string());
+        say!("settings and saves were taken over from {from}{}", t.wrong.as_ref().map_or(String::new(), |e| format!(", but not all of them: {}", config::paths::nobodys(e))));
+    }
     sys::fault::tell(report::fault);
     // (Where the port itself finds something that can't be: said in the log, not only where nobody reads it.)
     std::panic::set_hook(Box::new(|i| say!("FAULT: the port stopped at {}: {}", i.location().map_or("an unknown place".into(), |l| l.to_string()), i.payload_as_str().unwrap_or("no reason given"))));

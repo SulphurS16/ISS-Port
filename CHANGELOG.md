@@ -3,6 +3,9 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Rain falls, splashes, and smoke, steam and dust are there: none of the game's flat particles were drawn before, only their solid sparks and shards.
+- Smoke, fire and sparks that start on a body start there: their first moments could be born where something else had stood.
+- A portable copy of a new version, unzipped into a folder of its own, takes over settings and saves from the one used last beside it.
 - A loss of the graphics card on a first start, while shader programs were still being made, is mended at its root.
 - Vertex and pixel programs are made for what each mesh really holds: a good fifth less work for the graphics card in the busy city.
 - 1 GB less of the PC's memory in the city. Where the graphics card's memory runs short, textures move to the PC's instead of making the picture stutter; the overlay shows how much of the card's memory is in use.

@@ -299,7 +299,9 @@ fn both_sides(lists: &mut Vec<gnm::tape::Tape>) -> Option<Sides> {
     let x = c.as_mut()?;
     COUNTING.store(x.left > 0, Relaxed);
     let l = take_touched();
-    x.wrote.extend(l.iter().filter(|t| t.3 == 'w' && t.2 > t.1).map(|t| (t.1, t.2)));
+    // (A step may be given a whole block to write to and use a little of it, as those that unpack meshes: that says nothing. The effects' table of looks was missed so.)
+    const WHOLE: u64 = 64 << 20;
+    x.wrote.extend(l.iter().filter(|t| t.3 == 'w' && t.2 > t.1 && t.2 - t.1 < WHOLE).map(|t| (t.1, t.2)));
     if x.left > 0 {
         x.left -= 1;
         return None;
@@ -804,6 +806,7 @@ fn can_go_apart() -> bool {
         && none(&FLEETING)
         && none(&WORK)
         && none(&TIMED)
+        && none(&CARD)
 }
 /// Waits until all the compute queue's work handed over is sent, and every frame.
 pub fn all_sent() {
@@ -1074,6 +1077,7 @@ pub fn submit(shown: Option<u32>) {
         }
     }
     let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
+    let card = shown.and_then(|_| card_copied(&mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     // (Where pictures between are made the frames are timed for them already.)
     let timing = if (crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
@@ -1096,6 +1100,15 @@ pub fn submit(shown: Option<u32>) {
     }
     if let Some((name, all)) = all {
         save_targets(&name, all, n);
+    }
+    if let Some((name, b, at)) = card
+        && n != 0
+        && c.g.wait(n)
+    {
+        // SAFETY: the card is done with the buffer.
+        let bytes = unsafe { std::slice::from_raw_parts(b.ptr(), b.size as usize) };
+        let _ = std::fs::write(places::get().own.join(format!("{name}.bin")), bytes);
+        say!("the card's memory in {name}: {} KB from {at:#x}", b.size >> 10);
     }
     if let Some((b, w, h)) = taken {
         save(b, w, h, n, wanted);
@@ -1124,6 +1137,35 @@ pub fn submit(shown: Option<u32>) {
         // (A frame without a picture has no number of its own: the one it follows is the last that has.)
         done_with(handed_over());
     }
+}
+
+/// Asks for a stretch of the card's memory as it is at the end of the next frame: `<own folder>/<name>.bin`. `at`: a place as `peek` takes it, looked up then.
+pub fn card(name: &str, bytes: u64, at: &str) {
+    *CARD.lock().unwrap() = Some((name.into(), at.into(), bytes));
+}
+static CARD: Mutex<Option<(String, String, u64)>> = Mutex::new(None);
+fn card_copied(l: &mut Vec<Submission>) -> Option<(String, Buffer, u64)> {
+    let (name, at, n) = CARD.lock().unwrap().take()?;
+    let mut go = || -> Result<(Buffer, u64), String> {
+        let g = core().g;
+        let at = match at.strip_prefix("effect:") {
+            Some(name) => crate::probe::particles_of(name)? as u64,
+            None => crate::probe::place(&at)? as u64,
+        };
+        // (A place in the program's data holds the address that is meant.)
+        // SAFETY: a word of the game's, or an address the card knows.
+        let at = if core().space.find(at).is_some() { at } else { unsafe { calls::rd::<u64>(at as usize) } };
+        let (from, o) = core().space.find(at).ok_or(format!("the card has nothing at {at:#x}"))?;
+        let to = g.readback_buffer(n)?;
+        let mut c = g.commands()?;
+        c.buffers(Access::All, Access::CopyFrom);
+        c.barriers();
+        c.copy_buffer(from, o, &to, 0, n);
+        c.buffers(Access::CopyTo, Access::All);
+        l.push(c.finish());
+        Ok((to, at))
+    };
+    go().inspect_err(|e| say!("the card's memory in {name}: {e}")).ok().map(|(b, at)| (name, b, at))
 }
 
 /// While a film is under way: a copy of this picture for it.

@@ -439,3 +439,5 @@ Da vicino
 Ovunque
 Luminosità HDR
 Quanto è luminosa l'immagine su uno schermo impostato su HDR.\n\nCome sul desktop: il bianco è luminoso come ovunque su questo schermo.\n\n100 %: come su PS4, dove era pensata per una stanza buia.
+Le impostazioni e i salvataggi sono stati ripresi da {}. Lì non è stato modificato nulla.
+Non è stato possibile riprendere tutte le impostazioni e i salvataggi da {}: {}. Si trovano ancora lì.

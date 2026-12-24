@@ -439,3 +439,5 @@ Yakında
 Her yerde
 HDR parlaklığı
 HDR'ye ayarlı bir ekranda görüntünün ne kadar parlak olduğu.\n\nMasaüstündeki gibi: beyaz, bu ekranın her yerindeki kadar parlaktır.\n\n%100: karanlık bir oda için yapıldığı PS4'teki gibi.
+Ayarlar ve kayıtlar {} klasöründen alındı. Orada hiçbir şey değiştirilmedi.
+{} klasöründeki ayarların ve kayıtların hepsi alınamadı: {}. Hâlâ orada duruyorlar.

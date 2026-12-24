@@ -391,6 +391,8 @@ impl Driver {
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => crate::graphics::particles::set(rest),
+            "card" => done(&format!("the card's memory in {}", w.first().unwrap_or(&"")), 30, || frame::card(w.first().unwrap_or(&"card"), number(1, Some(65536.0)).unwrap_or(65536.0) as u64, w.get(2).unwrap_or(&""))),
+            "effects" => crate::probe::effects(w.first().unwrap_or(&"effects"))?,
             // (Nothing is drawn, only told: what the processor needs, whatever keeps the card.)
             "bare" => gnm::tape::BARE.store(rest != "off", Relaxed),
             "whole" => frame::FRAMES_APART.store(rest != "off", Relaxed),

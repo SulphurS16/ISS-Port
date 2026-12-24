@@ -209,6 +209,17 @@ pub fn for_frame(words: &[u32]) -> u64 {
     unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), at as *mut u32, words.len()) };
     at
 }
+/// A piece of the rings (or of what found no room there) goes to the card, in front of the next work handed over.
+pub fn send_of_rings(from: u64, n: u64) {
+    if n == 0 {
+        return;
+    }
+    match FRAMES_VIEW.get().and_then(|v| v.as_ref()).filter(|_| FETCHED.load(Relaxed)) {
+        Some(v) if in_rings(from) && in_rings(from + n - 1) => core().arena.share(v, from - FRAMES_AT as u64, from, n),
+        // SAFETY: room handed out for this frame; whoever writes there is done.
+        _ => behind::send(from, unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) }),
+    }
+}
 /// What the processor wrote into the rings for this frame. (All of it, once the engine hands the frame over: whoever took room earlier
 /// may have written until then.)
 pub fn send_rings() -> u64 {
@@ -222,17 +233,12 @@ pub fn send_rings() -> u64 {
         stands_as_sent();
     }
     let mut sent_now = vec![];
-    let view = FRAMES_VIEW.get().and_then(|v| v.as_ref()).filter(|_| FETCHED.load(Relaxed));
     let mut go = |from: u64, n: u64| {
         sent_now.push((from, n));
-        // SAFETY: room in the rings, handed out for this frame; whoever writes there is done.
-        let data = unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) };
-        match view {
-            Some(v) if in_rings(from) && in_rings(from + n - 1) => core().arena.share(v, from - FRAMES_AT as u64, from, n),
-            _ => behind::send(from, data),
-        }
+        send_of_rings(from, n);
         if late {
-            SENT.lock().unwrap().push((from, data.to_vec()));
+            // SAFETY: as there.
+            SENT.lock().unwrap().push((from, unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) }.to_vec()));
         }
         sent += n;
     };
@@ -429,6 +435,22 @@ for_game! {
     fn start_effects(e: usize) {
         for_both(|| together(u64::MAX, || own::start_effects()(e)))
     }
+    /// The table of what the effects' flat particles look like (52 bytes for each of some 2,300 materials: how they are cut out, whether they are streaks, where their
+    /// picture lies), made anew by two jobs whenever materials come or go (0x3ea440 takes a piece for it, 0x3ea6b0 fills it, this one adds the pictures). It goes to the
+    /// card once it is whole. (Until 2026-12-24 nobody sent it: the card read zeroes, and no flat particle was to be seen, neither rain nor smoke, steam or dust.)
+    fn looks_of_effects(e: usize, c: usize) {
+        own::looks_of_effects()(e, c);
+        const TABLE: usize = 0x190;
+        const MATERIALS: usize = 0x188;
+        const LOOK: u64 = 0x34;
+        // SAFETY: the engine's object of effects, and the table it has just finished, which it changes only by going through this again.
+        unsafe {
+            let (at, n) = (super::calls::rd::<u64>(e + TABLE), super::calls::rd::<i32>(e + MATERIALS).max(0) as u64);
+            if at != 0 {
+                behind::told(at, n * LOOK);
+            }
+        }
+    }
     fn effects_curve(a: usize, b: usize) {
         together(u64::MAX, || own::effects_curve()(a, b))
     }
@@ -480,6 +502,7 @@ ours! {
 
     piece_with_data(also): 0x59d10, fn(usize, u64, usize, u64, u32) -> u64, piece_with_data;
     start_effects(also): 0x3e9780, fn(usize), start_effects;
+    looks_of_effects(also): 0x3ea820, fn(usize, usize), looks_of_effects;
     effects_curve(also): 0x3e8ae0, fn(usize, usize), effects_curve;
     start_lamps(also): 0x16bd10, fn(usize), start_lamps;
     random_points(also): 0x16a110, fn() -> usize, random_points;

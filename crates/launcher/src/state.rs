@@ -225,6 +225,14 @@ impl State {
         s.open();
         s
     }
+    /// An earlier copy's things were taken over.
+    pub fn taken(&mut self, t: &config::carry::Taken) {
+        let from = config::paths::nobodys(&t.from.display().to_string());
+        match &t.wrong {
+            None => self.say(fill("Settings and saves were taken over from {}. Nothing there was changed.", &[&from]), false),
+            Some(e) => self.say(fill("The settings and saves in {} couldn't all be taken over: {}. They are still there.", &[&from, &config::paths::nobodys(e)]), true),
+        }
+    }
     /// Looks at the game's folder in the background.
     fn look(&mut self, work: &Work, whole: bool) {
         self.looking = !whole;

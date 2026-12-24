@@ -200,6 +200,28 @@ host::for_game! {
     }
 }
 
+/// What effects are born on or cling to: the engine's list of them (the effect, the pose, 16 bytes) and how many, in its object of things drawn; in a pose the place of its
+/// bones for this frame and how many (0x30 bytes each).
+const ASKED: usize = 0x25790;
+const BONES: (usize, usize) = (8, 0x54);
+host::for_game! {
+    /// The engine waits here until its jobs have put those bones in place. They lie in the frame's rings, and those go to the card with the frame itself, behind the
+    /// effects' steps, which would find what stood there two frames ago: the first smoke of a dash was born where something else had been, and its ribbons reached from
+    /// there to Delsin. So these go at once.
+    fn bones_of_effects(o: usize) {
+        // SAFETY: the engine's list, which only this thread changes; the poses in it live as long as the frame's effects are worked on.
+        let mut l: Vec<(u64, u64)> = unsafe {
+            let (at, n) = (rd::<usize>(o + ASKED), rd::<i32>(o + ASKED + 8).max(0) as usize);
+            let poses = (0..n).map(|i| rd::<usize>(at + 16 * i + 8)).filter(|p| *p != 0);
+            poses.map(|p| (rd::<u64>(p + BONES.0), rd::<u16>(p + BONES.1) as u64 * 0x30)).collect()
+        };
+        own::bones_of_effects()(o);
+        l.sort_unstable();
+        l.dedup();
+        l.into_iter().filter(|b| b.0 != 0).for_each(|(at, n)| placement::send_of_rings(at, n));
+    }
+}
+
 // --- The compute queue's memory ---------------------------------------------------------------------------------------------------------
 
 /// What the game wrote into the queue's memory for the work it is about to hand over.
@@ -287,6 +309,7 @@ host::ours! {
     close_lamps(also): 0x16df30, fn(usize), close_lamps;
     start_effect(also): 0x3efde0, fn(usize) -> u8, start_effect;
     collide(also): 0x3ee190, fn(usize), collide;
+    bones_of_effects(also): 0x41b2d0, fn(usize), bones_of_effects;
 }
 /// The last hand-over in the engine's step that starts the frame's effects.
 pub fn calls() -> Vec<host::Call> {

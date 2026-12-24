@@ -439,3 +439,5 @@ I nærheten
 Overalt
 HDR-lysstyrke
 Hvor lyst bildet er på en skjerm som er satt til HDR.\n\nSom på skrivebordet: hvitt er like lyst som ellers på denne skjermen.\n\n100 %: som på PS4, der den var laget for et mørkt rom.
+Innstillinger og lagrede spill ble overtatt fra {}. Ingenting ble endret der.
+Innstillingene og de lagrede spillene i {} kunne ikke alle overtas: {}. De ligger der fortsatt.

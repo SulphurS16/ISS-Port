@@ -439,3 +439,5 @@ Blisko
 Wszędzie
 Jasność HDR
 Jak jasny jest obraz na ekranie ustawionym na HDR.\n\nJak na pulpicie: biel jest tak jasna jak wszędzie indziej na tym ekranie.\n\n100 %: jak na PS4, gdzie była przeznaczona do ciemnego pokoju.
+Ustawienia i zapisy gry przejęto z {}. Niczego tam nie zmieniono.
+Nie udało się przejąć wszystkich ustawień i zapisów gry z {}: {}. Nadal się tam znajdują.

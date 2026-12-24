@@ -439,3 +439,5 @@ De près
 Partout
 Luminosité HDR
 La luminosité de l'image sur un écran réglé en HDR.\n\nComme sur le bureau : le blanc est aussi lumineux que partout ailleurs sur cet écran.\n\n100 % : comme sur la PS4, où elle était faite pour une pièce sombre.
+Les réglages et les sauvegardes ont été repris de {}. Rien n'y a été modifié.
+Les réglages et les sauvegardes de {} n'ont pas tous pu être repris : {}. Ils s'y trouvent toujours.

@@ -3,7 +3,7 @@
 //! - **Installed**, as a download comes: settings, saves and their backups in the system's place for what belongs to the player (`%APPDATA%\ISS`,
 //!   `~/.local/share/iss`, `~/Library/Application Support/ISS`); what can be made again (programs for the graphics card, logs) in its place for that
 //!   (`%LOCALAPPDATA%\ISS`, `~/.cache/iss`, `~/Library/Caches/ISS`). Updating is unzipping: nothing of the player's lies among the program's files.
-//! - **Portable**, with a file `portable.txt` beside the program (whatever is in it): everything in the folder `user` beside it.
+//! - **Portable**, with a file `portable.txt` beside the program (whatever is in it): everything in the folder `user` beside it. (A new version in another folder: `carry`.)
 //! - **In one folder**, `--own <folder>` for the game's program or `ISS_HOME` for both: everything there. For tests and development.
 
 use std::path::{Path, PathBuf};
@@ -46,6 +46,11 @@ impl Paths {
     }
     pub fn here() -> Paths {
         Paths::of(&std::env::current_exe().unwrap_or_default())
+    }
+    /// Where an installed copy has them, wherever its program lies. None: this system has no such places.
+    pub fn installed() -> Option<Paths> {
+        let (user, made) = systems();
+        Some(Paths { how: How::Installed, user: user?, made: made? })
     }
     pub fn in_one(folder: &Path) -> Paths {
         Paths { how: How::OneFolder, user: folder.into(), made: folder.into() }

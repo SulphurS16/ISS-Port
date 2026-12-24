@@ -439,3 +439,5 @@ Dichtbij
 Overal
 HDR-helderheid
 Hoe helder het beeld is op een scherm dat op HDR staat.\n\nZoals op het bureaublad: wit is even helder als overal elders op dit scherm.\n\n100 %: zoals op de PS4, waar het voor een donkere kamer gemaakt was.
+Instellingen en opgeslagen spellen zijn overgenomen uit {}. Daar is niets veranderd.
+De instellingen en opgeslagen spellen in {} konden niet allemaal worden overgenomen: {}. Ze staan daar nog.

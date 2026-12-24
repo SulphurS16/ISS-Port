@@ -439,3 +439,5 @@ De cerca
 En todas partes
 Brillo HDR
 El brillo de la imagen en una pantalla con HDR.\n\nComo en el escritorio: el blanco es tan brillante como en el resto de esta pantalla.\n\n100 %: como en la PS4, donde estaba hecho para una habitación oscura.
+Los ajustes y las partidas guardadas se han tomado de {}. Allí no se ha cambiado nada.
+No se han podido tomar todos los ajustes y partidas guardadas de {}: {}. Siguen estando allí.

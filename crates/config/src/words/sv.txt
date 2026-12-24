@@ -439,3 +439,5 @@ Nära
 Överallt
 HDR-ljusstyrka
 Hur ljus bilden är på en skärm som är inställd på HDR.\n\nSom på skrivbordet: vitt är lika ljust som överallt annars på den här skärmen.\n\n100 %: som på PS4, där den var gjord för ett mörkt rum.
+Inställningar och sparade spel togs över från {}. Inget ändrades där.
+Inställningarna och de sparade spelen i {} kunde inte alla tas över: {}. De finns kvar där.
