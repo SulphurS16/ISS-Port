@@ -8,6 +8,7 @@ pub mod between;
 pub mod both;
 pub mod calls;
 pub mod camera;
+pub mod crisp;
 pub mod frame;
 pub mod pictures;
 pub mod placement;

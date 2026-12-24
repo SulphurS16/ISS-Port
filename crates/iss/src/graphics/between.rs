@@ -24,7 +24,7 @@
 
 use super::calls::rd;
 use super::camera::{self, Camera, Follow, Kind, VIEW, kind};
-use super::{core, placement, resolve, size};
+use super::{core, crisp, placement, resolve, size};
 use crate::{places, say};
 use gnm::Kept;
 use gnm::gpu::{Access, Buffer, Image, Region, Submission};
@@ -271,6 +271,8 @@ enum Step {
     Smooth,
     /// The finished picture is brought to the size shown.
     Scale,
+    /// It is made crisper.
+    Crisp,
 }
 impl Step {
     fn commands(self, i: Option<&resolve::Inputs>, p: Option<&resolve::Picture>) -> Option<Submission> {
@@ -279,6 +281,10 @@ impl Step {
             Step::Smooth => resolve::commands(i?, p?),
             Step::Scale => return size::scaled().unwrap_or_else(|e| {
                 say!("the picture isn't scaled: {e}");
+                None
+            }),
+            Step::Crisp => return crisp::commands().unwrap_or_else(|e| {
+                say!("the picture isn't made crisper: {e}");
                 None
             }),
         };
@@ -290,18 +296,25 @@ impl Step {
 }
 /// A frame's lists in pieces, each with the step behind it, and what those steps are given. The upscaler works in front of the game's pass 30 (blur),
 /// behind the one that draws how far everything moved; the lamps are held in front of pass 20 (depth of field with its spots of light).
-/// Where the scene has another size than what is shown and no upscaler brought it over, the finished picture is scaled in front of the interface.
+/// Where the scene has another size than what is shown and no upscaler brought it over, the finished picture is scaled in front of the interface; and made
+/// crisper there, if the player wants it so.
 fn parted(mut lists: Vec<Tape>) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
     /// The last pass that works on the finished picture without the interface.
     const FINISHED: i32 = 32;
-    if !size::apart() {
+    if !size::apart() && !crisp::on() {
         return smoothed(lists);
     }
     let Some(k) = lists.iter().rposition(|t| (0..=FINISHED).contains(&t.part)) else { return smoothed(lists) };
     let rest = lists.split_off(k + 1);
     let (mut l, i) = smoothed(lists);
-    if let Some(last) = l.last_mut() {
+    if let Some(last) = l.last_mut().filter(|_| size::apart()) {
         last.1 = Some(Step::Scale);
+    }
+    if crisp::on() {
+        match l.last_mut().filter(|l| l.1.is_none()) {
+            Some(last) => last.1 = Some(Step::Crisp),
+            None => l.push((vec![], Some(Step::Crisp))),
+        }
     }
     l.push((rest, None));
     (l, i)
@@ -695,7 +708,7 @@ pub fn start() {
         set(n);
     }
 }
-fn on() -> bool {
+pub fn on() -> bool {
     MODE.load(Relaxed) > 0
 }
 
@@ -788,9 +801,9 @@ pub fn share() -> u32 {
     SHARE.load(Relaxed)
 }
 /// When the card reached the beginning and the end of some work.
-type Took = Option<[u32; 2]>;
+pub type Took = Option<[u32; 2]>;
 /// Has the card note that, around these commands.
-fn timed(l: &mut Vec<Submission>) -> Took {
+pub fn timed(l: &mut Vec<Submission>) -> Took {
     let g = core().g;
     let ask = || g.query(gnm::gpu::Query::Time);
     let (a, b) = (ask()?, ask()?);
@@ -803,10 +816,12 @@ fn timed(l: &mut Vec<Submission>) -> Took {
     Some([a, b])
 }
 /// How many milliseconds it took. Only once the card is done with it.
-fn took(t: Took) -> Option<f64> {
+pub fn took(t: Took) -> Option<f64> {
     let g = core().g;
     let [a, b] = t?.map(|q| g.answer(gnm::gpu::Query::Time, q));
-    Some(b?.wrapping_sub(a?) as f64 * g.caps.timestamps_ns / 1e6)
+    let ms = b?.wrapping_sub(a?) as f64 * g.caps.timestamps_ns / 1e6;
+    crate::meter::worked(ms);
+    Some(ms)
 }
 
 // --- The view's edges ----------------------------------------------------------------------------------------------------------------------

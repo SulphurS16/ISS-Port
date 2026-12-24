@@ -920,6 +920,8 @@ pub fn submit(shown: Option<u32>) {
     let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l, true));
+    // (Where pictures between are made the frames are timed for them already.)
+    let timing = if crate::meter::wants() && !super::between::on() { super::between::timed(&mut l) } else { None };
     if shown.is_some() {
         super::between::newest();
     }
@@ -929,6 +931,15 @@ pub fn submit(shown: Option<u32>) {
     };
     if let Some(t) = to {
         screen::present(t);
+    }
+    {
+        static OPEN: Mutex<Vec<(u64, super::between::Took)>> = Mutex::new(Vec::new());
+        let mut o = OPEN.lock().unwrap();
+        o.extend(timing.map(|t| (n, Some(t))));
+        let done = c.g.finished();
+        o.extract_if(.., |x| x.0 <= done).for_each(|x| {
+            super::between::took(x.1);
+        });
     }
     if let Some(p) = shown.and_then(picture) {
         super::watching::take(&p, None);

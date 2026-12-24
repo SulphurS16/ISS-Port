@@ -114,11 +114,11 @@ const LARGEST: usize = 0xdf0f7c;
 /// everything moved; the object that says which one has the lit picture (its place 16 bytes in). A set's bytes, and where in it a colour's, a depth's
 /// description lie and which depth it is.
 const TARGETS: u32 = 0xe682b0;
-const PICTURE: u32 = 0xf1d4b0;
+pub const PICTURE: u32 = 0xf1d4b0;
 const MOTION: u32 = 0xe77444;
 const LIT: u32 = 0xe682a8;
 const SET: usize = 0x78c;
-const COLOR: usize = 0x28;
+pub const COLOR: usize = 0x28;
 const DEPTH: usize = 0x74;
 const DEPTH_AT: usize = 0x784;
 const EACH: usize = 0xd0;
@@ -200,6 +200,7 @@ unsafe fn describe(s: Sizes) -> Both {
         DISPLAY.iter().for_each(|d| again(r + d));
         ((r + CHANGED) as *mut u8).write(1);
         (host::at(SPACE) as *mut (i32, i32)).write(space(s.0));
+        crate::hud::again();
     }
     let mut all: Words = scene.iter().zip(&shown).filter(|(a, b)| a.0 == b.0 && a.1 != b.1).map(|(a, b)| (a.0, [a.1, b.1])).collect();
     all.sort_unstable_by_key(|w| w.0);
@@ -273,6 +274,7 @@ host::for_game! {
             ((renderer + LARGEST) as *mut [(u32, u32); 13]).write(kinds((most, most)));
             // (Its margins to the sides and above, sixteen points at least, stay what they are.)
             (host::at(SPACE) as *mut (i32, i32)).write(space(s.0));
+            crate::hud::again();
         }
     }
     /// The programs that work on whole pictures are made ready. The buffers for the brightness of a picture's tiles have room for 25 x 25, a PS4 Pro's at

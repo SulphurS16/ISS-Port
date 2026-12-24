@@ -18,7 +18,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 18] = [
+static ALL: [Setting; 33] = [
     now(
         "display.mode",
         "Display mode",
@@ -49,6 +49,21 @@ static ALL: [Setting; 18] = [
         "Between two of the game's frames the scene is drawn again for where the camera is by then, so that movement is smoother. Auto: as many as the graphics card has time for.",
     ),
     now(
+        "display.overlay",
+        "Performance overlay",
+        Kind::Choice(&["off", "rate", "all"]),
+        "off",
+        "In the picture's upper left corner: pictures a second (rate), or besides the slowest hundredth of them and how much the graphics card and the processor do (all).",
+    ),
+    now(
+        "graphics.field_of_view",
+        "Field of view",
+        Kind::Number(&[], 60, 110),
+        "70",
+        "How wide you see while playing, in degrees from side to side on a 16:9 screen (a wider screen sees more at its sides). 70 is the game's own.",
+    ),
+    now("graphics.camera_distance", "Camera distance", Kind::Number(&[], 50, 200), "100", "How far the camera stays away while playing, in percent of the game's own distance."),
+    now(
         "graphics.render_scale",
         "Render scale",
         Kind::Number(&[], 33, 200),
@@ -62,6 +77,21 @@ static ALL: [Setting; 18] = [
         "game",
         "What smooths edges, and enlarges a smaller scene: the game's own way, NVIDIA's DLSS (GeForce RTX cards), AMD's FSR or Intel's XeSS (all cards).",
     ),
+    now("graphics.sharpening", "Sharpening", Kind::Number(&[], 0, 100), "0", "How much fine detail is brought out. 0 is off."),
+    now(
+        "graphics.texture_filtering",
+        "Texture filtering",
+        Kind::Choice(&["game", "4x", "8x", "16x"]),
+        "game",
+        "How sharp the ground and walls stay where you see them at a slant: as in the game, or with anisotropic filtering of at least so much.",
+    ),
+    now("graphics.detail_distance", "Detail distance", Kind::Number(&[], 50, 300), "100", "How far off things keep their detail, and are drawn at all, in percent of the game's own distance."),
+    now("graphics.motion_blur", "Motion blur", Kind::Number(&[], 0, 100), "100", "How much of the game's motion blur there is, in percent. 0 is off; so for the five below."),
+    now("graphics.depth_of_field", "Depth of field", Kind::Number(&[], 0, 100), "100", "How much what the game's camera isn't focused on is blurred: in scenes, and while aiming."),
+    now("graphics.bloom", "Bloom", Kind::Number(&[], 0, 150), "100", "How far bright things glow into what is round them."),
+    now("graphics.lens_flares", "Lens flares", Kind::Number(&[], 0, 100), "100", "Reflections of bright lights in the camera's lens."),
+    now("graphics.vignette", "Vignette", Kind::Number(&[], 0, 100), "100", "How much darker the picture is towards its corners."),
+    now("graphics.film_grain", "Film grain", Kind::Number(&[], 0, 100), "100", "Fine noise over the picture."),
     now("controls.mouse_sensitivity", "Mouse sensitivity", Kind::Number(&[], 1, 500), "100", "How far the mouse turns the camera. It turns it directly: no acceleration, no smoothing, no dead zone."),
     now("controls.mouse_sensitivity_up_down", "Mouse sensitivity, up and down", Kind::Number(&["same"], 1, 500), "same", "The same for looking up and down: as sideways (same), or a number of its own."),
     now("controls.mouse_invert_sideways", "Invert the mouse, sideways", Kind::Switch, "off", "The mouse to the right turns the camera to the left."),
@@ -72,6 +102,15 @@ static ALL: [Setting; 18] = [
         Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]),
         "auto",
         "Which buttons the game's texts show. Auto: those of what you have in hand, changing as you change it, with your own keys. Or always the same.",
+    ),
+    now("game.hud_size", "HUD size", Kind::Number(&[], 50, 150), "100", "How large the HUD is, in percent: health, map, tasks. The reticle and the menus keep their size."),
+    now("game.hud_edges", "HUD distance from the edges", Kind::Number(&[], 0, 20), "0", "How far the HUD stays away from the screen's edges, in percent of the picture's height, besides the game's own margin."),
+    now(
+        "game.hud_width",
+        "HUD width on wide screens",
+        Kind::Number(&[], 0, 100),
+        "100",
+        "On screens wider than 16:9, how far out the HUD lies: 0 is as on a 16:9 screen, 100 at the screen's own edges.",
     ),
     now("sound.device", "Sound device", Kind::Text, "", "Which device plays: the system's own choice, followed when it changes (nothing here), or a device by its name or a part of it. The log lists them."),
     now(
@@ -222,6 +261,27 @@ fn put(key: &str) {
         }
         "display.frame_limit" => {
             limit();
+            Ok(())
+        }
+        "display.overlay" => {
+            crate::meter::set(&s.get(key));
+            Ok(())
+        }
+        k if crate::effects::set(k, number(k) as u32) || crate::hud::set(k, number(k) as u32) => Ok(()),
+        "graphics.field_of_view" => {
+            crate::lens::set(number(key) as f32);
+            Ok(())
+        }
+        "graphics.texture_filtering" => {
+            graphics::resolve::looks(s.get(key).trim_end_matches('x').parse().unwrap_or(1));
+            Ok(())
+        }
+        "graphics.sharpening" => {
+            graphics::crisp::set(number(key) as u32);
+            Ok(())
+        }
+        "graphics.camera_distance" => {
+            crate::lens::distance(number(key) as u32);
             Ok(())
         }
         "display.v_sync" => {

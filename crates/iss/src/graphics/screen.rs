@@ -102,7 +102,7 @@ pub fn draw(p: &Image, l: &mut Vec<Submission>, patient: bool) -> Option<Present
 pub fn present(p: Presented) {
     if let Some(c) = SCREEN.lock().unwrap().as_mut() {
         match c.present(p) {
-            Ok(true) => {}
+            Ok(true) => crate::meter::picture(std::time::Instant::now()),
             Ok(false) => CHANGED.store(true, Relaxed),
             Err(e) => say!("the picture isn't shown: {e}"),
         }

@@ -155,7 +155,8 @@ pub(crate) struct Table {
     images: Mutex<Places>,
     samplers: Mutex<(u32, HashMap<SamplerDesc, u32>)>,
     made_samplers: Mutex<HashMap<(SamplerDesc, u32), vk::Sampler>>,
-    sharper: Mutex<f32>,
+    /// How surfaces read their textures: how much finer, with how many looks along their slant at least.
+    surfaces: Mutex<(f32, u8)>,
     /// Entries of the table of images.
     pub size: u32,
 }
@@ -181,13 +182,18 @@ impl Table {
             let plain = err("sampler", dev.create_sampler(&vk::SamplerCreateInfo::default().max_lod(vk::LOD_CLAMP_NONE), None))?;
             let all = vec![vk::DescriptorImageInfo::default().sampler(plain); MAX_SAMPLERS as usize];
             dev.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(SAMPLERS).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&all)], &[]);
-            Ok(Table { layout, set, images: Mutex::new(Places { next: 0, max: n, free: HashMap::new() }), samplers: Mutex::new((0, HashMap::new())), made_samplers: Mutex::new(HashMap::new()), sharper: Mutex::new(0.0), size: n })
+            Ok(Table { layout, set, images: Mutex::new(Places { next: 0, max: n, free: HashMap::new() }), samplers: Mutex::new((0, HashMap::new())), made_samplers: Mutex::new(HashMap::new()), surfaces: Mutex::new((0.0, 1)), size: n })
         }
     }
 
     pub fn free(&self, first: u32, count: u32) {
         self.images.lock().free.entry(count).or_default().push(first);
     }
+}
+
+/// Whether a sampler is one for surfaces in the world: what repeats, with levels to go through smoothly.
+fn of_surfaces(d: &SamplerDesc) -> bool {
+    d.compare.is_none() && (d.min, d.mip) == (Filter::Linear, Filter::Linear) && d.wrap[..2].iter().all(|w| matches!(w, Wrap::Repeat | Wrap::Mirror))
 }
 
 impl Gpu {
@@ -548,21 +554,21 @@ impl Gpu {
             return Err("the table of samplers is full".into());
         }
         let at = g.0;
-        let s = self.make_sampler(d, *self.table.sharper.lock())?;
+        let s = self.make_sampler(d, *self.table.surfaces.lock())?;
         self.put_sampler(at, s);
         g.0 += 1;
         g.1.insert(*d, at);
         Ok(at)
     }
-    /// How much finer (below 0) samplers with anisotropic filtering, the ones for surfaces, read their textures from now on. (While nothing that is
-    /// submitted uses them.)
-    pub fn sharpen(&self, by: f32) -> Result<(), String> {
+    /// How surfaces read their textures from now on: how much finer (below 0), and with how many looks along their slant at least (1: as they ask themselves).
+    /// (While nothing that is submitted uses them.)
+    pub fn surfaces(&self, finer: f32, looks: u8) -> Result<(), String> {
         let g = self.table.samplers.lock();
-        if std::mem::replace(&mut *self.table.sharper.lock(), by) == by {
+        if std::mem::replace(&mut *self.table.surfaces.lock(), (finer, looks)) == (finer, looks) {
             return Ok(());
         }
-        for (d, &at) in g.1.iter().filter(|x| x.0.anisotropy > 1) {
-            let s = self.make_sampler(d, by)?;
+        for (d, &at) in g.1.iter().filter(|x| x.0.anisotropy > 1 || of_surfaces(x.0)) {
+            let s = self.make_sampler(d, (finer, looks))?;
             self.put_sampler(at, s);
         }
         Ok(())
@@ -574,8 +580,9 @@ impl Gpu {
         unsafe { self.dev.update_descriptor_sets(&wr, &[]) };
     }
     /// (Made once for each bias, and kept as long as the device.)
-    fn make_sampler(&self, d: &SamplerDesc, sharper: f32) -> Result<vk::Sampler, String> {
-        let sharper = if d.anisotropy > 1 { sharper } else { 0.0 };
+    fn make_sampler(&self, d: &SamplerDesc, (finer, looks): (f32, u8)) -> Result<vk::Sampler, String> {
+        let d = &SamplerDesc { anisotropy: if of_surfaces(d) { d.anisotropy.max(looks) } else { d.anisotropy }, ..*d };
+        let sharper = if d.anisotropy > 1 { finer } else { 0.0 };
         let mut made = self.table.made_samplers.lock();
         if let Some(&s) = made.get(&(*d, sharper.to_bits())) {
             return Ok(s);

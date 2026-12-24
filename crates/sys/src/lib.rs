@@ -235,6 +235,11 @@ pub fn local_time(seconds: i64) -> [i32; 5] {
     own::local_time(seconds)
 }
 
+/// How long the processor's cores have worked for this program, all together. None: the system doesn't say.
+pub fn worked() -> Option<std::time::Duration> {
+    own::worked()
+}
+
 /// Ends the program at once, whatever its threads are doing: a game's go on until the last moment, and what they use must not be
 /// taken away from under them. (Nothing is tidied up: files that matter have to be written before.)
 pub fn leave(code: i32) -> ! {

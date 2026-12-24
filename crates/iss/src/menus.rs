@@ -82,6 +82,10 @@ pub fn things_on(top: usize, name: u64) -> Vec<usize> {
 pub fn thing_on(top: usize, name: u64) -> Option<usize> {
     things_on(top, name).first().copied()
 }
+/// The map on the pause menu's page (class 0x39). (The HUD has another one.)
+pub fn map_on(top: usize) -> Option<usize> {
+    of_class(0x39).find(|o| hangs_on(*o, top))
+}
 /// Where a thing stands on the screen, in the menus' units.
 pub fn place_of(thing: usize) -> [f32; 2] {
     get(thing + 0x190)
@@ -90,11 +94,21 @@ pub fn place_of(thing: usize) -> [f32; 2] {
 pub fn texts_of(thing: usize) -> Vec<usize> {
     chain(get(thing + at::PARTS), 0x40, 500).filter(|p| get::<usize>(get::<usize>(*p) + 0x28) == host::at(at::IS_TEXT)).collect()
 }
-/// Every text on the things of the menus and the HUD, with its thing. For the game's main thread.
+/// Every thing of the menus and the HUD. For the game's main thread.
+pub fn each(f: impl FnMut(usize)) {
+    (0x2a..0x3c).flat_map(of_class).for_each(f);
+}
+/// Every text on them, with its thing.
 pub fn each_text(mut f: impl FnMut(usize, usize)) {
-    for o in (0x2a..0x3c).flat_map(of_class) {
-        texts_of(o).into_iter().for_each(|t| f(o, t));
-    }
+    each(|o| texts_of(o).into_iter().for_each(|t| f(o, t)));
+}
+/// Whether an object is one of those things: by their own function for where they are on the screen.
+pub fn is_theirs(o: usize) -> bool {
+    get::<usize>(get::<usize>(o) + 0x100) == host::at(0x564cf0)
+}
+/// How wide the screen is in the menus' units (1080 high).
+pub fn wide() -> i32 {
+    get(host::at(0x1d0ccc0))
 }
 /// Every one of them is measured anew when it is drawn next. (A text says at +0x249 that it changed.)
 pub fn measure_again() {
@@ -222,6 +236,53 @@ fn look(menu: usize) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// The map's picture
+
+/// The size of the map's picture in units (both a multiple of 8, at most the screen's) for a map of so many units that is shown as such a share of the screen's
+/// width. The engine reckons as if the screen were always 1920 wide: on a wide one it was too small and its edges drawn out. (That from First Light,
+/// `crates/ifl/src/menus.rs`.) All of the engine's reckoning goes by these numbers, the picture itself has the screen's points (`map_points`).
+fn map_picture([w, h]: [i32; 2], share: f32, width: f32) -> [i32; 2] {
+    let shown = share * width;
+    let round = |x: f32, most: f32| ((x as i32 + 7) & !7).clamp(8, (most as i32 + 7) & !7);
+    [round(shown, width), round(h as f32 * shown / w.max(1) as f32, 1080.0)]
+}
+/// The same in points, on a screen of so many lines.
+fn map_points(units: [i32; 2], lines: u32) -> [i32; 2] {
+    units.map(|n| ((n as i64 * lines as i64 + 1079) / 1080 + 7) as i32 & !7)
+}
+/// The map's targets as they are, with their size in points: what draws into them goes by this one (their own says units, for all that lays the map out).
+struct Bound(std::cell::UnsafeCell<[u8; 0x78c]>);
+// SAFETY: written on the engine's main thread before the frame's lists are begun, read while they are made.
+unsafe impl Sync for Bound {}
+static BOUND: Bound = Bound(std::cell::UnsafeCell::new([0; 0x78c]));
+for_game! {
+    /// Drawing into the map's picture begins (0x5a6260).
+    fn map_pass(o: usize, context: usize) {
+        // (All it has of the object is its targets.)
+        own::map_pass()(if o == host::at(0x7f8e900) { BOUND.0.get() as usize - 0x2058 } else { o }, context);
+    }
+    /// The map's picture is made ready for this frame (0x5a6100).
+    fn map_begins(o: usize) {
+        // (Once a frame, on the game's main thread, whatever is open.)
+        crate::hud::look();
+        let map: usize = get(o + 0x2028);
+        let width = get::<i32>(host::at(0x1d0ccc0)) as f32;
+        let units = if map != 0 { map_picture(get(map + 0x5ec), get(map + 0x5f4), width) } else { [width as i32 & !7, 1080] };
+        let points = map_points(units, crate::graphics::size::wished().0.1);
+        // SAFETY: the engine's own object: how large its picture is.
+        unsafe { ((o + 0x27e4) as *mut [i32; 2]).write_unaligned(units) };
+        let (wishes, others) = ([0x11u32, 0x0500_0012], [host::at(0xe68a78)]);
+        theirs::free_targets()(o + 0x2058);
+        theirs::make_targets()(o + 0x2058, points[0], points[1], 2, wishes.as_ptr(), 0x2f, others.as_ptr(), host::at(0xe68ac4) + get::<i32>(host::at(0xe691d4)) as usize * 0xd0, 1, 1);
+        // SAFETY: the targets just made.
+        unsafe {
+            std::ptr::copy_nonoverlapping((o + 0x2058) as *const u8, BOUND.0.get() as *mut u8, 0x78c);
+            ((o + 0x2058) as *mut [i32; 2]).write_unaligned(units);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // For tests
 
 /// For a test: every thing of the engine's lists by class, `from` to `to`: which class, where, its name, what it hangs on, where it stands, how many texts it
@@ -246,7 +307,7 @@ pub fn things(name: &str, from: usize, to: usize) {
             while let Some(p) = part.filter(|p| *p != 0 && k < 200) {
                 k += 1;
                 if peek(p).and_then(|v| peek(v + 0x28)) == Some(host::at(at::IS_TEXT)) {
-                    t += &format!(" | text {:x} colour {:08x} {:?}", peek(p + 0x1a0).unwrap_or(0), peek(p + 0x1dc).unwrap_or(0) as u32, words(p));
+                    t += &format!(" | text {:x} colour {:08x} {:?}", peek(p + 0x1a0).unwrap_or(0), peek(p + 0x1dc).unwrap_or(0) as u32, self::words(p));
                 }
                 part = peek(p + 0x40);
             }
@@ -345,8 +406,12 @@ ours! {
     draw(also): 0x561810, fn(usize, *const [usize; 4]), draw;
     work(also): 0x27f060, fn(usize), work;
     joints(also): 0x47a170, fn(usize), joints;
+    map_begins: 0x5a6100, fn(usize), map_begins;
+    map_pass(also): 0x5a6260, fn(usize, usize), map_pass;
 }
 theirs! {
+    free_targets: 0x2ffdf0, fn(usize);
+    make_targets: 0x2ffeb0, fn(usize, i32, i32, i32, *const u32, u32, *const usize, usize, u32, u32);
     /// An entry of the texts by its number.
     look_up: 0x535fa0, fn(usize, u64, usize) -> usize;
     /// Another item gets the focus: the menu, the item's id.
@@ -381,6 +446,14 @@ fn note(step: usize, [_, view, _, range]: [usize; 4]) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_map_is_as_large_as_it_is_shown() {
+        // The PS4's own (1888 by 1080), and the same map at 32:9; its points at 1080, 1440 and 2160 lines.
+        assert_eq!(map_picture([1393, 798], 0.981_907_9, 1920.0), [1888, 1080]);
+        assert_eq!(map_picture([1393, 798], 0.490_953_95, 3840.0), [1888, 1080]);
+        assert_eq!(map_picture([1, 1], 0.0, 1920.0), [8, 8]);
+        assert_eq!([1080, 1440, 2160].map(|l| map_points([1888, 1080], l)), [[1888, 1080], [2520, 1440], [3776, 2160]]);
+    }
     #[test]
     fn a_shape_takes_its_rectangle() {
         // A button of 400 by 60 about its own middle (packed: 200 to one), at 300 right and 100 below the middle of the screen, half as large.

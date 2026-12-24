@@ -509,6 +509,17 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
     (ok != 0).then_some((c.PrivateUsage as u64, c.WorkingSetSize as u64))
 }
 
+pub fn worked() -> Option<std::time::Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [a, b, c, d] = &mut t;
+    // SAFETY: room for each of the four it writes: begun, ended, in the system, in the program (100 ns each).
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), a, b, c, d) };
+    let of = |f: &FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+    (ok != 0).then(|| std::time::Duration::from_nanos((of(&t[2]) + of(&t[3])) * 100))
+}
+
 pub fn local_time(seconds: i64) -> [i32; 5] {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};

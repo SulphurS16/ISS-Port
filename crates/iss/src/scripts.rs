@@ -339,8 +339,11 @@ fn write(name: &str, text: &str) {
     }
 }
 
+/// The script thread that calls one of the game's functions right now, or did so last.
+pub static THREAD: AtomicU64 = AtomicU64::new(0);
 /// Counts the game's function the operation at hand calls: its address is the second word behind the operation.
 fn called(thread: u64) {
+    THREAD.store(thread, Relaxed);
     if COUNTING.load(Relaxed) {
         // SAFETY: the thread that calls, at such an operation.
         let (id, f, g) = unsafe { (half(thread + 0xdc), word(thread + 0x70), word(((word(thread + 0x20) + 7) & !7) + 8)) };
@@ -348,6 +351,29 @@ fn called(thread: u64) {
             let n = l.len() as u32;
             l.entry((id, f, g)).or_insert((0, n)).0 += 1;
         }
+    }
+}
+/// For tests (`asks <how many>`): so many of the calls of the thread that asked `pointer` last go into the log, with what they were given and gave back.
+pub static TELL: AtomicU32 = AtomicU32::new(0);
+pub static TELLS: AtomicU64 = AtomicU64::new(0);
+type Told = Option<(u64, usize, Vec<f32>)>;
+fn to_tell(thread: u64, op: usize) -> Told {
+    if TELL.load(Relaxed) == 0 || TELLS.load(Relaxed) != thread {
+        return None;
+    }
+    TELL.fetch_sub(1, Relaxed);
+    // SAFETY: the operation: which function, how many bytes it is given (the top of the thread's stack).
+    unsafe {
+        let n = *((op + 1) as *const u8) as usize;
+        let at = word(thread + 0x40) as usize - n;
+        Some((word(((word(thread + 0x20) + 7) & !7) + 8), at, (0..n / 4).map(|i| ((at + i * 4) as *const f32).read_unaligned()).collect()))
+    }
+}
+fn tell(t: Told) {
+    if let Some((f, at, given)) = t {
+        // SAFETY: what it gives back stands where what it was given began.
+        let back: Vec<f32> = (0..given.len().min(4)).map(|i| unsafe { ((at + i * 4) as *const f32).read_unaligned() }).collect();
+        say!("asks {} {given:?} -> {back:?}", name(f));
     }
 }
 /// For finding out who spoils the place the physics has for the hero: every write to it until it's a wild one.
@@ -422,11 +448,15 @@ fn tell_hero(o: u64, what: &str) {
 for_game! {
     fn call_native(thread: u64, op: usize, on: usize) {
         called(thread);
+        let t = to_tell(thread, op);
         own::call_native()(thread, op, on);
+        tell(t);
     }
     fn call_native_checked(thread: u64, op: usize, on: usize) {
         called(thread);
+        let t = to_tell(thread, op);
         own::call_native_checked()(thread, op, on);
+        tell(t);
     }
     /// An object leaves the world.
     fn leave(o: u64) {

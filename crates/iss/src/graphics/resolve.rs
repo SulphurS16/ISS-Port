@@ -7,7 +7,7 @@
 //! field, blur). They get the lit picture as it is, its depth, and where each point was in the picture before (`programs/resolve.comp`); what they
 //! make goes in place of the lit picture, and the rest of the frame goes on from there. Where the scene is smaller than what is shown, the engine's own
 //! targets are that large from there on (`size`), and the depth and the motion are brought over too. Surfaces read their textures as fine as the
-//! size shown needs (`Gpu::sharpen`).
+//! size shown needs (`Gpu::surfaces`).
 //!
 //! Some way in front of that (`hold`), tiny lamps far brighter than white, which the shifted camera hits in one picture and misses in the next, are held
 //! steady by a memory of the port's own (`programs/hold.comp`): the game's depth of field with its spots of light is pass 20, before the upscaler.
@@ -36,7 +36,7 @@ use upscale::{Backend, Frame, Img, Key};
 
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
 static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));
-static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
+pub(super) static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
 static OVER: Own = Own::new("the scene at the size shown", include_bytes!("../../programs/over.spv"));
 
 /// What is chosen, by its number.
@@ -79,13 +79,13 @@ pub fn fed(yes: bool) {
 }
 
 /// An image of the port's own, read and written by its programs.
-struct Ours {
-    image: Image,
+pub(super) struct Ours {
+    pub image: Image,
     view: View,
-    slots: Slots,
+    pub slots: Slots,
 }
 impl Ours {
-    fn new(format: Format, (w, h): (u32, u32)) -> Result<Ours, String> {
+    pub fn new(format: Format, (w, h): (u32, u32)) -> Result<Ours, String> {
         let g = core().g;
         let use_ = usage::SAMPLED | usage::STORAGE;
         let image = g.image(&ImageDesc { kind: ImageKind::D2, format, width: w, height: h, depth: 1, layers: 1, mips: 1, samples: 1, usage: use_, cube: false })?;
@@ -291,6 +291,11 @@ host::ours! {
     wants_motion(also): 0x193690, fn() -> u8, wants_motion;
     motion(also): 0x193d00, fn(usize), motion;
 }
+/// With how many looks along their slant surfaces are to be read at least (1: as the game asks).
+static LOOKS: AtomicU32 = AtomicU32::new(1);
+pub fn looks(least: u32) {
+    LOOKS.store(least.clamp(1, 16), Relaxed);
+}
 /// The engine has set the main view up for a frame. Where an upscaler smooths it, its shift is ours. (`view`: the view's object.)
 ///
 /// # Safety
@@ -303,12 +308,14 @@ pub unsafe fn view_set(view: usize, size: (u32, u32)) {
     NOW.store(on, Relaxed);
     // (Textures as fine as the size shown wants them, where an upscaler makes that of it.)
     let by = if on && smaller { (size.0 as f32 / super::size::wished().0.0 as f32).log2() } else { 0.0 };
-    static BY: AtomicU32 = AtomicU32::new(0);
-    if BY.swap(by.to_bits(), Relaxed) != by.to_bits() {
+    let looks = LOOKS.load(Relaxed);
+    static AS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(1)];
+    if AS[0].swap(by.to_bits(), Relaxed) != by.to_bits() || AS[1].swap(looks, Relaxed) != looks {
+        AS[1].store(looks, Relaxed);
         let g = core().g;
         super::between::alone(|| {
             g.wait(g.next_submission() - 1);
-            g.sharpen(by)
+            g.surfaces(by, looks as u8)
         })
         .unwrap_or_else(|e| say!("textures stay as they are: {e}"));
     }

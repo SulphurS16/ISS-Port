@@ -246,6 +246,14 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
     None
 }
 
+pub fn worked() -> Option<std::time::Duration> {
+    // SAFETY: plain numbers in and out.
+    unsafe {
+        let mut t: libc::timespec = std::mem::zeroed();
+        (libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t) == 0).then(|| std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
+    }
+}
+
 pub fn local_time(seconds: i64) -> [i32; 5] {
     // SAFETY: plain numbers in and out.
     let t = unsafe {

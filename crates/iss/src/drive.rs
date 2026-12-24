@@ -172,6 +172,10 @@ impl Driver {
                     crate::pads::key(k as u32, false);
                 }
             }
+            "clickdown" | "clickup" => {
+                let n = match number(0, Some(1.0))? as u8 { 2 => 3, 3 => 2, n => n };
+                crate::pads::mouse_button(n, what == "clickdown");
+            }
             "click" => {
                 // (1 left, 2 right, 3 the middle one, as the settings name them; the window numbers them as SDL does.)
                 let n = match number(0, Some(1.0))? as u8 { 2 => 3, 3 => 2, n => n };
@@ -214,6 +218,13 @@ impl Driver {
             "notch" => crate::pads::wheel(number(0, Some(1.0))?),
             // (A fault in the port's own code, on this thread or on the game's main one, to see what is said of it.)
             "fault" => crate::pages::fault(rest == "main"),
+            "asks" => crate::scripts::TELL.store(number(0, Some(100.0))? as u32, Relaxed),
+            "chart" => say!("the chart: {:?}; {}", [0xc16f_5c13_b8d4_43ca, 0x7507_68b6_cad8_115f].map(|n| crate::menus::thing_on(crate::menus::top(), n).map(crate::menus::place_of)), crate::pointer::chart()),
+            "map" => match crate::menus::map_on(crate::menus::top()) {
+                // SAFETY: the engine's map, as `pointer` reads it.
+                Some(m) => say!("the map: middle {:?}, half as wide {:?}, turned {:?}, size {:?}", unsafe { ((m + 0x5c0) as *const [f32; 2]).read_unaligned() }, unsafe { ((m + 0x5d0) as *const f32).read_unaligned() }, unsafe { ((m + 0x5d4) as *const f32).read_unaligned() }, unsafe { ((m + 0x5ec) as *const [i32; 2]).read_unaligned() }),
+                None => say!("no map is there"),
+            },
             "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
             "sounds" => crate::sounds::TELL.store(rest != "off", Relaxed),
             "say" => {}
