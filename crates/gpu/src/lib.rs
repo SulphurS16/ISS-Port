@@ -11,7 +11,7 @@ mod vk;
 pub use format::{Format, FormatClass};
 pub use vk::BINARIES;
 pub use vk::{
-    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Presented, Query, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, View, TELL_MORE,
+    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, View, TELL_MORE,
 };
 
 /// What a device can do beyond the base path.
@@ -41,6 +41,8 @@ pub struct Caps {
     pub counts: bool,
     /// Pipelines can be joined from parts made ahead, at once (`Gpu::join`).
     pub parts: bool,
+    /// It tells when a picture is on the screen (`Swapchain::on_screen`).
+    pub present_wait: bool,
     /// Whether depth is clamped instead of clipped is set while recording (`Commands::clamp_depth`), not in the pipeline.
     pub dynamic_clamp: bool,
     /// Pixel programs can read a triangle's three corners.
@@ -310,4 +312,11 @@ pub(crate) fn log(level: u8, text: std::fmt::Arguments) {
 #[doc(hidden)]
 macro_rules! gpu_log {
     ($l:expr, $($a:tt)*) => { $crate::log($l, format_args!($($a)*)) };
+}
+
+/// The system's steady clock, to relate the device's times to (`Gpu::calibrated`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostClock {
+    PerformanceCounter,
+    MonotonicRaw,
 }

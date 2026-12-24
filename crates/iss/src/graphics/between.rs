@@ -800,6 +800,13 @@ static SHARE: AtomicU32 = AtomicU32::new(1);
 pub fn share() -> u32 {
     SHARE.load(Relaxed)
 }
+/// Pictures shown from one of the game's frames to the next, that one among them.
+pub fn pictures() -> u32 {
+    match MODE.load(Relaxed) {
+        AUTO => share(),
+        n => n + 1,
+    }
+}
 /// When the card reached the beginning and the end of some work.
 pub type Took = Option<[u32; 2]>;
 /// Has the card note that, around these commands.
@@ -817,11 +824,15 @@ pub fn timed(l: &mut Vec<Submission>) -> Took {
 }
 /// How many milliseconds it took. Only once the card is done with it.
 pub fn took(t: Took) -> Option<f64> {
-    let g = core().g;
-    let [a, b] = t?.map(|q| g.answer(gnm::gpu::Query::Time, q));
-    let ms = b?.wrapping_sub(a?) as f64 * g.caps.timestamps_ns / 1e6;
+    let [a, b] = when(t)?;
+    let ms = b.wrapping_sub(a) as f64 * core().g.caps.timestamps_ns / 1e6;
     crate::meter::worked(ms);
     Some(ms)
+}
+/// The same as two times of the card's. (Each is answered once.)
+pub fn when(t: Took) -> Option<[u64; 2]> {
+    let [a, b] = t?.map(|q| core().g.answer(gnm::gpu::Query::Time, q));
+    Some([a?, b?])
 }
 
 // --- The view's edges ----------------------------------------------------------------------------------------------------------------------
@@ -990,7 +1001,7 @@ fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submissio
 /// The commands of the next frame are about to be handed in: from here on it is the newest.
 pub fn newest() {
     if on() {
-        *NEWEST.lock().unwrap() += 1;
+        *NEWEST.lock().unwrap() = super::screen::frame() + 1;
     }
 }
 /// The last picture between, as it was handed to the card.
@@ -1032,7 +1043,8 @@ pub fn handed_over(submission: u64) {
         // (Something was loaded, or it stood still: counted anew.)
         s.each = if gap > Duration::from_millis(100) || s.each.is_zero() { gap.min(Duration::from_millis(50)) } else { (s.each * 7 + gap) / 8 };
     }
-    s.number += 1;
+    // (As the window counts them.)
+    s.number = super::screen::frame();
     let number = s.number;
     *NEWEST.lock().unwrap() = number;
     s.frame = s.built.take().map(|(drawn, shown, took)| Handed { drawn, step: step(), took, shown, number, submission });
@@ -1107,8 +1119,8 @@ fn run() {
             let of = l.len();
             l.into_iter().enumerate().map(|(k, i)| (i, share(k, of))).collect::<Vec<_>>()
         };
-        for (i, when) in l {
-            show(&i, n, when);
+        for (k, (i, when)) in l.into_iter().enumerate() {
+            show(&i, n, k as u32 + 1, when);
         }
     }
 }
@@ -1159,7 +1171,7 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
             std::thread::spawn(move || c.look(sent));
         }
         if let Some(b) = film {
-            super::frame::filmed(b, sent, true);
+            super::frame::filmed(b, sent, true, Default::default());
         }
         super::watching::take(&i, Some(part));
         count(MADE, 1);
@@ -1184,30 +1196,13 @@ fn image(k: usize, like_: &Image) -> Result<Arc<Image>, String> {
     Ok(l[k].clone())
 }
 
-/// Shows a picture at its moment, if no newer frame is there by then.
-fn show(i: &Image, frame: u64, when: Instant) {
-    let left = when.saturating_duration_since(Instant::now());
-    if left > Duration::from_micros(300) {
-        std::thread::sleep(left - Duration::from_micros(200));
-    }
-    while Instant::now() < when {
-        std::hint::spin_loop();
-    }
+/// Gives the window a picture for its moment, if no newer frame is there yet. (`k`: the how manieth between the two frames, from 1 on.)
+fn show(i: &Image, frame: u64, k: u32, when: Instant) {
     let newest = NEWEST.lock().unwrap();
     if *newest != frame {
         return count(LATE, 1);
     }
-    let mut l = vec![];
-    match super::screen::draw(i, &mut l, false) {
-        Some(p) => {
-            if core().g.submit_apart_to(l, p.wait, p.signal).is_ok() {
-                super::screen::present(p);
-                count(SHOWN, 1);
-            }
-        }
-        None => count(NO_IMAGE, 1),
-    }
-    drop(newest);
+    count(if super::screen::show(i, when, (frame, k)) { SHOWN } else { NO_IMAGE }, 1);
 }
 
 /// What there was of them since this was last asked, for the log.

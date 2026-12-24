@@ -422,3 +422,7 @@ Todo lo demás está en la página siguiente. Mientras tanto el juego se prepara
 El juego inicia en cuanto esté preparado para tu tarjeta gráfica.
 El juego todavía se está preparando para tu tarjeta gráfica.
 Preparando el juego para tu tarjeta gráfica: {} %
+El juego lee tus controles lo más tarde posible: ninguna imagen espera a la pantalla (V-Sync) o a la tarjeta gráfica más de lo necesario.
+Trofeos
+Los que has conseguido y lo que piden los demás.
+Trofeo conseguido

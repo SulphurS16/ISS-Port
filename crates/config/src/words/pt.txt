@@ -422,3 +422,7 @@ Todo o resto está na próxima página. Enquanto isso o jogo é preparado para a
 O jogo inicia assim que estiver preparado para a sua placa de vídeo.
 O jogo ainda está sendo preparado para a sua placa de vídeo.
 Preparando o jogo para a sua placa de vídeo: {} %
+O jogo lê seus comandos o mais tarde possível: nenhuma imagem espera pela tela (V-Sync) ou pela placa de vídeo mais do que o necessário.
+Troféus
+Os que você conquistou e o que os outros pedem.
+Troféu conquistado

@@ -422,3 +422,7 @@ Kaikki muu on seuraavalla sivulla. Sillä välin peli valmistellaan kerran näyt
 Peli käynnistyy heti, kun se on valmisteltu näytönohjaimellesi.
 Peliä valmistellaan vielä näytönohjaimellesi.
 Peliä valmistellaan näytönohjaimellesi: {} %
+Peli lukee ohjauksesi niin myöhään kuin voi: mikään kuva ei odota näyttöä (V-Sync) tai näytönohjainta kauemmin kuin on pakko.
+Trophyt
+Ansaitsemasi ja se, mitä muut vaativat.
+Trophy ansaittu

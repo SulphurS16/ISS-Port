@@ -35,6 +35,14 @@ pub struct Swap {
     pub ours: usize,
 }
 
+/// A number in the program's code that is to be another one: how large a table is, where a part of it begins.
+pub struct Number {
+    /// Offset of its four bytes.
+    pub at: u32,
+    pub was: u32,
+    pub is: u32,
+}
+
 /// Functions of the program that ours stand in for: `name: offset, fn(types) -> type, ours;`. Makes `table()`, and for those marked
 /// `also`, whose own function ours go on to, `own::<name>()`.
 #[macro_export]

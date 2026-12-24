@@ -293,3 +293,18 @@ pub fn shortcut(at: &std::path::Path, name: &str, program: &std::path::Path, ico
     let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\"\nPath={}\n{icon}Categories=Game;\nTerminal=false\n", program.display(), folder.display());
     std::fs::write(at, text).map_err(|e| e.to_string())
 }
+
+// --- The steady clock -----------------------------------------------------------------------------------------------------
+
+pub fn ticks() -> u64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: a place of ours.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &mut t) };
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
+}
+pub fn per_second() -> u64 {
+    1_000_000_000
+}
+pub fn clock() -> crate::time::Clock {
+    crate::time::Clock::MonotonicRaw
+}

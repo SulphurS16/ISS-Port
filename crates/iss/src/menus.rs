@@ -418,15 +418,22 @@ pub fn words(text: usize) -> String {
         // SAFETY: a text of the engine's kind, behind the count of who holds it, with its end.
         return if own == 0 { String::new() } else { unsafe { std::ffi::CStr::from_ptr((own + 2) as *const std::ffi::c_char) }.to_string_lossy().into_owned() };
     }
+    by_number(number).unwrap_or_default()
+}
+/// The words of one of the game's texts by its name, in the player's language.
+pub fn named(name: &str) -> Option<String> {
+    by_number(crate::probe::number(name)).filter(|t| !t.is_empty())
+}
+fn by_number(number: u64) -> Option<String> {
     let e = theirs::look_up()(host::at(0x7f78be0), number, 0);
     if e == 0 {
-        return String::new();
+        return None;
     }
     // SAFETY: the engine's own texts, with their ends: at 8 the name and, behind that one's end, the words.
     unsafe {
         let text = |p: usize| std::ffi::CStr::from_ptr(p as *const std::ffi::c_char);
         let name: usize = get(e + 8);
-        text(name + text(name).to_bytes().len() + 1).to_string_lossy().into_owned()
+        Some(text(name + text(name).to_bytes().len() + 1).to_string_lossy().into_owned())
     }
 }
 

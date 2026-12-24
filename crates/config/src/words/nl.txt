@@ -422,3 +422,7 @@ Al het andere staat op de volgende pagina. Het spel wordt intussen één keer vo
 Het spel start zodra het voorbereid is voor je videokaart.
 Het spel wordt nog voorbereid voor je videokaart.
 Het spel wordt voorbereid voor je videokaart: {} %
+Het spel leest je besturing zo laat mogelijk: geen beeld staat langer dan nodig in de rij voor het scherm (V-Sync) of de videokaart.
+Trofeeën
+Welke je al hebt en wat de andere vragen.
+Trofee behaald

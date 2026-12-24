@@ -114,7 +114,8 @@ impl Program {
         }
         let usage: Vec<Usage> = h.get(first..first + slots * 4)?.as_chunks::<4>().0.iter().map(|b| Usage { kind: b[0], slot: b[1], register: b[2], flags: b[3] }).collect();
         // (The slots are repeated behind the code, with a few bytes for each of their kinds.)
-        let code = words(d.get(..end.checked_sub(d[end + 12] as usize * 4 + slots * 4)?)?);
+        let mut code = words(d.get(..end.checked_sub(d[end + 12] as usize * 4 + slots * 4)?)?);
+        put_numbers(&mut code);
         let mut o = first + slots * 4;
         let (mut vertex_inputs, mut exports, mut pixel_inputs) = (vec![], vec![], vec![]);
         match stage {
@@ -193,6 +194,27 @@ impl Program {
 }
 
 /// A program's name for the tools and the logs (`examples/look`): a hash of its code.
+/// A number in a program that is to be another one, where the port has made a table larger than the console's: the program by its code's `hash`, which word it is.
+/// (It counts as another program from then on.)
+#[derive(Clone, Copy, Debug)]
+pub struct Number {
+    pub program: u64,
+    pub word: usize,
+    pub was: u32,
+    pub is: u32,
+}
+static NUMBERS: std::sync::OnceLock<&'static [Number]> = std::sync::OnceLock::new();
+/// Said once, before the first program is read.
+pub fn numbers(l: &'static [Number]) {
+    let _ = NUMBERS.set(l);
+}
+fn put_numbers(code: &mut [u32]) {
+    for n in NUMBERS.get().into_iter().copied().flatten() {
+        if code.get(n.word) == Some(&n.was) && hash(code) == n.program {
+            code[n.word] = n.is;
+        }
+    }
+}
 pub fn hash(words: &[u32]) -> u64 {
     words.iter().fold(0xcbf2_9ce4_8422_2325, |h, w| w.to_le_bytes().iter().fold(h, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)))
 }

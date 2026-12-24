@@ -386,7 +386,7 @@ pub fn kind(what: u32, bytes: u32) -> Option<Kind> {
     }
     let (stage, slot, entry) = (what >> 24 & 0x3f, what >> 16 & 0xff, what & 0x3fff);
     match (what & CONSTANTS != 0, stage, slot, entry, bytes) {
-        (true, 0, 0, _, 0x15c0) => Some(Kind::Light),
+        (true, 0, 0, _, n) if n as usize == super::tiles::SIZE => Some(Kind::Light),
         (true, 0, ..) => None,
         (true, _, 0, _, 0xf0) => Some(Kind::View),
         (true, _, 1, _, 0x140) => Some(Kind::Thing),
@@ -1313,7 +1313,7 @@ mod tests {
         assert_eq!(kind(CONSTANTS | 2 << 24 | 0x10, 0xf0), Some(Kind::View));
         assert_eq!(kind(CONSTANTS | 1 << 24 | 1 << 16 | 0x10, 0x140), Some(Kind::Thing));
         assert_eq!(kind(2 << 24 | 17 << 16 | 0xd4, 0xd4 * 3), Some(Kind::Things));
-        assert_eq!(kind(CONSTANTS | 0x10, 0x15c0), Some(Kind::Light));
+        assert_eq!(kind(CONSTANTS | 0x10, super::super::tiles::SIZE as u32), Some(Kind::Light));
         assert_eq!(kind(CONSTANTS | 0x10, 0x50), None);
         assert_eq!(kind(2 << 24 | 26 << 16 | 0x48, 0x48), Some(Kind::Shapes));
         assert_eq!(kind(CORNERS, 0x48), None);

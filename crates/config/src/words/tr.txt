@@ -422,3 +422,7 @@ Geri kalan her şey sonraki sayfada. Bu arada oyun ekran kartın için bir kez h
 Oyun, ekran kartın için hazırlanır hazırlanmaz başlar.
 Oyun hâlâ ekran kartın için hazırlanıyor.
 Oyun ekran kartın için hazırlanıyor: % {}
+Oyun kontrollerini olabildiğince geç okur: hiçbir görüntü ekranı (V-Sync) veya ekran kartını gereğinden uzun beklemez.
+Kupalar
+Kazandıkların ve diğerlerinin ne istediği.
+Kupa kazanıldı

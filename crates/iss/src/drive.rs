@@ -267,6 +267,8 @@ impl Driver {
                 Some(m) => say!("the map: middle {:?}, half as wide {:?}, turned {:?}, size {:?}", unsafe { ((m + 0x5c0) as *const [f32; 2]).read_unaligned() }, unsafe { ((m + 0x5d0) as *const f32).read_unaligned() }, unsafe { ((m + 0x5d4) as *const f32).read_unaligned() }, unsafe { ((m + 0x5ec) as *const [i32; 2]).read_unaligned() }),
                 None => say!("no map is there"),
             },
+            // (As if the display took no pictures: `asleep on`.)
+            "asleep" => crate::graphics::screen::ASLEEP.store(rest != "off", Relaxed),
             "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
             "sounds" => crate::sounds::TELL.store(rest != "off", Relaxed),
             "say" => {}
@@ -384,6 +386,7 @@ impl Driver {
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => frame::COUNTS_LATE.store(rest != "early", Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
+            "trophy" => crate::trophies::as_if(number(0, None)? as u32),
             "points" => gnm::context::POINTS.store(rest != "off", Relaxed),
             "lost" => crate::graphics::core().g.as_if_lost(),
             "late" => {
@@ -443,7 +446,7 @@ impl Driver {
             "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,
             "render" => drop(crate::graphics::size::scene(number(0, None)? as f64)),
             "size" => drop(crate::graphics::size::show((number(0, None)? as u32, number(1, None)? as u32))),
-            "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32),
+            "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32, w.get(3..).unwrap_or_default()),
             "end" => {
                 say!("the script ends the game");
                 frame::film_done();

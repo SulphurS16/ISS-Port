@@ -209,6 +209,7 @@ dependencies = [
  "gnm",
  "host",
  "keys",
+ "latency",
  "miniz_oxide",
  "pages",
  "saves",
@@ -235,6 +236,10 @@ dependencies = [
 
 [[package]]
 name = "keys"
+version = "0.0.1"
+
+[[package]]
+name = "latency"
 version = "0.0.1"
 
 [[package]]

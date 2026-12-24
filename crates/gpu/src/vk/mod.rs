@@ -20,7 +20,7 @@ pub use query::{Query, Work};
 pub type Semaphore = vk::Semaphore;
 pub use resources::{Buffer, GLOBALS_BYTES, Image, Slots, View};
 pub use spread::Parts;
-pub use swapchain::{Present, Presented, Surface, Swapchain};
+pub use swapchain::{Present, Refusal, Surface, Swapchain};
 
 use crate::{Caps, gpu_log};
 use ash::{khr, vk};
@@ -45,6 +45,12 @@ pub struct Gpu {
     /// The card keeps a mark of the last program each of its stages came by (`GPU_ADDRESSES`).
     pub(crate) marks: Option<ash::nv::device_diagnostic_checkpoints::Device>,
     queue: Mutex<vk::Queue>,
+    /// A queue of the same family that only hands pictures to the display, where there is one to spare: that may wait for the display.
+    shows: Option<Mutex<vk::Queue>>,
+    /// Says when a picture is on the screen (`Caps::present_wait`).
+    pub(crate) on_screen: Option<khr::present_wait::Device>,
+    /// Relates the device's time to the system's (`Gpu::calibrated`).
+    pub(crate) calibrated: Option<(khr::calibrated_timestamps::Device, Vec<vk::TimeDomainKHR>)>,
     pub(crate) family: u32,
     pub caps: Caps,
     pub(crate) memory: memory::Allocator,
@@ -120,7 +126,6 @@ pub(crate) enum Garbage {
     /// With its address.
     Buffer(vk::Buffer, Memory, u64),
     Pipeline(vk::Pipeline, Vec<std::sync::Arc<Part>>),
-    Swapchain(vk::SwapchainKHR, Vec<vk::Semaphore>),
 }
 
 /// Where the compiled pipelines are kept (`binary`), and whether this program may add to them (no two may at once); set before `Gpu::new`. None: not kept.
@@ -271,6 +276,8 @@ impl Gpu {
             let mut f_robust = vk::PhysicalDeviceRobustness2FeaturesEXT::default();
             let mut f_parts = vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT::default();
             let mut f_dynamic = vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT::default();
+            let mut f_numbers = vk::PhysicalDevicePresentIdFeaturesKHR::default();
+            let mut f_waits = vk::PhysicalDevicePresentWaitFeaturesKHR::default();
             let mut f_slopes = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
             let mut f_corners = vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR::default();
             let mut f_meet = Switch::new(1000434000); // VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR
@@ -298,6 +305,10 @@ impl Gpu {
             let slopes = dhas(SLOPES);
             if slopes {
                 f2 = f2.push_next(&mut f_slopes);
+            }
+            let present_wait = dhas(khr::present_id::NAME) && dhas(khr::present_wait::NAME) && !without("present_wait");
+            if present_wait {
+                f2 = f2.push_next(&mut f_numbers).push_next(&mut f_waits);
             }
             let corners = dhas(khr::fragment_shader_barycentric::NAME) && !without("corners");
             if corners {
@@ -402,6 +413,7 @@ impl Gpu {
                 exact_samples: f.occlusion_query_precise != 0,
                 counts: f.pipeline_statistics_query != 0,
                 parts: parts && f_parts.graphics_pipeline_library != 0 && p_parts.graphics_pipeline_library_fast_linking != 0 && p_parts.graphics_pipeline_library_independent_interpolation_decoration != 0,
+                present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
                 lanes: if f13.subgroup_size_control != 0 && p_sizes.required_subgroup_size_stages.contains(vk::ShaderStageFlags::COMPUTE) { (p_sizes.min_subgroup_size, p_sizes.max_subgroup_size) } else { (p_lanes.subgroup_size, p_lanes.subgroup_size) },
@@ -497,10 +509,13 @@ impl Gpu {
             };
             let two = side_family == Some(family);
             // (`ISS_DRAW_PRIORITY`: drawing's queue against the second's 1, for trying.)
-            let prio = [std::env::var("ISS_DRAW_PRIORITY").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.0, 1.0), 1.0];
-            let mut queues = vec![vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..if two { 2 } else { 1 }])];
+            let prio = [std::env::var("ISS_DRAW_PRIORITY").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.0, 1.0), 1.0f32, 1.0];
+            // (One more only to hand pictures to the display, where the family has one to spare.)
+            let shows = 1 + two as u32;
+            let shows = (families[family as usize].queue_count > shows && !without("show_queue")).then_some(shows);
+            let mut queues = vec![vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..1 + two as usize + shows.is_some() as usize])];
             if let Some(f) = side_family.filter(|&f| f != family) {
-                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..]));
+                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..2]));
             }
             let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_features(&want).push_next(&mut w11).push_next(&mut w12).push_next(&mut w13);
             if robust {
@@ -510,6 +525,16 @@ impl Gpu {
             if caps.parts {
                 names.extend([khr::pipeline_library::NAME.as_ptr(), ash::ext::graphics_pipeline_library::NAME.as_ptr()]);
                 info = info.push_next(&mut w_parts);
+            }
+            let mut w_numbers = vk::PhysicalDevicePresentIdFeaturesKHR::default().present_id(true);
+            let mut w_waits = vk::PhysicalDevicePresentWaitFeaturesKHR::default().present_wait(true);
+            if caps.present_wait {
+                names.extend([khr::present_id::NAME.as_ptr(), khr::present_wait::NAME.as_ptr()]);
+                info = info.push_next(&mut w_numbers).push_next(&mut w_waits);
+            }
+            let calibrated = dhas(khr::calibrated_timestamps::NAME);
+            if calibrated {
+                names.push(khr::calibrated_timestamps::NAME.as_ptr());
             }
             if caps.dynamic_clamp {
                 names.push(ash::ext::extended_dynamic_state3::NAME.as_ptr());
@@ -580,6 +605,12 @@ impl Gpu {
             let info = info.enabled_extension_names(&names);
             let dev = instance.create_device(pdev, &info, None).map_err(|e| format!("device: {e}"))?;
             let queue = dev.get_device_queue(family, 0);
+            let shows = shows.map(|i| Mutex::new(dev.get_device_queue(family, i)));
+            let on_screen = caps.present_wait.then(|| khr::present_wait::Device::new(&instance, &dev));
+            let calibrated = calibrated.then(|| {
+                let domains = khr::calibrated_timestamps::Instance::new(&entry, &instance).get_physical_device_calibrateable_time_domains(pdev).unwrap_or_default();
+                (khr::calibrated_timestamps::Device::new(&instance, &dev), domains)
+            });
             let binaries = if keep { binary::Binaries::new(&instance, &dev, BINARIES.lock().clone(), &identity) } else { None };
             if let Some(b) = &binaries {
                 let (n, bytes) = b.held();
@@ -626,6 +657,9 @@ impl Gpu {
                 pdev,
                 dev,
                 queue: Mutex::new(queue),
+                shows,
+                on_screen,
+                calibrated,
                 family,
                 caps,
                 table,
@@ -813,12 +847,6 @@ impl Gpu {
                     Garbage::Pipeline(p, parts) => {
                         self.dev.destroy_pipeline(p, None);
                         drop(parts);
-                    }
-                    Garbage::Swapchain(s, sems) => {
-                        self.swap.destroy_swapchain(s, None);
-                        for s in sems {
-                            self.dev.destroy_semaphore(s, None);
-                        }
                     }
                 }
             }

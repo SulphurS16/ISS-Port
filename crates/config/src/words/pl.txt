@@ -422,3 +422,7 @@ Cała reszta jest na następnej stronie. Tymczasem gra jest jednorazowo przygoto
 Gra uruchomi się, gdy tylko będzie przygotowana dla twojej karty graficznej.
 Gra jest wciąż przygotowywana dla twojej karty graficznej.
 Przygotowywanie gry dla twojej karty graficznej: {} %
+Gra odczytuje sterowanie tak późno, jak się da: żaden obraz nie czeka na ekran (V-Sync) ani na kartę graficzną dłużej, niż musi.
+Trofea
+Te, które już masz, i czego wymagają pozostałe.
+Zdobyto trofeum

@@ -250,7 +250,39 @@ pub fn leave(code: i32) -> ! {
     own::leave(code)
 }
 
+/// The system's steady clock, as it is known to others too (a graphics card's time can be related to it), and the clock on the wall.
 pub mod time {
+    use super::own;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Clock {
+        PerformanceCounter,
+        MonotonicRaw,
+    }
+    /// Its ticks now; `per_second` of them make a second.
+    pub fn ticks() -> u64 {
+        own::ticks()
+    }
+    pub fn per_second() -> u64 {
+        own::per_second()
+    }
+    pub fn clock() -> Clock {
+        own::clock()
+    }
+    /// Sleeps until then, to a few microseconds. (The system's own sleep is good to half a millisecond or so: the rest is waited for awake.)
+    pub fn sleep_until(then: std::time::Instant) {
+        use std::time::{Duration, Instant};
+        loop {
+            let left = then.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            if left > Duration::from_micros(1500) {
+                std::thread::sleep(left - Duration::from_micros(1000));
+            } else {
+                std::thread::yield_now();
+            }
+        }
+    }
     /// A moment by the clock on the player's wall: year, month, day, hour, minute.
     pub fn on_the_wall(t: std::time::SystemTime) -> Option<[u32; 5]> {
         let s = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();

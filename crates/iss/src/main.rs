@@ -21,6 +21,7 @@
 // (What the program asks its system for has the system's names.)
 #![allow(non_snake_case)]
 
+mod begins;
 mod dialogs;
 mod display;
 mod drive;
@@ -64,6 +65,7 @@ mod system;
 mod texts;
 mod threads;
 mod ticks;
+mod trophies;
 mod waits;
 
 use config::{exit, game, paths::Paths};
@@ -377,8 +379,8 @@ fn main() {
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [effects::table(), files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), paper::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
-    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| {
+    let table: Vec<_> = [effects::table(), files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), paper::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
             host::Error::Unknown(_) => exit::GAME_VERSION,
@@ -482,6 +484,13 @@ impl Hands {
     }
     /// Now and then: whether the window is to be another, or stands on another display.
     fn look(&mut self, win: &window::Window) {
+        if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.asked = Some(Instant::now());
+            settings::rate(win.rate());
+            if !settings::TEST.load(Relaxed) {
+                screens::look();
+            }
+        }
         if settings::TEST.load(Relaxed) {
             return;
         }
@@ -507,17 +516,13 @@ impl Hands {
             self.hidden = rests;
             win.pointer(!rests);
         }
-        if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
-            self.asked = Some(Instant::now());
-            settings::rate(win.rate());
-            screens::look();
-        }
     }
 }
 
 /// `behind`: for test runs, as `window` says; pictures aren't held back to the display's pace then.
 fn open_window(size: (u32, u32), behind: bool) -> Result<window::Window, String> {
     let w = window::Window::open(&window::Wish { title: config::NAME, size, behind })?;
+    graphics::hdr::PLAIN.store(behind, Relaxed);
     let g = graphics::core().g;
     let s = g.surface(w.surface(g.instance())?)?;
     graphics::screen::open(s, w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;

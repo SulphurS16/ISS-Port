@@ -422,3 +422,7 @@ Tout le reste est à la page suivante. Pendant ce temps, le jeu est préparé po
 Le jeu démarre dès qu'il est préparé pour votre carte graphique.
 Le jeu est encore en préparation pour votre carte graphique.
 Préparation du jeu pour votre carte graphique : {} %
+Le jeu lit vos commandes le plus tard possible : aucune image n'attend l'écran (V-Sync) ou la carte graphique plus longtemps qu'il ne faut.
+Trophées
+Ceux que vous avez obtenus, et ce que demandent les autres.
+Trophée obtenu

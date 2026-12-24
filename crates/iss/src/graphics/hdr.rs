@@ -10,7 +10,16 @@ use host::{for_game, ours};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// The window's display takes HDR10 pictures now (`screen` asks it).
-pub static TAKEN: AtomicBool = AtomicBool::new(false);
+static TAKEN: AtomicBool = AtomicBool::new(false);
+/// A test run: whatever mode the display is in at that moment, pictures are to compare with those of other runs. (Another program may switch it any time.)
+pub static PLAIN: AtomicBool = AtomicBool::new(false);
+pub fn taken(by_the_display: bool) {
+    TAKEN.store(by_the_display && !PLAIN.load(Relaxed), Relaxed);
+}
+/// Whether pictures for the window are to be of that kind.
+pub fn wide() -> bool {
+    on() && TAKEN.load(Relaxed)
+}
 /// What is shown is in HDR.
 static ON: AtomicBool = AtomicBool::new(false);
 pub fn on() -> bool {
@@ -45,6 +54,7 @@ for_game! {
             }
         }
         own::begins()(renderer, frame);
+        size::begins();
     }
 }
 ours! {

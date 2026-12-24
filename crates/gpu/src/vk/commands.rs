@@ -290,9 +290,9 @@ impl Gpu {
     pub fn submit_apart(&self, l: Vec<Submission>) -> Result<u64, String> {
         self.submit_as(l, &[], None, false)
     }
-    /// The same with an image to draw on.
-    pub fn submit_apart_to(&self, l: Vec<Submission>, wait: vk::Semaphore, signal: vk::Semaphore) -> Result<u64, String> {
-        self.submit_as(l, &[wait], Some(signal), false)
+    /// The same for one that draws one of the window's images: `signal` is what its presenting waits for.
+    pub fn submit_to_window(&self, l: Vec<Submission>, signal: vk::Semaphore) -> Result<u64, String> {
+        self.submit_as(l, &[], Some(signal), false)
     }
     fn submit_as(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>, after_beside: bool) -> Result<u64, String> {
         let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
@@ -373,6 +373,16 @@ impl Gpu {
         Ok(n)
     }
 
+    /// The queue pictures are handed to the display on.
+    pub(crate) fn with_shows<T>(&self, f: impl FnOnce(vk::Queue) -> T) -> T {
+        match &self.shows {
+            Some(q) => {
+                let q = q.lock();
+                f(*q)
+            }
+            None => self.with_queue(f),
+        }
+    }
     pub(crate) fn with_queue<T>(&self, f: impl FnOnce(vk::Queue) -> T) -> T {
         let q = self.queue.lock();
         f(*q)

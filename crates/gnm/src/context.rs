@@ -708,7 +708,11 @@ impl Context {
         let r = &self.raster;
         let cull = ["", " cull front", " cull back", " cull all"][r.cull_front as usize | (r.cull_back as usize) << 1];
         let depth = if r.depth_test { format!(" depth {:?}{}", r.depth_compare, if r.depth_write { " written" } else { "" }) } else { String::new() };
-        let offset = if self.offset_on { format!(" offset {:?}", self.offset) } else { String::new() };
+        let mut offset = if self.offset_on { format!(" offset {:?}", self.offset) } else { String::new() };
+        if self.cut {
+            let four: Vec<String> = (0..4).map(|i| self.core.space.read(self.plane + 4 * i).map_or("-".into(), |w| f32::from_bits(w).to_string())).collect();
+            offset += &format!(" cut by the plane {} at {:x}", four.join(" "), self.plane);
+        }
         let mut now = *r;
         self.stencil_values(&mut now);
         let stencil = if r.stencil { format!(" stencil {} ops {:?} ref {:#x} read {:#x} written {:#x}", r.front.compare, r.front.ops, now.stencil_ref, now.stencil_read, now.stencil_write) } else { String::new() };
@@ -1313,7 +1317,7 @@ impl Context {
             add(t.as_ref().map_or(0, |t| t.format.0 as u32));
         }
         add(self.depth.as_ref().map_or(0, |t| t.format.0 as u32));
-        let on = [self.colors_off, r.depth_test, r.depth_write, r.stencil, r.clamp, self.key.cut].iter().fold(0, |w, b| w << 1 | *b as u32);
+        let on = [self.colors_off, r.depth_test, r.depth_write, r.stencil, r.clamp, self.cut && self.plane != 0].iter().fold(0, |w, b| w << 1 | *b as u32);
         add(on << 8 | r.depth_compare as u32);
         for f in [&r.front, &r.back] {
             add(u32::from_le_bytes([f.ops[0], f.ops[1], f.ops[2], f.compare]));

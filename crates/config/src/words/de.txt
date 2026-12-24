@@ -422,3 +422,7 @@ Alles andere ist auf der nächsten Seite. Das Spiel wird inzwischen einmal für 
 Das Spiel startet, sobald es für deine Grafikkarte vorbereitet ist.
 Das Spiel wird noch für deine Grafikkarte vorbereitet.
 Das Spiel wird für deine Grafikkarte vorbereitet: {} %
+Das Spiel liest deine Eingaben so spät wie möglich: Kein Bild steht länger als nötig für den Bildschirm (V-Sync) oder die Grafikkarte an.
+Trophäen
+Welche du schon hast und was die anderen verlangen.
+Trophäe erhalten

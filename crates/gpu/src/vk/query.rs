@@ -117,3 +117,21 @@ impl Commands {
         unsafe { self.gpu().dev.cmd_write_timestamp2(self.raw(), vk::PipelineStageFlags2::ALL_COMMANDS, self.gpu().queries.pools[1], at) };
     }
 }
+
+impl Gpu {
+    /// The device's time (as its time queries give it) and the system clock's ticks at the same moment, where the driver can tell.
+    pub fn calibrated(&self, clock: crate::HostClock) -> Option<(u64, u64)> {
+        let (d, domains) = self.calibrated.as_ref()?;
+        let host = match clock {
+            crate::HostClock::PerformanceCounter => vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER,
+            crate::HostClock::MonotonicRaw => vk::TimeDomainKHR::CLOCK_MONOTONIC_RAW,
+        };
+        if !domains.contains(&host) || !domains.contains(&vk::TimeDomainKHR::DEVICE) {
+            return None;
+        }
+        let info = [vk::CalibratedTimestampInfoKHR::default().time_domain(vk::TimeDomainKHR::DEVICE), vk::CalibratedTimestampInfoKHR::default().time_domain(host)];
+        // SAFETY: a plain question to the device.
+        let (t, _) = unsafe { d.get_calibrated_timestamps(&info) }.ok()?;
+        Some((t[0], t[1]))
+    }
+}

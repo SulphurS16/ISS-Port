@@ -12,6 +12,7 @@ pub mod camera;
 pub mod crisp;
 pub mod frame;
 pub mod hdr;
+pub mod line;
 pub mod pictures;
 pub mod placement;
 pub mod quality;
@@ -19,6 +20,7 @@ pub mod resolve;
 pub mod screen;
 pub mod shadows;
 pub mod size;
+pub mod tiles;
 pub mod watching;
 
 use crate::say;
@@ -64,6 +66,7 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     let ready = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
     let (kept, first) = crate::prepare::store();
     *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
+    gnm::shaders::program::numbers(&tiles::PROGRAMS);
     let g = Gpu::new(&ready, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), if safe { None } else { Some(&upscale::Wishes) })?;
     if !safe {
         upscale::attach(g);

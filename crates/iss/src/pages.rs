@@ -216,7 +216,7 @@ pub fn wheel(by: f32) {
     STATE.lock().unwrap().wheel += by;
 }
 
-const NAMES: [&str; 14] = ["pc", "display", "mouse", "keys", "controller", "sound", "game", "saves", "backups", "bring", "import", "told", "system", "quit"];
+const NAMES: [&str; 15] = ["pc", "display", "mouse", "keys", "controller", "sound", "game", "saves", "backups", "bring", "import", "told", "system", "trophies", "quit"];
 /// The page of what the game asks the system for.
 const DIALOG: &str = "dialog";
 /// A page as it is now, in the player's language.
@@ -235,7 +235,7 @@ fn page(name: &'static str) -> Page {
             "Display and Graphics",
             [
                 vec![heading("Display")],
-                of(&["display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.pictures_between", "display.overlay"]),
+                of(&["display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.low_latency", "display.pictures_between", "display.overlay"]),
                 vec![heading("Graphics")],
                 of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening"]),
                 vec![config::shown::quality_row(settings::get())],
@@ -271,6 +271,13 @@ fn page(name: &'static str) -> Page {
             ("Backups", vec![heading("Bring back these saves?"), press("back", "No", ""), press("restore", "Yes", &help)])
         }
         "told" => ("Saves", vec![heading("Saves"), press("back", "OK", &keeping::said())]),
+        "trophies" => {
+            let l = crate::trophies::all();
+            let earned = l.iter().filter(|t| t.when.is_some()).count();
+            let mut rows = vec![Row::heading(&upper(&config::texts::fill("{} of {}", &[&earned.to_string(), &l.len().to_string()])))];
+            rows.extend(l.into_iter().enumerate().map(|(i, t)| Row::new(&format!("trophy {i}"), &t.name, &t.asks, What::Press(t.when.unwrap_or_default()))));
+            ("Trophies", rows)
+        }
         "quit" => (
             "Quit Game",
             vec![
@@ -292,6 +299,7 @@ fn page(name: &'static str) -> Page {
                 to("game", "Interface", "Button prompts, and what happens while another program is in front."),
                 to("system", "System", "How the game uses the processor, and what the log tells."),
                 heading("Game"),
+                to("trophies", "Trophies", "Those you have earned, and what the others ask for."),
                 to("quit", "Quit Game", "Ends the game and goes back to the desktop."),
             ],
         ),

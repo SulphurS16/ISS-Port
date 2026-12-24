@@ -10,7 +10,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 43] = [
+static ALL: [Setting; 44] = [
     now(
         "display.window",
         "Window",
@@ -40,6 +40,13 @@ static ALL: [Setting; 43] = [
         Kind::Choice(&["on", "fast", "off"]),
         "on",
         "On: pictures change in step with the screen, without tearing. Fast: at each step the newest picture, without tearing. Off: at once, with the least delay; it may tear.",
+    ),
+    now(
+        "display.low_latency",
+        "Low latency",
+        Kind::Switch,
+        "on",
+        "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to.",
     ),
     now(
         "display.pictures_between",

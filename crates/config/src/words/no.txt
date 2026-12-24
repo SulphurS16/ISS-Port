@@ -422,3 +422,7 @@ Alt annet er på neste side. Imens forberedes spillet én gang for grafikkortet 
 Spillet starter så snart det er forberedt for grafikkortet ditt.
 Spillet forberedes fortsatt for grafikkortet ditt.
 Spillet forberedes for grafikkortet ditt: {} %
+Spillet leser styringen din så sent som mulig: ingen bilder står i kø til skjermen (V-Sync) eller grafikkortet lenger enn nødvendig.
+Trofeer
+De du har fått, og hva de andre krever.
+Trofé oppnådd

@@ -27,7 +27,9 @@ pub fn shoot(name: &str) {
 
 /// Asks for the next frames as files, every one of them: `<own folder>/<name>/<number>.png`, at most `width` wide, with `times.txt`
 /// (when each was handed to the display, in milliseconds from the first, and which are pictures between the game's). For looking at motion and pacing.
-pub fn film(name: &str, frames: u32, width: u32) {
+/// `also`: addresses of targets, kept with each as they are at its end (`<number>-<address>.png`); then `times.txt` says too how much each of a
+/// frame's passes does. `pass<number>` among them: all that this pass of each frame does, as `trace` writes it (`<number>.txt`).
+pub fn film(name: &str, frames: u32, width: u32, also: &[&str]) {
     if FILM.lock().unwrap().is_some() {
         return say!("the film {name} waits for none: one is still under way");
     }
@@ -51,7 +53,15 @@ pub fn film(name: &str, frames: u32, width: u32) {
             if let Err(e) = std::fs::write(dir.join(format!("{:05}.png", s.number)), png(s.width, s.height, px)) {
                 say!("a frame of the film {n} can't be written: {e}");
             }
-            times.push_str(&format!("{} {:.3}{}\n", s.number, s.time, if s.between { " between" } else { "" }));
+            for (at, b, w, h) in &s.also {
+                // SAFETY: as above.
+                let px = unsafe { std::slice::from_raw_parts(b.ptr(), (w * h * 4) as usize) };
+                let _ = std::fs::write(dir.join(format!("{:05}-{at:x}.png", s.number)), png(*w, *h, px));
+            }
+            if !s.steps.is_empty() {
+                let _ = std::fs::write(dir.join(format!("{:05}.txt", s.number)), s.steps.join("\n"));
+            }
+            times.push_str(&format!("{} {:.3}{}{}\n", s.number, s.time, if s.between { " between" } else { "" }, s.note));
             written += 1;
         }
         if let Err(e) = std::fs::write(dir.join("times.txt"), times) {
@@ -63,7 +73,14 @@ pub fn film(name: &str, frames: u32, width: u32) {
         Ok(h) => *WRITER.lock().unwrap() = Some(h),
         Err(e) => return say!("the film {name} can't be made: {e}"),
     }
-    *FILM.lock().unwrap() = Some(Film { left: frames, number: 0, width: width.max(64), start: None, to: tx });
+    let pass = also.iter().find_map(|a| a.strip_prefix("pass")).map(|n| format!("pass {n}"));
+    if pass.is_some() {
+        gnm::trail::take_trace(&core().space);
+        gnm::trail::VALUES.store(true, Relaxed);
+        gnm::trail::TRACING.store(true, Relaxed);
+    }
+    let also = also.iter().filter_map(|a| u64::from_str_radix(a, 16).ok()).collect();
+    *FILM.lock().unwrap() = Some(Film { left: frames, number: 0, width: width.max(64), start: None, to: tx, also, pass });
 }
 /// A film under way: how many frames it still takes, the next one's number, how wide, since when, and where its frames go.
 struct Film {
@@ -72,9 +89,14 @@ struct Film {
     width: u32,
     start: Option<Instant>,
     to: std::sync::mpsc::Sender<Still>,
+    also: Vec<u64>,
+    pass: Option<String>,
 }
 /// One of a film's frames on its way to the disk.
 struct Still {
+    also: Vec<(u64, Buffer, u32, u32)>,
+    note: String,
+    steps: Vec<String>,
     buffer: Buffer,
     width: u32,
     height: u32,
@@ -889,6 +911,17 @@ fn compute_times() -> Option<String> {
     ))
 }
 
+/// How many entries each pass of a frame has, and how many of its lists: ` pass:entries/lists`.
+fn does(lists: &[Tape]) -> String {
+    let mut l: Vec<(i32, usize, usize)> = vec![];
+    for t in lists {
+        match l.iter_mut().find(|x| x.0 == t.part) {
+            Some(x) => (x.1, x.2) = (x.1 + t.entries_made(), x.2 + 1),
+            None => l.push((t.part, t.entries_made(), 1)),
+        }
+    }
+    l.iter().map(|(p, n, k)| format!(" {p}:{n}/{k}")).collect()
+}
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
     send_held();
@@ -902,6 +935,8 @@ pub fn submit(shown: Option<u32>) {
     if shown.is_some() {
         flown();
     }
+    let (asks, steps) = if shown.is_some() { film_asks() } else { (false, vec![]) };
+    let note = (if asks { does(&lists) } else { String::new() }, steps);
     let mut l = super::between::frame(lists, shown, build);
     if shown.is_some() {
         super::size::handed_over();
@@ -919,27 +954,27 @@ pub fn submit(shown: Option<u32>) {
     }
     let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
-    let to = shown.and_then(picture).and_then(|p| screen::draw(&p, &mut l, true));
     // (Where pictures between are made the frames are timed for them already.)
-    let timing = if crate::meter::wants() && !super::between::on() { super::between::timed(&mut l) } else { None };
+    let timing = if (crate::meter::wants() || crate::begins::ON.load(Relaxed)) && !super::between::on() { super::between::timed(&mut l) } else { None };
     if shown.is_some() {
         super::between::newest();
     }
-    let n = match &to {
-        Some(t) => c.submit(l, &[t.wait], Some(t.signal)),
-        None => c.submit(l, &[], None),
-    };
-    if let Some(t) = to {
-        screen::present(t);
+    let submitted = sys::time::ticks();
+    let n = c.submit(l, &[], None);
+    if let Some(i) = shown {
+        screen::show_frame(picture(i).as_deref());
     }
     {
-        static OPEN: Mutex<Vec<(u64, super::between::Took)>> = Mutex::new(Vec::new());
+        static OPEN: Mutex<Vec<(u64, u64, u64, super::between::Took)>> = Mutex::new(Vec::new());
         let mut o = OPEN.lock().unwrap();
-        o.extend(timing.map(|t| (n, Some(t))));
+        o.extend(timing.map(|t| (n, screen::frame(), submitted, Some(t))));
         let done = c.g.finished();
-        o.extract_if(.., |x| x.0 <= done).for_each(|x| {
-            super::between::took(x.1);
-        });
+        for (_, frame, submitted, t) in o.extract_if(.., |x| x.0 <= done) {
+            if let Some([a, b]) = super::between::when(t) {
+                crate::meter::worked(b.wrapping_sub(a) as f64 * c.g.caps.timestamps_ns / 1e6);
+                crate::begins::passed(frame, submitted, [a, b]);
+            }
+        }
     }
     if let Some(p) = shown.and_then(picture) {
         super::watching::take(&p, None);
@@ -958,7 +993,7 @@ pub fn submit(shown: Option<u32>) {
         compared(s, n);
     }
     if let Some(b) = film {
-        filmed(b, n, false);
+        filmed(b, n, false, note);
     }
     c.frame();
     if shown.is_some() {
@@ -977,13 +1012,21 @@ pub fn submit(shown: Option<u32>) {
 }
 
 /// While a film is under way: a copy of this picture for it.
-pub fn film_picture(p: &Image, l: &mut Vec<Submission>) -> Option<(Buffer, u32, u32)> {
+pub fn film_picture(p: &Image, l: &mut Vec<Submission>) -> Option<Filmed> {
     let f = FILM.lock().unwrap();
-    let k = p.desc.width.div_ceil(f.as_ref()?.width).max(1);
+    let f = f.as_ref()?;
+    let k = p.desc.width.div_ceil(f.width).max(1);
     match take_sized(p, (p.desc.width / k).max(1), (p.desc.height / k).max(1)) {
         Ok((s, b, w, h)) => {
             l.push(s);
-            Some((b, w, h))
+            let mut also = vec![];
+            for (at, t) in pictures::targets().into_iter().filter(|t| f.also.contains(&t.0) && !t.1.is_depth()) {
+                if let Ok((s, b, w, h)) = take(&t.image) {
+                    l.push(s);
+                    also.push((at, b, w, h));
+                }
+            }
+            Some(Filmed { picture: (b, w, h), also })
         }
         Err(e) => {
             say!("a frame of the film can't be taken: {e}");
@@ -991,16 +1034,36 @@ pub fn film_picture(p: &Image, l: &mut Vec<Submission>) -> Option<(Buffer, u32, 
         }
     }
 }
+/// What a film takes of a frame.
+pub struct Filmed {
+    picture: (Buffer, u32, u32),
+    also: Vec<(u64, Buffer, u32, u32)>,
+}
+/// Whether a film under way wants to know what the passes do, and all that one of them did in the frame that is whole now.
+fn film_asks() -> (bool, Vec<String>) {
+    let f = FILM.lock().unwrap();
+    let Some(f) = f.as_ref() else { return (false, vec![]) };
+    let steps = f.pass.as_ref().map(|p| {
+        let mut l = gnm::trail::take_trace(&core().space);
+        l.retain(|s| s.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with([' ', '|'])));
+        l
+    });
+    (!f.also.is_empty(), steps.unwrap_or_default())
+}
 /// It was handed in with this submission.
-pub fn filmed((buffer, width, height): (Buffer, u32, u32), submission: u64, between: bool) {
+pub fn filmed(Filmed { picture: (buffer, width, height), also }: Filmed, submission: u64, between: bool, (note, steps): (String, Vec<String>)) {
     let mut f = FILM.lock().unwrap();
     let Some(film) = f.as_mut() else { return };
     let start = *film.start.get_or_insert_with(Instant::now);
-    let still = Still { buffer, width, height, submission, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0, between };
+    let still = Still { buffer, width, height, submission, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0, between, also, note, steps };
     film.number += 1;
     film.left -= 1;
     let _ = film.to.send(still);
     if film.left == 0 {
+        if film.pass.is_some() {
+            gnm::trail::TRACING.store(false, Relaxed);
+            gnm::trail::VALUES.store(false, Relaxed);
+        }
         // (The writer ends once its last frame is written.)
         *f = None;
     }

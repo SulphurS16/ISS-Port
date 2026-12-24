@@ -8,7 +8,7 @@ mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
-pub use table::{Call, Replace, Swap};
+pub use table::{Call, Number, Replace, Swap};
 
 use sce_elf::{Module, reloc};
 use sha2::{Digest, Sha256};
@@ -101,9 +101,9 @@ fn broken<T>(e: impl Into<String>) -> Result<T> {
 const NEAR: usize = 1 << 20;
 
 /// Loads the program: checks it, places it at the first of `places` that is free, gives it `imports` and puts `table` in.
-/// `calls`: single calls that go to ours; `swaps`: instructions that become calls of ours. `missing` is called with the name of a
+/// `calls`: single calls that go to ours; `swaps`: instructions that become calls of ours; `numbers`: numbers that become others. `missing` is called with the name of a
 /// function nobody has, should the program call it.
-pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], missing: fn(&str) -> !) -> Result<&'static Program> {
+pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
     if sum != known.identity {
@@ -189,6 +189,9 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     for c in calls {
         x.redirect(c)?;
     }
+    for n in numbers {
+        number(x.image, n)?;
+    }
     for s in swaps {
         x.swap(s)?;
     }
@@ -250,6 +253,16 @@ pub fn enter_thread() {
 /// Whether the calling thread has been given its data.
 pub fn is_games_thread() -> bool {
     sys::thread::word() != 0
+}
+
+/// Writes another number in the place of one in the code. (On every processor alike: it is still the program's own code.)
+fn number(image: &mut [u8], n: &Number) -> Result<()> {
+    let at = n.at as usize;
+    if image.get(at..at + 4).is_none_or(|b| b != n.was.to_le_bytes()) {
+        return broken(format!("the number at {at:#x} isn't {:#x}", n.was));
+    }
+    image[at..at + 4].copy_from_slice(&n.is.to_le_bytes());
+    Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]

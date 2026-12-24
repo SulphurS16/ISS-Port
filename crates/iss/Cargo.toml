@@ -19,6 +19,7 @@ saves = { path = "../saves" }
 settings = { path = "../settings" }
 window = { path = "../window", default-features = false }
 host = { path = "../host" }
+latency = { path = "../latency" }
 sys = { path = "../sys" }
 video = { path = "../video" }
 miniz_oxide = "0.8"

@@ -422,3 +422,7 @@ Tutto il resto è nella pagina seguente. Intanto il gioco viene preparato una vo
 Il gioco si avvia appena è preparato per la tua scheda grafica.
 Il gioco viene ancora preparato per la tua scheda grafica.
 Preparazione del gioco per la tua scheda grafica: {} %
+Il gioco legge i tuoi comandi il più tardi possibile: nessuna immagine aspetta lo schermo (V-Sync) o la scheda grafica più del necessario.
+Trofei
+Quelli che hai ottenuto e cosa chiedono gli altri.
+Trofeo ottenuto

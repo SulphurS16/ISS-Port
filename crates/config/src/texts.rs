@@ -73,7 +73,8 @@ pub fn help(key: &str) -> Option<&'static str> {
     HELP.iter().find(|h| h.0 == key).map(|h| say(h.1))
 }
 
-const HELP: [(&str, &str); 43] = [
+const HELP: [(&str, &str); 44] = [
+    ("display.low_latency", "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to."),
     ("game.folder", "The folder your copy of the game lies in."),
     ("display.window", "Borderless: over the whole screen, and quick to leave.\n\nWindowed: in a frame.\n\nExclusive: the screen is the game's alone, with the resolution and refresh rate chosen here.\n\nAlt+Enter and F11 change between a window and the whole screen."),
     ("display.monitor", "Which screen the game is on."),

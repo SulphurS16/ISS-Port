@@ -86,6 +86,8 @@ thread_local! {
     static TOGETHER: Cell<u64> = const { Cell::new(0) };
     /// The renderer is taking its rings.
     static TAKES_RINGS: Cell<bool> = const { Cell::new(false) };
+    /// The lamps are taking their pieces.
+    static LAMPS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Puts a block of the game's memory on the card, under the same addresses; the processor keeps its side. False: it has no room for it
@@ -302,6 +304,10 @@ for_game! {
         if pool == host::at(CARD) && let Some(at) = super::size::name(size, align) {
             return at;
         }
+        // (Addresses for more than there is: memory comes behind what the card's programs write.)
+        if LAMPS.get() && let Some(more) = super::tiles::piece(size) {
+            return behind::names(|| own::take_piece()(pool, more, align.max(1)));
+        }
         let align = align.max(1);
         let at = if TAKES_RINGS.get() && FRAMES.load(Relaxed) + size <= FRAMES_SIZE as u64 {
             FRAMES_AT as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)
@@ -416,7 +422,10 @@ for_game! {
     }
     /// (The large one only the card writes.)
     fn start_lamps(l: usize) {
-        for_both(|| together(1 << 20, || own::start_lamps()(l)))
+        LAMPS.set(true);
+        for_both(|| together(1 << 20, || own::start_lamps()(l)));
+        LAMPS.set(false);
+        super::tiles::started(l);
     }
     fn random_points() -> usize {
         together(u64::MAX, || own::random_points()())

@@ -8,6 +8,12 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - The port's own pages, questions and launcher speak the 14 languages the game's texts come in.
 - Resolution and render scale change at once while you play, at any size. Choose the monitor, a window, the whole screen, or a screen of the game's own with its refresh rate.
 - When the game stops for a reason of its own, the launcher says what happened and what to do.
+- Trophies: all 48 with their names from the game itself, a note when you earn one, and a page that shows what the others ask for. The game counts your progress towards them again.
+- With DLSS, FSR or XeSS from a smaller scene, or a render scale other than 100 %, water and wet ground no longer lose the reflected sky or buildings for single frames (one in five on a busy PC).
+- Switching an upscaler on or off no longer makes the picture sink into darkness for a few seconds, and changing the render scale no longer shows an older place for a moment.
+- Low latency: the game reads your controls as late as it can, so that no picture stands in line for the screen or the graphics card longer than it has to (a setting, on by default).
+- The game goes on when the display takes no pictures (asleep, PC locked), instead of standing still.
+- At 4K and above, lamps light the right and lower part of the picture as they should, and particles, glass and hair there too.
 - Keyboard and mouse, and controllers (Xbox, DUALSHOCK 4, DualSense and others, by cable or Bluetooth, connected any time, with vibration, touchpad, motion and light bar). The mouse turns the game's own camera directly: no acceleration, no smoothing, the same at every frame rate. Every key and button can be changed.
 - The graffiti can be laid out, shaken and painted with the mouse, or with a controller that doesn't feel how it is held.
 - Sunlight in the distance and the shadows of street lamps are right in the pictures drawn between frames: they looked at the wrong part of the shadows.

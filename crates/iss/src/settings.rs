@@ -100,7 +100,10 @@ static RATE: AtomicU32 = AtomicU32::new(0);
 pub fn rate(thousandths: u32) {
     if RATE.swap(thousandths, Relaxed) != thousandths {
         say!("the display shows {:.2} pictures a second", thousandths as f64 / 1e3);
-        limit();
+        // (Tests keep the limit they have.)
+        if !TEST.load(Relaxed) {
+            limit();
+        }
     }
 }
 /// The limit as it is now: with `display` it goes with the screen's rate.
@@ -156,6 +159,10 @@ fn put(key: &str) {
         }
         "display.frame_limit" => {
             limit();
+            Ok(())
+        }
+        "display.low_latency" => {
+            crate::begins::ON.store(s.on(key), Relaxed);
             Ok(())
         }
         "display.overlay" => {

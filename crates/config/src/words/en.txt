@@ -422,3 +422,7 @@ Everything else is on the next page. The game is prepared for your graphics card
 The game starts as soon as it is prepared for your graphics card.
 The game is still being prepared for your graphics card.
 Preparing the game for your graphics card: {} %
+The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to.
+Trophies
+Those you have earned, and what the others ask for.
+Trophy earned

@@ -45,7 +45,8 @@ pub fn shown() {
     p.longest = p.longest.max(now - p.last);
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
-        say!("{:.1} frames a second, longest {:.1} ms", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3);
+        let window = crate::graphics::screen::shown().map_or(String::new(), |(a, b, late, uneven)| format!("; to the window {a} and {b} between them ({late} late), uneven by {uneven} us"));
+        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::begins::told());
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
     // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then
@@ -56,20 +57,14 @@ pub fn shown() {
         n if locked && (n == 0 || n > 30) => 30,
         n => n,
     };
-    if limit == 0 {
-        return;
+    if limit > 0 {
+        // (Behind by more than a frame: from here on again, no catching up. Pictures between frames share the limit with them.)
+        let step = Duration::from_secs(1) * crate::graphics::between::share() / limit;
+        p.next = if p.next + step < now { now } else { p.next + step };
+        sys::time::sleep_until(p.next);
     }
-    // (Behind by more than a frame: from here on again, no catching up. Pictures between frames share the limit with them.)
-    let step = Duration::from_secs(1) * crate::graphics::between::share() / limit;
-    p.next = if p.next + step < now { now } else { p.next + step };
-    let until = p.next;
-    let left = until.saturating_duration_since(Instant::now());
-    if left > Duration::from_millis(2) {
-        std::thread::sleep(left - Duration::from_millis(2));
-    }
-    while Instant::now() < until {
-        std::thread::yield_now();
-    }
+    // (From here on the game is at its next frame.)
+    crate::begins::begin(crate::graphics::screen::frame() + 1);
 }
 
 // SAFETY, for all of these: the game's own places.

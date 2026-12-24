@@ -750,6 +750,9 @@ for_game! {
             // SAFETY: the engine's context, whose commands these are; the place is ours.
             unsafe { *((c as usize - context::COMMANDS + context::PLANE) as *mut u64) = at };
             r.c.plane(at);
+            if gnm::trail::looking() {
+                say!("the plane that cuts: {x} {y} {z} {w} at {at:x}");
+            }
             if at != 0 && core().keeping.load(Relaxed) {
                 r.c.note(gnm::tape::Mark { what: super::camera::CUT, bytes: 16, at });
             }

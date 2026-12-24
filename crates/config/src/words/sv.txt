@@ -422,3 +422,7 @@ Allt annat finns på nästa sida. Under tiden förbereds spelet en gång för di
 Spelet startar så snart det är förberett för ditt grafikkort.
 Spelet förbereds fortfarande för ditt grafikkort.
 Spelet förbereds för ditt grafikkort: {} %
+Spelet läser din styrning så sent som möjligt: ingen bild står i kö till skärmen (V-Sync) eller grafikkortet längre än nödvändigt.
+Troféer
+De du har fått och vad de andra kräver.
+Trofé erhållen

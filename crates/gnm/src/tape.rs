@@ -265,6 +265,10 @@ impl Tape {
         i > 0 && self.kinds[i - 1].1
     }
 
+    /// How many entries it has.
+    pub fn entries_made(&self) -> usize {
+        self.ops.len()
+    }
     /// Its stretches in order: the number of each (none: what came before the first), whether it is done again, and its pictures.
     pub fn stretches(&self) -> impl Iterator<Item = (Option<usize>, bool, &[Pictures])> {
         let from = |k: usize| self.pictures.partition_point(|p| p.stretch.is_none_or(|s| (s as usize) < k));

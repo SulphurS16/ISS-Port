@@ -35,7 +35,7 @@ pub type Sizes = ((u32, u32), (u32, u32));
 static WISHED: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
 /// The largest size anything may have: a screen of 7680x4320 with the scene twice as fine. (Four layers of eight bytes a point of it, the most a set
 /// has, still have a size the engine can count: 32 bits.)
-const MOST: (u32, u32) = (15360, 8640);
+pub const MOST: (u32, u32) = (15360, 8640);
 /// The scene, in percent of what is shown.
 static PERCENT: Mutex<f64> = Mutex::new(100.0);
 
@@ -160,6 +160,8 @@ const EACH: usize = 0xd0;
 host::theirs! {
     all_again: 0x18e210, fn(usize);
     draw_to: 0x11f910, fn(usize, usize, usize);
+    /// Has jobs run once a group of others is done (at once, if it is).
+    behind: 0x244840, fn(usize, usize);
     /// A piece of one of the engine's memories: bytes, alignment, what for. A buffer's description: where, bytes an element, how many; its kind of memory.
     piece: 0x59d50, fn(usize, u64, u64, u64) -> u64;
     buffer: 0x61e260, fn(usize, u64, u32, u32);
@@ -243,6 +245,7 @@ unsafe fn describe(s: Sizes) -> Both {
         let g = core().g;
         g.wait(g.next_submission() - 1);
         pictures::only_the_new(&[kinds((was.0, was.0)), kinds(was)].concat());
+        super::tiles::room_for(s.1);
     });
     // SAFETY: as above. (The display's own only change with what is shown; the interface's space with its shape.)
     unsafe {
@@ -262,6 +265,22 @@ unsafe fn describe(s: Sizes) -> Both {
     };
     say!("the picture is {}x{}, the scene {}x{}; {} of the engine's words go with that", s.0.0, s.0.1, s.1.0, s.1.1, all.len());
     Both { sizes: s, all, picture, colors: [color(&scene), color(&shown)] }
+}
+
+/// Jobs that were to run before all passes have begun: the group they wait for, and they.
+static EARLY: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+host::for_game! {
+    /// A mirror image is drawn by jobs that begin as soon as it is known what it shows (0x3bfb90, 0x5974f0), while the main thread is still beginning later
+    /// passes. By then the size shown may be in place for those: a job that took its targets just then drew into pictures of that size, and what it was to
+    /// draw was missing in the water and on wet ground, in one frame of five on a busy PC (found 2026-12-24). So they wait until the scene's size is
+    /// back for good (`fill`).
+    fn early(group: usize, jobs: usize) {
+        if BOTH.lock().unwrap().as_ref().is_some_and(|b| !b.all.is_empty()) {
+            EARLY.lock().unwrap().push((group, jobs));
+        } else {
+            theirs::behind()(group, jobs);
+        }
+    }
 }
 
 /// The lit picture, its depth and its motion as the passes behind the switch have them.
@@ -289,6 +308,11 @@ pub unsafe fn over() {
     // SAFETY: the engine's own sets, as it has just had them described.
     unsafe {
         put(For::Shown);
+        // (`ISS_LATE_SIZES=1`, a test: they stay for ten milliseconds more. Whatever takes a size meanwhile that it shouldn't comes out wrong each time.)
+        static LATE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_LATE_SIZES").is_ok_and(|v| v == "1"));
+        if *LATE {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let lit: usize = rd(rd::<usize>(host::at(LIT)) + 0x10);
         let depth = rd::<i32>(lit + DEPTH_AT);
         let l = (|| {
@@ -302,6 +326,21 @@ pub unsafe fn over() {
             say!("the scene has no pictures at the size shown");
         }
         *SHOWN.lock().unwrap() = l;
+    }
+}
+
+/// Whether this frame's sizes are others than the last one's.
+fn changes(s: Sizes) -> bool {
+    // (As at the engine's start, and nothing has changed since: none.)
+    let as_ever = s.0 == s.1 && BOTH.lock().unwrap().is_none() && *ARE.lock().unwrap() == s;
+    ANEW.load(Relaxed) || !as_ever && BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s)
+}
+/// A frame has begun. Where its sizes are others, the engine hears of it now, before it settles whether its edges are smoothed with the picture before: else it took
+/// for that whatever was drawn at the new size last, an older place's picture for a moment.
+pub fn begins() {
+    if changes(wished()) {
+        // SAFETY: a byte of the engine's renderer, on its main thread. (It takes it back as the next frame begins.)
+        unsafe { ((host::at(RENDERER) + CHANGED) as *mut u8).write(1) };
     }
 }
 
@@ -334,6 +373,20 @@ host::for_game! {
             }
         }
     }
+    /// The engine adds up what the card measured of a picture's brightness two frames ago, tile by tile, as many as the picture has now. Where that has another
+    /// size since (an upscaler begins or ends, and the scene is smaller than what is shown), it added up a part of them or old ones, and the picture went dark
+    /// for a second or two while the exposure followed. So it is told that nothing was measured yet, as it does itself where a size of its own changes.
+    fn brightness(picture: usize, a: usize, context: usize, out: *mut f32) -> u8 {
+        static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        // SAFETY: the engine's: a target's description, its width and height in the third word; how many measurements there are.
+        unsafe {
+            let size = rd::<u32>(picture + 8) & 0xfff_ffff;
+            if LAST.swap(size, Relaxed) != size {
+                (host::at(0xe5e8c0) as *mut u32).write(0);
+            }
+        }
+        own::brightness()(picture, a, context, out)
+    }
     /// A set of targets is described anew.
     fn again(set: usize) {
         own::again()(set);
@@ -346,12 +399,12 @@ host::for_game! {
         core().programs.plays();
         let s = wished();
         *SHOWN.lock().unwrap() = None;
-        let anew = ANEW.swap(false, Relaxed);
-        // (As at the engine's start, and nothing has changed since.)
-        if s.0 == s.1 && !anew && BOTH.lock().unwrap().is_none() && *ARE.lock().unwrap() == s {
+        let new = changes(s);
+        ANEW.store(false, Relaxed);
+        if !new && BOTH.lock().unwrap().is_none() {
             return own::passes()(frame, context);
         }
-        if anew || BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s) {
+        if new {
             // SAFETY: the engine's main thread, before the passes.
             let b = unsafe { describe(s) };
             *BOTH.lock().unwrap() = Some(b);
@@ -361,7 +414,7 @@ host::for_game! {
         own::passes()(frame, context);
     }
     /// All passes have begun: jobs on other threads fill them now. What is drawn into the scene's passes is of the scene's size; the interface comes last, on
-    /// the finished picture. (Settled before the first of those jobs runs.)
+    /// the finished picture. (Settled before the first of those jobs runs: those of the mirror images are let go here too, `early`.)
     fn fill(renderer: usize, jobs: usize) {
         if let Some(b) = BOTH.lock().unwrap().as_ref() {
             // SAFETY: the engine's main thread, at the end of the function that begins the passes.
@@ -370,6 +423,7 @@ host::for_game! {
                 write(&b.picture, For::Shown);
             }
         }
+        std::mem::take(&mut *EARLY.lock().unwrap()).into_iter().for_each(|(group, jobs)| theirs::behind()(group, jobs));
         own::fill()(renderer, jobs);
     }
     /// Behind the finished picture (pass 33, the map's): a scene of another size that no upscaler brought over goes over here.
@@ -400,12 +454,15 @@ host::for_game! {
     }
 }
 pub fn calls() -> Vec<host::Call> {
-    [0x18f817, 0x471f4e, 0x471fe9].map(|at| host::Call { at, from: 0x9843b0, ours: emptied as *const () as usize }).into()
+    let emptied = [0x18f817, 0x471f4e, 0x471fe9].map(|at| host::Call { at, from: 0x9843b0, ours: emptied as *const () as usize });
+    let early = [0x3bfe60, 0x597759].map(|at| host::Call { at, from: 0x244840, ours: early as *const () as usize });
+    emptied.into_iter().chain(early).collect()
 }
 host::ours! {
     sizes(also): 0x1eff00, fn(usize), sizes;
     again(also): 0x300b00, fn(usize), again;
     measures(also): 0x172320, fn(usize), measures;
+    brightness(also): 0x171610, fn(usize, usize, usize, *mut f32) -> u8, brightness;
     passes(also): 0x198a70, fn(usize, usize), passes;
     fill(also): 0x1f2d70, fn(usize, usize), fill;
     finished(also): 0x195840, fn(usize), finished;
