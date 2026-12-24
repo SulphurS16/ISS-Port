@@ -18,7 +18,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 17] = [
+static ALL: [Setting; 18] = [
     now(
         "display.mode",
         "Display mode",
@@ -66,6 +66,13 @@ static ALL: [Setting; 17] = [
     now("controls.mouse_sensitivity_up_down", "Mouse sensitivity, up and down", Kind::Number(&["same"], 1, 500), "same", "The same for looking up and down: as sideways (same), or a number of its own."),
     now("controls.mouse_invert_sideways", "Invert the mouse, sideways", Kind::Switch, "off", "The mouse to the right turns the camera to the left."),
     now("controls.mouse_invert_up_down", "Invert the mouse, up and down", Kind::Switch, "off", "The mouse forward looks down."),
+    now(
+        "game.prompts",
+        "Button prompts",
+        Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]),
+        "auto",
+        "Which buttons the game's texts show. Auto: those of what you have in hand, changing as you change it, with your own keys. Or always the same.",
+    ),
     now("sound.device", "Sound device", Kind::Text, "", "Which device plays: the system's own choice, followed when it changes (nothing here), or a device by its name or a part of it. The log lists them."),
     now(
         "sound.speakers",
@@ -223,6 +230,10 @@ fn put(key: &str) {
                 "fast" => Present::Newest,
                 _ => Present::Wait,
             });
+            Ok(())
+        }
+        "game.prompts" => {
+            crate::pads::show_always(&s.get(key));
             Ok(())
         }
         "display.pictures_between" => {

@@ -18,6 +18,12 @@ pub const BACK: u64 = 0xa471_7d63_0cf1_597e;
 /// For tests: every sound that starts is told, with its number.
 pub static TELL: AtomicBool = AtomicBool::new(false);
 
+/// No sound starts (what the pointer does in one go is heard once).
+pub static QUIET: AtomicBool = AtomicBool::new(false);
+/// A sound's number, or none if it isn't to be heard.
+fn heard(number: u64) -> u64 {
+    if QUIET.load(Relaxed) { u64::MAX } else { number }
+}
 theirs! {
     start: 0x482f30, fn(usize, *const *const [u32; 2], u64);
 }
@@ -35,14 +41,14 @@ for_game! {
         if TELL.load(Relaxed) {
             say!("sound {number:016x}");
         }
-        own::plain()(out, a, b, number)
+        own::plain()(out, a, b, heard(number))
     }
     // (`loud` goes in a register of its own, whatever it is to the engine.)
     fn of_one(loud: f64, out: usize, who: usize, a: usize, number: u64, b: usize, c: u32) -> usize {
         if TELL.load(Relaxed) {
             say!("sound {number:016x} of {who:x}");
         }
-        own::of_one()(loud, out, who, a, number, b, c)
+        own::of_one()(loud, out, who, a, heard(number), b, c)
     }
 }
 ours! {

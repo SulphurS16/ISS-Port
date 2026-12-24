@@ -200,6 +200,10 @@ impl Driver {
                 crate::menus::point(Some([(x - 0.5) * w as f32 / h as f32, 0.5 - y]));
             }
             "menus" => crate::menus::tell(w.first().unwrap_or(&"menus")),
+            "things" => {
+                let hex = |i: usize, or: usize| w.get(i).and_then(|h| usize::from_str_radix(h, 16).ok()).unwrap_or(or);
+                crate::menus::things(w.first().unwrap_or(&"things"), hex(1, 0x2a), hex(2, 0x3c))
+            }
             "faces" => say!("the camera faces {:?}", crate::graphics::between::faces().map(|a| a.map(|v| (v * 100.0).round() / 100.0))),
             "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home or split")?)),
             "page" => {
@@ -208,6 +212,8 @@ impl Driver {
                 }
             }
             "notch" => crate::pads::wheel(number(0, Some(1.0))?),
+            // (A fault in the port's own code, on this thread or on the game's main one, to see what is said of it.)
+            "fault" => crate::pages::fault(rest == "main"),
             "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
             "sounds" => crate::sounds::TELL.store(rest != "off", Relaxed),
             "say" => {}

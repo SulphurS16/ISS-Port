@@ -53,6 +53,9 @@ static HELD: Mutex<Held> = Mutex::new(Held::NOTHING);
 pub static BY_SCRIPT: AtomicBool = AtomicBool::new(false);
 pub static BY_HAND: AtomicBool = AtomicBool::new(false);
 pub fn hold(h: Held) {
+    if h.buttons != 0 {
+        IN_HAND.store(0, Relaxed);
+    }
     *HELD.lock().unwrap() = h;
 }
 
@@ -121,6 +124,85 @@ pub fn hand() -> Hand {
         // (Lists of steps press the console's own buttons.)
         _ => Hand::PlayStation,
     }
+}
+/// Buttons of the console's that count as pressed for one look each, one after another, with a look between them where nothing is (a click on their sign; the
+/// way to a row). Only the last one is heard.
+static TAPS: Mutex<(std::collections::VecDeque<u32>, bool)> = Mutex::new((std::collections::VecDeque::new(), false));
+pub fn tap(buttons: &[u32]) {
+    TAPS.lock().unwrap().0.extend(buttons);
+}
+/// Whether some are still to come.
+pub fn taps() -> bool {
+    !TAPS.lock().unwrap().0.is_empty()
+}
+fn and_taps(mut s: Held) -> Held {
+    if s.buttons & (button::UP | button::DOWN) != 0 || s.sticks[1].abs() > 0.55 {
+        crate::pointer::let_go();
+    }
+    let mut t = TAPS.lock().unwrap();
+    let b = if t.1 { None } else { t.0.pop_front() };
+    if b.is_some() || t.1 {
+        crate::sounds::QUIET.store(!t.0.is_empty(), Relaxed);
+    }
+    t.1 = b.is_some();
+    let b = b.unwrap_or(0);
+    s.buttons |= b;
+    // (The game reads how far the triggers are in, menus too.)
+    for (i, bit) in [button::L2, button::R2].into_iter().enumerate() {
+        if b & bit != 0 {
+            s.triggers[i] = 1.0;
+        }
+    }
+    s
+}
+/// Whose signs are shown: what is in hand, or what the player wants always.
+static SIGNS: AtomicU32 = AtomicU32::new(0);
+pub fn show_always(whose: &str) {
+    SIGNS.store(match whose { "keyboard" => 1, "xbox" => 2, "playstation" => 3, _ => 0 }, Relaxed);
+}
+pub fn shown() -> Hand {
+    match SIGNS.load(Relaxed) {
+        1 => Hand::Keys,
+        2 => Hand::Xbox,
+        3 => Hand::PlayStation,
+        _ => hand(),
+    }
+}
+/// What is written on a key's cap.
+fn written(name: &str) -> String {
+    let (with, last) = name.rsplit_once('+').map_or(("", name), |(w, l)| (w, l));
+    let last = match last {
+        "Mouse1" => "LMB",
+        "Mouse2" => "RMB",
+        "Mouse3" => "MMB",
+        "WheelUp" => "Wheel up",
+        "WheelDown" => "Wheel down",
+        "Escape" => "Esc",
+        "Backspace" => "Back",
+        "LeftShift" | "RightShift" => "Shift",
+        "LeftCtrl" | "RightCtrl" => "Ctrl",
+        "LeftAlt" | "RightAlt" => "Alt",
+        n => n,
+    };
+    if with.is_empty() { last.into() } else { format!("{with}+{last}") }
+}
+/// The key that presses one of the console's buttons, as it is written on its cap: in menus theirs, else the first of the player's own.
+pub fn key_for(b: u32, menu: bool) -> Option<String> {
+    let name = |i: keys::Input| written(&keys::Bound { with: 0, input: i }.to_string());
+    if menu && let Some(m) = IN_MENUS.iter().find(|m| m.1 == b) {
+        return Some(name(keys::Input::Key(m.0)));
+    }
+    let l = layout();
+    let n = CONTROLS.iter().position(|c| c.does == Does::Button(b))?;
+    Some(l.keys[n].first().map_or("-".into(), |k| written(&k.to_string())))
+}
+/// The four keys for moving, on one cap.
+pub fn moving() -> String {
+    let l = layout();
+    let one = |n: usize| l.keys[n].first().map(|k| k.to_string()).unwrap_or_default();
+    // (Forward, left, back, right: as they lie under the hand.)
+    let four = [0, 2, 1, 3].map(one);
+    if four.iter().all(|k| k.chars().count() == 1) { four.concat() } else { "Move".into() }
 }
 /// A page of the settings waits for a key, or for a controller's button: the next one is its, and nobody else hears it.
 #[derive(Clone, PartialEq, Debug)]
@@ -233,6 +315,13 @@ pub fn mouse_button(number: u8, down: bool) {
     if number == 1 && crate::pages::click(down) {
         return;
     }
+    // (In the game's own menus too; let go it is wherever it went down.)
+    if number == 1 && (crate::menus::open() || !down) {
+        crate::pointer::click(down);
+        if down {
+            return;
+        }
+    }
     PRESSED.lock().unwrap().button(number, down);
 }
 /// The wheel was turned, by so many notches (up is more).
@@ -243,6 +332,9 @@ pub fn wheel(by: f32) {
     }
     if crate::pages::open() {
         return crate::pages::wheel(by);
+    }
+    if crate::pointer::scrolls() {
+        return crate::pointer::wheel(by);
     }
     PRESSED.lock().unwrap().wheel(by > 0.0);
 }
@@ -268,7 +360,10 @@ fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held 
     }
     if menu {
         IN_MENUS.iter().filter(|(k, _)| look.has(keys::Input::Key(*k))).for_each(|(_, bit)| h.buttons |= bit);
-        (1..=2).filter(|n| look.has(keys::Input::Mouse(*n))).for_each(|n| h.buttons |= crate::menus::button(n));
+        // (The left one clicks: `mouse_button`.)
+        if look.has(keys::Input::Mouse(2)) {
+            h.buttons |= button::CIRCLE;
+        }
         for (up, bit) in [(true, button::UP), (false, button::DOWN)] {
             if look.has(keys::Input::Wheel(up)) {
                 h.buttons |= bit;
@@ -503,7 +598,7 @@ for_game! {
         if !feels {
             crate::hand::hold(&mut h);
         }
-        let h = crate::pages::hands(h);
+        let h = crate::pages::hands(and_taps(h));
         let stick = |v: f32| ((v.clamp(-1.0, 1.0) * 127.5) + 127.5).round() as u8;
         let trigger = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let mut finger = [Finger { x: 0, y: 0, number: 0, _a: [0; 3] }; 2];

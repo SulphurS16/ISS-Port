@@ -10,7 +10,7 @@
 
 use host::{for_game, ours, theirs};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 mod at {
     /// The menu on top (nought: none is open). (0x27d890 opens one.)
@@ -25,6 +25,13 @@ mod at {
     pub const ON: usize = 0x38;
     pub const ABOUT: usize = 0x28;
     pub const STRENGTH: usize = 0x4fc;
+    pub const PARTS: usize = 0x2f8;
+    /// The engine's object that has all others; its lists by class.
+    pub const OBJECTS: u32 = 0x7f111e0;
+    pub const BY_CLASS: usize = 0x18058;
+    pub const NEXT: usize = 0x88;
+    /// The function that says of a part that it is a text.
+    pub const IS_TEXT: u32 = 0x2db8d0;
     /// Of a step that draws: which of the kinds of passes it is for (0x22: the menus and the HUD on the screen), how it places things.
     pub const PASS: usize = 0x110;
     /// How much larger everything's numbers are read (as good as 1).
@@ -43,11 +50,56 @@ pub fn top() -> usize {
     if host::base() == 0 { 0 } else { get(host::at(at::TOP)) }
 }
 /// Names of the engine's menus (its hashes): the list of options, the title's menu.
-pub const OPTIONS: u64 = 0xafd2_9c6e_627d_f6f4;
+pub const PAUSE: u64 = 0x0db7_e58f_9dc7_b9e7;
+/// (The pause menu's and the title's.)
+const OPTIONS: [u64; 2] = [0xafd2_9c6e_627d_f6f4, 0x98ab_50b6_f86c_b2e9];
+pub fn is_options(name: u64) -> bool {
+    OPTIONS.contains(&name)
+}
 pub const TITLE: u64 = 0x002c_f6fa_4d5b_ea5b;
 /// The name of the menu on top (nought: none is open).
 pub fn top_name() -> u64 {
     name_of(top())
+}
+/// The things of the menus and the HUD of a class. (The engine's lists by class: the first at 16 bytes each, the next object at +0x88. The menus' plainest
+/// class is 0x2a, a menu 0x2b, all made from it lie below 0x3c.) For the game's main thread.
+fn of_class(class: usize) -> impl Iterator<Item = usize> {
+    chain(get(host::at(at::OBJECTS) + at::BY_CLASS + class * 16), at::NEXT, 20_000)
+}
+/// One after another from `first` on, each saying at `next` where the one behind it is, until there is none (or `most` were seen).
+fn chain(first: usize, next: usize, most: usize) -> impl Iterator<Item = usize> {
+    let there = |o: usize| Some(o).filter(|o| *o != 0);
+    std::iter::successors(there(first), move |o| there(get(o + next))).take(most)
+}
+/// Whether a thing is another one or hangs on it, at any depth.
+pub fn hangs_on(thing: usize, top: usize) -> bool {
+    chain(thing, at::ON, 12).any(|o| o == top)
+}
+/// The things on `top` with a name.
+pub fn things_on(top: usize, name: u64) -> Vec<usize> {
+    of_class(0x2a).filter(|o| name_of(*o) == name && hangs_on(*o, top)).collect()
+}
+pub fn thing_on(top: usize, name: u64) -> Option<usize> {
+    things_on(top, name).first().copied()
+}
+/// Where a thing stands on the screen, in the menus' units.
+pub fn place_of(thing: usize) -> [f32; 2] {
+    get(thing + 0x190)
+}
+/// The texts on a thing. (Its parts from +0x2f8 on, the next at +0x40; a text by the function that says its class, 0x8d.)
+pub fn texts_of(thing: usize) -> Vec<usize> {
+    chain(get(thing + at::PARTS), 0x40, 500).filter(|p| get::<usize>(get::<usize>(*p) + 0x28) == host::at(at::IS_TEXT)).collect()
+}
+/// Every text on the things of the menus and the HUD, with its thing. For the game's main thread.
+pub fn each_text(mut f: impl FnMut(usize, usize)) {
+    for o in (0x2a..0x3c).flat_map(of_class) {
+        texts_of(o).into_iter().for_each(|t| f(o, t));
+    }
+}
+/// Every one of them is measured anew when it is drawn next. (A text says at +0x249 that it changed.)
+pub fn measure_again() {
+    // SAFETY: a byte of the engine's own texts.
+    each_text(|_, t| unsafe { ((t + 0x249) as *mut u8).write(1) });
 }
 /// How strong a thing is drawn, with all that hangs on it (its own share, 0 to 1; 0x562850 works out the whole).
 pub fn strength(thing: usize) -> f32 {
@@ -71,24 +123,14 @@ pub fn open() -> bool {
 static POINTER: Mutex<Option<[f32; 2]>> = Mutex::new(None);
 /// It moved since the menu was last worked: only then does it take the focus from where keys or a controller put it.
 static MOVED: AtomicBool = AtomicBool::new(false);
-/// What is under it: 0 nothing, 1 an item of the menu; 2 the menu has no items (a question to go on, a page to look at).
-static UNDER: AtomicU32 = AtomicU32::new(0);
 /// `at`: in parts of the picture's height from its middle, right and up.
 pub fn point(at: Option<[f32; 2]>) {
     let at = at.map(|a| a.map(|v| v * 1080.0));
     crate::pages::point(at);
+    crate::pointer::point(at);
     *POINTER.lock().unwrap() = at;
     MOVED.store(at.is_some(), Relaxed);
 }
-/// What a button of the mouse does in the menu that is open (1 left, 2 right): the controller's button it is, 0 for none.
-pub fn button(number: u8) -> u32 {
-    match number {
-        1 if UNDER.load(Relaxed) != 0 => crate::pads::button::CROSS,
-        2 => crate::pads::button::CIRCLE,
-        _ => 0,
-    }
-}
-
 /// What a frame drew on the screen: of which thing, and the rectangle it took (left, bottom, right, top).
 #[derive(Default)]
 struct Drawn {
@@ -148,15 +190,14 @@ fn under(p: [f32; 2], areas: &[Option<[f32; 4]>]) -> Option<usize> {
     let size = |r: &[f32; 4]| (r[2] - r[0]) * (r[3] - r[1]);
     areas.iter().enumerate().filter_map(|(i, r)| r.filter(in_it).map(|r| (i, size(&r)))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
 }
-/// Before the engine works its menu: what is under the pointer gets the focus.
-fn look(menu: usize) {
-    let Some(p) = *POINTER.lock().unwrap() else {
-        return UNDER.store(0, Relaxed);
-    };
+/// Before the engine works its menu, one that keeps its items itself: what is under the pointer gets the focus. Whether something is.
+fn look(menu: usize) -> bool {
+    let Some(p) = *POINTER.lock().unwrap() else { return false };
     let (from, n): (usize, i32) = (get(menu + at::ITEMS), get(menu + at::COUNT));
     let items: Vec<(i64, usize)> = (0..n.clamp(0, 200) as usize).map(|i| (get(from + 16 * i), get(from + 16 * i + 8))).filter(|x: &(i64, usize)| x.1 != 0).collect();
+    // (One without any is a question to go on, or a page to look at.)
     if items.is_empty() {
-        return UNDER.store(2, Relaxed);
+        return true;
     }
     let mut areas: Vec<Option<[f32; 4]>> = vec![None; items.len()];
     {
@@ -169,8 +210,7 @@ fn look(menu: usize) {
         }
     }
     let found = under(p, &areas);
-    UNDER.store(found.is_some() as u32, Relaxed);
-    let Some(i) = found.filter(|_| MOVED.swap(false, Relaxed) && get::<i32>(menu + at::HELD_BACK) < 1) else { return };
+    let Some(i) = found.filter(|_| MOVED.swap(false, Relaxed) && get::<i32>(menu + at::HELD_BACK) < 1) else { return found.is_some() };
     if get::<i64>(menu + at::FOCUS) != items[i].0 {
         theirs::focus()(menu, items[i].0);
         // (A text of the engine's kind with nothing in it, held by nobody.)
@@ -178,10 +218,72 @@ fn look(menu: usize) {
         let nothing: *const [u32; 2] = &NOTHING;
         theirs::sounds()(menu, &nothing, get(menu + at::SOUND));
     }
+    true
 }
 
 // ---------------------------------------------------------------------------
 // For tests
+
+/// For a test: every thing of the engine's lists by class, `from` to `to`: which class, where, its name, what it hangs on, where it stands, how many texts it
+/// has and what they say. Reads carefully: what isn't there is told.
+pub fn things(name: &str, from: usize, to: usize) {
+    let peek = |a: usize| {
+        let mut b = [0u8; 8];
+        sys::memory::peek(a, &mut b).then(|| usize::from_le_bytes(b))
+    };
+    let name_at = |o: usize| peek(o + at::ABOUT).filter(|a| *a != 0).and_then(|a| peek(a + 0x18)).unwrap_or(0);
+    let mut t = String::new();
+    for class in from..to {
+        let mut o = peek(host::at(at::OBJECTS) + at::BY_CLASS + class * 16);
+        let mut n = 0;
+        while let Some(a) = o.filter(|a| *a != 0 && n < 20_000) {
+            n += 1;
+            let words = |a: usize| peek(a).map_or([f32::NAN; 2], |v| [f32::from_bits(v as u32), f32::from_bits((v >> 32) as u32)]);
+            let (at, strength) = (words(a + 0x190), words(a + at::STRENGTH)[0]);
+            let on = peek(a + at::ON).unwrap_or(0);
+            t += &format!("{class:x} {a:x} {:016x} on {:016x} at {:.0} {:.0} strength {strength:.2}", name_at(a), if on == 0 { 0 } else { name_at(on) }, at[0], at[1]);
+            let (mut part, mut k) = (peek(a + at::PARTS), 0);
+            while let Some(p) = part.filter(|p| *p != 0 && k < 200) {
+                k += 1;
+                if peek(p).and_then(|v| peek(v + 0x28)) == Some(host::at(at::IS_TEXT)) {
+                    t += &format!(" | text {:x} colour {:08x} {:?}", peek(p + 0x1a0).unwrap_or(0), peek(p + 0x1dc).unwrap_or(0) as u32, words(p));
+                }
+                part = peek(p + 0x40);
+            }
+            // (Its joints, 64 bytes each: where they stand on what they hang on.)
+            let (first, count) = (peek(a + 0x288).unwrap_or(0), peek(a + 0x290).unwrap_or(0) as i32);
+            if (2..12).contains(&count) {
+                t += &format!(" | joints {}", (0..count as usize).map(|j| words(first + j * 64 + 48)).map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" "));
+            }
+            t += "\n";
+            o = peek(a + at::NEXT);
+        }
+        if o.is_none() {
+            t += &format!("{class:x}: a thing that can't be read\n");
+        }
+    }
+    let _ = std::fs::write(crate::places::get().own.join(format!("{name}.txt")), t);
+    crate::say!("the things are in {name}");
+}
+/// What a text says: by its number, in the player's language, or in words of its own.
+pub fn words(text: usize) -> String {
+    let number: u64 = get(text + 0x1a0);
+    if number == u64::MAX {
+        let own: usize = get(text + 0x1a8);
+        // SAFETY: a text of the engine's kind, behind the count of who holds it, with its end.
+        return if own == 0 { String::new() } else { unsafe { std::ffi::CStr::from_ptr((own + 2) as *const std::ffi::c_char) }.to_string_lossy().into_owned() };
+    }
+    let e = theirs::look_up()(host::at(0x7f78be0), number, 0);
+    if e == 0 {
+        return String::new();
+    }
+    // SAFETY: the engine's own texts, with their ends: at 8 the name and, behind that one's end, the words.
+    unsafe {
+        let text = |p: usize| std::ffi::CStr::from_ptr(p as *const std::ffi::c_char);
+        let name: usize = get(e + 8);
+        text(name + text(name).to_bytes().len() + 1).to_string_lossy().into_owned()
+    }
+}
 
 /// For a test: writes down every shape the next frame draws on the screen, and the open menu's items.
 pub static TELL: AtomicBool = AtomicBool::new(false);
@@ -203,7 +305,7 @@ pub fn tell(name: &str) {
     let _ = std::fs::write(crate::places::get().own.join(format!("{name}.txt")), t);
     crate::say!("the menus' shapes are in {name}");
 }
-fn name_of(thing: usize) -> u64 {
+pub fn name_of(thing: usize) -> u64 {
     let about: usize = if thing == 0 { 0 } else { get(thing + at::ABOUT) };
     if about == 0 { 0 } else { get(about + 0x18) }
 }
@@ -220,10 +322,21 @@ for_game! {
             gather(step, what);
         }
     }
+    /// The end of an object's update for a frame: its joints are in their places.
+    fn joints(o: usize) {
+        own::joints()(o);
+        if open() {
+            crate::pointer::placed(o);
+        }
+    }
     /// The menu on top is worked, once a frame.
     fn work(menu: usize) {
-        if !crate::pages::open() {
-            look(menu);
+        if !crate::pages::open() && !crate::pointer::look(menu) {
+            let on = look(menu);
+            // (A click on nothing is over.)
+            if crate::pointer::clicked() && on {
+                crate::pads::tap(&[crate::pads::button::CROSS]);
+            }
         }
         own::work()(menu);
     }
@@ -231,8 +344,11 @@ for_game! {
 ours! {
     draw(also): 0x561810, fn(usize, *const [usize; 4]), draw;
     work(also): 0x27f060, fn(usize), work;
+    joints(also): 0x47a170, fn(usize), joints;
 }
 theirs! {
+    /// An entry of the texts by its number.
+    look_up: 0x535fa0, fn(usize, u64, usize) -> usize;
     /// Another item gets the focus: the menu, the item's id.
     focus: 0x27e4d0, fn(usize, i64);
     /// The menu makes one of its sounds.

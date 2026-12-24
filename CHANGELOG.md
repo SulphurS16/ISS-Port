@@ -8,6 +8,9 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - Sunlight in the distance and the shadows of street lamps are right in the pictures drawn between frames: they looked at the wrong part of the shadows.
 - Streets, stairs and walls can't lose the memory they lie in any more when the game has gone through many places.
 - PC settings on pages of the game's own menu, in its letters and colours: display, graphics, mouse, every key and controller button, sound, Quit Game. They open with triangle (Y, F1) from the game's options. A mouse pointer works on them, and the hints show the keys or buttons of what you have in hand.
+- The game's texts show your own keys, an Xbox controller's buttons or the PlayStation's, changing with what you have in hand; or always the same, if you prefer.
+- The mouse is a real pointer in the pause menu and the options: click a page, a button's sign, a value or a bar, scroll with the wheel.
+- When something goes wrong in the port itself, the log says what and where.
 - Saving, loading and the game's questions about saves work: the PS4's own screens for them are drawn inside the game.
 - All settings are also in `settings.ini`, which may be changed while the game runs.
 - Lamps with a glare (spotlights, headlights and the like) have it: it was never drawn, because the card wasn't asked how much of the lamp is seen. It stays on its lamp in the pictures drawn between frames, on a driving car too.

@@ -30,6 +30,7 @@ mod pages;
 mod pads;
 mod paper;
 mod places;
+mod pointer;
 mod prepare;
 mod probe;
 mod psarc;
@@ -37,6 +38,7 @@ mod report;
 mod saves;
 mod settings;
 mod scripts;
+mod signs;
 mod sound;
 mod sounds;
 mod stalls;
@@ -134,6 +136,8 @@ fn main() {
     let own = w.own.unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("data"))).unwrap_or_else(|| "data".into()));
     log::start(&own, w.console);
     sys::fault::tell(report::fault);
+    // (Where the port itself finds something that can't be: said in the log, not only where nobody reads it.)
+    std::panic::set_hook(Box::new(|i| say!("FAULT: the port stopped at {}: {}", i.location().map_or("an unknown place".into(), |l| l.to_string()), i.payload_as_str().unwrap_or("no reason given"))));
     settings::TEST.store(w.behind || w.drive.is_some(), std::sync::atomic::Ordering::Relaxed);
     pads::BY_SCRIPT.store(w.behind || w.drive.is_some(), std::sync::atomic::Ordering::Relaxed);
     settings::LIMIT_SET.store(w.limit.is_some(), std::sync::atomic::Ordering::Relaxed);
@@ -193,7 +197,7 @@ fn main() {
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), menus::table(), paper::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), menus::table(), paper::table(), signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 

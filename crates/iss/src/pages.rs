@@ -214,7 +214,7 @@ pub fn wheel(by: f32) {
     STATE.lock().unwrap().wheel += by;
 }
 
-const NAMES: [&str; 8] = ["pc", "display", "mouse", "keys", "controller", "sound", "system", "quit"];
+const NAMES: [&str; 9] = ["pc", "display", "mouse", "keys", "controller", "sound", "game", "system", "quit"];
 /// The page of what the game asks the system for.
 const DIALOG: &str = "dialog";
 /// A page as it is now.
@@ -248,6 +248,7 @@ fn page(name: &'static str) -> Page {
             ],
         ),
         "sound" => ("Sound", [vec![Row::heading("DEVICE AND VOLUME")], section("sound")].concat()),
+        "game" => ("Interface", [vec![Row::heading("HINTS")], section("game")].concat()),
         "system" => ("System", [vec![Row::heading("PROCESSOR AND LOG")], section("system")].concat()),
         _ => (
             "PC Settings",
@@ -258,6 +259,7 @@ fn page(name: &'static str) -> Page {
                 to("keys", "Keyboard and Mouse Buttons", "Which key does what."),
                 to("controller", "Controller", "Which of the controller's buttons does what."),
                 to("sound", "Sound", "The device that plays, speakers, volume, and whether anything is heard while another program is in front."),
+                to("game", "Interface", "Which buttons and keys the game's texts show."),
                 to("system", "System", "How the game uses the processor, and what the log tells."),
                 Row::heading("GAME"),
                 to("quit", "Quit Game", "Ends the game and goes back to the desktop."),
@@ -310,6 +312,9 @@ fn called(s: &Setting, value: &str) -> String {
         ("system.processor", "all") => "All cores".into(),
         ("system.processor", "home") => "One half".into(),
         ("system.processor", "split") => "Both halves, apart".into(),
+        ("game.prompts", "keyboard") => "Keyboard and mouse".into(),
+        ("game.prompts", "xbox") => "Xbox".into(),
+        ("game.prompts", "playstation") => "PlayStation".into(),
         ("graphics.smoothing", "game") => "The game's own".into(),
         ("graphics.smoothing", "dlss") => "NVIDIA DLSS".into(),
         ("graphics.smoothing", "fsr") => "AMD FSR".into(),
@@ -373,34 +378,18 @@ fn pulled(s: &Setting, full: f32) -> Option<String> {
     Some((from + ((to - from) as f32 * full).round() as i32).to_string())
 }
 
-/// A sign for a button, as the player has it in hand: one of the letters of the game's signs, or what is written on a key.
-fn sign(b: u32) -> (&'static str, bool) {
-    use crate::pads::Hand;
-    match (crate::pads::hand(), b) {
-        (Hand::Keys, button::CROSS) => ("Enter", true),
-        (Hand::Keys, button::CIRCLE) => ("Esc", true),
-        (Hand::Keys, button::TRIANGLE) => ("F1", true),
-        (Hand::Xbox, button::CROSS) => ("A", true),
-        (Hand::Xbox, button::CIRCLE) => ("B", true),
-        (Hand::Xbox, button::TRIANGLE) => ("Y", true),
-        (_, button::CIRCLE) => ("\u{f080}", false),
-        (_, button::TRIANGLE) => ("\u{f082}", false),
-        (_, button::CROSS) => ("\u{f083}", false),
-        _ => ("", false),
-    }
-}
 /// What buttons do here, as the game writes them on dark bands at the screen's lower corners: to the left (`at` left of nought) or to the right.
 fn prompts(list: &[(u32, &str)], right: bool, strength: f32, out: &mut Vec<Draw>) -> Rect {
     let style = Style { font: 0, size: ROW };
     let colour = [0.86, 0.86, 0.86, strength];
     let apart = 34.0;
-    let small = Style { font: 0, size: ROW * 0.8 };
-    // (A key is a light cap with its name on it.)
-    let sign_wide = |b: u32| match sign(b) {
-        (t, true) => Theirs.width(small, t) + 16.0,
-        (t, false) => Theirs.width(style, t),
+    // (The game's own letters for them; with a keyboard or another controller in hand something else stands there: `signs`.)
+    let sign = |b: u32| match b {
+        button::CIRCLE => "\u{f080}",
+        button::TRIANGLE => "\u{f082}",
+        _ => "\u{f083}",
     };
-    let wide: f32 = list.iter().map(|(b, t)| sign_wide(*b) + 8.0 + Theirs.width(style, t)).sum::<f32>() + apart * list.len().saturating_sub(1) as f32;
+    let wide: f32 = list.iter().map(|(b, t)| Theirs.width(style, sign(*b)) + 8.0 + Theirs.width(style, t)).sum::<f32>() + apart * list.len().saturating_sub(1) as f32;
     // (The game's band for "Back" ends 168 units before the edge, its words begin 26 from its other end.)
     let edge = if right { PROMPTS_FROM } else { PROMPTS_FROM + 66.0 };
     let band = if right { Rect::new(edge - wide - 52.0, -456.0, 4000.0, -400.0) } else { Rect::new(-4000.0, -456.0, wide - edge + 52.0, -400.0) };
@@ -408,14 +397,8 @@ fn prompts(list: &[(u32, &str)], right: bool, strength: f32, out: &mut Vec<Draw>
     let mut x = if right { edge - wide - 26.0 } else { 26.0 - edge };
     let y = -428.0;
     for (b, text) in list {
-        match sign(*b) {
-            (t, true) => {
-                out.push(Draw::Box { at: Rect::new(x, y - 13.0, x + sign_wide(*b), y + 13.0), colour, clip: WHOLE });
-                out.push(Draw::Text { x: x + 8.0, y, style: small, colour: [0.05, 0.05, 0.05, strength], text: t.into(), clip: WHOLE });
-            }
-            (t, false) => out.push(Draw::Text { x, y, style, colour, text: t.into(), clip: WHOLE }),
-        }
-        x += sign_wide(*b) + 8.0;
+        out.push(Draw::Text { x, y, style, colour, text: sign(*b).into(), clip: WHOLE });
+        x += Theirs.width(style, sign(*b)) + 8.0;
         out.push(Draw::Text { x, y, style, colour, text: text.to_string(), clip: WHOLE });
         x += Theirs.width(style, text) + apart;
     }
@@ -444,7 +427,7 @@ fn panel(r: Rect, strength: f32, dark: f32, out: &mut Vec<Draw>) {
 /// Where the pages can be opened from just now: the game's list of options, and the title.
 fn here() -> Option<Place> {
     match menus::top_name() {
-        menus::OPTIONS => {
+        n if menus::is_options(n) => {
             let menu = menus::top();
             // (One that comes or goes doesn't count yet.)
             let strength = menus::strength(menu);
@@ -454,8 +437,21 @@ fn here() -> Option<Place> {
         _ => None,
     }
 }
+/// For a test: reads where nothing is, here or on the game's main thread with the next frame.
+pub fn fault(main: bool) {
+    if main {
+        FAULT.store(true, Relaxed);
+    } else {
+        // SAFETY: none: that is what it is for.
+        unsafe { (0x88 as *const u64).read_volatile() };
+    }
+}
+static FAULT: AtomicBool = AtomicBool::new(false);
 /// Everything for this frame: what the player did since the last one, then the page as it is.
 pub fn draw() -> Vec<Draw> {
+    if FAULT.load(Relaxed) {
+        fault(false);
+    }
     let mut s = STATE.lock().unwrap();
     let time = s.last.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32().min(0.1));
     let mut out = Vec::new();
@@ -498,7 +494,7 @@ pub fn draw() -> Vec<Draw> {
     OFFERED.store(false, Relaxed);
     // (The menu they were opened from is gone: so are they.)
     match (s.place, place) {
-        (Place::Options { menu, .. }, _) if menu == menus::top() && menus::top_name() == menus::OPTIONS => menus::set_strength(menu, 0.0),
+        (Place::Options { menu, .. }, _) if menu == menus::top() && menus::is_options(menus::top_name()) => menus::set_strength(menu, 0.0),
         (Place::Options { .. }, _) | (Place::Title, None | Some(Place::Options { .. })) => {
             s.close();
             return out;

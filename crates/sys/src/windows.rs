@@ -180,6 +180,7 @@ pub fn word() -> usize {
 pub fn watch_faults() {
     // SAFETY: both only look at what they are given.
     unsafe {
+        own_program();
         AddVectoredExceptionHandler(1, Some(at_once));
         SetUnhandledExceptionFilter(Some(nobody_else));
     }
@@ -441,12 +442,27 @@ unsafe extern "system" fn at_once(p: *mut EXCEPTION_POINTERS) -> i32 {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     let at = r.ExceptionAddress as u64;
-    let ours = CODE.get().is_some_and(|(lo, hi)| (*lo..*hi).contains(&at));
+    // (In the port's own code too: a thread that came here through the game's code can't be followed back by the system, as that code says nothing of its
+    // stack. It would end the program without a word before it asks `nobody_else`.)
+    let ours = CODE.get().is_some_and(|(lo, hi)| (*lo..*hi).contains(&at)) || own_program().contains(&at);
     // (Nobody's code lies in the lowest megabyte: a call through a pointer that was never set.)
     if r.ExceptionCode as u32 & 0xC000_0000 == 0xC000_0000 && (ours || at < 0x10_0000) || r.ExceptionCode == EXCEPTION_BREAKPOINT && ours {
         told(p);
     }
     EXCEPTION_CONTINUE_SEARCH
+}
+/// Where this program's own code lies.
+fn own_program() -> std::ops::Range<u64> {
+    static AT: OnceLock<std::ops::Range<u64>> = OnceLock::new();
+    AT.get_or_init(|| {
+        // SAFETY: the program's own headers, which stay where they are: its size stands 0x50 behind the place 0x3c names.
+        unsafe {
+            let h = GetModuleHandleW(std::ptr::null()) as u64;
+            let size = ((h + *((h + 0x3c) as *const u32) as u64 + 0x50) as *const u32).read_unaligned();
+            h..h + size as u64
+        }
+    })
+    .clone()
 }
 unsafe extern "system" fn nobody_else(p: *const EXCEPTION_POINTERS) -> i32 {
     told(p);

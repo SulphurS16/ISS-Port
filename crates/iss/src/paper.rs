@@ -11,6 +11,7 @@
 //! Places are the menus': 1080 to the screen's height, from its middle, up is up.
 //! (After the owner's First Light port, `crates/ifl/src/paper.rs`: the same engine one game later.)
 
+use crate::signs::Cap;
 use host::{for_game, ours, theirs};
 use pages::{Draw, Letters, Rect, Style};
 use std::sync::Mutex;
@@ -134,6 +135,142 @@ impl Font {
         n * get::<f32>(self.0 + at::SCALE)
     }
 }
+impl Font {
+    /// A letter's four corners, on a line whose top is at `top`, `size` high.
+    fn corners(self, l: &Letter, sign: bool, x: f32, top: f32, size: f32, colour: u32) -> [Corner; 4] {
+        let size = size * if sign { 1.0 } else { LETTER } * get::<f32>(self.0 + at::SCALE);
+        let edge = get::<u16>(self.0 + at::EDGE);
+        let half = (edge / 2) as f32;
+        let down = if sign { 0.0 } else { (get::<u16>(self.0 + at::LINE) as f32 * DOWN).trunc() };
+        let [w, h] = l.size.map(|n| (n + edge) as f32);
+        let (left, up) = (x + (l.beside as f32 - half) * size, top - (down - half + l.below as f32) * size);
+        let (u, v) = (l.from[0] as f32 - half, l.from[1] as f32 - half);
+        self.part([left, up, left + w * size, up - h * size], [u, v, u + w, v + h], colour, l.channels)
+    }
+    /// A part of the font's picture (left, top, right, bottom, in its points) laid over a place (the same way round).
+    fn part(self, to: [f32; 4], from: [f32; 4], colour: u32, channels: u32) -> [Corner; 4] {
+        let by: [f32; 2] = get(self.0 + at::ONE_BY_SIZE);
+        let one = |x: usize, y: usize| Corner { at: [to[x], to[y], 0.0], on: [from[x] * by[0], 1.0 - from[y] * by[1]], colour, channels };
+        [one(0, 1), one(0, 3), one(2, 3), one(2, 1)]
+    }
+    fn wide(self, text: &str, size: f32) -> f32 {
+        text.chars().filter_map(|c| self.letter(c as u32)).map(|l| self.on(&l, 0)).sum::<f32>() * size * LETTER
+    }
+}
+/// The blank key among the signs, and the four round ones: laid over each other they are a round button with nothing on it.
+const BLANK: u32 = 0xf098;
+const ROUND: [u32; 4] = [0xf080, 0xf081, 0xf082, 0xf083];
+/// What is written on a cap, by the line's height; the cap's height; what lies left and right of the text on it; what lies between it and the next letter.
+const ON_CAP: f32 = 0.7;
+const CAP: f32 = 0.8;
+const BESIDE: f32 = 0.17;
+const APART: f32 = 0.06;
+/// How far on the next letter stands behind a cap in a line `size` high.
+fn cap_wide(main: Font, c: &Cap, size: f32) -> f32 {
+    match c {
+        Cap::Key(t) => (main.wide(t, size * ON_CAP) + size * BESIDE * 2.0).max(size * CAP) + size * APART * 2.0,
+        Cap::Round(_) => size,
+    }
+}
+/// A cap's corners: from `x` on, on a line whose top is at `top`, `size` high.
+fn cap_corners(main: Font, signs: Font, c: &Cap, x: f32, top: f32, size: f32, colour: u32) -> Vec<[Corner; 4]> {
+    let mut out = Vec::new();
+    let [r, g, b, a] = colour.to_le_bytes();
+    // (Dark on a light cap, light on a dark one, as strong as the text is.)
+    let on = if r as u32 + g as u32 + b as u32 > 300 { [8, 8, 8, a] } else { [225, 225, 225, a] };
+    let on = u32::from_le_bytes(on);
+    let (text, middle) = match c {
+        Cap::Key(t) => {
+            let (left, right) = (x + size * APART, x + cap_wide(main, c, size) - size * APART);
+            let (up, low) = (top - size * (1.0 - CAP) * 0.5, top - size * (1.0 + CAP) * 0.5);
+            if let Some(l) = signs.letter(BLANK) {
+                // (Its corners stay round however wide it is: three parts, the middle one drawn out.)
+                let [u, v] = l.from.map(|n| n as f32);
+                let [w, h] = l.size.map(|n| n as f32);
+                let (end, corner) = (w * 0.35, (up - low) / h * w * 0.35);
+                for (to, from) in [((left, left + corner), (u, u + end)), ((left + corner, right - corner), (u + end, u + w - end)), ((right - corner, right), (u + w - end, u + w))] {
+                    out.push(signs.part([to.0, up, to.1, low], [from.0, v, from.1, v + h], colour, l.channels));
+                }
+            }
+            (t.as_str(), (left + right) * 0.5)
+        }
+        Cap::Round(t) => {
+            out.extend(ROUND.iter().filter_map(|c| signs.letter(*c)).map(|l| signs.corners(&l, true, x, top, size, colour)));
+            (*t, x + size * 0.5)
+        }
+    };
+    let high = size * ON_CAP;
+    let mut at = middle - main.wide(text, high) * 0.5;
+    for l in text.chars().filter_map(|c| main.letter(c as u32)) {
+        out.push(main.corners(&l, false, at, top - (size - high) * 0.5, high, on));
+        at += main.on(&l, 0) * high * LETTER;
+    }
+    out
+}
+
+// For the engine's own texts (`signs`). Its writer: the fonts at +0 and +8, the two halves of its corners' memory at +0x18, letters written into the
+// half at +0x10568, which half at +0x1056c. A text: the writer, how large its signs are at +0x54.
+const HALVES: usize = 0x18;
+const WRITTEN: usize = 0x10568;
+const HALF: usize = 0x1056c;
+const SIGNS_SIZE: usize = 0x54;
+/// How many corners the engine's own batch has (0x1cf4e0 counts them there).
+const IN_BATCH: usize = 0x92;
+pub fn written(writer: usize) -> i32 {
+    get(writer + WRITTEN)
+}
+/// How far on the next letter stands behind the sign `letter` (which one of its font) of a text with these fonts, if a cap stands for it.
+pub fn cap_on(fonts: usize, letter: u16, size: f32) -> Option<f32> {
+    let (main, signs): (usize, usize) = (get(fonts), get(fonts + 8));
+    if main == 0 || signs == 0 {
+        return None;
+    }
+    let code: u16 = get(get::<usize>(signs + at::LETTERS) + letter as usize * size_of::<Letter>());
+    Some(cap_wide(Font(main), &crate::signs::cap(code as u32)?, size))
+}
+/// Puts caps where the engine has just written signs: from its letter `from` on.
+pub fn caps(writer: usize, batch: usize, text: usize, from: i32) {
+    let to = written(writer);
+    let (main, signs): (usize, usize) = (get(writer), get(writer + 8));
+    if from >= to || main == 0 || signs == 0 {
+        return;
+    }
+    let (main, signs) = (Font(main), Font(signs));
+    let half: i32 = get(writer + HALF);
+    let base: usize = get(writer + HALVES + half as usize * 8);
+    let place = |i: i32| (base + i as usize * size_of::<[Corner; 4]>()) as *mut [Corner; 4];
+    let size: f32 = get(text + SIGNS_SIZE);
+    // SAFETY: the font's own table.
+    let table = unsafe { std::slice::from_raw_parts(get::<usize>(signs.0 + at::LETTERS) as *const Letter, get::<i32>(signs.0 + at::COUNT).max(0) as usize) };
+    let mut more = Vec::new();
+    for i in from..to {
+        // SAFETY: what the engine has written there just now (all of it in one of its own calls).
+        let c = unsafe { place(i).read_unaligned() };
+        // (Which sign it is: by where it lies on their picture, and that no letter of the text's own font has its channels.)
+        let Some(l) = table.iter().find(|l| l.channels == c[0].channels && signs.corners(l, true, 0.0, 0.0, 1.0, 0)[0].on == c[0].on && signs.corners(l, true, 0.0, 0.0, 1.0, 0)[2].on == c[2].on) else { continue };
+        let Some(cap) = crate::signs::cap(l.code as u32) else { continue };
+        // From the sign's corner back to its line.
+        let own = signs.corners(l, true, 0.0, 0.0, size, 0);
+        let (x, top) = (c[0].at[0] - own[0].at[0], c[0].at[1] - own[0].at[1]);
+        let mut l = cap_corners(main, signs, &cap, x, top, size, c[0].colour).into_iter();
+        // SAFETY: as above.
+        unsafe { place(i).write_unaligned(l.next().unwrap_or([Corner { colour: 0, ..c[0] }; 4])) };
+        more.extend(l);
+    }
+    let room = (MOST as i32 - to).max(0) as usize;
+    more.truncate(room);
+    for (k, c) in more.iter().enumerate() {
+        // SAFETY: the engine's writer has room for `MOST` letters in each half.
+        unsafe { place(to + k as i32).write_unaligned(*c) };
+    }
+    // SAFETY: the engine's own counts, for its letters and ours.
+    unsafe {
+        ((writer + WRITTEN) as *mut i32).write_unaligned(to + more.len() as i32);
+        let n: u16 = get(batch + IN_BATCH);
+        ((batch + IN_BATCH) as *mut u16).write_unaligned(n + more.len() as u16 * 4);
+    }
+}
+
 /// The engine's letters, for whoever lays something out.
 pub struct Theirs;
 impl Letters for Theirs {
@@ -147,11 +284,15 @@ impl Letters for Theirs {
 /// A text's letters: the font, the letter, and how far on the next one stands.
 fn run(style: Style, text: &str) -> impl Iterator<Item = (Font, Letter, f32)> + '_ {
     let mut l = text.chars().peekable();
+    // (A sign another one stands for is as wide as that one: `signs`.)
     std::iter::from_fn(move || {
         loop {
             let c = l.next()? as u32;
             let signs = SIGNS.contains(&c);
             let Some((f, x)) = Font::of(style.font, signs).and_then(|f| f.letter(c).map(|x| (f, x))) else { continue };
+            if signs && let Some(on) = crate::signs::cap(x.code as u32).and_then(|c| Font::of(style.font, false).map(|m| cap_wide(m, &c, style.size))) {
+                return Some((f, x, on));
+            }
             let next = l.peek().map_or(0, |c| *c as u32);
             let on = f.on(&x, if SIGNS.contains(&next) == signs { next } else { 0 });
             return Some((f, x, on * style.size * if signs { 1.0 } else { LETTER }));
@@ -201,17 +342,10 @@ fn corners(list: &[Draw]) -> Vec<(Option<u32>, [Corner; 4])> {
                 let (mut x, top, colour) = (*x, y + line * 0.5, packed(*colour));
                 for (f, l, on) in run(*style, text) {
                     let signs = SIGNS.contains(&(l.code as u32));
-                    let size = style.size * if signs { 1.0 } else { LETTER } * get::<f32>(f.0 + at::SCALE);
-                    let edge = get::<u16>(f.0 + at::EDGE);
-                    let half = (edge / 2) as f32;
-                    let down = if signs { 0.0 } else { (get::<u16>(f.0 + at::LINE) as f32 * DOWN).trunc() };
-                    let [w, h] = l.size.map(|n| (n + edge) as f32);
-                    let (left, up) = (x + (l.beside as f32 - half) * size, top - (down - half + l.below as f32) * size);
-                    let by: [f32; 2] = get(f.0 + at::ONE_BY_SIZE);
-                    let (u, v) = (l.from[0] as f32 - half, l.from[1] as f32 - half);
-                    let one = |x, y, u: f32, v: f32| Corner { at: [x, y, 0.0], on: [u * by[0], 1.0 - v * by[1]], colour, channels: l.channels };
-                    let c = [one(left, up, u, v), one(left, up - h * size, u, v + h), one(left + w * size, up - h * size, u + w, v + h), one(left + w * size, up, u + w, v)];
-                    out.extend(cut(c, clip).map(|c| (Some(style.font), c)));
+                    match (crate::signs::cap(l.code as u32).filter(|_| signs), Font::of(style.font, false)) {
+                        (Some(cap), Some(m)) => out.extend(cap_corners(m, f, &cap, x, top, style.size, colour).into_iter().filter_map(|c| cut(c, clip)).map(|c| (Some(style.font), c))),
+                        _ => out.extend(cut(f.corners(&l, signs, x, top, style.size, colour), clip).map(|c| (Some(style.font), c))),
+                    }
                     x += on;
                 }
             }
@@ -229,14 +363,6 @@ fn trial() -> Vec<Draw> {
     if TRIAL.load(Relaxed) == 0 {
         return Vec::new();
     }
-    // (How wide words of the game's own pages are at a size of 1: from that and a picture come the sizes it writes them with.)
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| {
-        for (font, text) in [(0, "Aim Sensitivity"), (0, "TV Speakers"), (1, "SOUND & VOLUME"), (1, "OPTIONS"), (0, "Back")] {
-            let style = Style { font, size: 1.0 };
-            crate::say!("{text} in font {font}: {:.4} wide, a line {:.4}", Theirs.width(style, text), Theirs.line(style));
-        }
-    });
     let all = Rect::new(-960.0, -540.0, 960.0, 540.0);
     let mut l = vec![Draw::Box { at: Rect::new(-900.0, -480.0, 900.0, 480.0), colour: [0.05, 0.05, 0.05, 0.9], clip: all }];
     let mut y = 440.0;
@@ -273,6 +399,7 @@ static ROOM: Mutex<Room> = Mutex::new(Room { at: 0, turn: 0 });
 
 /// Writes everything of this frame, into the engine's own list.
 fn write(context: usize) {
+    crate::signs::look();
     let list: Vec<Draw> = WRITERS.iter().flat_map(|w| w()).collect();
     let material: usize = get(host::at(at::MATERIAL));
     if list.is_empty() || material == 0 || Font::of(0, false).is_none() {
