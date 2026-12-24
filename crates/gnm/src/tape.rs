@@ -461,6 +461,7 @@ impl Tape {
                 }
             }
         }
+        let bare = BARE.load(std::sync::atomic::Ordering::Relaxed);
         for op in &self.ops[part] {
             match op {
                 Op::Begin(p) => {
@@ -500,8 +501,8 @@ impl Tape {
                 Op::Index(b, at, wide) => c.index_buffer(b, *at, *wide),
                 Op::Draw { .. } | Op::DrawIndexed { .. } | Op::Indirect { .. } | Op::Counted(_) if !drawable => {}
                 Op::DrawRays(n) => self.rays[*n as usize].draw(core, c),
-                Op::Draw { count, instances, first, first_instance } => c.draw(*count, *instances, *first, *first_instance),
-                Op::DrawIndexed { count, instances, first, first_instance } => c.draw_indexed(*count, *instances, *first, 0, *first_instance),
+                Op::Draw { count, instances, first, first_instance } => c.draw(*count, if bare { 0 } else { *instances }, *first, *first_instance),
+                Op::DrawIndexed { count, instances, first, first_instance } => c.draw_indexed(*count, if bare { 0 } else { *instances }, *first, 0, *first_instance),
                 Op::Indirect { b, at, indexed } => c.draw_indirect(b, *at, *indexed, 1, 0),
                 Op::Counted(i) => {
                     let d = &self.counted[*i as usize];
@@ -580,6 +581,8 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
     }
 }
 
+/// For tests: every draw is told the card, with nothing in it. What a frame costs the processor then shows even while other programs keep the card busy.
+pub static BARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Microseconds spent putting compute work in order and making commands, and after a frame's last list, since this was last asked.
 pub static BUILT: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
 

@@ -437,3 +437,5 @@ Tamanho dos menus
 O tamanho dos menus do jogo e destas páginas.
 De perto
 Em toda parte
+Brilho HDR
+O brilho da imagem em uma tela com HDR.\n\nComo na área de trabalho: o branco é tão brilhante quanto no resto desta tela.\n\n100 %: como no PS4, onde era feito para uma sala escura.

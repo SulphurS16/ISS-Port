@@ -414,7 +414,9 @@ pub fn called(at: u64) -> Option<String> {
         let p = GetCurrentProcess();
         if !*ready {
             SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
-            SymInitialize(p, std::ptr::null(), 1);
+            // (It doesn't look beside the program by itself.)
+            let beside = std::env::current_exe().ok().and_then(|e| std::ffi::CString::new(e.parent()?.to_string_lossy().as_bytes()).ok());
+            SymInitialize(p, beside.as_ref().map_or(std::ptr::null(), |b| b.as_ptr().cast()), 1);
             *ready = true;
         }
         let mut m: IMAGEHLP_MODULE64 = std::mem::zeroed();
@@ -685,6 +687,29 @@ pub fn ticks() -> u64 {
     // SAFETY: a place of ours.
     unsafe { windows_sys::Win32::System::Performance::QueryPerformanceCounter(&mut t) };
     t as u64
+}
+/// (The system counts it in the processor's steady ticks; how many of those make a second is learned from its clock, over at least a twentieth of one.)
+#[cfg(target_arch = "x86_64")]
+pub fn of_this_thread() -> Option<f64> {
+    static FROM: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
+    // SAFETY: a counter every such processor has, and the system's own question about the calling thread.
+    let now = || (unsafe { std::arch::x86_64::_rdtsc() }, ticks());
+    let from = *FROM.get_or_init(now);
+    let (mut a, mut t) = now();
+    while (t - from.1) * 20 < per_second() {
+        std::thread::yield_now();
+        (a, t) = now();
+    }
+    let mut used = 0;
+    if unsafe { windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(GetCurrentThread(), &mut used) } == 0 {
+        return None;
+    }
+    let second = (a - from.0) as f64 / ((t - from.1) as f64 / per_second() as f64);
+    Some(used as f64 / second)
+}
+#[cfg(not(target_arch = "x86_64"))]
+pub fn of_this_thread() -> Option<f64> {
+    None
 }
 pub fn per_second() -> u64 {
     static PER_SECOND: OnceLock<u64> = OnceLock::new();

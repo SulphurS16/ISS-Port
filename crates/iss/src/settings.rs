@@ -161,6 +161,10 @@ fn put(key: &str) {
             limit();
             Ok(())
         }
+        "display.hdr_brightness" => {
+            graphics::bend::bright(if s.get(key) == "desktop" { 0 } else { number(key) as u32 });
+            Ok(())
+        }
         "display.low_latency" => {
             crate::begins::ON.store(s.on(key), Relaxed);
             Ok(())

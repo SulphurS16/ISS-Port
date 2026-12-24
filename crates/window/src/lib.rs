@@ -78,6 +78,20 @@ impl Window {
         // SAFETY: SDL's own description of the mode, copied at once.
         unsafe { SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(self.raw)).as_ref() }.map_or(0, |m| (m.refresh_rate as f64 * 1e3).round() as u32)
     }
+    /// Whether the display it is on is set to HDR in the system. (What the graphics driver offers doesn't say so: NVIDIA's offers HDR for every display that could.)
+    pub fn hdr(&self) -> bool {
+        // SAFETY: the window's own properties.
+        unsafe { SDL_GetBooleanProperty(SDL_GetWindowProperties(self.raw), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false) }
+    }
+    /// Of a display set to HDR: how bright the system has ordinary white there, and the brightest there is, in nits. (Of any other: 80 and 80.)
+    pub fn light(&self) -> (f32, f32) {
+        // SAFETY: the window's own properties; SDL answers with the value given where it has none.
+        let (white, over) = unsafe {
+            let p = SDL_GetWindowProperties(self.raw);
+            (SDL_GetFloatProperty(p, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0), SDL_GetFloatProperty(p, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0))
+        };
+        (white * 80.0, white * over.max(1.0) * 80.0)
+    }
     pub fn open(w: &Wish) -> Result<Window, String> {
         let title = CString::new(w.title).map_err(|e| e.to_string())?;
         // SAFETY: SDL's own rules: this thread alone uses its video part.

@@ -314,7 +314,7 @@ pub unsafe fn view_set(view: usize, size: (u32, u32)) {
         AS[1].store(looks, Relaxed);
         let g = core().g;
         super::between::alone(|| {
-            g.wait(g.next_submission() - 1);
+            super::frame::done_so_far();
             g.surfaces(by, looks as u8)
         })
         .unwrap_or_else(|e| say!("textures stay as they are: {e}"));

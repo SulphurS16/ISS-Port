@@ -33,9 +33,47 @@ struct Pace {
 }
 static PACE: Mutex<Option<Pace>> = Mutex::new(None);
 
+/// The game waits for the card by looking at a number in memory, for ever if need be. So whenever no frame has come for two seconds somebody asks the card whether it is
+/// still there (`Gpu::still_there`), about once a second: a lost one is told then, instead of a picture that stands still. (For the window's thread.)
+pub fn watched() {
+    static SEEN: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    let n = SHOWN.load(Relaxed);
+    match *seen {
+        Some((m, since)) if m == n => {
+            if n > 0 && since.elapsed() > Duration::from_secs(2) {
+                crate::graphics::core().g.still_there();
+            }
+        }
+        _ => *seen = Some((n, Instant::now())),
+    }
+}
+/// For tests that compare two ways within one run: how long each frame took since the last lap, and what the main thread itself needed of a processor at its beginning
+/// and now. (That one says what a way costs even while other programs take most of the PC.)
+static LAP: Mutex<Option<(Instant, Vec<f32>)>> = Mutex::new(None);
+static USED: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+/// Says how the frames were since the last one of these (`lap <what they were>` in a script).
+pub fn lap(name: &str) {
+    let was = LAP.lock().unwrap().replace((Instant::now(), Vec::with_capacity(4096)));
+    let used = USED.lock().unwrap().take();
+    let Some((_, mut l)) = was.filter(|w| w.1.len() > 2) else { return };
+    let n = l.len();
+    let mean = l.iter().sum::<f32>() / n as f32;
+    l.sort_by(f32::total_cmp);
+    let own = used.map_or(String::new(), |(a, b)| format!("; the main thread at work {:.2} ms a frame", (b - a) * 1e3 / (n - 1) as f64));
+    say!("lap {name}: {n} frames, {mean:.2} ms each, the middle one {:.2}, a tenth under {:.2}, a hundredth over {:.2}{own}", l[n / 2], l[n / 10], l[n - 1 - n / 100]);
+}
 /// A frame is done and handed over.
 pub fn shown() {
     SHOWN.fetch_add(1, Relaxed);
+    if let Some((last, l)) = LAP.lock().unwrap().as_mut() {
+        let now = Instant::now();
+        l.push((now - *last).as_secs_f32() * 1e3);
+        *last = now;
+        if let Some(t) = sys::time::of_this_thread() {
+            USED.lock().unwrap().get_or_insert((t, t)).1 = t;
+        }
+    }
     crate::steps::frame();
     crate::settings::wait_in_front();
     let now = Instant::now();
@@ -65,7 +103,7 @@ pub fn shown() {
     }
     crate::graphics::particles::settle();
     // (From here on the game is at its next frame.)
-    crate::begins::begin(crate::graphics::screen::frame() + 1);
+    crate::begins::begin(crate::graphics::frame::handed_over() + 1);
 }
 
 // SAFETY, for all of these: the game's own places.

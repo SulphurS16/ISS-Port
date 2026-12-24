@@ -385,6 +385,13 @@ impl Driver {
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => crate::graphics::particles::set(rest),
+            // (Nothing is drawn, only told: what the processor needs, whatever keeps the card.)
+            "bare" => gnm::tape::BARE.store(rest != "off", Relaxed),
+            "whole" => frame::FRAMES_APART.store(rest != "off", Relaxed),
+            "apart" => frame::SEND_APART.store(rest != "off", Relaxed),
+            "fetch" => crate::graphics::placement::FETCHED.store(rest != "off", Relaxed),
+            "lap" => crate::display::lap(rest),
+            "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
             "trophy" => crate::trophies::as_if(number(0, None)? as u32),
             "points" => gnm::context::POINTS.store(rest != "off", Relaxed),

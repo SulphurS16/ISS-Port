@@ -72,6 +72,11 @@ static SPILLED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 /// How much of the frame's block is given out.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
+/// The processor's side of it as the card sees it: the card fetches what was written for a frame itself, in front of it. (The engine writes a half again only once the
+/// card has marked the frame it was for as done.) None: the card can't, or `ISS_FETCH=0`; then the main thread copies some 5 MB a frame to where it can.
+static FRAMES_VIEW: std::sync::OnceLock<Option<std::sync::Arc<gnm::gpu::Buffer>>> = std::sync::OnceLock::new();
+/// (Off, by `fetch off` in a script: to compare.)
+pub static FETCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// What the processor put into the card's ring because its own was full.
 static OVER: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
@@ -217,11 +222,15 @@ pub fn send_rings() -> u64 {
         stands_as_sent();
     }
     let mut sent_now = vec![];
+    let view = FRAMES_VIEW.get().and_then(|v| v.as_ref()).filter(|_| FETCHED.load(Relaxed));
     let mut go = |from: u64, n: u64| {
         sent_now.push((from, n));
         // SAFETY: room in the rings, handed out for this frame; whoever writes there is done.
         let data = unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) };
-        behind::send(from, data);
+        match view {
+            Some(v) if in_rings(from) && in_rings(from + n - 1) => core().arena.share(v, from - FRAMES_AT as u64, from, n),
+            _ => behind::send(from, data),
+        }
         if late {
             SENT.lock().unwrap().push((from, data.to_vec()));
         }
@@ -388,7 +397,10 @@ for_game! {
         own::give_piece()(if shared == Some(block) { host::at(SHARED) } else { pool }, at);
     }
     fn start_renderer(r: usize) {
-        let there = memory::take(FRAMES_AT, FRAMES_SIZE).is_some_and(|at| memory::fill(at, FRAMES_SIZE, Access::Write) && on_the_card(at, FRAMES_SIZE));
+        let there = memory::take(FRAMES_AT, FRAMES_SIZE).is_some_and(|at| memory::fill(at, FRAMES_SIZE, Access::Write));
+        // SAFETY: memory taken just now, for good; nobody writes there yet.
+        FRAMES_VIEW.get_or_init(|| (there && std::env::var("ISS_FETCH").as_deref() != Ok("0")).then(|| unsafe { core().g.import(FRAMES_AT as *mut u8, FRAMES_SIZE as u64) }.inspect_err(|e| say!("the frame's data is copied by the processor: {e}")).ok().map(std::sync::Arc::new)).flatten());
+        let there = there && on_the_card(FRAMES_AT, FRAMES_SIZE);
         if !there {
             say!("the renderer's rings stay in the game's own blocks");
         }

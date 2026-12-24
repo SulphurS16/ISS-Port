@@ -43,6 +43,12 @@ impl Open {
         }
         r.open.iter().filter_map(|l| l.front()).min().map_or(r.last, |first| first - 1)
     }
+    /// For the log: which are open on each queue.
+    pub fn told(&self) -> String {
+        let r = self.0.lock();
+        let l = |q: &VecDeque<u64>| if q.is_empty() { "none".to_string() } else { format!("{} from {} to {}", q.len(), q[0], q[q.len() - 1]) };
+        format!("open for drawing {}, beside {}", l(&r.open[MAIN]), l(&r.open[BESIDE]))
+    }
     /// The queue a number is open on, if it is.
     pub fn on(&self, n: u64) -> Option<usize> {
         self.0.lock().open.iter().position(|l| l.contains(&n))

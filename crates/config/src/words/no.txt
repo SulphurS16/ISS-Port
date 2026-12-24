@@ -437,3 +437,5 @@ Menystørrelse
 Hvor store spillets menyer og disse sidene er.
 I nærheten
 Overalt
+HDR-lysstyrke
+Hvor lyst bildet er på en skjerm som er satt til HDR.\n\nSom på skrivebordet: hvitt er like lyst som ellers på denne skjermen.\n\n100 %: som på PS4, der den var laget for et mørkt rom.

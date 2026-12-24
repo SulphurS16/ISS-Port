@@ -235,7 +235,7 @@ fn page(name: &'static str) -> Page {
             "Display and Graphics",
             [
                 vec![heading("Display")],
-                of(&["display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.low_latency", "display.pictures_between", "display.overlay"]),
+                of(&["display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.hdr_brightness", "display.low_latency", "display.pictures_between", "display.overlay"]),
                 vec![heading("Graphics")],
                 of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening"]),
                 vec![config::shown::quality_row(settings::get())],

@@ -18,7 +18,7 @@ const STRETCH: u64 = 256 << 20;
 /// Blocks begin at multiples of this: what programs want of constants, textures' descriptions and whole cache lines.
 const ALIGN: u64 = 64;
 /// Frames a block given back is kept for.
-const KEPT: u64 = 4;
+const KEPT: u64 = 6;
 /// Staging memory is taken in pieces of this size.
 const PIECE: u64 = 16 << 20;
 /// Blocks that never change and aren't larger may be tables, which the processor has to read too.

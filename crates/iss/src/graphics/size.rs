@@ -242,8 +242,7 @@ unsafe fn describe(s: Sizes) -> Both {
     // (Those of sizes that are no more: gone, once nothing on its way needs them.)
     let was = std::mem::replace(&mut *ARE.lock().unwrap(), s);
     super::between::alone(|| {
-        let g = core().g;
-        g.wait(g.next_submission() - 1);
+        super::frame::done_so_far();
         pictures::only_the_new(&[kinds((was.0, was.0)), kinds(was)].concat());
         super::tiles::room_for(s.1);
     });

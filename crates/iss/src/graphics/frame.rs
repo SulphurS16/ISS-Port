@@ -8,7 +8,7 @@ use gnm::{Context, Counts};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::time::Instant;
 
 static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
@@ -663,17 +663,7 @@ fn send(l: Vec<Tape>, numbers: &[u32]) {
         // (What the frame's memory holds so far is taken here, while the game's other threads don't write it yet; the commands
         // are made by the sender meanwhile.)
         let u = core().uploads_beside();
-        static START: std::sync::Once = std::sync::Once::new();
-        START.call_once(|| {
-            let _ = std::thread::Builder::new().name("sender".into()).spawn(|| {
-                sys::cores::mine(sys::cores::Side::Beside);
-                sender()
-            });
-        });
-        let mut q = SENDER.lock().unwrap();
-        q.0.push_back((l, numbers.to_vec(), u));
-        SENT_ALL.notify_all();
-        return;
+        return for_the_sender(Task::Beside(l, numbers.to_vec(), u));
     }
     all_sent();
     let t = Instant::now();
@@ -686,22 +676,40 @@ fn send(l: Vec<Tape>, numbers: &[u32]) {
     SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
     SENDING[1].fetch_add(1, Relaxed);
 }
-/// With `ISS_SEND_APART=1` the compute queue's work is made into commands and sent by a thread of its own, in the order handed
-/// over, where it goes beside drawing, instead of by whoever hands it over (the game's main thread). The game sees it done only
-/// when it waits for it, and the frame waits until all of it is sent. The game waits a few calls after handing it over, so the
-/// main thread's time saved mostly becomes waiting, and a busy processor can make the hand-over late: in two pairs of runs on this
-/// busy PC one was faster each way (2026-12-22). Off until a card and processor nobody else uses decide.
+/// The compute queue's work is made into commands and sent by a thread of its own, in the order handed over, where it goes beside drawing, instead of by whoever
+/// hands it over (the game's main thread, a ninth of whose time it took in the city). The game sees it done only when it waits for it, and the frame waits until all
+/// of it is sent. (While the game still waited for the particles a few calls after handing them over, 2026-12-22, that only moved the waiting. `ISS_SEND_APART=0`,
+/// `apart off` in a script: to compare.)
+pub static SEND_APART: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_SEND_APART").as_deref() != Ok("0")));
 fn send_apart() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("ISS_SEND_APART").is_ok_and(|v| v == "1"))
+    SEND_APART.load(Relaxed)
 }
-/// Work waiting for the sender (its lists, the engine's numbers, what goes onto the card first), and whether it is at work.
-#[allow(clippy::type_complexity)]
-static SENDER: Mutex<(VecDeque<(Vec<Tape>, Vec<u32>, gnm::Uploads)>, bool)> = Mutex::new((VecDeque::new(), false));
+/// The engine's number of the last of that work that was sent.
+static SENT_UP_TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// What the sender does, in the order handed over.
+enum Task {
+    /// Work of the compute queue's: its lists, the engine's numbers, what goes onto the card first.
+    Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
+    /// A whole frame: its lists, what goes onto the card first, the picture it draws; whether it is to be timed.
+    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool },
+}
+/// Work waiting for the sender, and whether it is at work.
+static SENDER: Mutex<(VecDeque<Task>, bool)> = Mutex::new((VecDeque::new(), false));
 static SENT_ALL: Condvar = Condvar::new();
+fn for_the_sender(t: Task) {
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let _ = std::thread::Builder::new().name("sender".into()).spawn(|| {
+            sys::cores::mine(sys::cores::Side::Beside);
+            sender()
+        });
+    });
+    SENDER.lock().unwrap().0.push_back(t);
+    SENT_ALL.notify_all();
+}
 fn sender() {
     loop {
-        let (l, numbers, u) = {
+        let task = {
             let mut q = SENDER.lock().unwrap();
             loop {
                 if let Some(j) = q.0.pop_front() {
@@ -712,20 +720,94 @@ fn sender() {
             }
         };
         let t = Instant::now();
-        record_beside(l, &numbers, u);
-        SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
-        SENDING[1].fetch_add(1, Relaxed);
-        let mut q = SENDER.lock().unwrap();
-        q.1 = false;
-        if q.0.is_empty() {
-            SENT_ALL.notify_all();
+        match task {
+            Task::Beside(l, numbers, u) => {
+                record_beside(l, &numbers, u);
+                SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+                SENDING[1].fetch_add(1, Relaxed);
+            }
+            Task::Whole { lists, uploads, picture, timed } => {
+                whole_frame(lists, uploads, picture, timed);
+                FINISHING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+                FINISHING[1].fetch_add(1, Relaxed);
+            }
+        }
+        SENDER.lock().unwrap().1 = false;
+        SENT_ALL.notify_all();
+    }
+}
+/// Microseconds the sender took for whole frames, and how many.
+static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// The last of a frame's commands are made, all of them sent, and its picture shown.
+fn whole_frame(lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool) {
+    let c = core();
+    let mut f = Frame::default();
+    lists.into_iter().for_each(|t| f.add(c, t));
+    let mut l = c.build(uploads, f, None);
+    let timing = if timed { super::between::timed(&mut l) } else { None };
+    let submitted = sys::time::ticks();
+    let n = c.submit(l, &[], None);
+    screen::show_frame(picture.as_deref());
+    passed(n, submitted, timing);
+    if let Some(p) = picture {
+        super::watching::take(&p, None);
+    }
+    c.frame();
+}
+/// A frame that was timed is on its way, and those before it that are done are told of.
+fn passed(n: u64, submitted: u64, timing: super::between::Took) {
+    static OPEN: Mutex<Vec<(u64, u64, u64, super::between::Took)>> = Mutex::new(Vec::new());
+    let c = core();
+    let mut o = OPEN.lock().unwrap();
+    o.extend(timing.map(|t| (n, screen::frame(), submitted, Some(t))));
+    let done = c.g.finished();
+    for (_, frame, submitted, t) in o.extract_if(.., |x| x.0 <= done) {
+        if let Some([a, b]) = super::between::when(t) {
+            crate::meter::worked(b.wrapping_sub(a) as f64 * c.g.caps.timestamps_ns / 1e6);
+            crate::begins::passed(frame, submitted, [a, b]);
         }
     }
 }
-/// Waits until all the compute queue's work handed over is sent.
+/// The end of a frame can be left to the sender: nothing is made of it besides its own picture (an upscaler, pictures between and the like take parts of it apart and
+/// need the game as it stands), and no test wants to know more of it. (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
+pub static FRAMES_APART: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_FRAMES_APART").as_deref() != Ok("0")));
+fn can_go_apart() -> bool {
+    fn none<T>(m: &Mutex<Option<T>>) -> bool {
+        m.lock().unwrap().is_none()
+    }
+    static SERIAL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_SERIAL").is_ok_and(|v| v == "1"));
+    FRAMES_APART.load(Relaxed)
+        && send_apart()
+        && !super::between::on()
+        && !super::between::looks_back()
+        && !super::resolve::wanted()
+        && !super::size::apart()
+        && !super::crisp::on()
+        && !*SERIAL
+        && WANTED.lock().unwrap().is_empty()
+        && none(&FILM)
+        && none(&TARGETS)
+        && none(&LOOKED)
+        && none(&TRACED)
+        && none(&PICKED)
+        && none(&COUNTED)
+        && none(&GIVEN)
+        && none(&COMPARED)
+        && none(&FLEETING)
+        && none(&WORK)
+        && none(&TIMED)
+}
+/// Waits until all the compute queue's work handed over is sent, and every frame.
 pub fn all_sent() {
     let mut q = SENDER.lock().unwrap();
     while !q.0.is_empty() || q.1 {
+        q = SENT_ALL.wait(q).unwrap();
+    }
+}
+/// Waits until that work of the compute queue's is sent.
+fn sent(number: u32) {
+    let mut q = SENDER.lock().unwrap();
+    while SENT_UP_TO.load(Acquire) < number && (!q.0.is_empty() || q.1) {
         q = SENT_ALL.wait(q).unwrap();
     }
 }
@@ -749,6 +831,7 @@ fn beside_of(l: &[Tape]) -> bool {
 fn numbered(numbers: &[u32], n: u64) {
     for &number in numbers {
         QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+        SENT_UP_TO.fetch_max(number, Release);
     }
 }
 /// Makes lists for beside drawing into commands and sends them.
@@ -774,14 +857,17 @@ fn record_beside(l: Vec<Tape>, numbers: &[u32], u: gnm::Uploads) {
     };
     numbered(numbers, n);
 }
+/// How many draws one of the engine's jobs writes down at most (`calls`; `split <n>` in a script; 0: the game's own way), and the most of its contexts a frame used.
+pub static SPLIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(150);
+static CONTEXTS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 /// Whether the card is through with the compute queue's work of that number (it may not even be sent yet).
 pub fn done(number: u32) -> bool {
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
-    HELD.lock().unwrap().0.is_empty() && !send_apart() && core().g.is_done(n)
+    SENT_UP_TO.load(Acquire) >= number && core().g.is_done(n)
 }
 pub fn wait_for(number: u32) {
     send_held();
-    all_sent();
+    sent(number);
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
     if n != 0 {
         if !compute_timed() {
@@ -868,9 +954,38 @@ fn does(lists: &[Tape]) -> String {
     }
     l.iter().map(|(p, n, k)| format!(" {p}:{n}/{k}")).collect()
 }
+/// The game's frames handed over so far (the sender may still have the last to send).
+static HANDED_OVER: AtomicU64 = AtomicU64::new(0);
+pub fn handed_over() -> u64 {
+    HANDED_OVER.load(Relaxed)
+}
+/// The same as `submit`, but for what can wait until the game is at its next frame. What the frame reads of the game's memory stays as it is until the card has marked it as
+/// done, so its last commands can be made later; what goes onto the card before it is settled here.
+fn hand_over_apart(i: u32) {
+    pictures::flush();
+    super::placement::send_rings();
+    super::both::frame();
+    let lists = std::mem::take(&mut *LISTS.lock().unwrap());
+    super::between::passed_by();
+    super::size::handed_over();
+    pictures::unpacked();
+    super::behind::tidy();
+    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed);
+    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed });
+    tell();
+    display::shown();
+    super::shadows::look();
+}
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
+    CONTEXTS.fetch_max(super::calls::contexts_used(), Relaxed);
     send_held();
+    if let Some(i) = shown {
+        HANDED_OVER.fetch_add(1, Relaxed);
+        if can_go_apart() {
+            return hand_over_apart(i);
+        }
+    }
     all_sent();
     let c = core();
     pictures::flush();
@@ -910,18 +1025,7 @@ pub fn submit(shown: Option<u32>) {
     if let Some(i) = shown {
         screen::show_frame(picture(i).as_deref());
     }
-    {
-        static OPEN: Mutex<Vec<(u64, u64, u64, super::between::Took)>> = Mutex::new(Vec::new());
-        let mut o = OPEN.lock().unwrap();
-        o.extend(timing.map(|t| (n, screen::frame(), submitted, Some(t))));
-        let done = c.g.finished();
-        for (_, frame, submitted, t) in o.extract_if(.., |x| x.0 <= done) {
-            if let Some([a, b]) = super::between::when(t) {
-                crate::meter::worked(b.wrapping_sub(a) as f64 * c.g.caps.timestamps_ns / 1e6);
-                crate::begins::passed(frame, submitted, [a, b]);
-            }
-        }
-    }
+    passed(n, submitted, timing);
     if let Some(p) = shown.and_then(picture) {
         super::watching::take(&p, None);
     }
@@ -1137,10 +1241,10 @@ pub fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
         let mut plain = Vec::new();
         if super::hdr::on() {
             plain.extend_from_slice(px);
-            super::hdr::plain(&mut plain);
-        } else if let Some(gamma) = super::bend::now() {
+            super::hdr::plain(&mut plain, super::bend::now());
+        } else if let Some(light) = super::bend::now() {
             plain.extend_from_slice(px);
-            super::bend::bent(&mut plain, gamma);
+            super::bend::bent(&mut plain, light);
         }
         let png = png(w, h, if plain.is_empty() { px } else { &plain });
         for n in names {
@@ -1231,12 +1335,17 @@ fn tell() {
     if let Some(l) = compute_times() {
         say!("{l}");
     }
+    say!("  at most {} of the engine's 254 contexts in use", CONTEXTS.swap(0, Relaxed));
     if let Some(l) = super::particles::told() {
         say!("{l}");
     }
     let built: Vec<u32> = gnm::tape::BUILT.iter().map(|b| b.swap(0, Relaxed) / 1000).collect();
     if built.iter().any(|&b| b > 0) {
         say!("  commands made: {} ms putting compute work in order, {} ms making commands, {} ms after frames' last lists", built[0], built[1], built[2]);
+    }
+    let (us, n) = (FINISHING[0].swap(0, Relaxed), FINISHING[1].swap(0, Relaxed));
+    if n > 0 {
+        say!("  frames finished and sent apart from the main thread: {n}, {:.2} ms each", us as f64 / 1e3 / n as f64);
     }
     let (sent_us, sends) = (SENDING[0].swap(0, Relaxed), SENDING[1].swap(0, Relaxed));
     if sends > 0 {

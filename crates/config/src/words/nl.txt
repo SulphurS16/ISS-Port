@@ -437,3 +437,5 @@ Grootte van de menu's
 Hoe groot de menu's van het spel en deze pagina's zijn.
 Dichtbij
 Overal
+HDR-helderheid
+Hoe helder het beeld is op een scherm dat op HDR staat.\n\nZoals op het bureaublad: wit is even helder als overal elders op dit scherm.\n\n100 %: zoals op de PS4, waar het voor een donkere kamer gemaakt was.

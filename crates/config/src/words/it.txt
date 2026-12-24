@@ -437,3 +437,5 @@ Dimensione dei menu
 Quanto sono grandi i menu del gioco e queste pagine.
 Da vicino
 Ovunque
+Luminosità HDR
+Quanto è luminosa l'immagine su uno schermo impostato su HDR.\n\nCome sul desktop: il bianco è luminoso come ovunque su questo schermo.\n\n100 %: come su PS4, dove era pensata per una stanza buia.

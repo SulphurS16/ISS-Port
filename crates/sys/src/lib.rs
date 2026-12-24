@@ -279,6 +279,10 @@ pub mod time {
     pub fn clock() -> Clock {
         own::clock()
     }
+    /// Seconds of a processor's time the calling thread has had so far, whatever else ran meanwhile. (From one of these to the next; None: not to be had here.)
+    pub fn of_this_thread() -> Option<f64> {
+        own::of_this_thread()
+    }
     /// Sleeps until then, to a few microseconds. (The system's own sleep is good to half a millisecond or so: the rest is waited for awake.)
     pub fn sleep_until(then: std::time::Instant) {
         use std::time::{Duration, Instant};

@@ -437,3 +437,5 @@ Menustørrelse
 Hvor store spillets menuer og disse sider er.
 Tæt på
 Overalt
+HDR-lysstyrke
+Hvor lyst billedet er på en skærm, der er sat til HDR.\n\nSom på skrivebordet: hvid er lige så lys som alle andre steder på denne skærm.\n\n100 %: som på PS4, hvor den var lavet til et mørkt rum.

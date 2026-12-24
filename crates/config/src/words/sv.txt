@@ -437,3 +437,5 @@ Menystorlek
 Hur stora spelets menyer och de här sidorna är.
 Nära
 Överallt
+HDR-ljusstyrka
+Hur ljus bilden är på en skärm som är inställd på HDR.\n\nSom på skrivbordet: vitt är lika ljust som överallt annars på den här skärmen.\n\n100 %: som på PS4, där den var gjord för ett mörkt rum.

@@ -135,7 +135,7 @@ fn can_be_less(t: &sharp::Texture) -> bool {
     block && matches!(t.kind, Kind::D2 | Kind::D2Array) && t.last_mip >= 4 && t.width.max(t.height) >= 1024 && t.width.is_multiple_of(8) && t.height.is_multiple_of(8)
 }
 /// Frames a texture given back is kept for: lists recorded before may still name it.
-const KEPT: u64 = 4;
+const KEPT: u64 = 6;
 /// Frames its number rests after that: pixels for a texture let go may still come, and must not find another one under its number.
 const RESTS: u64 = 600;
 

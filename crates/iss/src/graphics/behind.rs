@@ -244,7 +244,9 @@ pub fn taken(at: u64, size: u64) {
 /// A piece, or a segment's place, was given back.
 pub fn given(at: u64) {
     GATHERED.lock().unwrap().remove(&at);
-    if let Some(to) = PIECES.lock().unwrap().remove(&at) {
+    // (Not held while that waits for the sender, who asks for it, too.)
+    let piece = PIECES.lock().unwrap().remove(&at);
+    if let Some(to) = piece {
         let base = block().0;
         let_go(&[(at - base, to - base)]);
     }
@@ -317,7 +319,7 @@ static SEGMENTS: Mutex<BTreeMap<u64, Arc<Segment>>> = Mutex::new(BTreeMap::new()
 /// Those whose places the game has given back, and in which frame. Their memory goes when something else is read, by the thread that read it (that has to
 /// wait for the card), but not before every frame that may still show them has been handed over.
 static GONE: Mutex<Vec<(u64, Arc<Segment>)>> = Mutex::new(Vec::new());
-const FRAMES: u64 = 3;
+const FRAMES: u64 = 5;
 /// Kinds of a segment's contents that hold textures' pixels.
 const PIXELS: [u8; 3] = [0x11, 0x12, 0x16];
 /// Where pixels of the packages' textures lie: from, to.

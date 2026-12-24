@@ -437,3 +437,5 @@ Taille des menus
 La taille des menus du jeu et de ces pages.
 De près
 Partout
+Luminosité HDR
+La luminosité de l'image sur un écran réglé en HDR.\n\nComme sur le bureau : le blanc est aussi lumineux que partout ailleurs sur cet écran.\n\n100 % : comme sur la PS4, où elle était faite pour une pièce sombre.

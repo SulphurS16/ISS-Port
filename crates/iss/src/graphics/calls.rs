@@ -270,6 +270,16 @@ unsafe fn begin(r: &mut Recording, rc: usize) {
     }
 }
 
+/// How many contexts may be in use for passes to be cut into small pieces, and for them to be cut at all, of the engine's 254. (As many cuts as there are threads can be
+/// under way at that moment; what isn't cut from a pass takes a few more.)
+const SPLIT_UNTIL: i32 = 160;
+const CUT_UNTIL: i32 = 190;
+/// How many of them this frame has used so far.
+pub fn contexts_used() -> i32 {
+    // SAFETY: the renderer's own count.
+    unsafe { rd(host::at(0xf1bcd0) + 0xdf0ef0) }
+}
+
 /// Our side of the compute queue.
 static QUEUE: Mutex<Option<Box<Recording>>> = Mutex::new(None);
 fn in_queue(f: impl FnOnce(&mut Recording)) {
@@ -781,12 +791,38 @@ for_game! {
             }
         }
     }
-    /// A context more, for a part of a pass: it goes on with the state of the one it comes from.
+    /// A context more, for a part of a pass: it goes on with the state of the one it comes from. The engine hands on only what it notes itself (how corners, depth and
+    /// stencil are treated, the targets): all else, blending for one, the console's card still had from the commands before. (Seen by First Light in its decals, 61753aa.)
     fn another(pool: usize, from: usize, state: usize) -> usize {
         let new = own::another()(pool, from, state);
-        // SAFETY: two of the engine's contexts; the place in them is ours.
-        unsafe { *((new + context::PLANE) as *mut u64) = rd(from + context::PLANE) };
+        // SAFETY: two of the engine's contexts; the places in them are ours, and the old one's list is being written by the thread that asks for the new one.
+        unsafe {
+            *((new + context::PLANE) as *mut u64) = rd(from + context::PLANE);
+            if let Some(f) = rd::<*const Recording>(from + context::OURS).as_ref()
+                && f.used
+                && let Some(r) = of((new + context::COMMANDS) as Commands)
+            {
+                r.c.go_on_from(&f.c);
+                (r.color_mode, r.clear, r.generic) = (f.color_mode, f.clear, f.generic);
+                begin(r, new);
+            }
+        }
         new
+    }
+    /// How many draws one of the engine's jobs writes down at most. It says 1,000 for nearly every pass, for a console's six processors: the largest pass was one or two
+    /// long jobs, which the main thread waited for while other threads had nothing to do.
+    fn draws_a_job(pass: u32) -> i32 {
+        let (its, most) = (own::draws_a_job()(pass), super::frame::SPLIT.load(Relaxed));
+        if most == 0 || contexts_used() > SPLIT_UNTIL { its } else { its.min(most as i32) }
+    }
+    /// Where a piece of a pass (its first and last draw at +0x18) is cut, between two materials. The engine doesn't look whether it has a context left for the next piece,
+    /// and past the 254th it writes over other memory: once few are left the cut comes at the very end, as the engine has it where all that is left is of one material.
+    fn cut_at(piece: usize, pass: u32, most: i32, at: *mut i32) {
+        if contexts_used() < CUT_UNTIL {
+            return own::cut_at()(piece, pass, most, at);
+        }
+        // SAFETY: the engine's piece, and its place for the answer.
+        unsafe { *at = rd::<[i32; 2]>(piece + 0x18)[1] }
     }
     fn bias(slope: f32, constant: f32, c: Commands) {
         if let Some(r) = of(c) {
@@ -1032,6 +1068,8 @@ ours! {
     stencil_clear: 0x622e00, fn(Commands, u32), stencil_clear;
     raster: 0x6270e0, fn(Commands, u32), raster;
     another(also): 0x1f2d00, fn(usize, usize, usize) -> usize, another;
+    draws_a_job(also): 0x197050, fn(u32) -> i32, draws_a_job;
+    cut_at(also): 0x197070, fn(usize, u32, i32, *mut i32), cut_at;
     count_control: 0x626d90, fn(Commands, u32, u32), count_control;
     count_points: 0x6277a0, fn(Commands, u32, u64), count_points;
     clip_control: 0x626e10, fn(Commands, u32), clip_control;

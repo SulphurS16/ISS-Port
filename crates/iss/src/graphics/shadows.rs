@@ -6,7 +6,7 @@
 //!
 //! (After the owner's First Light port, `crates/ifl/src/effects.rs`, `targets.rs`: the numbers and which set goes by which.)
 
-use super::{between, core, pictures};
+use super::{between, pictures};
 use crate::say;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -57,8 +57,7 @@ pub fn look() {
     let l = sizes(halves);
     // (Nothing on its way may meet maps of another size.)
     between::alone(|| {
-        let g = core().g;
-        g.wait(g.next_submission() - 1);
+        super::frame::done_so_far();
         for ((at, ..), n) in MAPS.iter().zip(l) {
             // SAFETY: the program's own numbers, which nobody reads between two frames.
             unsafe { *(host::at(*at) as *mut u32) = n };

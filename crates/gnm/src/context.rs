@@ -314,6 +314,19 @@ impl Context {
         self.time();
     }
 
+    /// Goes on with what another list was told so far of how things are drawn, but for programs and what those are given: a card that takes one list after the other
+    /// still has it.
+    pub fn go_on_from(&mut self, o: &Context) {
+        (self.key.blend, self.mask, self.colors_off, self.constant) = (o.key.blend, o.mask, o.colors_off, o.constant);
+        (self.raster, self.cut, self.plane) = (o.raster, o.cut, o.plane);
+        (self.offset, self.offset_on, self.stencil_word, self.ops_value) = (o.offset, o.offset_on, o.stencil_word, o.ops_value);
+        (self.topology, self.quads, self.instances) = (o.topology, o.quads, o.instances);
+        (self.viewport, self.scissor, self.scissor_on) = (o.viewport, o.scissor, o.scissor_on);
+        (self.clear_colors, self.clear_depth, self.clear_stencil) = Default::default();
+        self.repeat = o.repeat;
+        self.key_changed = true;
+    }
+
     pub fn core(&self) -> &'static Core {
         self.core
     }

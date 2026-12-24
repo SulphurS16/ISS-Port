@@ -490,6 +490,8 @@ impl Hands {
         if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             self.asked = Some(Instant::now());
             settings::rate(win.rate());
+            display::watched();
+            graphics::hdr::system(win.hdr(), win.light());
             if !settings::TEST.load(Relaxed) {
                 screens::look();
             }
@@ -526,6 +528,7 @@ impl Hands {
 fn open_window(size: (u32, u32), behind: bool) -> Result<window::Window, String> {
     let w = window::Window::open(&window::Wish { title: config::NAME, size, behind })?;
     graphics::hdr::PLAIN.store(behind, Relaxed);
+    graphics::hdr::system(w.hdr(), w.light());
     let g = graphics::core().g;
     let s = g.surface(w.surface(g.instance())?)?;
     graphics::screen::open(s, w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;

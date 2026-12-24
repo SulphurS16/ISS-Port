@@ -34,6 +34,7 @@ pub fn start() {
                 if !all && seen.1.elapsed() > HANGS {
                     all = true;
                     tell(seen.1.elapsed(), true);
+                    say!("  {}", crate::graphics::core().g.queues());
                     loading();
                 }
             }

@@ -828,13 +828,44 @@ impl Gpu {
 
     /// The last submission before which all are finished, on both queues.
     pub fn finished(&self) -> u64 {
-        // SAFETY: the device's own semaphores.
-        let main = unsafe { self.dev.get_semaphore_counter_value(self.timeline) }.unwrap_or(0);
-        let side = self.side.as_ref().map_or(0, |(_, s)| unsafe { self.dev.get_semaphore_counter_value(*s) }.unwrap_or(0));
+        let count = |s: vk::Semaphore| {
+            // SAFETY: the device's own semaphores.
+            unsafe { self.dev.get_semaphore_counter_value(s) }.unwrap_or_else(|e| {
+                if e == vk::Result::ERROR_DEVICE_LOST {
+                    self.lost();
+                }
+                0
+            })
+        };
+        let main = count(self.timeline);
+        let side = self.side.as_ref().map_or(0, |(_, s)| count(*s));
         let v = self.open.finished([main, side]);
         self.finished.fetch_max(v, AcqRel).max(v)
     }
 
+    /// For whoever waits for the device by looking at memory: whether it still answers. A lost one is told as anywhere else (`when_lost`).
+    pub fn still_there(&self) {
+        // SAFETY: the device's own semaphore; nothing is waited for.
+        let r = unsafe { self.dev.wait_semaphores(&vk::SemaphoreWaitInfo::default().semaphores(&[self.timeline]).values(&[self.open.last()]), 0) };
+        if r == Err(vk::Result::ERROR_DEVICE_LOST) {
+            self.lost();
+        }
+        self.finished();
+    }
+    /// How far the device is with each queue, for the log: the last number given out, those still open, what each queue's own count says.
+    pub fn queues(&self) -> String {
+        // SAFETY: the device's own semaphores.
+        let count = |s: vk::Semaphore| unsafe { self.dev.get_semaphore_counter_value(s) };
+        format!(
+            "submissions: {} given out, {}; drawing's queue is at {:?}, the one beside at {:?}; the last with data {}, the last beside {}",
+            self.open.last(),
+            self.open.told(),
+            count(self.timeline),
+            self.side.as_ref().map(|s| count(s.1)),
+            self.uploads_last.load(Acquire),
+            self.side_last.0.load(Acquire)
+        )
+    }
     /// Whether the device has finished submission `n`, on the queue it went to.
     pub fn is_done(&self, n: u64) -> bool {
         self.finished.load(Acquire) >= n || self.finished() >= n || self.open.on(n).is_none()

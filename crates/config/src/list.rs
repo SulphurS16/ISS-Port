@@ -10,7 +10,7 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
-static ALL: [Setting; 48] = [
+static ALL: [Setting; 49] = [
     now(
         "display.window",
         "Window",
@@ -40,6 +40,13 @@ static ALL: [Setting; 48] = [
         Kind::Choice(&["on", "fast", "off"]),
         "on",
         "On: pictures change in step with the screen, without tearing. Fast: at each step the newest picture, without tearing. Off: at once, with the least delay; it may tear.",
+    ),
+    now(
+        "display.hdr_brightness",
+        "HDR brightness",
+        Kind::Number(&["desktop"], 50, 400),
+        "desktop",
+        "How bright the picture is on a screen set to HDR: white as the system has it there (desktop), or in percent of the PS4's, which had it at about 100 nits.",
     ),
     now(
         "display.low_latency",

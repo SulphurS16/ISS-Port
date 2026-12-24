@@ -1584,6 +1584,17 @@ struct Again {
 }
 static AGAIN: Mutex<Option<Again>> = Mutex::new(None);
 
+/// A test looks at frames drawn again.
+pub fn looks_back() -> bool {
+    AGAIN.lock().unwrap().is_some()
+}
+/// A frame nothing is made of goes by: what was noted of it goes.
+pub fn passed_by() {
+    close();
+    super::casts::lights();
+    poses::of_this();
+    marks::of_this();
+}
 /// A frame's lists, all of them, made into commands. `shown`: which of the two pictures for the display it was drawn to.
 pub fn frame(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     let l = made(lists, shown, plain);

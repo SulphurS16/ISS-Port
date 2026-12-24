@@ -124,7 +124,7 @@ pub fn called(s: &Setting, value: &str, here: &dyn Here) -> String {
         ("saves.folder", v) if crate::keeping::systems().is_some_and(|p| p.display().to_string() == v) => say("The system's folder for saves").into(),
         ("saves.folder", v) => v.into(),
         ("saves.backups", v) if v != "none" => v.into(),
-        ("display.refresh_rate", "display") => say("As on the desktop").into(),
+        ("display.refresh_rate", "display") | ("display.hdr_brightness", "desktop") => say("As on the desktop").into(),
         ("display.refresh_rate", v) => format!("{v} Hz"),
         ("graphics.field_of_view", v) => format!("{v}\u{b0}"),
         (_, "same") => say("As sideways").into(),

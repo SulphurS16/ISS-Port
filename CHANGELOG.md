@@ -4,8 +4,11 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Ray tracing, where the graphics card can: the sun's shadows are sharp close to what throws them and softer farther off, for what is near or everywhere, and ambient occlusion is worked out from the scene itself. Two settings, off at first.
+- HDR comes on only where the system has the screen set to it: some graphics drivers offer it for every screen that could, and the picture would have been too dark there. A setting for how bright it is: as the rest of the desktop, or any share of the PS4's, which was made for a dark room.
+- The game's own brightness option does what it says; it worked the wrong way round, in HDR too.
 - Leaves, splinters and other particles that fall on something stay there. They used to fall through roofs, awnings and the ground.
-- The game no longer stands still in the middle of each frame until the graphics card has counted its particles.
+- The game no longer stands still in the middle of each frame until the graphics card has counted its particles, and much of the work of drawing has left the game's own thread: more frames wherever the processor holds them up.
+- If the graphics card stops answering while the game waits for it, the game ends with a message. It could stand still for ever.
 - Films can't show a green picture for a moment any more on a busy PC.
 - The menus can be made smaller, down to 70 %: the pause menu with map and powers, the options, questions and the port's own pages. The mouse points right at any size.
 - On very wide screens (21:9, 32:9) the bands behind the button hints reach the edge.

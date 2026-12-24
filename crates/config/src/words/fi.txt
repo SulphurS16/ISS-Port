@@ -437,3 +437,5 @@ Valikoiden koko
 Kuinka suuria pelin valikot ja nämä sivut ovat.
 Lähellä
 Kaikkialla
+HDR-kirkkaus
+Kuinka kirkas kuva on näytöllä, joka on asetettu HDR-tilaan.\n\nKuten työpöydällä: valkoinen on yhtä kirkas kuin muualla tällä näytöllä.\n\n100 %: kuten PS4:llä, jossa se oli tehty pimeään huoneeseen.

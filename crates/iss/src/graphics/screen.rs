@@ -206,7 +206,7 @@ impl Screen {
             k.barriers();
         }
         match bend::now() {
-            Some(gamma) => bend::through(&mut k, p, next, gamma, put)?,
+            Some(light) => bend::through(&mut k, p, next, light, put)?,
             None => put(&mut k, p),
         }
         k.image(i, Access::CopyTo, Access::Present);

@@ -73,7 +73,8 @@ pub fn help(key: &str) -> Option<&'static str> {
     HELP.iter().find(|h| h.0 == key).map(|h| say(h.1))
 }
 
-const HELP: [(&str, &str); 48] = [
+const HELP: [(&str, &str); 49] = [
+    ("display.hdr_brightness", "How bright the picture is on a screen set to HDR.\n\nAs on the desktop: white is as bright as everywhere else on this screen.\n\n100 %: as on the PS4, where it was made for a dark room."),
     ("display.low_latency", "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to."),
     ("game.folder", "The folder your copy of the game lies in."),
     ("display.window", "Borderless: over the whole screen, and quick to leave.\n\nWindowed: in a frame.\n\nExclusive: the screen is the game's alone, with the resolution and refresh rate chosen here.\n\nAlt+Enter and F11 change between a window and the whole screen."),

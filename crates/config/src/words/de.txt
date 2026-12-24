@@ -437,3 +437,5 @@ Menügröße
 Wie groß die Menüs des Spiels und diese Seiten sind.
 In der Nähe
 Überall
+HDR-Helligkeit
+Wie hell das Bild auf einem Bildschirm ist, der auf HDR steht.\n\nWie auf dem Desktop: Weiß ist so hell wie überall sonst auf diesem Bildschirm.\n\n100 %: wie auf der PS4, wo es für einen dunklen Raum gemacht war.
