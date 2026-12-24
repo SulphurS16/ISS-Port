@@ -145,14 +145,19 @@ impl Gpu {
                 let what = if program { "a place in a program".into() } else { self.fault.what(a.reported_address) + &place(a.reported_address) };
                 gpu_log!(2, "  {:?} at {:#x} (to {:#x}): {what}", a.address_type, a.reported_address, a.address_precision);
             }
-            // (The last program each of the queue's stages had begun or was done with.)
+            // (The last program each stage of either queue had begun or was done with.)
             if let Some(m) = &self.marks {
-                let queue = *self.queue.lock();
-                let mut l = vec![vk::CheckpointDataNV::default(); m.get_queue_checkpoint_data_len(queue)];
-                m.get_queue_checkpoint_data(queue, &mut l);
-                for x in &l {
-                    let p = x.p_checkpoint_marker as u64;
-                    gpu_log!(2, "  {:?} was at {}", x.stage, PIPELINES.lock().get(&p).map_or(format!("pipeline {p:#x}"), |n| n.clone()));
+                let queues = [Some((*self.queue.lock(), "drawing's queue")), self.side.as_ref().map(|s| (*s.0.lock(), "the queue beside it"))];
+                for (queue, name) in queues.into_iter().flatten() {
+                    let mut l = vec![vk::CheckpointDataNV::default(); m.get_queue_checkpoint_data_len(queue)];
+                    m.get_queue_checkpoint_data(queue, &mut l);
+                    if l.is_empty() {
+                        gpu_log!(2, "  {name} was at nothing");
+                    }
+                    for x in &l {
+                        let p = x.p_checkpoint_marker as u64;
+                        gpu_log!(2, "  {name}: {:?} was at {}", x.stage, PIPELINES.lock().get(&p).map_or(format!("pipeline {p:#x}"), |n| n.clone()));
+                    }
                 }
             }
             for v in own.iter().take(n.vendor_info_count as usize) {

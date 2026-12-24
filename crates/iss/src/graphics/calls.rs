@@ -280,6 +280,13 @@ pub fn contexts_used() -> i32 {
     unsafe { rd(host::at(0xf1bcd0) + 0xdf0ef0) }
 }
 
+/// Whether one of the renderer's contexts begins at a place: the one for a frame's beginning, the one for its end, those for the passes' pieces.
+fn is_context(renderer: usize, at: usize) -> bool {
+    const OTHERS: (usize, usize, usize) = (0x1dcc0, 0xdef0, 254);
+    let n = at.wrapping_sub(renderer.wrapping_add(OTHERS.0));
+    n < OTHERS.1 * OTHERS.2 && n.is_multiple_of(OTHERS.1) || [0x1f80, 0xfe10].iter().any(|o| at == renderer.wrapping_add(*o))
+}
+
 /// Our side of the compute queue.
 static QUEUE: Mutex<Option<Box<Recording>>> = Mutex::new(None);
 fn in_queue(f: impl FnOnce(&mut Recording)) {
@@ -793,8 +800,11 @@ for_game! {
     }
     /// A context more, for a part of a pass: it goes on with the state of the one it comes from. The engine hands on only what it notes itself (how corners, depth and
     /// stencil are treated, the targets): all else, blending for one, the console's card still had from the commands before. (Seen by First Light in its decals, 61753aa.)
+    /// `state` is the engine's note of how things stand: where it lies in another context than `from`, which then only gives the order, that one is meant. (The mirror
+    /// image does so for each view after the first, 0x3bfb90. From First Light's 1a49186.)
     fn another(pool: usize, from: usize, state: usize) -> usize {
         let new = own::another()(pool, from, state);
+        let from = if is_context(pool, state.wrapping_sub(context::RASTER)) { state.wrapping_sub(context::RASTER) } else { from };
         // SAFETY: two of the engine's contexts; the places in them are ours, and the old one's list is being written by the thread that asks for the new one.
         unsafe {
             *((new + context::PLANE) as *mut u64) = rd(from + context::PLANE);

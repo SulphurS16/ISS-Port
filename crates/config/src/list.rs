@@ -184,7 +184,7 @@ static ALL: [Setting; 49] = [
         "system.processor",
         "Processor layout",
         Kind::Choice(&["all", "home", "split"]),
-        "all",
+        "home",
         "On which of the processor's cores the game runs: all of them as the system likes, those that share one cache (home), or the game there and the port's own work on the others (split).",
     ),
     now("system.log_keys", "Tell controls in the log", Kind::Switch, "off", "For finding out why a key or button does nothing: the log says what was pressed and what it did."),

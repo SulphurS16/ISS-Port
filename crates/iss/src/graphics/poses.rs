@@ -34,6 +34,11 @@ const GATHERED: usize = 0xe8;
 const ENTRIES: u32 = 0x7f2d5a0;
 const ENTRIES_NUMBER: u32 = 0x7f2d5a8;
 const ENTRY: usize = 0x80;
+/// Which of them the main view sees: a chain of stretches (0x198f70 adds one; each begins with the next one's place), and in each the numbers of its first entry
+/// and of the one behind its last.
+const STRETCHES: usize = 0x4718;
+const FIRST: usize = 0x10;
+const END: usize = 0x62;
 
 /// A thing and one of its parts, by the engine's own places for them: only names here, nothing is read there.
 pub type Part = (usize, usize);
@@ -90,7 +95,8 @@ pub fn wait(number: u64) {
 pub fn figures(number: u64) -> Option<Figures> {
     KNOWN.lock().unwrap().as_ref().filter(|k| k.number == number).map(|k| k.figures.clone())
 }
-/// Where these parts stand in it: four rows each, the place less its camera's (on the screen: as it is).
+/// Where these parts stand in it: four rows each, the place less its camera's (on the screen: as it is). (Only what the main view sees: a thing that is in a
+/// mirror image as well stands in the list twice, the second time less the place of a camera below the ground.)
 ///
 /// # Safety
 /// When it is `there`, and before the frame behind that one begins.
@@ -105,11 +111,18 @@ pub unsafe fn places(wanted: &HashSet<Part>) -> HashMap<Part, [f32; 16]> {
         if at == 0 {
             return l;
         }
-        for e in (0..n).map(|i| at + i * ENTRY) {
-            let part = (rd::<usize>(e + 0x10), rd::<usize>(e + 0x18));
-            if wanted.contains(&part) {
-                l.insert(part, rd::<[f32; 16]>(e + 0x40));
+        let mut s = rd::<usize>(host::at(SEEN) + STRETCHES);
+        for _ in 0..n {
+            if s == 0 {
+                break;
             }
+            for e in (rd::<u16>(s + FIRST) as usize..rd::<u16>(s + END) as usize).take_while(|i| *i < n).map(|i| at + i * ENTRY) {
+                let part = (rd::<usize>(e + 0x10), rd::<usize>(e + 0x18));
+                if wanted.contains(&part) {
+                    l.insert(part, rd::<[f32; 16]>(e + 0x40));
+                }
+            }
+            s = rd(s);
         }
     }
     l

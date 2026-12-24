@@ -49,6 +49,27 @@ impl SamplerSource {
     }
 }
 
+/// Whether the processor can follow a word to where it comes from.
+pub(super) fn followed(p: &Prov) -> bool {
+    let to = |p: &Ptr| {
+        let mut p = p;
+        loop {
+            match p {
+                Ptr::User(_) => return true,
+                Ptr::Mem(q, _) => p = q,
+                Ptr::Abs(_) => return false,
+                Ptr::Pair(ab) => return followed(&ab.0) && followed(&ab.1),
+            }
+        }
+    };
+    match p {
+        Prov::Unknown | Prov::DynLo(_) | Prov::DynHi(_) => false,
+        Prov::User(_) | Prov::Const(_) => true,
+        Prov::Mem(p, _) | Prov::PtrLo(p, _) | Prov::PtrHi(p, _) => to(p),
+        Prov::Op(_, ab) => followed(&ab.0) && followed(&ab.1),
+    }
+}
+
 pub(super) type Read<'a> = &'a dyn Fn(u64) -> Option<u32>;
 
 pub(super) fn pointer(p: &Ptr, user: &[u32], read: Read) -> Option<u64> {

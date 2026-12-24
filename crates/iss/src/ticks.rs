@@ -35,7 +35,9 @@ ours! {
     clock_update(also): 0x12a160, fn(*mut u8), clock_update_;
 }
 fn clock_update(clock: *mut u8) {
-    crate::steps::pretending(clock);
+    if !crate::steps::pretending(clock) && clock as usize == host::at(CLOCK) {
+        crate::even::begun(clock);
+    }
     // SAFETY: the clock's object, which this function is handed each frame on the game's main thread.
     let before = unsafe { (clock.add(NOW) as *const i32).read() };
     own::clock_update()(clock);

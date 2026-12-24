@@ -1,6 +1,7 @@
 //! What a translation says of its program besides the program for the card, as bytes and back: so that a later run, whose driver's work is kept
 //! (`gnm::made`), needs no translation at all. Good for this translator only (`VERSION`).
 
+use super::formats::Formats;
 use super::reach::{How, Memory, Reach};
 use super::shapes::{Class, ImageUse, Shape};
 use super::sources::{SamplerSource, Source};
@@ -161,6 +162,7 @@ impl Shader {
         });
         o.many(&self.reach.images, |o, (p, h)| (o.prov(p), o.of(&HOWS, h)).1);
         o.many(&self.reach.tables, |o, (p, a, b)| (o.ptr(p), o.n(*a as u64), o.n(*b as u64)).2);
+        o.many(&self.formats.words, |o, p| o.prov(p));
         o.many(&self.warnings, |o, w| o.many(w.as_bytes(), |o, b| o.0.push(*b)));
         o.0
     }
@@ -197,6 +199,7 @@ impl Shader {
                 tables: i.many(|i| Some((i.ptr(DEEP)?, i.u()?, i.u()?)))?,
                 unknown: is(7),
             },
+            formats: Formats::of(i.many(|i| i.prov(DEEP))?),
             warnings: i.many(|i| String::from_utf8(i.many(|i| i.byte())?).ok())?,
         };
         i.0.is_empty().then_some(x)
@@ -245,6 +248,7 @@ mod tests {
                 tables: vec![(chain, 16, 4096)],
                 unknown: true,
             },
+            formats: Formats::of(vec![all[2].clone(), all[1].clone()]),
             warnings: vec!["not all of it is known".into(), String::new()],
         };
         let b = s.said();

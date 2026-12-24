@@ -83,6 +83,11 @@ fn lines(m: &mut Meter, all: bool, now: Instant) -> Vec<String> {
             let cores = now_all.1.saturating_sub(cores).as_secs_f64() / std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
             l.push(format!("GPU  {:.0} %  {:.1} ms", 100.0 * (card / span).min(1.0), 1e3 * card / frames));
             l.push(format!("CPU  {:.0} %", 100.0 * (cores / span).min(1.0)));
+            // (How much of the card's memory the port uses, and what the system leaves it: less while other programs want some.)
+            if let Some((most, used)) = crate::graphics::core().g.memory_budget() {
+                let gb = |b: u64| b as f64 / (1u64 << 30) as f64;
+                l.push(format!("VRAM  {:.1} / {:.1} GB", gb(used), gb(most)));
+            }
         }
     }
     l
@@ -109,7 +114,7 @@ pub fn draw() -> Vec<Draw> {
     let mut l = Vec::new();
     if !m.text.is_empty() {
         let high = m.text.len() as f32 * step;
-        let wide = if what == 2 { 150.0 } else { 80.0 };
+        let wide = if what == 2 { 190.0 } else { 80.0 };
         l.push(Draw::Box { at: Rect::new(left - 8.0, top - high - 4.0, left + wide, top + 4.0), colour: [0.0, 0.0, 0.0, 0.55], clip: all });
         l.extend(m.text.iter().enumerate().map(|(i, t)| Draw::Text { x: left, y: top - (i as f32 + 0.5) * step, style: STYLE, colour: WHITE, text: t.clone(), clip: all }));
     }

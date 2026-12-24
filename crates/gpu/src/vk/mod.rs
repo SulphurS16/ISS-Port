@@ -535,7 +535,8 @@ impl Gpu {
             let mut w_dynamic = vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT::default().extended_dynamic_state3_depth_clamp_enable(true);
             let mut w_parts = vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT::default().graphics_pipeline_library(true);
             let mut names: Vec<*const c_char> = vec![];
-            for n in [khr::swapchain::NAME, c"VK_KHR_portability_subset"] {
+            let budget = dhas(ash::ext::memory_budget::NAME) && !without("budget");
+            for n in [khr::swapchain::NAME, c"VK_KHR_portability_subset", ash::ext::memory_budget::NAME] {
                 if dhas(n) {
                     names.push(n.as_ptr());
                 }
@@ -735,7 +736,7 @@ impl Gpu {
                 marks: marks.then(|| ash::nv::device_diagnostic_checkpoints::Device::new(&instance, &dev)),
                 debug_dev: debug.as_ref().map(|_| ash::ext::debug_utils::Device::new(&instance, &dev)),
                 debug,
-                memory: memory::Allocator::new(mem_props, true, caps.direct_memory),
+                memory: memory::Allocator::new(mem_props, true, caps.direct_memory, budget.then(|| (instance.clone(), pdev))),
                 _entry: entry,
                 instance,
                 pdev,
@@ -971,6 +972,14 @@ impl Gpu {
         }
     }
 
+    /// What the system leaves this program of the card's memory, and how much it uses.
+    pub fn memory_budget(&self) -> Option<(u64, u64)> {
+        self.memory.card_budget()
+    }
+    /// Blocks of the card's memory not taken, for the system's budget or a test's limit.
+    pub fn memory_refused(&self) -> u64 {
+        self.memory.refused.load(std::sync::atomic::Ordering::Relaxed)
+    }
     /// Video memory in use by this layer and reserved from the device, in bytes.
     pub fn memory_used(&self) -> (u64, u64) {
         self.memory.used()

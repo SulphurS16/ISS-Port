@@ -74,6 +74,10 @@ pub fn top_name() -> u64 {
 pub fn of_class(class: usize) -> impl Iterator<Item = usize> {
     chain(get(host::at(at::OBJECTS) + at::BY_CLASS + class * 16), at::NEXT, 20_000)
 }
+/// The first object of a class in the engine's lists.
+pub fn first_of(class: usize) -> usize {
+    get(host::at(at::OBJECTS) + at::BY_CLASS + class * 16)
+}
 /// One after another from `first` on, each saying at `next` where the one behind it is, until there is none (or `most` were seen).
 fn chain(first: usize, next: usize, most: usize) -> impl Iterator<Item = usize> {
     let there = |o: usize| Some(o).filter(|o| *o != 0);

@@ -9,6 +9,7 @@
 mod alu;
 mod cfg;
 mod corners;
+mod formats;
 pub(crate) mod handed;
 mod images;
 mod kept;
@@ -22,6 +23,7 @@ mod sources;
 mod stage;
 mod uniform;
 
+pub use formats::{ANY_FORMAT, FORMAT_BITS, Formats, MOST_FORMATS};
 pub use reach::{ANY, How, Reach, Touch};
 pub use corners::{FROM as CORNER_FROM, LANES as CORNER_LANES, WORDS as CORNER_WORDS};
 pub use shapes::{Class, ImageUse, Shape};
@@ -166,6 +168,8 @@ pub(crate) struct T<'a> {
     pub in_attrs: HashMap<u32, Word>,
     /// Attributes read at the triangle's corners: inputs of three vec4s.
     pub pervertex: BTreeSet<u32>,
+    /// Conversions to whole numbers of a number just interpolated, by their places (`whole_numbers`).
+    pub whole: BTreeSet<u32>,
     /// The address its corner goes to, and whether the third number of its position goes there and not the fourth (`corners`).
     pub corner: Option<(Word, Word)>,
     /// BaryCoordNoPerspKHR / BaryCoordKHR input variables.
@@ -768,6 +772,25 @@ fn pervertex_attrs(code: &[Inst], spec: &Spec, inputs: &[Parameter]) -> BTreeSet
         .filter(|i| i.enc == Enc::Vintrp)
         .filter(|i| inputs.get(i.interp_attr() as usize).is_some_and(|p| !p.flat || (i.op == 2 && i.interp_vsrc() != 2)))
         .map(|i| i.interp_attr())
+        .collect()
+}
+
+/// For cards without barycentrics, which interpolate as they do: the places where a program cuts an interpolated number to a whole one just as it came
+/// (`v_cvt_u32_f32`, `v_cvt_i32_f32`). Such a number was a whole one at the corners (the number of the object's light), so what little it is off is made good before
+/// it is cut. (From the owner's First Light port.)
+fn whole_numbers(code: &[Inst], spec: &Spec, inputs: &[Parameter]) -> BTreeSet<u32> {
+    if spec.stage != Stage::Pixel || spec.barycentric {
+        return BTreeSet::new();
+    }
+    let cuts = |i: &Inst| matches!((i.enc, i.op), (Enc::Vop1, 7 | 8) | (Enc::Vop3, 0x187 | 0x188)) && i.src(0) >= gcn::OP_VGPR0;
+    code.iter()
+        .enumerate()
+        .filter(|(_, i)| cuts(i))
+        .filter(|(k, i)| {
+            let from = shapes::writer(code, *k, i.src(0)).map(|w| &code[w]);
+            from.is_some_and(|w| w.enc == Enc::Vintrp && w.op == 1 && inputs.get(w.interp_attr() as usize).is_some_and(|p| !p.flat))
+        })
+        .map(|(_, i)| i.pc)
         .collect()
 }
 
@@ -1374,6 +1397,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         out_depth: None,
         in_attrs: HashMap::default(),
         pervertex: pervertex_attrs(code, spec, &program.pixel_inputs),
+        whole: whole_numbers(code, spec, &program.pixel_inputs),
         corner: None,
         bary: [None, None],
         lds: None,
@@ -1625,6 +1649,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         sources: sources::of(plan, &tr.shapes.list()),
         samplers: sources::samplers(plan, code),
         reach: reach::of(plan, code),
+        formats: Formats::of(std::mem::take(&mut tr.mem.formats).into_iter().map(|x| x.0).collect()),
         warnings: tr.warnings,
     };
     Ok((out, WaveWant { wanted, cross_lane_reads }))

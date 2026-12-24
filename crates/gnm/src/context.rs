@@ -212,7 +212,7 @@ pub struct Context {
 /// SAFETY: a context moves between threads only as a whole; the addresses in it are the game's.
 unsafe impl Send for Context {}
 
-const NO_KEY: Key = Key { vertex: 0, pixel: 0, blend: [0; 8], mask: 0, colors: [Format::NONE; 8], depth: Format::NONE, topology: Topology::Triangles, lines: false, again: 0, cut: false, record: [NO_RECORD; 2] };
+const NO_KEY: Key = Key { vertex: 0, pixel: 0, blend: [0; 8], mask: 0, colors: [Format::NONE; 8], depth: Format::NONE, topology: Topology::Triangles, lines: false, again: 0, cut: false, record: [NO_RECORD; 2], formats: [0; 2] };
 
 /// # Safety
 /// `a` is readable memory of the game.
@@ -1091,6 +1091,17 @@ impl Context {
         }
         if (self.wait || self.targets_changed || !self.in_pass || self.left_out && self.uses_depth()) && !self.begin_pass() {
             return false;
+        }
+        // (The formats this draw's buffers have: its pipeline is made for them. Not where the card names the tables they stand in.)
+        let formats = if record == [NO_RECORD; 2] {
+            let of = |s: usize| self.stages[s].program.map_or(0, |p| self.core.programs.formats(p, &self.stages[s].user, &self.core.space));
+            [of(VERTEX), of(PIXEL)]
+        } else {
+            [0; 2]
+        };
+        if self.key.formats != formats {
+            self.key.formats = formats;
+            self.key_changed = true;
         }
         if self.key_changed {
             self.key_changed = false;

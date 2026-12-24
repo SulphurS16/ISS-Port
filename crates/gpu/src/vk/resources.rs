@@ -331,7 +331,8 @@ impl Gpu {
         unsafe {
             let raw = self.dev.create_image(&info, None).map_err(|e| format!("image {d:?}: {e}"))?;
             let req = self.dev.get_image_memory_requirements(raw);
-            let memory = match self.memory.alloc(&self.dev, req, Kind::Device, false) {
+            let spill = d.usage & (usage::STORAGE | usage::COLOR | usage::DEPTH) == 0;
+            let memory = match self.memory.alloc(&self.dev, req, Kind::Device, false, spill) {
                 Ok(m) => m,
                 Err(e) => {
                     self.dev.destroy_image(raw, None);
@@ -445,7 +446,7 @@ impl Gpu {
             let both = self.families();
             let raw = err("buffer", self.dev.create_buffer(&shared(vk::BufferCreateInfo::default().size(size).usage(usage), &both), None))?;
             let req = self.dev.get_buffer_memory_requirements(raw);
-            let memory = match self.memory.alloc(&self.dev, req, kind, true) {
+            let memory = match self.memory.alloc(&self.dev, req, kind, true, false) {
                 Ok(m) => m,
                 Err(e) => {
                     self.dev.destroy_buffer(raw, None);

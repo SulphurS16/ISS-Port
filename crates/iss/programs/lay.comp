@@ -9,10 +9,13 @@ layout(set = 0, binding = 0) uniform texture2D images[];
 layout(set = 0, binding = 1) uniform writeonly image2D stores[];
 layout(push_constant) uniform Words { uvec2 size; uint from, over; };
 
+// Whether all of it are numbers. (By the bits: a compiler may take it for granted that they are.)
+bool number(vec3 v) { return all(notEqual(floatBitsToUint(v) & 0x7F800000u, uvec3(0x7F800000u))); }
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, ivec2(size)))) return;
     vec3 c = texelFetch(images[from], p, 0).rgb;
-    if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+    if (!number(c)) c = vec3(0.0);
     imageStore(stores[over], p, vec4(max(c, vec3(0.0)), texelFetch(images[over], p, 0).a));
 }

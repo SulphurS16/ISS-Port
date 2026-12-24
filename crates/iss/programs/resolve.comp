@@ -21,6 +21,9 @@ layout(push_constant) uniform Words {
     uint same;
 };
 
+// Whether all of it are numbers. (By the bits: a compiler may take it for granted that they are.)
+bool number(vec2 v) { return all(notEqual(floatBitsToUint(v) & 0x7F800000u, uvec2(0x7F800000u))); }
+
 vec2 went(vec4 m[3], vec4 p) {
     vec3 q = vec3(dot(m[0], p), dot(m[1], p), dot(m[2], p));
     return p.xy - q.xy / q.z;
@@ -32,13 +35,14 @@ void main() {
     float d = texelFetch(images[depth], p, 0).r;
     imageStore(stores[depth_to], p, vec4(d));
     vec2 m = texelFetch(images[motion], p, 0).rg;
-    if (any(isnan(m)) || any(greaterThan(abs(m), vec2(1.0)))) m = vec2(0.0);
+    if (!number(m) || any(greaterThan(abs(m), vec2(1.0)))) m = vec2(0.0);
     if (same == 0) {
         vec4 at = vec4((vec2(p) + 0.5) / vec2(size), d, 1.0);
         vec2 own = m - went(game, at);
         // (Less than a sixteenth of a point is the numbers' ends.)
         if (all(lessThan(abs(own) * vec2(size), vec2(0.0625)))) own = vec2(0.0);
         m = went(picture, at) + own * part;
+        if (!number(m)) m = vec2(0.0);
     }
     imageStore(stores[motion_to], p, vec4(-m * vec2(size), 0.0, 0.0));
 }

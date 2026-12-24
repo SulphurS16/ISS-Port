@@ -211,6 +211,11 @@ fn keep_places(q: usize) {
     (0..2).for_each(|i| both::copied(to[i], places as u64 * LAMP[i]));
     t.check = CHECKED.load(Relaxed).then(|| Check::of(&t.lots, to, places)).flatten();
     theirs::hand_over()(q);
+    // (The step's table lies in the queue's memory, which the engine writes from its beginning again as the next frame's particles begin: so this step has to be done by
+    // then as well. Until 2026-12-24 only what comes before it was waited for. Where the thread that sends the work stood still meanwhile, for programs that were made
+    // for the first time, the card read a table already written over, followed what stood there, and was lost: `local/run/fm1`, `mn1`, `sm1`.)
+    // SAFETY: the engine's queue.
+    t.until = unsafe { rd::<u32>(q + queue::NUMBER) };
 }
 /// The end of the frame's effects, where the game waited a second time.
 fn over(effects: usize) {
@@ -248,17 +253,16 @@ fn over(effects: usize) {
 }
 /// A frame was handed over, and the next one is about to begin: what the card found out is taken in.
 pub fn settle() {
-    let (effects, until, places) = {
+    let (effects, until) = {
         let mut t = TAKING.lock().unwrap();
-        (std::mem::take(&mut t.left), t.until, t.places)
+        (std::mem::take(&mut t.left), t.until)
     };
     if effects == 0 {
         return;
     }
     let from = Instant::now();
     let check = TAKING.lock().unwrap().check.take();
-    // (With the check the step for the lights is one more piece of work.)
-    frame::wait_for(until + (check.is_some() && places > 0) as u32);
+    frame::wait_for(until);
     count(3, from.elapsed().as_micros() as u64);
     TAKING.lock().unwrap().at = At::Rest;
     HANDED_OVER.store(true, Relaxed);

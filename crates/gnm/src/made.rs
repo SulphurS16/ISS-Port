@@ -25,7 +25,15 @@ impl Made {
     /// What the file knows, if it is this translator's; what is made from here on goes into it, if this program `writes` it (no two may).
     pub fn open(&self, path: &std::path::Path, mark: u64, writes: bool) {
         let head = [&MAGIC[..], &mark.to_le_bytes()].concat();
-        let whole = std::fs::read(path).unwrap_or_default();
+        let whole = match gpu::read_there(path) {
+            Ok(w) => w.unwrap_or_default(),
+            // (It stays as it is: begun anew, all of it would have to be made again.)
+            Err(e) => {
+                gpu::say(1, &format!("what is known of the game's programs from earlier runs can't be read now ({e}): it is worked out anew this time, and the file stays"));
+                *self.0.lock() = Known::default();
+                return;
+            }
+        };
         let mut k = Known::default();
         let mut good = 0;
         if let Some(mut b) = whole.strip_prefix(&head[..]) {
@@ -91,6 +99,10 @@ impl Made {
             self.put(NAME, form, n);
         }
     }
+    /// Whether what is made now goes into it.
+    pub fn keeps(&self) -> bool {
+        self.is_open()
+    }
     fn is_open(&self) -> bool {
         self.0.lock().file.is_some()
     }
@@ -144,6 +156,16 @@ mod tests {
         m.open(&path, 1, false);
         m.put_name(9, Some(b"new"));
         assert_eq!((m.count(), open(1).name(9)), ((0, 2), None));
+        // One that is there and can't be read (here: a folder in its place) isn't begun anew; once it can, all of it is there.
+        let away = path.with_extension("away");
+        std::fs::rename(&path, &away).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let m = open(1);
+        m.put_name(10, Some(b"lost"));
+        assert_eq!((m.count(), m.is_open()), ((0, 0), false));
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(&away, &path).unwrap();
+        assert_eq!(open(1).count(), (0, 2));
         // Another translator's are nothing to go by.
         assert_eq!(open(2).count(), (0, 0));
         let _ = std::fs::remove_file(&path);

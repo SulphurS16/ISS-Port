@@ -506,6 +506,8 @@ for_game! {
                 let Some(f) = get_open(file) else { return (BAD_NUMBER, 0) };
                 match f.read(std::slice::from_raw_parts_mut(to.get(), n.max(0) as usize), from as u64) {
                     Ok(n) => {
+                        let source = f.clone();
+                        crate::graphics::behind::came(to.get() as u64, n as u64, from as u64, move |to, from| source.read(to, from).is_ok_and(|n| n == to.len()));
                         // SAFETY: just read, and the engine looks at it only once it is told.
                         crate::graphics::behind::told(to.get() as u64, n as u64);
                         if KEEP.load(Relaxed) {

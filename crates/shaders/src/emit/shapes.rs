@@ -162,7 +162,7 @@ fn cube_registers(code: &[Inst]) -> Vec<(usize, u16)> {
 }
 
 /// The instruction that last wrote `reg` before `at`, in program order.
-fn writer(code: &[Inst], at: usize, reg: u16) -> Option<usize> {
+pub(super) fn writer(code: &[Inst], at: usize, reg: u16) -> Option<usize> {
     (0..at).rev().find(|&k| writes(&code[k]).is_some_and(|(a, n)| (a..a + n).contains(&reg)))
 }
 

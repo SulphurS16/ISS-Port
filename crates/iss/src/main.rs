@@ -26,6 +26,8 @@ mod dialogs;
 mod display;
 mod drive;
 mod effects;
+mod even;
+mod fighter;
 mod files;
 mod first;
 mod graphics;
@@ -69,6 +71,7 @@ mod threads;
 mod ticks;
 mod trophies;
 mod waits;
+mod weather;
 mod website;
 
 use config::{exit, game, paths::Paths};
@@ -382,8 +385,8 @@ fn main() {
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), website::table(), tests].into_iter().flatten().collect();
-    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
+    let table: Vec<_> = [effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
+    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
             host::Error::Unknown(_) => exit::GAME_VERSION,

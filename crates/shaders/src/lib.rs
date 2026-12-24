@@ -125,7 +125,7 @@ pub struct Variant {
 
 /// Where a vertex program made for that finds the plane that cuts its triangles (`Variant::cut`).
 pub const PLANE_REGISTER: u32 = 14;
-pub use emit::{ANY, CORNER_FROM, CORNER_LANES, CORNER_WORDS, DEGAMMA, How, ImageUse, Reach, SamplerSource, Source, Touch};
+pub use emit::{ANY, ANY_FORMAT, CORNER_FROM, CORNER_LANES, CORNER_WORDS, DEGAMMA, FORMAT_BITS, Formats, How, ImageUse, MOST_FORMATS, Reach, SamplerSource, Source, Touch};
 
 /// A translated program.
 #[derive(Clone, Debug)]
@@ -156,6 +156,8 @@ pub struct Shader {
     pub notes_ways: bool,
     /// What it touches, to be worked out from a dispatch's registers.
     pub reach: Reach,
+    /// Vertex and pixel programs: the buffers' formats their pipelines can be made for, one specialization constant each, numbered from 0.
+    pub formats: Formats,
     pub warnings: Vec<String>,
 }
 

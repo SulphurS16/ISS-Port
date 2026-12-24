@@ -244,8 +244,12 @@ fn lost(what: &str, t: &sharp::Texture, why: &str) {
 /// They lie in the game's memory where its description says.
 unsafe fn send(id: u32, t: &sharp::Texture, why: &str) {
     crate::movies::taken(t.address);
+    // (A second picture of a package's texture, made later: its pixels may have gone back.)
+    let again = super::behind::again(t.address, t.address + end(t, &levels_of(t)));
     // SAFETY: the caller's word.
-    match unsafe { core().textures.upload(id, t.address as *const u8, 0..=t.last_mip) } {
+    let sent = unsafe { core().textures.upload(id, t.address as *const u8, 0..=t.last_mip) };
+    super::behind::left_again(again);
+    match sent {
         Ok(n) => {
             SENT.fetch_add(n, Relaxed);
             if n > 8 << 20 {
@@ -443,6 +447,10 @@ impl All {
                 k.stale = false;
                 // (What is on its way for it may not come after what is sent now.)
                 unpacked();
+                // (Of a package that is on the card whole nothing new can have come: it stays as it is.)
+                if super::behind::went_back(k.t.address) {
+                    return self.number(w, written);
+                }
                 // SAFETY: it was read from there before.
                 unsafe { send(k.id, &k.t, "new ones of a texture") };
                 let id = k.id;
@@ -690,8 +698,10 @@ pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
         }
     }
     super::behind::copied(to, bytes as u64);
-    // SAFETY: the game's memory on both sides. Pixels of the files stay there, in the console's layout, which both have.
+    // SAFETY: the game's memory on both sides, the files' pixels there again for this if they had been given back, in the console's layout, which both have.
+    let again = super::behind::again(from, from + bytes as u64);
     unsafe { std::ptr::copy(from as *const u8, to as *mut u8, bytes as usize) };
+    super::behind::left_again(again);
     true
 }
 /// Sends what was copied into textures since the last frame. Before the frame's lists.

@@ -3,6 +3,13 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- A loss of the graphics card on a first start, while shader programs were still being made, is mended at its root.
+- Vertex and pixel programs are made for what each mesh really holds: a good fifth less work for the graphics card in the busy city.
+- 1 GB less of the PC's memory in the city. Where the graphics card's memory runs short, textures move to the PC's instead of making the picture stutter; the overlay shows how much of the card's memory is in use.
+- Movement stays even without a frame limit: the game steps by the mean of the last frames.
+- Pictures drawn between frames: lamp posts, window frames and other things near Delsin stay where they are.
+- Rain and snow don't stretch across the picture any more when the camera cuts.
+- Prepared shader programs are kept when their file can't be read for a moment.
 - Ray tracing, where the graphics card can: the sun's shadows are sharp close to what throws them and softer farther off, for what is near or everywhere, and ambient occlusion is worked out from the scene itself. Two settings, off at first.
 - HDR comes on only where the system has the screen set to it: some graphics drivers offer it for every screen that could, and the picture would have been too dark there. A setting for how bright it is: as the rest of the desktop, or any share of the PS4's, which was made for a dark room.
 - The game's own brightness option does what it says; it worked the wrong way round, in HDR too.

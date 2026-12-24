@@ -137,14 +137,15 @@ host::for_game! {
     }
 }
 /// Before the game's clock is updated (0x12a160, `ticks.rs`): its step is the counter's distance from its last reading (+0x1b0);
-/// pretending puts that reading so far back.
-pub fn pretending(clock: *mut u8) {
+/// pretending puts that reading so far back. Whether it does.
+pub fn pretending(clock: *mut u8) -> bool {
     let p = PRETEND.load(Acquire);
     if p != 0 {
         let back = (f32::from_bits(p) as f64 * sys::counter_frequency() as f64) as u64;
         // SAFETY: the clock's own object, which the game's update is handed each frame.
         unsafe { (clock.add(0x1b0) as *mut u64).write(sys::counter().wrapping_sub(back)) };
     }
+    p != 0
 }
 
 /// The ways to read eight bytes as numbers.

@@ -47,9 +47,26 @@ fn ticks_of(card: u64, clocks: &mut Option<(u64, u64, u64)>) -> Option<u64> {
 pub fn passed(frame: u64, submitted: u64, [begun, ended]: [u64; 2]) {
     let mut s = STATE.lock().unwrap();
     let Some(s) = s.as_mut() else { return };
+    {
+        // (By the card's own clock: how long it had nothing of the game's between two frames.)
+        let mut r = RESTED.lock().unwrap();
+        let ms = begun.saturating_sub(r.2) as f64 * core().g.caps.timestamps_ns / 1e6;
+        if r.2 != 0 && ms < 100.0 {
+            (r.0, r.1) = (r.0 + 1, r.1 + ms);
+        }
+        r.2 = r.2.max(ended);
+    }
     if let (Some(begun), Some(ended)) = (ticks_of(begun, &mut s.clocks), ticks_of(ended, &mut s.clocks)) {
         s.learned.passed(latency::Passed { frame, between: false, submitted, begun, ended });
     }
+}
+/// Frames, the card's rest in front of them (milliseconds), when the last ended.
+static RESTED: Mutex<(u32, f64, u64)> = Mutex::new((0, 0.0, 0));
+/// How long the card had nothing to do between two frames since this was last asked, on average (where frames are timed).
+pub fn rested() -> Option<f64> {
+    let mut r = RESTED.lock().unwrap();
+    let (n, ms) = (std::mem::take(&mut r.0), std::mem::take(&mut r.1));
+    (n > 0).then(|| ms / n as f64)
 }
 /// The game is about to begin a frame, any limit's wait behind it.
 pub fn begin(frame: u64) {

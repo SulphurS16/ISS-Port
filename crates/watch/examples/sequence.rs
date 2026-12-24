@@ -44,7 +44,7 @@ fn main() {
                 "picture {:3} span {}: only here {:7} points ({:6} plainly), missing {:7} ({:6}), new after it {:7}",
                 l.number - 1, l.span, sum(|c| c.foreign), sum(|c| c.foreign_far), sum(|c| c.missing), sum(|c| c.missing_far), sum(|c| c.new)
             );
-            for f in judge.look(l.number, l.span, &cells, between.is_some_and(|b| (l.number - 1) % 2 == b)) {
+            for f in judge.look(l.number, l.span, &cells, between.is_some_and(|b| (l.number - 1) % 2 == b), 1.0) {
                 println!("FOUND picture {} span {}: {} of {:.0}, {} cells at {:?}{}", f.number - 1, f.span, f.kind.name(), f.by, f.cells, f.at, if judge.put(f).1 { ", kept" } else { "" });
             }
             out.extend((l.number as u32 - 1).to_le_bytes());

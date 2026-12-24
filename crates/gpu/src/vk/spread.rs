@@ -173,7 +173,7 @@ impl Parts {
             for s in made {
                 let req = vk::MemoryRequirements { size: SLAB.max(self.page), alignment: self.page, memory_type_bits: self.bits };
                 slabs.resize(slabs.len().max(s as usize + 1), None);
-                match g.memory.alloc(&g.dev, req, Kind::Device, true) {
+                match g.memory.alloc(&g.dev, req, Kind::Device, true, false) {
                     Ok(m) => slabs[s as usize] = Some(m),
                     Err(e) => done = Err(e),
                 }

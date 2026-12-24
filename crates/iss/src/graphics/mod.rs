@@ -68,7 +68,15 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     ahead::remember(notes.join("fetches.txt"));
     let cache = notes.join("pipelines.bin");
     upscalers(made);
-    let ready = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
+    // (Where it can't be read now it isn't written over at the end either.)
+    let ready = if crate::prepare::driver_keeps() { Ok(None) } else { gnm::gpu::read_there(&cache) };
+    let (ready, cache) = match ready {
+        Ok(b) => (b.unwrap_or_default(), Some(cache)),
+        Err(e) => {
+            say!("warning: what was made for the card by earlier runs can't be read now ({e}); the file stays");
+            (vec![], None)
+        }
+    };
     let (kept, first) = crate::prepare::store();
     *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
     gnm::shaders::program::numbers(&tiles::PROGRAMS);
@@ -91,9 +99,12 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     c.programs.keep_made(&kept.join("programs.kept"), *first);
     c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
     c.programs.uses.keep(&notes.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
+    c.programs.keep_formats(&notes.join("formats.txt"), include_str!("../../../../data/formats-in-use.txt"));
     c.programs.keep_pipelines(notes.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
-    let _ = CACHE.set(cache);
+    if let Some(f) = cache {
+        let _ = CACHE.set(f);
+    }
     size::start();
     watching::start();
     between::start();

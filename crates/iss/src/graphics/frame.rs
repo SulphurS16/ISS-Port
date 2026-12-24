@@ -108,6 +108,14 @@ struct Still {
 static FILM: Mutex<Option<Film>> = Mutex::new(None);
 /// The thread writing the latest film.
 static WRITER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+/// Waits until the film under way has all its pictures, so long at most, and until they are on the disk.
+pub fn filmed_all(most: std::time::Duration) {
+    let since = std::time::Instant::now();
+    while FILM.lock().unwrap().is_some() && since.elapsed() < most {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    film_done();
+}
 /// Ends a film under way where it is and waits until all of it is on the disk.
 pub fn film_done() {
     FILM.lock().unwrap().take();
@@ -593,7 +601,6 @@ pub fn add(c: &mut Context, part: i32) {
 }
 fn build(l: Vec<Tape>) -> Vec<Submission> {
     // (Lists for drawing's queue may use textures the helpers are still unpacking.)
-    pictures::unpacked();
     super::behind::tidy();
     let c = core();
     let mut f = Frame::default();
@@ -690,8 +697,8 @@ static SENT_UP_TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 enum Task {
     /// Work of the compute queue's: its lists, the engine's numbers, what goes onto the card first.
     Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
-    /// A whole frame: its lists, what goes onto the card first, the picture it draws; whether it is to be timed.
-    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool },
+    /// A whole frame: its lists, what goes onto the card first, the picture it draws; whether it is to be timed; its number.
+    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64 },
 }
 /// Work waiting for the sender, and whether it is at work.
 static SENDER: Mutex<(VecDeque<Task>, bool)> = Mutex::new((VecDeque::new(), false));
@@ -726,8 +733,8 @@ fn sender() {
                 SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 SENDING[1].fetch_add(1, Relaxed);
             }
-            Task::Whole { lists, uploads, picture, timed } => {
-                whole_frame(lists, uploads, picture, timed);
+            Task::Whole { lists, uploads, picture, timed, number } => {
+                whole_frame(lists, uploads, picture, timed, number);
                 FINISHING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 FINISHING[1].fetch_add(1, Relaxed);
             }
@@ -739,7 +746,7 @@ fn sender() {
 /// Microseconds the sender took for whole frames, and how many.
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
-fn whole_frame(lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool) {
+fn whole_frame(lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64) {
     let c = core();
     let mut f = Frame::default();
     lists.into_iter().for_each(|t| f.add(c, t));
@@ -747,6 +754,7 @@ fn whole_frame(lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Imag
     let timing = if timed { super::between::timed(&mut l) } else { None };
     let submitted = sys::time::ticks();
     let n = c.submit(l, &[], None);
+    went(number, n);
     screen::show_frame(picture.as_deref());
     passed(n, submitted, timing);
     if let Some(p) = picture {
@@ -954,6 +962,57 @@ fn does(lists: &[Tape]) -> String {
     }
     l.iter().map(|(p, n, k)| format!(" {p}:{n}/{k}")).collect()
 }
+// --- One frame ahead of the card ------------------------------------------------------------------------------------------------------------
+
+/// The engine is one frame ahead of the card: with a frame made it waited until the card had finished the one before, and only then handed it over (0x1f26e7). On a PS4
+/// that was next to nothing; here the frame's last commands are made then, a millisecond and more in which the card had nothing to do. So the frame goes to the card at
+/// once, and the wait comes behind that, before the engine goes on: from there on all is as it was, the frame before is done and its memory free. (Low latency has
+/// something to work with that way, too: frames stand in line for the card now, and the next one begins later by as much. `ISS_ONE_AHEAD=0`, `ahead off` in a script: the
+/// engine's own order.)
+pub static AHEAD: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_ONE_AHEAD").as_deref() != Ok("0")));
+/// The last of the game's frames that was sent, and the submissions of the last ones, by the frames' numbers.
+static WENT: Mutex<(u64, [u64; 8])> = Mutex::new((0, [0; 8]));
+static WENT_ON: Condvar = Condvar::new();
+fn went(frame: u64, submission: u64) {
+    let mut w = WENT.lock().unwrap();
+    w.1[frame as usize % 8] = submission;
+    w.0 = w.0.max(frame);
+    WENT_ON.notify_all();
+}
+/// Until the card is done with one of the last frames.
+fn done_with(frame: u64) {
+    if frame == 0 {
+        return;
+    }
+    let n = {
+        let mut w = WENT.lock().unwrap();
+        while w.0 < frame {
+            w = WENT_ON.wait(w).unwrap();
+        }
+        w.1[frame as usize % 8]
+    };
+    if n != 0 {
+        core().g.wait(n);
+    }
+}
+/// A frame was handed over: the engine goes on once the card is done with the one before.
+fn before_the_next(frame: u64) {
+    if AHEAD.load(Relaxed) {
+        done_with(frame - 1);
+    }
+}
+host::for_game! {
+    /// In the place of the engine's wait: nothing, or what it did.
+    fn frame_before() {
+        if !AHEAD.load(Relaxed) {
+            done_with(handed_over());
+        }
+    }
+}
+pub fn swaps() -> Vec<host::Swap> {
+    vec![host::Swap { at: 0x1f26e7, len: 53, sha256: "d47bd3aa9babe4b42cfe403eabe7fa416fa02aae477d87673c161c05710fd4d1", ours: frame_before as *const () as usize }]
+}
+
 /// The game's frames handed over so far (the sender may still have the last to send).
 static HANDED_OVER: AtomicU64 = AtomicU64::new(0);
 pub fn handed_over() -> u64 {
@@ -968,10 +1027,11 @@ fn hand_over_apart(i: u32) {
     let lists = std::mem::take(&mut *LISTS.lock().unwrap());
     super::between::passed_by();
     super::size::handed_over();
-    pictures::unpacked();
     super::behind::tidy();
-    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed);
-    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed });
+    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped();
+    let number = handed_over();
+    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed, number });
+    before_the_next(number);
     tell();
     display::shown();
     super::shadows::look();
@@ -1016,13 +1076,14 @@ pub fn submit(shown: Option<u32>) {
     let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     // (Where pictures between are made the frames are timed for them already.)
-    let timing = if (crate::meter::wants() || crate::begins::ON.load(Relaxed)) && !super::between::on() { super::between::timed(&mut l) } else { None };
+    let timing = if (crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
     if shown.is_some() {
         super::between::newest();
     }
     let submitted = sys::time::ticks();
     let n = c.submit(l, &[], None);
     if let Some(i) = shown {
+        went(handed_over(), n);
         screen::show_frame(picture(i).as_deref());
     }
     passed(n, submitted, timing);
@@ -1055,9 +1116,13 @@ pub fn submit(shown: Option<u32>) {
         timed(n);
         worked(n);
         super::between::handed_over(n);
+        before_the_next(handed_over());
         tell();
         display::shown();
         super::shadows::look();
+    } else if AHEAD.load(Relaxed) {
+        // (A frame without a picture has no number of its own: the one it follows is the last that has.)
+        done_with(handed_over());
     }
 }
 

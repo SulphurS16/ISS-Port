@@ -142,6 +142,11 @@ fn earn(n: u32) {
         NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {}", &[&l.len().to_string(), &NAMES.len().to_string()])));
     }
     let file = places::get().own.join(FILE);
+    // (What a file holds that couldn't be read at the start goes along, or nothing is written over it.)
+    match settings::read_there(&file) {
+        Ok(t) => t.iter().flat_map(|t| read(t)).for_each(|(n, t)| _ = l.entry(n).and_modify(|x| *x = t.min(*x)).or_insert(t)),
+        Err(e) => return say!("trophies: {FILE} can't be read ({e}), so nothing is written over it"),
+    }
     let new = file.with_extension("new");
     if let Err(e) = std::fs::write(&new, written(&l)).and_then(|_| std::fs::rename(&new, &file)) {
         say!("trophies: {FILE} can't be written: {e}");
@@ -161,7 +166,7 @@ unsafe fn flags(o: *mut u8) {
 }
 host::for_game! {
     fn start(o: *mut u8) {
-        *EARNED.lock().unwrap() = std::fs::read_to_string(places::get().own.join(FILE)).map(|t| read(&t)).unwrap_or_default();
+        *EARNED.lock().unwrap() = settings::read_there(&places::get().own.join(FILE)).ok().flatten().map(|t| read(&t)).unwrap_or_default();
         // SAFETY: the engine's own object.
         unsafe {
             *o.add(FAILED) = 0;

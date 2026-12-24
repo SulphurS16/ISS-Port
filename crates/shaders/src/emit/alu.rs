@@ -1633,7 +1633,11 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
             fout(tr, &v, r)?;
         }
         0x187 | 0x188 | 0x18C | 0x18D => {
-            let a = fsrc(tr, ins, &v, 0)?;
+            let mut a = fsrc(tr, ins, &v, 0)?;
+            if tr.whole.contains(&ins.pc) {
+                let little = tr.f(1.0 / 64.0);
+                a = e(tr.b.f_add(f, None, a, little))?;
+            }
             let r = match v.op {
                 // (NaN converts to 0.)
                 0x187 => {

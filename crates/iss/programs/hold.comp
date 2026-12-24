@@ -24,19 +24,34 @@ layout(push_constant) uniform Words {
     uint fresh;
 };
 
+// Whether all of it are numbers. (By the bits: a compiler may take it for granted that they are.)
+bool number(vec3 v) { return all(notEqual(floatBitsToUint(v) & 0x7F800000u, uvec3(0x7F800000u))); }
+
+bool number(vec4 v) { return all(notEqual(floatBitsToUint(v) & 0x7F800000u, uvec4(0x7F800000u))); }
+
 float most(vec3 c) { return max(c.r, max(c.g, c.b)); }
 vec3 at(ivec2 p) {
-    vec3 c = texelFetch(images[lit], clamp(p, ivec2(0), ivec2(size) - 1), 0).rgb;
-    return mix(c, vec3(0.0), bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b)));
+    return texelFetch(images[lit], clamp(p, ivec2(0), ivec2(size) - 1), 0).rgb;
+}
+// What a point's neighbours are, where it is no number itself: an upscaler would take that into its memory and spread it from picture to picture.
+vec3 beside(ivec2 p) {
+    vec4 sum = vec4(0.0);
+    for (int k = 0; k < 9; k++) {
+        vec3 c = at(p + ivec2(k % 3, k / 3) - 1);
+        if (number(c)) sum += vec4(c, 1.0);
+    }
+    return sum.rgb / max(sum.a, 1.0);
 }
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, ivec2(size)))) return;
     vec3 c = at(p);
+    if (!number(c)) c = beside(p);
     float bright = most(c), around = bright;
     for (int k = 0; k < 9; k++) {
-        if (k != 4) around = max(around, most(at(p + ivec2(k % 3, k / 3) - 1)));
+        vec3 n = at(p + ivec2(k % 3, k / 3) - 1);
+        if (k != 4 && number(n)) around = max(around, most(n));
     }
     vec3 over = bright > extreme ? c * (1.0 - extreme / bright) : vec3(0.0);
     // How far the camera has taken the point since, in points. (What moves by itself isn't held.)
@@ -46,7 +61,7 @@ void main() {
     ivec2 from = p + ivec2(round(way));
     vec4 light = vec4(0.0);
     if (fresh == 0 && all(greaterThanEqual(from, ivec2(0))) && all(lessThan(from, ivec2(size)))) light = texelFetch(images[before], from, 0);
-    if (any(isnan(light)) || any(isinf(light))) light = vec4(0.0);
+    if (!number(light)) light = vec4(0.0);
     // How sure it is that light like that belongs here.
     float sure = clamp((dot(way, way) < 0.0625 ? 1.0 : 0.5) * light.a + (around > extreme ? 0.125 : -0.125), 0.0, 1.0);
     // (Unsure, it follows what is there; sure, it is the mean of some sixteen pictures.)

@@ -39,6 +39,10 @@
 //!   meanwhile every time in seconds here, `wait`, `press` and `stick` included, is the game's)
 //!   film <name> [<frames>] [<width>] (every frame shown from now on, at most so wide: <own folder>/<name>/, with times.txt)
 //!   render <percent> (the scene at so much of what is shown, each way)      size <width> <height> (what is shown; both as far as ISS_MOST has room)
+//!   fight <seconds> [alive] (aims, shoots and answers the game's help texts, `fighter`; alive: hit points and smoke never run out)
+//!   words on|off (every text of the menus and the HUD into the log as it changes)
+//!   formats|even|ahead on|off (pipelines for the buffers' own formats, even steps of the game's clock, frames handed over before the card is done with the last: to
+//!   compare)
 //!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
@@ -346,6 +350,8 @@ impl Driver {
                 }
                 self.show();
             }
+            // (Goes on when the film under way has all its pictures, and they are on the disk.)
+            "filmed" => frame::filmed_all(Duration::from_secs_f32(number(0, Some(90.0))?)),
             "until" => {
                 let text = rest.split_once(' ').ok_or("a text is missing")?.1;
                 if !crate::log::until(text, Duration::from_secs_f32(number(0, None)?)) {
@@ -391,6 +397,15 @@ impl Driver {
             "apart" => frame::SEND_APART.store(rest != "off", Relaxed),
             "fetch" => crate::graphics::placement::FETCHED.store(rest != "off", Relaxed),
             "lap" => crate::display::lap(rest),
+            "formats" => gnm::sets::FORMATS.store(rest != "off", Relaxed),
+            "fight" => {
+                crate::fighter::fight(number(0, Some(30.0))?, w.get(1) == Some(&"alive"));
+                *self = Driver::default();
+                self.show();
+            }
+            "words" => crate::fighter::tell_words(rest != "off"),
+            "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
+            "even" => crate::even::ON.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
             "trophy" => crate::trophies::as_if(number(0, None)? as u32),

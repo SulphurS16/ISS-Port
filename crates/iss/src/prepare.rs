@@ -107,7 +107,7 @@ impl Work {
                 return true;
             }
             let Some(p) = self.found.lock().unwrap().1.iter_mut().find_map(|l| l.pop()) else { return false };
-            match crate::graphics::core().programs.make_once(p) {
+            match crate::graphics::core().programs.make_once(&p) {
                 Ok(true) => self.made.fetch_add(1, Relaxed),
                 Ok(false) => self.there.fetch_add(1, Relaxed),
                 Err(e) => {

@@ -482,7 +482,7 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     let drawn = DRAWN.get_or_init(|| {
         let module = |b: &[u8]| g.module(&b.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect::<Vec<_>>());
         let (v, f) = (module(include_bytes!("../../programs/over.vert.spv"))?, module(include_bytes!("../../programs/over.frag.spv"))?);
-        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
+        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), constants: [&[]; 2], topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
     });
     let all = Rect { x: 0, y: 0, width: b.width, height: b.height };
     c.begin(&Pass { colors: [const { None }; 8], depth: Some((o.depth.target(0, 0, 1, depth)?, Load::Discard, Load::Clear([0.0; 4]), false)), width: b.width, height: b.height, layers: 1 });

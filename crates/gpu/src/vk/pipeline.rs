@@ -246,13 +246,22 @@ impl Gpu {
     fn make(&self, d: &PipelineDesc, part: Option<Lib>, known: Option<&[u8]>) -> Result<(vk::Pipeline, Option<Vec<u8>>), String> {
         let has = |l: Lib| part.is_none_or(|p| p == l);
         let mut stages = Vec::new();
-        for (m, s, of) in [
+        // (The programs' specialization constants, where values are given: one word each, numbered from 0.)
+        let most = d.constants.iter().map(|c| c.len()).max().unwrap_or(0) as u32;
+        let entries: Vec<_> = (0..most).map(|i| vk::SpecializationMapEntry { constant_id: i, offset: 4 * i, size: 4 }).collect();
+        let words = d.constants.map(|c| c.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>());
+        let constants = [0, 1].map(|i| vk::SpecializationInfo::default().map_entries(&entries[..d.constants[i].len()]).data(&words[i]));
+        for (i, (m, s, of)) in [
             (d.vertex, vk::ShaderStageFlags::VERTEX, Lib::PRE_RASTERIZATION_SHADERS),
             (d.pixel, vk::ShaderStageFlags::FRAGMENT, Lib::FRAGMENT_SHADER),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let raw = m.map(|m| m.raw).or(known.map(|_| vk::ShaderModule::null()));
             if let (Some(raw), true) = (raw, has(of)) {
-                stages.push(vk::PipelineShaderStageCreateInfo::default().stage(s).module(raw).name(c"main"));
+                let x = vk::PipelineShaderStageCreateInfo::default().stage(s).module(raw).name(c"main");
+                stages.push(if words[i].is_empty() { x } else { x.specialization_info(&constants[i]) });
             }
         }
         let vi = vk::PipelineVertexInputStateCreateInfo::default();

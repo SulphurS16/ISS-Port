@@ -230,6 +230,8 @@ pub enum Topology {
 pub struct PipelineDesc<'a> {
     pub vertex: Option<&'a Module>,
     pub pixel: Option<&'a Module>,
+    /// The two programs' specialization constants, numbered from 0, where they are given.
+    pub constants: [&'a [u32]; 2],
     pub topology: Topology,
     pub blend: [Blend; 8],
     pub colors: [Format; 8],
@@ -318,6 +320,22 @@ pub fn set_log(f: Log) {
 pub fn say(level: u8, text: &str) {
     log(level, format_args!("{text}"));
 }
+/// What a file holds; none: there is no such file. One that is there and can't be read for a moment (the system is out of memory, a virus scanner has it) is tried
+/// again for a third of a second before that is an error: whoever took it for a missing one would begin it anew, and all that it holds would be gone. (In the owner's
+/// SOTC port two starts on a PC without free memory did that, 2026-12-24.)
+pub fn read_there(p: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read(p) {
+            Ok(b) => return Ok(Some(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 10 => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(30)),
+        }
+        tries += 1;
+    }
+}
+
 pub(crate) fn log(level: u8, text: std::fmt::Arguments) {
     match LOG.get() {
         Some(f) => f(level, &text.to_string()),

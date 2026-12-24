@@ -13,6 +13,7 @@ pub mod own;
 pub mod programs;
 pub mod quads;
 pub mod rays;
+pub mod sets;
 pub mod sharp;
 pub mod space;
 pub mod tape;

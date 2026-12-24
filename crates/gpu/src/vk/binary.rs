@@ -665,11 +665,18 @@ fn open(p: &std::path::Path, identity: &[u8], writes: bool) -> File {
     let head = [&MAGIC[..], &(identity.len() as u32).to_le_bytes(), identity].concat();
     let list = p.with_extension("list");
     let mut f = File::default();
-    let whole = std::fs::read(&list).unwrap_or_default();
-    let Ok(data) = Kept::open(p, writes) else { return f };
+    let there = crate::read_there(&list).and_then(|w| Ok((w.unwrap_or_default(), Kept::open(p, writes)?)));
+    let (whole, data, len) = match there.and_then(|(w, d)| d.0[0].metadata().map(|m| (w, d, m.len()))) {
+        Ok(x) => x,
+        // (Both files stay as they are: they hold hours of the driver's work.)
+        Err(e) => {
+            crate::say(1, &format!("what the driver made in earlier runs can't be read now ({e}): it is made anew this time, and the file stays"));
+            return f;
+        }
+    };
     let mut good = 0;
     if let Some(b) = whole.strip_prefix(&head[..]) {
-        good = head.len() + records(b, data.0[0].metadata().map_or(0, |m| m.len()), &mut f);
+        good = head.len() + records(b, len, &mut f);
     }
     f.end = f.binaries.values().map(|b| b.0 + b.1).max().unwrap_or(0);
     f.file = Some(std::sync::Arc::new(data));

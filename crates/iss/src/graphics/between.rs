@@ -86,6 +86,10 @@ pub struct Drawn {
     /// What its programs were given, as it was noted; from it (`prepare`): what follows the camera (what it is, where, how many numbers), the
     /// things that moved, the bones (where they are now, before, how many numbers).
     marks: Vec<Mark>,
+    /// The constants of the steps that draw how far everything moved. Only those say where a thing was: the engine keeps one copy of them for each recording and
+    /// writes anew what a program asks for, so in all other steps there still stands where the last thing was that moved, Delsin as a rule. (By that whatever stood
+    /// within 3 m of him was sent off in every picture between: lamp posts, window frames.)
+    movers: HashSet<u64>,
     blocks: Vec<(Kind, u64, usize)>,
     went: Arc<HashMap<camera::Drawn, camera::Went>>,
     bones: Vec<(u64, u64, usize)>,
@@ -274,9 +278,9 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     let (figures, moved) = poses::of_this();
     let hud = marks::of_this();
     let apart = keep_apart(&mut lists);
+    let movers = lists.iter().filter(|t| t.part == MOTION).flat_map(|t| &t.marks).filter(|m| kind(m.what, m.bytes) == Some(Kind::Thing)).map(|m| m.at).collect();
     let marks: Vec<Mark> = lists.iter_mut().flat_map(|t| std::mem::take(&mut t.marks)).collect();
     // (Lists for drawing's queue may use textures the helpers are still unpacking.)
-    super::pictures::unpacked();
     super::behind::tidy();
     let mut kept = vec![];
     let make = |lists: Vec<Tape>| {
@@ -296,7 +300,7 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
     }
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
     let checked = CHECKS.then(|| (placement::RINGS_SENT.lock().unwrap().clone(), marks.clone(), vec![]));
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), fresh: cut(), size: size(), marks, blocks: vec![], went: Default::default(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), fresh: cut(), size: size(), marks, movers, blocks: vec![], went: Default::default(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
 }
 
 /// The port's own steps among a frame's, where an upscaler smooths its edges.
@@ -477,7 +481,7 @@ impl Drawn {
         self.blocks = blocks.into_iter().map(|(at, (k, n))| (k, at, n)).collect();
         self.blocks.sort_unstable_by_key(|b| b.1);
         // SAFETY: as above.
-        let things: Vec<_> = self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| {
+        let things: Vec<_> = self.blocks.iter().filter(|b| b.0 == Kind::Thing && self.movers.contains(&b.1)).filter_map(|b| {
             let v = unsafe { read(b.1, b.2) };
             Some((camera::went(v, &self.camera)?, poses::bits(&v[0x10..0x20])))
         }).collect();
@@ -836,6 +840,11 @@ impl Came {
         let step = self.last.replace(now.clone()).map(|l| l.apart(now));
         self.step = step.filter(|s| !marked && !is_cut(*s, self.step));
     }
+}
+/// How far the camera goes from one picture to the next now (metres, degrees); nothing over a cut. (For the watch over a run's pictures.)
+pub fn step_of_a_picture() -> [f32; 2] {
+    let n = pictures().max(1) as f32;
+    CAME.lock().unwrap().step.map_or([0.0; 2], |s| [s.0 as f32 / 100.0 / n, s.1 as f32 / n])
 }
 /// Whether it was a cut that brought the frame at hand.
 fn cut() -> bool {

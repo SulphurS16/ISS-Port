@@ -181,12 +181,16 @@ for_game! {
             crate::end(Err(&format!("a file of the game's can't be read ({e:#x})")));
         }
     }
-    /// Short waits by turning around; on a PC other threads may need the processor meanwhile.
-    fn wait_a_little(us: u32) {
-        match us {
-            0..=3 => std::hint::spin_loop(),
-            4..=60 => std::thread::yield_now(),
-            _ => std::thread::sleep(Duration::from_micros(us as u64)),
+    /// Waits so many microseconds, awake (the engine between two looks at whether something is done; above 500 it sleeps). It read the clock without a rest, which on a
+    /// processor with two threads to a core takes from whoever works on the other one, often the very worker it waits for. (From the owner's First Light port,
+    /// `compute.rs` there.)
+    fn rest(us: u32) {
+        if us > 500 {
+            return std::thread::sleep(Duration::from_micros(us as u64));
+        }
+        let (since, us) = (std::time::Instant::now(), us as u128);
+        while since.elapsed().as_micros() < us {
+            (0..4).for_each(|_| std::hint::spin_loop());
         }
     }
 }
@@ -200,6 +204,7 @@ ours! {
     start_accounts: 0x3e7d60, fn(), nothing_online;
     look_at_accounts: 0x3e8230, fn(), nothing_online;
     files_are_fine: 0x1c0ab0, fn(), files_are_fine;
+    rest: 0x53b2b0, fn(u32), rest;
 }
 system! {
     sceAppContentGetAddcontInfo = add_on as *const () as usize,
@@ -222,11 +227,6 @@ system! {
     sceKernelIsNeoMode = nothing_to_do as *const () as usize,
     sceFiosTimeGetCurrent = file_time as *const () as usize,
     sceFiosTimeIntervalFromNanoseconds = file_time_of as *const () as usize,
-}
-/// Where waits are ours, once it is measured whether that pays.
-#[allow(dead_code)]
-pub fn waits() -> usize {
-    wait_a_little as *const () as usize
 }
 
 #[cfg(test)]

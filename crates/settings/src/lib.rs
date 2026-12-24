@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What a setting may be.
@@ -67,6 +67,8 @@ pub struct Settings {
     state: Mutex<State>,
     changes: AtomicU32,
     first: bool,
+    /// The file is there and couldn't be read: nothing is written over it before it is (`readable`).
+    unread: AtomicBool,
 }
 
 /// How many copies from before a reset are kept.
@@ -183,15 +185,33 @@ fn stamp(t: SystemTime) -> String {
     format!("{:04}{month:02}{d:02}-{:02}{:02}{:02}", year + era * 400 + (month <= 2) as i64, s / 3600 % 24, s / 60 % 60, s % 60)
 }
 
+/// What a file holds; none: there is no such file. One that is there and can't be read for a moment (the system is out of memory, a virus scanner has it) is tried
+/// again for a third of a second before that is an error: whoever took it for a missing one would write it anew, and all that it holds would be gone.
+pub fn read_there(p: &Path) -> std::io::Result<Option<String>> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read_to_string(p) {
+            Ok(t) => return Ok(Some(t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 10 || e.kind() == std::io::ErrorKind::InvalidData => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(30)),
+        }
+        tries += 1;
+    }
+}
+
 impl Settings {
     /// Reads the file, if there is one (else everything is as it comes, and the first change makes it). With what was wrong in it.
     pub fn open(list: &'static [Setting], title: &'static str, notes: &'static [(&'static str, &'static str)], file: &Path) -> (Settings, Vec<String>) {
-        let mut s = Settings { list, title, notes, file: file.into(), state: Mutex::default(), changes: AtomicU32::new(0), first: false };
+        let mut s = Settings { list, title, notes, file: file.into(), state: Mutex::default(), changes: AtomicU32::new(0), first: false, unread: AtomicBool::new(false) };
         let mut wrong = Vec::new();
-        match std::fs::read_to_string(file) {
-            Ok(t) => wrong = s.take(t).1,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => s.first = true,
-            Err(e) => wrong.push(format!("{} can't be read: {e}", file.display())),
+        match read_there(file) {
+            Ok(Some(t)) => wrong = s.take(t).1,
+            Ok(None) => s.first = true,
+            Err(e) => {
+                s.unread.store(true, Relaxed);
+                wrong.push(format!("{} can't be read: {e}", file.display()));
+            }
         }
         (s, wrong)
     }
@@ -236,6 +256,7 @@ impl Settings {
         let s = self.about(key).ok_or_else(|| format!("there is no setting {key}"))?;
         let v = fit(s, value)?;
         let before = self.get(key);
+        self.readable()?;
         let mut l = self.state.lock().unwrap();
         l.now.remove(key);
         if v == s.default { l.values.remove(key) } else { l.values.insert(s.key, v.clone()) };
@@ -305,6 +326,15 @@ impl Settings {
         }
         (changed, wrong)
     }
+    /// What stands in a file that couldn't be read is never written over: it is read first, or left alone.
+    fn readable(&self) -> Result<(), String> {
+        if self.unread.load(Relaxed) {
+            let t = read_there(&self.file).map_err(|e| format!("{} can't be read ({e}), so nothing is written over it", self.file.display()))?;
+            self.unread.store(false, Relaxed);
+            self.take(t.unwrap_or_default());
+        }
+        Ok(())
+    }
     /// Writes the file: beside the old one first, then in its place.
     fn write(&self, l: &mut State) -> Result<(), String> {
         let text = written(self.list, (self.title, self.notes), &l.values, &l.unknown);
@@ -324,6 +354,7 @@ impl Settings {
     }
     /// Writes the file as it is now, so that the player finds every setting in it.
     pub fn keep(&self) -> Result<(), String> {
+        self.readable()?;
         self.write(&mut self.state.lock().unwrap())
     }
 
@@ -336,6 +367,7 @@ impl Settings {
     }
     /// Puts these (none: all) back to what they come with. What the file had is kept beside it.
     pub fn reset(&self, keys: &[&str]) -> Result<Vec<&'static str>, String> {
+        self.readable()?;
         let before: Vec<String> = self.list.iter().map(|s| self.get(s.key)).collect();
         let mut l = self.state.lock().unwrap();
         if !l.values.is_empty() {
@@ -441,6 +473,24 @@ mod tests {
         assert_eq!((s.get("sound.speakers").as_str(), wrong.len()), ("stereo", 0));
         assert_eq!(s.set("sound.speakers", "stereo"), Ok(false));
         assert!(s.set("sound.speakers", "loud").is_err() && s.set("sound.louder", "on").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_is_never_written_over() {
+        let d = folder("unread");
+        let file = d.join("settings.ini");
+        // (Here: a folder in its place.)
+        std::fs::create_dir(&file).unwrap();
+        let (s, wrong) = Settings::open(&LIST, "Settings.", &[("sound", "What is heard.")], &file);
+        assert!(!s.first() && wrong.len() == 1, "{wrong:?}");
+        assert!(s.set("sound.volume", "40").is_err() && s.keep().is_err() && s.reset(&[]).is_err() && file.is_dir());
+        // Once it can be read what it holds goes along with the change.
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, "[display]\nlimit = 90\n").unwrap();
+        assert_eq!(s.set("sound.volume", "40"), Ok(true));
+        let t = std::fs::read_to_string(&file).unwrap();
+        assert!(t.contains("limit = 90\n") && t.contains("volume = 40\n"), "{t}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

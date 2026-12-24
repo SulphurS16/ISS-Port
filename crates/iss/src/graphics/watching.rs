@@ -36,9 +36,9 @@ struct Want {
 }
 struct Eye {
     watch: watch::Watch,
-    /// The next picture's number; how the last ones came to be (None: drawn by the game).
+    /// The next picture's number; how the last ones came to be (None: drawn by the game), and how far the camera went to them (metres, degrees).
     next: u64,
-    made: VecDeque<(u64, Option<String>)>,
+    made: VecDeque<(u64, Option<String>, [f32; 2])>,
     /// The card's words on their way, and pictures for files, with the submissions they come with.
     looks: VecDeque<(u64, watch::Look)>,
     copies: VecDeque<(u64, Want, Vec<watch::Copy>)>,
@@ -46,11 +46,17 @@ struct Eye {
 }
 static EYE: Mutex<Option<Eye>> = Mutex::new(None);
 
+/// How much stronger something has to be to count while the camera goes so far between the picture before and the one after: things right before it pass within
+/// one. (Metres, degrees; from the owner's Bloodborne port, where railings and pillars were 100 of 123 finds.)
+fn ease([metres, degrees]: [f32; 2]) -> f32 {
+    1.0 + ((metres - 0.03).max(0.0) / 0.03).powi(2) + ((degrees - 1.5).max(0.0) / 1.5).powi(2)
+}
+
 enum Job {
     /// Pictures of another size from now on.
     Anew((u32, u32), (u32, u32)),
-    /// What the card says of a picture; whether it lies between two of the game's.
-    Look(watch::Look, bool),
+    /// What the card says of a picture; whether it lies between two of the game's; how much stronger than usual something has to be in it (`ease`).
+    Look(watch::Look, bool, f32),
     End(mpsc::Sender<()>),
 }
 static TO: Mutex<Option<mpsc::Sender<Job>>> = Mutex::new(None);
@@ -115,7 +121,7 @@ fn taken(g: &mut Option<Eye>, image: &Image, between: Option<f64>) -> Result<(),
     e.read(gpu.finished());
     let number = e.next;
     e.next += 1;
-    e.made.push_back((number, between.map(|b| format!("{b:.2} of the way"))));
+    e.made.push_back((number, between.map(|b| format!("{b:.2} of the way")), super::between::step_of_a_picture()));
     if e.made.len() > 64 {
         e.made.pop_front();
     }
@@ -147,7 +153,9 @@ impl Eye {
         while self.looks.front().is_some_and(|l| l.0 <= done) {
             let (_, l) = self.looks.pop_front().unwrap();
             let between = self.made.iter().any(|m| m.0 == l.number && m.1.is_some());
-            send(Job::Look(l, between));
+            let from = (l.number + 1).saturating_sub(l.span)..=l.number + l.span;
+            let went = self.made.iter().filter(|m| from.contains(&m.0)).fold([0.0; 2], |w, m| [w[0] + m.2[0], w[1] + m.2[1]]);
+            send(Job::Look(l, between, ease(went)));
         }
         while self.copies.front().is_some_and(|l| l.0 <= done) {
             let (_, w, l) = self.copies.pop_front().unwrap();
@@ -265,12 +273,15 @@ fn worth(f: &Found) -> f32 {
         // (Ghosting is a fault however little of the picture it takes.)
         Kind::Double => 10.0,
         Kind::Flicker => 2.0,
+        Kind::Unlike => 3.0,
     }
 }
 fn line(e: &Event, told: &str) -> String {
     let f = &e.worst;
     let far = if f.kind == Kind::Flicker {
         format!(", restless in {:.0} % of them", 100.0 * f.often)
+    } else if f.kind == Kind::Unlike {
+        format!(", those between two of the game's always {} by {:.1} of 255 there", if f.often < 0.0 { "darker" } else { "brighter" }, f.often.abs())
     } else if f.span > 1 {
         ", against those four before and after".into()
     } else {
@@ -347,10 +358,10 @@ impl Notes {
             self.say(&t);
         }
     }
-    fn look(&mut self, l: watch::Look, between: bool) {
+    fn look(&mut self, l: watch::Look, between: bool, ease: f32) {
         let Some(j) = &mut self.judge else { return };
         let (number, span) = (l.number, l.span);
-        let found = j.look(number, span, &l.cells(), between);
+        let found = j.look(number, span, &l.cells(), between, ease);
         if let Some(e) = EYE.lock().unwrap().as_mut() {
             e.watch.read(l);
         }
@@ -420,7 +431,7 @@ fn judging(from: mpsc::Receiver<Job>) {
                 n.judge = Some(Judge::new(size, grid));
                 n.set = settings();
             }
-            Job::Look(l, between) => n.look(l, between),
+            Job::Look(l, between, ease) => n.look(l, between, ease),
             Job::End(done) => {
                 n.over(u64::MAX);
                 n.settled();

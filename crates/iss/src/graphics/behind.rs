@@ -13,7 +13,7 @@ use super::core;
 use crate::say;
 use gnm::gpu::{Access as To, Parts};
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -155,11 +155,12 @@ impl Side {
         l.into_iter().map(|r| (self.from + r.0 * SIDE_PAGE, self.from + r.1 * SIDE_PAGE)).collect()
     }
 }
-/// Something of the game's lies there from now on.
-fn lies(from: u64, to: u64) {
+/// Something of the game's lies there from now on. The answer: the pages that had no memory before.
+fn lies(from: u64, to: u64) -> Vec<(u64, u64)> {
     let mut s = SIDE.lock().unwrap();
-    let Some(s) = s.as_mut() else { return };
-    for (a, b) in s.counted(from, to, true) {
+    let Some(s) = s.as_mut() else { return vec![] };
+    let new = s.counted(from, to, true);
+    for &(a, b) in &new {
         let (at, n) = (a as usize, (b - a) as usize);
         if !sys::memory::fill(at, n, sys::Access::Write) {
             // (The system may still be making room.)
@@ -172,6 +173,7 @@ fn lies(from: u64, to: u64) {
             }
         }
     }
+    new
 }
 /// What lies nowhere any more: from, to. Its memory goes once no helper can be reading pixels there (`tidy`).
 static LEFT: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
@@ -180,9 +182,11 @@ fn left(from: u64, to: u64) {
         LEFT.lock().unwrap().push((from, to));
     }
 }
-/// Once a frame, right behind `pictures::unpacked`: what has left gives its memory back, by a helper.
+/// Once a frame: waits for the helpers that unpack pixels; then what had left before that gives its memory back, by one of them.
 pub fn tidy() {
+    soon();
     let l = std::mem::take(&mut *LEFT.lock().unwrap());
+    super::pictures::unpacked();
     if l.is_empty() {
         return;
     }
@@ -212,7 +216,9 @@ pub fn side_holds() -> Option<String> {
         let from = |a: u64| a.wrapping_sub(host::base() as u64);
         TOLD.call_once(|| first.iter().for_each(|[what, by, caller]| crate::say!("nothing lies at {what:#x}, but {:#x} (from {:#x}) touched it", from(*by), from(*caller))));
     }
-    Some(if n == 0 { format!("{mb} MB") } else { format!("{mb} MB ({n} touches where nothing lies)") })
+    let again = AGAIN.swap(0, Relaxed) >> 10;
+    let again = if again > 0 { format!(", {again} KB of pixels read again") } else { String::new() };
+    Some(if n == 0 { format!("{mb} MB{again}") } else { format!("{mb} MB{again} ({n} touches where nothing lies)") })
 }
 /// The pieces given out there: from, to.
 static LIES: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
@@ -314,6 +320,8 @@ struct Segment {
     claim: Mutex<Option<Claim>>,
     /// Its data has memory behind it (when the first of it was read).
     ready: OnceLock<()>,
+    /// Whole pages of nothing but pixels, whose memory on the processor's side has gone back: they are pictures now (`gives_back`).
+    emptied: OnceLock<Vec<(u64, u64)>>,
 }
 static SEGMENTS: Mutex<BTreeMap<u64, Arc<Segment>>> = Mutex::new(BTreeMap::new());
 /// Those whose places the game has given back, and in which frame. Their memory goes when something else is read, by the thread that read it (that has to
@@ -381,11 +389,14 @@ pub unsafe fn segment(s: *const u8) {
         GONE.lock().unwrap().push((core().frames_so_far(), s.1));
     }
     lies(at, at + size);
-    all.insert(at, Arc::new(Segment { at, size, data, mixed, claim: Mutex::new(Some(Claim::default())), ready: OnceLock::new() }));
+    forget_files(at, at + size);
+    all.insert(at, Arc::new(Segment { at, size, data, mixed, claim: Mutex::new(Some(Claim::default())), ready: OnceLock::new(), emptied: OnceLock::new() }));
 }
 /// The game gives a segment's place back. (Before anybody else can have it.)
 pub fn gone(at: u64) {
-    if let Some(s) = SEGMENTS.lock().unwrap().remove(&at) {
+    let s = SEGMENTS.lock().unwrap().remove(&at);
+    if let Some(s) = s {
+        forget_files(s.at, s.at + s.size);
         GONE.lock().unwrap().push((core().frames_so_far(), s));
     }
 }
@@ -410,8 +421,132 @@ pub unsafe fn registered(package: usize) {
     let l: Vec<Arc<Segment>> = l.iter().filter_map(|a| all.get(a)).filter(|s| !s.mixed.is_empty()).cloned().collect();
     drop(all);
     if !l.is_empty() {
-        super::pictures::later(Box::new(move || l.iter().for_each(|s| s.rest())));
+        super::pictures::later(Box::new(move || {
+            for s in &l {
+                let keep = s.rest();
+                s.gives_back(keep);
+            }
+        }));
     }
+}
+
+// --- Pixels that are pictures by now ------------------------------------------------------------------------------------------------------
+
+// Nine tenths of what the packages put into the card's block are textures' pixels: a gigabyte in the city that lay there twice, as pictures on the card and as
+// it was read. So whole pages of nothing but pixels go back as soon as all of a package's textures are pictures. What lies between them (programs, materials'
+// constants, small textures) and the meshes stay: the engine and the port read them later. The engine reads some pixels again, too: it copies textures out of
+// packages into arrays of its own. Then those pages come out of the file once more (`again`). (After the owner's SOTC port, whose textures go the same way.
+// `ISS_PIXELS_STAY=1`: they stay as long as the package does, to compare; `check`: before they go they are held against the file.)
+static STAY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("ISS_PIXELS_STAY").unwrap_or_default());
+fn goes_back() -> bool {
+    in_parts() && *STAY != "1" && SIDE.lock().unwrap().is_some()
+}
+/// A stretch without others of whole pages in it (in order, and none of them reaching out of it).
+fn without(from: u64, to: u64, l: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut at = from;
+    let mut r = vec![];
+    for &(a, b) in l.iter().chain([&(to, to)]) {
+        if a > at {
+            r.push((at, a));
+        }
+        at = b;
+    }
+    r
+}
+/// The whole pages in a stretch that nothing of these lies on, as runs.
+fn free_pages(from: u64, to: u64, keep: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut keep: Vec<(u64, u64)> = keep.iter().map(|r| (r.0 / SIDE_PAGE * SIDE_PAGE, r.1.next_multiple_of(SIDE_PAGE))).collect();
+    keep.sort_unstable();
+    let (mut at, end) = (from.next_multiple_of(SIDE_PAGE), to / SIDE_PAGE * SIDE_PAGE);
+    let mut r = vec![];
+    for (a, b) in keep.into_iter().chain([(end, end)]) {
+        let a = a.min(end);
+        if a > at {
+            r.push((at, a));
+        }
+        at = at.max(b);
+    }
+    r
+}
+/// What reads a stretch of a file: where to, from where in it.
+type Source = Arc<dyn Fn(&mut [u8], u64) -> bool + Send + Sync>;
+/// Which files the packages' stretches came from: by address how long, where in the file, the file.
+static CAME: Mutex<BTreeMap<u64, (u64, u64, Source)>> = Mutex::new(BTreeMap::new());
+/// The engine reads its files in pieces of a megabyte.
+const PIECE: u64 = 1 << 20;
+/// A piece of a file was read to a place.
+pub fn came(at: u64, n: u64, from: u64, read: impl Fn(&mut [u8], u64) -> bool + Send + Sync + 'static) {
+    let (a, b) = block();
+    if n > 0 && at >= a && at < b && goes_back() {
+        CAME.lock().unwrap().insert(at, (n, from, Arc::new(read)));
+    }
+}
+fn came_there(from: u64, to: u64) -> Vec<(u64, u64, u64, Source)> {
+    let c = CAME.lock().unwrap();
+    c.range(from.saturating_sub(PIECE)..to).filter(|x| x.0 + x.1.0 > from).map(|(a, x)| (*a, x.0, x.1, x.2.clone())).collect()
+}
+/// Nothing that came from files lies there any more.
+fn forget_files(from: u64, to: u64) {
+    let l = came_there(from, to);
+    let mut c = CAME.lock().unwrap();
+    l.iter().for_each(|x| _ = c.remove(&x.0));
+}
+/// Reads what the files have for a stretch of the block into `to`. False: not all of it came from files that can still be read.
+fn from_files(at: u64, to: &mut [u8]) -> bool {
+    let end = at + to.len() as u64;
+    let mut have = 0;
+    for (a, n, from, read) in came_there(at, end) {
+        let (b, e) = (a.max(at), (a + n).min(end));
+        have += if read(&mut to[(b - at) as usize..(e - at) as usize], from + b - a) { e - b } else { 0 };
+    }
+    have == end - at
+}
+/// Pages that are to go: since when, of which segment. (The engine copies out of a package what it wants of it right after it came; until then they stay.)
+static SOON: Mutex<VecDeque<(std::time::Instant, Arc<Segment>, Vec<(u64, u64)>)>> = Mutex::new(VecDeque::new());
+const STAYS: std::time::Duration = std::time::Duration::from_millis(1500);
+fn soon() {
+    loop {
+        let (s, l) = {
+            let mut q = SOON.lock().unwrap();
+            let Some(x) = q.pop_front_if(|x| x.0.elapsed() >= STAYS) else { return };
+            (x.1, x.2)
+        };
+        // (While the segment is in its place: what has left it gives all of it back at once, `make_ready`.)
+        let all = SEGMENTS.lock().unwrap();
+        if all.get(&s.at).is_some_and(|x| Arc::ptr_eq(x, &s)) && s.emptied.set(l.clone()).is_ok() {
+            l.into_iter().for_each(|(a, b)| left(a, b));
+        }
+    }
+}
+/// Bytes read again since this was last asked.
+static AGAIN: AtomicU64 = AtomicU64::new(0);
+/// Sees to it that a package's pixels lie there again, wherever they had gone back. The answer: the pages that came again; `left_again` once they were read, or
+/// once somebody was asked to.
+#[must_use]
+pub fn again(from: u64, to: u64) -> Vec<(u64, u64)> {
+    let s = SEGMENTS.lock().unwrap().range(..=from).next_back().filter(|s| from < s.0 + s.1.size).map(|s| s.1.clone());
+    let Some(l) = s.as_ref().and_then(|s| s.emptied.get()) else { return vec![] };
+    let l: Vec<(u64, u64)> = l.iter().filter(|r| r.0 < to && r.1 > from).map(|r| (r.0.max(from / SIDE_PAGE * SIDE_PAGE), r.1.min(to.next_multiple_of(SIDE_PAGE)))).collect();
+    // (Pages that haven't gone yet are whole. Whoever finds one that is just coming waits until it is.)
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap();
+    for (a, b) in l.iter().flat_map(|r| lies(r.0, r.1)) {
+        // SAFETY: memory that is there now, and nobody else's yet.
+        if !from_files(a, unsafe { std::slice::from_raw_parts_mut(a as *mut u8, (b - a) as usize) }) {
+            say!("{} KB of a package's pixels at {a:#x} can't be read again", (b - a) >> 10);
+        }
+        AGAIN.fetch_add(b - a, Relaxed);
+    }
+    l
+}
+/// They may go again, once no helper can be at them any more (`tidy`).
+pub fn left_again(l: Vec<(u64, u64)>) {
+    l.into_iter().for_each(|(a, b)| left(a, b));
+}
+/// Whether pixels there have gone back, their package still in its place. (Nothing new can have come there then.)
+pub fn went_back(at: u64) -> bool {
+    let s = SEGMENTS.lock().unwrap();
+    s.range(..=at).next_back().is_some_and(|s| s.1.emptied.get().is_some_and(|l| l.iter().any(|r| r.0 <= at && at < r.1 || r.0 >= at && r.0 - at < SIDE_PAGE)))
 }
 impl Segment {
     /// Sees to it that these stretches have memory as long as the segment is there. False: it is gone, or there is no memory.
@@ -438,12 +573,37 @@ impl Segment {
             let page = behind().map_or(1, |b| b.0.page());
             let l: Vec<(u64, u64)> = old.iter().filter_map(|s| s.1.claim.lock().unwrap().take()).flat_map(|c| c.all()).map(|r| (r.0 * page, r.1 * page)).collect();
             let_go(&l);
-            old.iter().for_each(|s| left(s.1.at, s.1.at + s.1.size));
+            for (_, s) in &old {
+                without(s.at, s.at + s.size, s.emptied.get().map_or(&[], |l| l)).into_iter().for_each(|(a, b)| left(a, b));
+            }
             self.claims(&self.data, false);
         });
     }
+    /// Whole pages of its textures' pixels give their memory on the processor's side back. `keep`: what lies between the textures.
+    fn gives_back(self: &Arc<Self>, keep: Vec<(u64, u64)>) {
+        if !goes_back() {
+            return;
+        }
+        let keep: Vec<(u64, u64)> = keep.into_iter().chain(self.data.iter().copied()).collect();
+        let l = free_pages(self.at, self.at + self.size, &keep);
+        if *STAY == "check" {
+            static SAID: AtomicU64 = AtomicU64::new(0);
+            for &(a, b) in &l {
+                // SAFETY: the segment's memory, still there.
+                let is = unsafe { std::slice::from_raw_parts(a as *const u8, (b - a) as usize) };
+                let mut has = vec![0; is.len()];
+                let all = from_files(a, &mut has);
+                if let Some(first) = is.iter().zip(&has).position(|(x, y)| x != y).or((!all).then_some(0))
+                    && SAID.fetch_add(1, Relaxed) < 20
+                {
+                    say!("pixels at {a:#x}+{:#x} aren't the file's: from +{first:#x} on{}", b - a, if all { "" } else { ", and not all of them can be read again" });
+                }
+            }
+        }
+        SOON.lock().unwrap().push_back((std::time::Instant::now(), self.clone(), l));
+    }
     /// Between its textures' pixels: whatever isn't empty.
-    fn rest(&self) {
+    fn rest(&self) -> Vec<(u64, u64)> {
         self.make_ready();
         let mut l: Vec<(u64, u64)> = vec![];
         for &(from, to) in &self.mixed {
@@ -461,6 +621,7 @@ impl Segment {
             // SAFETY: as above.
             l.iter().for_each(|r| send(r.0, unsafe { std::slice::from_raw_parts(r.0 as *const u8, (r.1 - r.0) as usize) }));
         }
+        l
     }
 }
 /// The stretches of something that aren't all zeroes, those less than a page of memory apart together.
@@ -546,6 +707,24 @@ mod tests {
         assert_eq!(s.counted(10 * p + 5, 12 * p + 1, false), [(10 * p, 12 * p)]);
         assert_eq!(s.counted(12 * p + 1, 14 * p, false), [(12 * p, 14 * p)]);
         assert_eq!(s.counted(16 * p, 30 * p, true), [(16 * p, 18 * p)]);
+    }
+
+    #[test]
+    fn pages_of_nothing_but_pixels() {
+        let p = SIDE_PAGE;
+        // From the middle of page 1 to the middle of page 20; constants at the end of page 4 and in 9 to 11, one of them over a border.
+        let keep = [(9 * p + 5, 11 * p + 1), (5 * p - 1, 5 * p)];
+        let l = free_pages(p + 7, 20 * p + 9, &keep);
+        assert_eq!(l, [(2 * p, 4 * p), (5 * p, 9 * p), (12 * p, 20 * p)]);
+        assert_eq!(without(p + 7, 20 * p + 9, &l), [(p + 7, 2 * p), (4 * p, 5 * p), (9 * p, 12 * p), (20 * p, 20 * p + 9)]);
+        assert_eq!(without(p, 3 * p, &[]), [(p, 3 * p)]);
+        assert_eq!(free_pages(p + 1, 2 * p - 1, &[]), []);
+        // Every page is counted once, whatever goes first.
+        let mut s = Side { from: 0, users: vec![0; 32] };
+        s.counted(p + 7, 20 * p + 9, true);
+        let gone: Vec<_> = l.iter().chain(&without(p + 7, 20 * p + 9, &l)).flat_map(|r| s.counted(r.0, r.1, false)).collect();
+        assert!(s.users.iter().all(|n| *n == 0));
+        assert_eq!(gone.iter().map(|r| r.1 - r.0).sum::<u64>(), 20 * p);
     }
 
     #[test]
