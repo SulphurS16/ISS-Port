@@ -63,7 +63,8 @@ pub fn shapes(view: usize, range: usize) {
         });
     }
 }
-/// The sign a thing of the HUD is, or hangs on.
+/// The sign a thing of the HUD is, or hangs on. (A text can also belong to something in the world, a screen or a wall. What stands in such a one at the same place is no
+/// other thing: followed all the same, the game stopped in the Paper Trail's fifth mission.)
 fn sign_of(mut thing: usize) -> Option<usize> {
     let s = SIGNS.lock().unwrap();
     for _ in 0..8 {
@@ -72,6 +73,9 @@ fn sign_of(mut thing: usize) -> Option<usize> {
         }
         if s.places.contains_key(&thing) {
             return Some(thing);
+        }
+        if !crate::menus::is_a_thing(thing) {
+            return None;
         }
         // SAFETY: the engine's own things, which are drawn now.
         thing = unsafe { rd(thing + ON) };

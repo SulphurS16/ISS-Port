@@ -255,10 +255,21 @@ static CLOSED: Mutex<([u64; 2], u32)> = Mutex::new(([0; 2], 0));
 pub fn lamps() -> ([u64; 2], u32) {
     *CLOSED.lock().unwrap()
 }
+/// Lamps a frame's half of the tables has room for.
+const MOST: u64 = 2000;
+/// What of the frame's tables says nothing when both sides are compared: what the card put there itself, and all behind the last lamp.
+pub fn beyond_lamps() -> Vec<(u64, u64)> {
+    let (tables, n) = lamps();
+    let behind = tables.into_iter().zip(TABLES.map(|t| t.1)).filter(|t| t.0 != 0).map(|(first, bytes)| (first + (n as u64 + 1) * bytes, first + MOST * bytes));
+    behind.chain(CARDS_OWN.lock().unwrap().iter().copied()).collect()
+}
+/// What the card put into the tables closed last.
+static CARDS_OWN: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 /// Sends them, but for what the card copied there itself: the lamps, and one more behind them.
 fn send_lamps(tables: [u64; 2], n: u32) {
     let mut copied = std::mem::take(&mut *COPIED.lock().unwrap());
     copied.sort_unstable();
+    CARDS_OWN.lock().unwrap().clone_from(&copied);
     for (first, bytes) in tables.into_iter().zip(TABLES.map(|t| t.1)) {
         let end = first + (n as u64 + 1) * bytes;
         let mut from = first;

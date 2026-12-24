@@ -5,6 +5,8 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 ## Unreleased
 - Rain falls, splashes, and smoke, steam and dust are there: none of the game's flat particles were drawn before, only their solid sparks and shards.
 - Smoke, fire and sparks that start on a body start there: their first moments could be born where something else had stood.
+- The camera shakes after shots and explosions as fast as on the PS4 at every frame rate; it shook more than half as fast again at 240. While it shook, everything that stands still was drawn twice in pictures between frames, and smeared by the upscalers.
+- The Paper Trail's fifth mission no longer ends the game (a text on something in the world was taken for one of the HUD).
 - A portable copy of a new version, unzipped into a folder of its own, takes over settings and saves from the one used last beside it.
 - A loss of the graphics card on a first start, while shader programs were still being made, is mended at its root.
 - Vertex and pixel programs are made for what each mesh really holds: a good fifth less work for the graphics card in the busy city.

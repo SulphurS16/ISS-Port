@@ -306,7 +306,8 @@ fn both_sides(lists: &mut Vec<gnm::tape::Tape>) -> Option<Sides> {
         x.left -= 1;
         return None;
     }
-    let Compared { name, wrote, .. } = c.take()?;
+    let Compared { name, mut wrote, .. } = c.take()?;
+    wrote.extend(super::both::beyond_lamps());
     let (wrote, twins) = (joined(wrote), super::placement::twins());
     let mut read: Vec<(u64, u64, String)> = l.into_iter().filter(|t| t.3 != 'w' && t.2 > t.1).map(|(who, a, b, _)| (a, b.min(a + LONG), who)).collect();
     read.retain(|r| twins.iter().any(|b| r.0 >= b.0 && r.1 <= b.1));

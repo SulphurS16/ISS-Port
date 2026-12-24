@@ -108,8 +108,9 @@ pub fn texts_of(thing: usize) -> Vec<usize> {
 }
 /// Every thing of the menus and the HUD. For the game's main thread.
 pub fn each(f: impl FnMut(usize)) {
-    (0x2a..0x3c).flat_map(of_class).for_each(f);
+    CLASSES.flat_map(|c| of_class(c as usize)).for_each(f);
 }
+const CLASSES: std::ops::Range<i32> = 0x2a..0x3c;
 /// Every text on them, with its thing.
 pub fn each_text(mut f: impl FnMut(usize, usize)) {
     each(|o| texts_of(o).into_iter().for_each(|t| f(o, t)));
@@ -329,6 +330,10 @@ fn class_of(o: usize) -> i32 {
     // SAFETY: the sixth function of every such object, which says it.
     let f = unsafe { std::mem::transmute::<usize, host::game_fn!(fn(usize) -> i32)>(get(get::<usize>(o) + 0x28)) };
     f(o)
+}
+/// Whether an object is one of the menus' or the HUD's things at all, those that stand in the world included.
+pub fn is_a_thing(o: usize) -> bool {
+    CLASSES.contains(&class_of(o))
 }
 static LINES: Mutex<[(u32, u64); 2]> = Mutex::new([(0, 0); 2]);
 /// Half as wide as that square is.

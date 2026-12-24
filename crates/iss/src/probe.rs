@@ -128,6 +128,9 @@ pub fn place(text: &str) -> Result<usize, String> {
     while !rest.is_empty() {
         if let Some(r) = rest.strip_prefix('*') {
             at = word(at)? as usize;
+            if at == 0 {
+                return Err(format!("nothing is behind a pointer of {text}"));
+            }
             rest = r;
             continue;
         }

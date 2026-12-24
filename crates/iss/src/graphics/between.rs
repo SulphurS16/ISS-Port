@@ -124,6 +124,8 @@ pub struct Drawn {
 }
 /// (`ISS_HALVES=1`, a test: what a picture between was drawn from is read back from the card and held against what it should be.)
 static CHECKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_HALVES").is_ok_and(|v| v == "1"));
+/// (`ISS_BEFORES=1`, a test: says of every picture between how many blocks have another camera of the frame before than the one known here.)
+static BEFORES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_BEFORES").is_ok_and(|v| v == "1"));
 /// A picture to be made of it.
 pub struct Picture {
     pub from: Camera,
@@ -299,8 +301,10 @@ fn build(mut lists: Vec<Tape>, before: &Camera) -> (Vec<Submission>, Option<Draw
         kept.push((k, step));
     }
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
+    // (What its steps have of the camera before is that one's own then.)
+    let before = if CAME.lock().unwrap().marked { camera.clone() } else { before.clone() };
     let checked = CHECKS.then(|| (placement::RINGS_SENT.lock().unwrap().clone(), marks.clone(), vec![]));
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before: before.clone(), fresh: cut(), size: size(), marks, movers, blocks: vec![], went: Default::default(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before, fresh: cut(), size: size(), marks, movers, blocks: vec![], went: Default::default(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero: hero(), lamps: lamps(), records: super::both::records(), apart, checked }))
 }
 
 /// The port's own steps among a frame's, where an upscaler smooths its edges.
@@ -600,6 +604,15 @@ impl Drawn {
         // SAFETY: this frame's half of the rings.
         let read = |at: u64, n: usize| unsafe { read(at, n) };
         let things: Vec<_> = self.blocks.iter().filter(|b| b.0 == Kind::Thing).filter_map(|b| camera::stands(read(b.1, b.2))).collect();
+        if *BEFORES {
+            let l: Vec<String> = self.blocks.iter().filter_map(|b| f.another(b.0, read(b.1, b.2)).map(|d| format!("{:?} {:#x}+{:#x} {d:.4}", b.0, b.1, 4 * b.2))).collect();
+            let (a, b) = (self.before.apart(&self.camera), self.camera.apart(&p.from));
+            let since = self.blocks.iter().filter(|b| b.0 == Kind::Own && b.2 == 0x18 && f.another(b.0, read(b.1, b.2)).is_none()).count();
+            say!(
+                "before: {} of {} blocks have another camera, {since} the one known; {}; shifts {:.2?} {:.2?} {:.2?}; from the frame before {:.2} cm {:.3} degrees, to this picture {:.2} cm {:.3} degrees; {}",
+                l.len(), self.blocks.len(), if self.fresh { "behind a cut" } else { "no cut" }, self.before.shift.map(|s| s * 1e3), self.camera.shift.map(|s| s * 1e3), p.from.shift.map(|s| s * 1e3), a.0, a.1, b.0, b.1, l.iter().filter(|x| x.starts_with("Own")).take(4).cloned().collect::<Vec<_>>().join(", ")
+            );
+        }
         let anew = |&(k, at, n): &(Kind, u64, usize)| {
             let mut v = read(at, n).to_vec();
             let known = self.glares.iter().find(|g| k == Kind::Glows && g.0 == at);
@@ -833,12 +846,15 @@ fn is_cut(step: (f64, f64), before: Option<(f64, f64)>) -> bool {
 struct Came {
     last: Option<Camera>,
     step: Option<(f64, f64)>,
+    /// The engine itself marked that cut: it takes the frame before as seen from the same place then.
+    marked: bool,
 }
-static CAME: Mutex<Came> = Mutex::new(Came { last: None, step: None });
+static CAME: Mutex<Came> = Mutex::new(Came { last: None, step: None, marked: false });
 impl Came {
     fn on(&mut self, now: &Camera, marked: bool) {
         let step = self.last.replace(now.clone()).map(|l| l.apart(now));
         self.step = step.filter(|s| !marked && !is_cut(*s, self.step));
+        self.marked = marked;
     }
 }
 /// How far the camera goes from one picture to the next now (metres, degrees); nothing over a cut. (For the watch over a run's pictures.)
@@ -1147,7 +1163,7 @@ host::for_game! {
             let mut came = CAME.lock().unwrap();
             match &c {
                 Some(c) => came.on(c, marked),
-                None => *came = Came { last: None, step: None },
+                None => *came = Came { last: None, step: None, marked: false },
             }
             came.step
         };

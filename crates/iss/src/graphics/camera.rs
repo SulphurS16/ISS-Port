@@ -601,6 +601,17 @@ impl Follow {
         self.d
     }
 
+    /// What a block has of the camera before, where that isn't the one it is taken for: by how much, at most (for a test).
+    pub fn another(&self, k: Kind, v: &[f32]) -> Option<f64> {
+        let (seen, before) = self.then.as_ref()?;
+        let most = |l: &mut dyn Iterator<Item = (f64, f64)>| l.map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        let d = match k {
+            Kind::View if some(&v[16..32]) => most(&mut (0..12).map(|i| (v[16 + i] as f64, seen[0][i / 4][i % 4]))),
+            Kind::Own if matches!(v.len(), 0x18 | 0x38) && blur(v).is_none() && some(&v[..12]) => most(&mut (0..12).filter(|i| i % 4 < 3).map(|i| (v[i] as f64, before[0][i / 4][i % 4]))),
+            _ => return None,
+        };
+        (d > 1e-3).then_some(d)
+    }
     /// Makes a block anew. False: nothing in it changed.
     pub fn block(&self, k: Kind, v: &mut [f32]) -> bool {
         let entries = |v: &mut [f32], n: usize, f: &dyn Fn(&mut [f32])| {
