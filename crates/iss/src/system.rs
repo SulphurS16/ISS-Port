@@ -61,13 +61,19 @@ fn numbers_for(language: &str) -> Vec<i32> {
     };
     names.iter().filter_map(|n| LANGUAGES.iter().position(|l| l == n)).map(|n| n as i32).collect()
 }
-/// The first of the system's languages that the player's copy has texts in. (The game's own option for it stands above that.)
-pub fn speak(languages: &[String]) {
-    let there = |n: &i32| crate::places::read(&format!("/app0/art/cache/lang_{}_text.xpps", LANGUAGES[*n as usize])).is_some_and(|p| p.is_file());
-    if let Some(n) = languages.iter().flat_map(|l| numbers_for(l)).find(there) {
-        LANGUAGE.store(n, Relaxed);
-    }
-    say!("the system speaks {}: {}", languages.join(", "), LANGUAGES[LANGUAGE.load(Relaxed) as usize]);
+/// Whether the player's copy has texts in a language.
+fn there(n: i32) -> bool {
+    crate::places::read(&format!("/app0/art/cache/lang_{}_text.xpps", LANGUAGES[n as usize])).is_some_and(|p| p.is_file())
+}
+/// The language the player chose (by the engine's name for it), or with "auto" the first of the system's that their copy has texts in. (The game's own option for it
+/// stands above that.)
+pub fn speak(chosen: &str, systems: &[String]) {
+    let one = |name: &str| LANGUAGES.iter().position(|l| *l == name).map(|n| n as i32);
+    // (Each with the one it is closest to, where a copy has only that.)
+    let near = match chosen { "portuguese" => "brazilian", "spanish" => "latino", "french" => "quebecois", "british" => "english", "english" => "british", c => c };
+    let n = [chosen, near].iter().filter_map(|c| one(c)).find(|n| there(*n)).or_else(|| systems.iter().flat_map(|l| numbers_for(l)).find(|n| there(*n)));
+    LANGUAGE.store(n.unwrap_or(1), Relaxed);
+    say!("the language: {}{}", LANGUAGES[LANGUAGE.load(Relaxed) as usize], if chosen == "auto" { format!(" (the system speaks {})", systems.join(", ")) } else { String::new() });
 }
 
 // SAFETY, for all of these: places of the game's own.

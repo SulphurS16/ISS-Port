@@ -1,0 +1,424 @@
+Mappen som din kopia av spelet ligger i.
+Utan ram: över hela skärmen, och snabb att lämna.\n\nFönster: i en ram.\n\nExklusiv: skärmen är bara spelets, med den upplösning och uppdateringsfrekvens som valts här.\n\nAlt+Enter och F11 växlar mellan ett fönster och hela skärmen.
+Vilken skärm spelet är på.
+Hur ofta skärmen visar en ny bild. Bara i exklusiv helskärm; annars blir det som på skrivbordet.
+Bildens storlek. Skärmens egen är skarpast.
+Det högsta antalet bilder per sekund. Spelet behåller sin fart vid varje tal.\n\nSkärmens: så många som den kan visa. Ingen: så många som den här datorn hinner.
+På: bilden slits aldrig.\n\nSnabb: inte heller slitningar, och mindre fördröjning, om datorn gör fler bilder än skärmen kan visa.\n\nAv: minst fördröjning, men bilden kan slitas.
+Ritar upp till tre extra bilder mellan två av spelets, för jämnare rörelse.\n\nAuto: så många som grafikkortet hinner.
+Hur stor scenen ritas. Mindre är snabbare, mer är skarpare. DLSS, FSR och XeSS för en mindre scen upp till full storlek. Menyerna är alltid skarpa.
+Visar uppe till vänster hur många bilder per sekund det är.\n\nAllt: även den långsammaste hundradelen av dem, och hur upptagna grafikkortet och processorn är.
+Hur brett du ser när du spelar, i grader från sida till sida på en 16:9-skärm. En bredare skärm ser mer åt sidorna.\n\n70 är spelets eget.
+Hur långt bort kameran håller sig när du spelar. 100 är spelets eget avstånd.
+Vad som jämnar ut kanter: spelets eget sätt, NVIDIA DLSS (GeForce RTX-kort), AMD FSR eller Intel XeSS (alla kort). De tre sista för också en mindre scen upp till full storlek.
+Tar fram fina detaljer.
+Hur skarpa mark och väggar förblir där man ser dem snett (anisotropisk filtrering). Det kostar lite på de flesta grafikkort.
+Hur fina skuggor är: hälften så fina som på PS4, som där, dubbelt så fina, eller fyra gånger så fina för solens.
+Hur långt bort solens skuggor ritas. 100 är som på PS4.
+Hur långt bort saker behåller sina detaljer och över huvud taget ritas. 100 är som på PS4; mer kräver en snabbare dator.
+Hur mycket snabb rörelse blir suddig. 0 är av, 100 spelets eget.
+Hur suddigt det blir som kameran inte är inställd på: i scener, och när du siktar.
+Hur långt ljusa saker lyser in i det som är runt dem.
+Speglingar av starkt ljus i kamerans lins.
+Hur mycket mörkare bilden är mot hörnen.
+Fint brus över bilden.
+Hur långt musen vrider kameran. Dess rörelse förs vidare som den är, utan acceleration eller utjämning.
+Samma sak för att titta upp och ner.
+Musen åt höger tittar åt vänster.
+Musen framåt tittar ner.
+Vilken enhet som spelar. Systemets val följs när det ändras.
+Auto: så många som enheten har. Systemets 3D-ljud för hörlurar räknas som surround.
+Hur högt allt är. Musik, röster och effekter har egna volymer i spelets inställningar.
+Inget ljud medan ett annat program är främst.
+Var dina sparade spel ligger: hos porten, eller där ditt system har sparade spel. De som finns följer med om den nya mappen inte har några. Vilken annan mapp som helst kan skrivas in i filen med inställningar.
+Alla sparade spel kopieras av sig själva, vid varje start och medan du spelar. Så många av kopiorna behålls.
+Språket för röster och texter.\n\nAuto: det som ditt system är inställt på, om spelet har det.
+Knapparna som spelet visar.\n\nAuto: de från det du har i handen, med dina egna tangenter, och de byter med.
+Hur stort HUD:en är: hälsa, karta, uppgifter. Siktet och menyerna behåller sin storlek.
+Hur långt HUD:en håller sig från skärmens kanter.
+Hur långt ut HUD:en ligger på skärmar bredare än 16:9.\n\n0: som på en 16:9-skärm. 100: vid skärmens egna kanter.
+Skaparnas logotyp före titeln hoppas över.
+Spelet står still medan ett annat program är främst.
+På vilka av processorns kärnor spelet körs.\n\nAlla kärnor: som systemet vill.\n\nEna halvan: de som delar en cache.\n\nBåda halvorna, var för sig: spelet på den ena, portens arbete på den andra.
+För att ta reda på varför en tangent eller knapp inte gör något: loggen säger vad som trycktes och vad det gjorde.
+Tangentbord
+System
+Hur spelet använder processorn, och vad loggen berättar.
+Säkerhetskopior
+Importera
+Välj den och tryck sedan på den nya knappen.
+Välj den och tryck sedan på den nya tangenten eller musknappen.
+Det den gjorde förut förlorar den. Escape behåller det som är inställt.
+Radera sparat spel
+Spara i
+Låter alla andra sparade spel vara som de är.
+Det finns inget sparat spel än.
+Sparat av spelet självt
+Sparat av dig
+Avbryt
+Meddelande
+Fel
+Något gick fel ({}).
+Något gick fel med det här sparade spelet ({}).
+Det finns inga sparade spel.
+Vill du ladda det här sparade spelet?
+Vill du radera det här sparade spelet?
+Vill du spara spelet?
+Vill du skriva över det här sparade spelet?
+Det finns inte nog med ledigt utrymme för att spara spelet.
+Det här sparade spelet är skadat och kan inte användas.
+Spelet har laddats.
+Det sparade spelet har raderats.
+Spelet har sparats.
+Vänta.
+Processorns fördelning
+Styrning i loggen
+Alla kärnor
+Ena halvan
+Båda halvorna, var för sig
+Specialkraft
+Granaten och liknande, efter den kraft Delsin har.
+Hållen i luften glider han.
+En rusning genom luften, över marken, genom galler och staket.
+Karmahandlingar
+Övermannar eller avrättar fiender som inte kan slåss mer.
+Suger rök, neon och liknande, öppnar och lyfter: allt som spelet ber om på pekplattan.
+Karmaattack
+Vart du ska
+Visar vägen till nästa uppgift. På en handkontroll: höger spak intryckt.
+Kartan, krafterna och inställningarna.
+Vänster spak intryckt
+Fönster
+Skärm
+Uppdateringsfrekvens
+Upplösning
+Gräns för bilder per sekund
+V-Sync
+Låg fördröjning
+Bilder emellan
+Prestandamätare
+Allt
+Synfält
+Kameraavstånd
+Renderskala
+Kantutjämning
+Skärpa
+Texturfiltrering
+Skuggdetaljer
+Skuggavstånd
+Kvalitet
+Ställer in texturfiltrering, skuggor och detaljavstånd på en gång: för en enkel dator, som på PS4, eller bortom det. Var och en kan också ändras för sig.
+Som på PS4
+Egen
+Låg
+Hög
+Högst
+Detaljavstånd
+Rörelseoskärpa
+Skärpedjup
+Bloom
+Linsreflexer
+Vinjett
+Filmkorn
+Musens känslighet
+Musens känslighet, upp och ner
+Vänd musen, åt sidorna
+Vänd musen, upp och ner
+Ljudenhet
+Högtalare
+Volym
+Tyst i bakgrunden
+Språk
+Visade knappar
+HUD-storlek
+HUD:ens avstånd från kanterna
+HUD:ens bredd på breda skärmar
+Din kopia av spelet
+Hoppa över logotyperna
+Paus i bakgrunden
+Framåt
+Bakåt
+Åt vänster
+Åt höger
+Huvudattack
+Zoom
+Tung attack
+Hopp
+Rusning
+Närstrid
+Använd
+Pausmeny
+Riktningsknapp upp
+Riktningsknapp vänster
+Riktningsknapp höger
+Gå, springa och klättra.
+Skjuter på det du siktar på.
+Siktar närmare, så länge den hålls in.
+Det starka skottet.
+Slår den som är nära.
+Den starkaste kraften, när den är laddad. På en handkontroll: ner på riktningsknapparna.
+Där spelet ber om det.
+PC-inställningar
+Inställningar
+Skärm och grafik
+Skärm
+Grafik
+Effekter
+Mus
+Tangenter och musknappar
+Handkontroll
+Ljud
+Gränssnitt
+Spel
+Avsluta spelet
+Upplösning, bilder per sekund, V-Sync, bilder emellan, DLSS, FSR och XeSS.
+Hur musen vrider kameran.
+Vilken tangent som gör vad.
+Vilken av handkontrollens knappar som gör vad.
+Enheten som spelar, högtalare och volym.
+Visade knappar, och vad som händer medan ett annat program är främst.
+Avslutar spelet och går tillbaka till skrivbordet.
+Spela vidare
+Till skrivbordet
+Det som inte är sparat går förlorat. Spelet sparar själv vid varje kontrollpunkt, och du kan spara på sidan med inställningar.
+Gäller från nästa start.
+På
+Av
+Auto
+Snabb
+Ingen
+En
+Två
+Tre
+Skärmens
+Fönstrets
+Spelets eget
+Som åt sidorna
+Utan ram
+I fönster
+Exklusiv
+Huvudskärmen
+Som på skrivbordet
+Systemets val
+Stereo
+Surround
+Tangentbord och mus
+Välj
+Ändra
+Standard
+Tillbaka
+Tryck på en tangent
+Tryck på en knapp
+Mapp
+Antal kopior
+Sparade spel
+Var de ligger, kopior som görs av sig själva, och sparade spel från annat håll.
+Hämta tillbaka en kopia
+Kopior av alla dina sparade spel, gjorda vid varje start och medan du spelar.
+Importera ett sparat spel
+Sparade spel från en PS4 eller en emulator, när de är dekrypterade: lägg deras mappar i saves-import, bredvid portens inställningar.
+Det finns inga kopior än.
+Det finns inget sparat spel i mappen saves-import, bredvid portens inställningar.
+Hämta tillbaka de här sparade spelen?
+Dina nuvarande sparade spel kopieras först, sedan tar dessa deras plats:
+De här sparade spelen är tillbaka:
+Det här sparade spelet kan laddas nu:
+Det gick inte. Ingenting ändrades.
+Det är inte ett sparat spel från det här spelet, eller så är det fortfarande krypterat.
+Alla tio platser för sparade spel är upptagna.
+Portens
+Systemets mapp för sparade spel
+Spara spel
+Ladda spel
+Nytt sparat spel
+Skrivet av spelet självt vid en kontrollpunkt.
+Skrivet av dig.
+Ja
+Nej
+OK
+{} av {}
+Spelet stängdes.
+Spelet startades med ett startalternativ som det inte känner till.
+Ta bort dina egna startalternativ och starta det igen.
+Grafikkortet slutade arbeta för spelet.
+Oftast har drivrutinen startats om, eller så är en överklockning för mycket. Uppdatera grafikdrivrutinen, ta bort all överklockning och prova lägre inställningar.
+Spelet körs redan.
+Leta efter dess fönster i aktivitetsfältet. Finns det inget, avsluta det i Aktivitetshanteraren.
+Spelets filer hittades inte.
+Välj mappen för ditt spel igen.
+Spelets filer kan inte användas.
+Några kan saknas, vara skadade eller fortfarande krypterade. Kontrollera spelets filer för att se vilka.
+Det här är en annan version av spelet än den som porten är för.
+Den behöver den europeiska versionen, CUSA00004, med uppdatering 1.07.
+Inget grafikkort här klarar det som spelet behöver.
+Det behöver Vulkan 1.3. Uppdatera grafikdrivrutinen; ett kort från omkring 2016 och framåt bör räcka.
+Spelet kan inte skriva i sin egen mapp.
+Disken kan vara full, eller mappen skrivskyddad.
+Det finns ingen plats för spelet i den här datorns minne, eller så är ett annat program i vägen.
+Stäng andra program, överlägg och inspelningsprogram och starta det igen.
+Den här datorns processor är för gammal för spelet.
+Det behöver AVX, som processorer har haft sedan omkring 2011.
+Spelet kraschade.
+Starta det igen. Händer det igen på samma ställe, prova felsäkert läge; loggen säger mer.
+Spelet stannade på grund av ett fel som det självt märkte.
+Starta det igen. Händer det igen, säger loggen mer.
+Spelet startade inte.
+Loggen säger varför.
+Spelet avslutades utifrån.
+Hade det slutat svara, prova felsäkert läge; loggen säger mer.
+Spelet avslutades oväntat.
+rätt
+byte
+MB
+GB
+allt finns
+oskadat
+ofullständigt
+skadat
+hittades inte
+ett annat spel
+utan sin uppdatering
+annan version
+okänt
+kan inte användas
+Spelet
+Dess program
+Stad, människor och ljud
+Filmer
+Röster, texter och resten
+Ingen mapp är vald än.
+Det finns inget spel i den här mappen: varken i den eller i en mapp i den finns en eboot.bin.
+Den kan inte läsas ({}).
+Det här är inget PS4-program.
+Det är fortfarande krypterat. Dekryptera först din dump med dina egna verktyg.
+Det är inte helt. Kopiera det igen.
+inFAMOUS Second Son, {}, version {}: den som porten är för.
+Det här är {} ({}). Porten behöver den europeiska versionen av inFAMOUS Second Son, {}.
+Det här är version {}. Porten behöver spelet med uppdatering {}.
+Vad det här är syns inte på mappen; programmet nedan säger det.
+Dekrypterat, och den version som porten är för.
+Det är dekrypterat, men inte programmet i version {}, eller så har det ändrats (ett fusk eller en patch).
+och {} till
+Din dump är inte fullständig. {} av {} filer saknas:
+De här är inte så långa som de ska vara. Kopiera dem igen:
+De här är så långa som de ska vara, men inte desamma. Kopiera dem igen:
+{} filer, {}, lästa helt: varje byte är rätt.
+{} filer, {}, var och en så lång som den ska vara.
+ingenting
+Inställningarna kan inte skrivas: {}
+Spela
+Startar spelet.
+Spelets filer undersöks.
+Spelets filer är inte i ordning. Se Spelfiler.
+Spelfiler
+Det spelet behöver veta innan det startar. Allt annat finns i själva spelet: Inställningar, PC-inställningar.
+Gör en kopia av dem, hämta tillbaka en kopia, eller importera sparade spel från annat håll.
+inga än
+Hjälp
+När något är fel: felsäkert läge, nya inställningar, loggarna. Genvägar, och att ta bort allt från den här datorn.
+Avsluta
+Stänger det här fönstret.
+Din kopia av spelet
+Välj mappen
+Välj en annan mapp
+Mappen med din dump: den med CUSA00004 och CUSA00004-patch i, eller den med eboot.bin om du lagt in uppdateringen i spelet. Ingenting kopieras eller ändras: spelet spelas därifrån.
+Fortsätt
+Spelets filer finns och kan spelas.
+Först måste spelets filer vara i ordning.
+tryck för att stoppa
+klart
+Läs varje byte
+Jämför alla 31 GB med hur de ska vara. Det tar från några sekunder till några minuter, beroende på hur snabb disken är. Värt det när spelet stannar på samma ställe gång på gång.
+Vad som finns
+Ett ögonblick: grafikkortet undersöks.
+Allt det här kan ändras när som helst, här eller i spelet.
+Välj för den här datorn
+Tittar på grafikkortet, processorn och minnet och ställer in grafiken efter dem.
+tittar
+Genvägar
+Slutför
+Gör en kopia nu
+Kopierar alla dina sparade spel. Spelet gör också sådana kopior självt, vid varje start och medan du spelar.
+Sparade spel från en PS4 eller en emulator, när de är dekrypterade. Välj mappen de ligger i; vart och ett får en egen plats, inget skrivs över.
+Öppna mappen
+Dina sparade spel
+"Gör en kopia nu" gör en; spelet gör dem självt medan du spelar.
+Allt förblir som det är.
+Dina nuvarande sparade spel kopieras först, sedan tar dessa deras plats.
+Vart och ett får en egen plats, inget skrivs över.
+Starta i felsäkert läge
+Startar spelet en gång med inställningar som på en PS4, i ett fönster. Dina egna inställningar förblir som de är. För när en inställning hindrar spelet från att starta.
+Kontrollera spelets filer
+Om alla finns, och är oskadade.
+Återställ inställningarna
+Alla inställningar och tangenter som från början. De gamla behålls bredvid.
+Öppna loggarna
+Det spelet skrev ner varje gång det kördes, det nyaste sist. De innehåller inga namn och inga personliga mappar.
+Ta bort från den här datorn
+Tar bort det porten har lagt på den här datorn: inställningar, förberedda filer, loggar, genvägar, och de sparade spelen bara om du säger det.
+De väljs på nytt för den här datorn. De gamla inställningarna och tangenterna behålls i mappen settings-before-reset.
+stannar
+försvinner
+Det finns ingen.
+Ta bort dessa
+Frågar en gång till.
+Ingenting är valt.
+Det här kan inte ångras. Din kopia av spelet stannar där den är.
+Borttaget
+Öppna det här programmets mapp
+Radera den, och inget av porten finns kvar på den här datorn. Din kopia av spelet är där du lade den.
+Spelet stannade
+Titta på spelets filer
+Vilka som saknas eller är fel, och vad du kan göra.
+Starta det igen
+En skadad fil kan stoppa spelet på samma ställe varje gång.
+Öppna dess logg
+Mappen med det spelet skrev ner; den nyaste filen är från den här gången. Skicka med den när du rapporterar det.
+Tillbaka till början
+Leder till det här fönstret.
+inte i ordning
+Den här porten spelar din egen kopia av spelet: den europeiska versionen, CUSA00004, med uppdatering 1.07, dumpad från din PS4 och dekrypterad med dina egna verktyg. Den innehåller inget av spelet.
+Valt för den här datorn och dess {}. Ändra det du vill.
+Spelet är klart.
+Hämta tillbaka de sparade spelen från {}?
+Importera de här sparade spelen?
+Ställa tillbaka alla inställningar till början?
+Välj vad som försvinner. Din kopia av spelet rörs aldrig.
+Verkligen ta bort dessa?
+Spelets program (iss) ligger inte bredvid det här. Packa upp hela nedladdningen i en mapp.
+Steg {} av {}
+Version {}
+Genvägen kunde inte ändras: {}
+Alla dina sparade spel är kopierade.
+Det finns inga sparade spel än.
+Ingenting har ändrats sedan den senaste kopian.
+Ingenting kopierades: {}
+De här sparade spelen är tillbaka. Det de ersatte finns bland kopiorna.
+De kan laddas i spelet nu.
+{} av {} importerades. {}
+Inställningarna är som från början, valda för den här datorn.
+Det du valde är borta.
+Något kunde inte tas bort: {}
+Förberedda filer och loggar
+Det spelet gör igen när det behövs.
+Inställningar och tangenter
+På skrivbordet och i menyn med program.
+Sparade spel och deras kopior
+Allt du har spelat.
+Läsningen stoppades.
+Allt är inte som det ska vara: vad som är fel står vid varje del.
+Varje byte är som den ska vara.
+Grafikkortet svarade inte; inställningarna är som på en PS4. ({})
+Det finns inget sparat spel från det här spelet i den mappen.
+Genväg på skrivbordet
+Genväg i Start-menyn
+Post i programmenyn
+Nästan klart
+Vänta tills det är klart
+Då startar spelet av sig självt. Det som görs nu behålls: det behövs en gång, och igen efter en uppdatering av grafikdrivrutinen.
+Spela nu
+Resten görs medan du spelar. Till dess kan spelet stå still ett ögonblick där något syns för första gången.
+Allt annat finns på nästa sida. Under tiden förbereds spelet en gång för ditt grafikkort; du kan spela innan det är klart.
+Spelet startar så snart det är förberett för ditt grafikkort.
+Spelet förbereds fortfarande för ditt grafikkort.
+Spelet förbereds för ditt grafikkort: {} %

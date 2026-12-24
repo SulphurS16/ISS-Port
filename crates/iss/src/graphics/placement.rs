@@ -299,6 +299,9 @@ for_game! {
         if let Some(at) = super::shadows::place(size, align) {
             return at;
         }
+        if pool == host::at(CARD) && let Some(at) = super::size::name(size, align) {
+            return at;
+        }
         let align = align.max(1);
         let at = if TAKES_RINGS.get() && FRAMES.load(Relaxed) + size <= FRAMES_SIZE as u64 {
             FRAMES_AT as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)
@@ -371,7 +374,7 @@ for_game! {
     /// (By where it lies: the engine names the pool it believes it in.)
     fn give_piece(pool: usize, at: u64) {
         let block = at >> 32;
-        if block == FRAMES_AT as u64 >> 32 || both::holds(at) {
+        if block == FRAMES_AT as u64 >> 32 || both::holds(at) || super::size::is_name(at) {
             return;
         }
         behind::given(at);

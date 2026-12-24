@@ -629,7 +629,7 @@ for_game! {
 
     // Targets and state.
     fn make_targets(set: usize, w: u32, h: u32, n: i32, kinds: *const u32, memory: u32, colors: usize, depth: usize, layers: u32, depth_layers: u32) {
-        super::behind::names(|| own::make_targets()(set, w, h, n, kinds, memory, colors, depth, layers, depth_layers));
+        super::size::named(|| own::make_targets()(set, w, h, n, kinds, memory, colors, depth, layers, depth_layers));
         unsafe { pictures::make_targets(set) };
     }
     fn color_target(c: Commands, slot: u32, t: *const [u32; 16]) {

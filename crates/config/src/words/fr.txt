@@ -1,0 +1,424 @@
+Le dossier où se trouve votre copie du jeu.
+Sans bordure : sur tout l'écran, et facile à quitter.\n\nFenêtre : dans un cadre.\n\nExclusif : l'écran n'est qu'au jeu, avec la résolution et la fréquence choisies ici.\n\nAlt+Entrée et F11 passent de la fenêtre au plein écran.
+L'écran sur lequel le jeu s'affiche.
+Combien de fois par seconde l'écran affiche une nouvelle image. Seulement en plein écran exclusif ; sinon, comme sur le bureau.
+La taille de l'image. Celle de l'écran est la plus nette.
+Le nombre maximal d'images par seconde. Le jeu garde sa vitesse quel qu'il soit.\n\nCelui de l'écran : autant qu'il peut en afficher. Aucune : autant que ce PC peut en produire.
+Oui : l'image ne se déchire jamais.\n\nRapide : pas de déchirure non plus, et moins de délai, si ce PC produit plus d'images que l'écran n'en affiche.\n\nNon : le délai le plus court, mais l'image peut se déchirer.
+Dessine jusqu'à trois images de plus entre deux images du jeu, pour des mouvements plus fluides.\n\nAuto : autant que la carte graphique en a le temps.
+La taille à laquelle la scène est dessinée. Moins, c'est plus rapide ; plus, c'est plus net. DLSS, FSR et XeSS ramènent une scène plus petite à la taille complète. Les menus sont toujours nets.
+Affiche en haut à gauche le nombre d'images par seconde.\n\nTout : aussi le centième le plus lent, et la charge de la carte graphique et du processeur.
+L'étendue de ce que vous voyez en jouant, en degrés d'un côté à l'autre sur un écran 16:9. Un écran plus large en montre plus sur les côtés.\n\n70 est la valeur du jeu.
+La distance de la caméra pendant le jeu. 100 est celle du jeu.
+Ce qui lisse les contours : la méthode du jeu, NVIDIA DLSS (cartes GeForce RTX), AMD FSR ou Intel XeSS (toutes les cartes). Les trois dernières ramènent aussi une scène plus petite à la taille complète.
+Fait ressortir les détails fins.
+La netteté du sol et des murs vus de biais (filtrage anisotrope). Cela coûte peu sur la plupart des cartes graphiques.
+La finesse des ombres : deux fois moins fines que sur PS4, comme sur PS4, deux fois plus fines, ou quatre fois pour celles du soleil.
+Jusqu'à quelle distance les ombres du soleil sont affichées. 100 : comme sur PS4.
+Jusqu'à quelle distance les choses gardent leurs détails et sont affichées. 100 : comme sur PS4 ; plus demande un PC plus rapide.
+À quel point les mouvements rapides sont flous. 0 : désactivé, 100 : comme dans le jeu.
+À quel point ce qui n'est pas au point est flou : dans les scènes et en visant.
+À quel point les choses lumineuses rayonnent autour d'elles.
+Les reflets des lumières vives dans l'objectif de la caméra.
+À quel point l'image s'assombrit vers les coins.
+Un léger bruit sur toute l'image.
+De combien la souris tourne la caméra. Son mouvement est transmis tel quel, sans accélération ni lissage.
+La même chose pour regarder vers le haut et le bas.
+La souris vers la droite regarde à gauche.
+La souris vers l'avant regarde en bas.
+Le périphérique qui joue le son. Le choix du système est suivi quand il change.
+Auto : autant que le périphérique en a. Le son 3D du système pour casque compte comme surround.
+Le volume de l'ensemble. La musique, les voix et les effets ont leurs propres volumes dans les options du jeu.
+Aucun son tant qu'un autre programme est au premier plan.
+Où se trouvent vos sauvegardes : avec le portage, ou là où votre système garde les sauvegardes. Celles qui existent suivent si le nouveau dossier n'en a pas. Tout autre dossier peut être écrit dans le fichier des réglages.
+Toutes les sauvegardes sont copiées automatiquement, à chaque démarrage et pendant le jeu. C'est le nombre de copies gardées.
+La langue des voix et des textes.\n\nAuto : celle de votre système, si le jeu l'a.
+Les touches que le jeu affiche.\n\nAuto : celles de ce que vous avez en main, avec vos propres touches, et elles changent avec lui.
+La taille de l'interface de jeu : santé, carte, objectifs. Le réticule et les menus gardent la leur.
+La distance entre l'interface de jeu et les bords de l'écran.
+Sur les écrans plus larges que 16:9, jusqu'où s'étend l'interface de jeu.\n\n0 : comme sur un écran 16:9. 100 : aux bords de l'écran.
+Le logo des créateurs avant l'écran titre n'est pas affiché.
+Le jeu s'arrête tant qu'un autre programme est au premier plan.
+Sur quels cœurs du processeur le jeu tourne.\n\nTous les cœurs : comme le système le veut.\n\nUne moitié : ceux qui partagent un cache.\n\nLes deux moitiés, à part : le jeu sur l'une, le travail du portage sur l'autre.
+Pour savoir pourquoi une touche ou un bouton ne fait rien : le journal dit ce qui a été pressé et ce que cela a fait.
+Clavier
+Système
+Comment le jeu utilise le processeur, et ce que dit le journal.
+Copies de sauvegarde
+Importer
+Choisissez-la, puis appuyez sur le nouveau bouton.
+Choisissez-la, puis appuyez sur la nouvelle touche ou le nouveau bouton de souris.
+Ce qu'elle faisait d'autre avant la perd. Échap garde le réglage.
+Supprimer la sauvegarde
+Sauvegarder dans
+Laisse toutes les autres sauvegardes telles quelles.
+Il n'y a pas encore de sauvegarde.
+Sauvegardé par le jeu lui-même
+Sauvegardé par vous
+Annuler
+Message
+Erreur
+Quelque chose s'est mal passé ({}).
+Quelque chose s'est mal passé avec cette sauvegarde ({}).
+Il n'y a pas de sauvegardes.
+Voulez-vous charger cette sauvegarde ?
+Voulez-vous supprimer cette sauvegarde ?
+Voulez-vous sauvegarder la partie ?
+Voulez-vous écraser cette sauvegarde ?
+Il n'y a pas assez d'espace libre pour sauvegarder la partie.
+Cette sauvegarde est endommagée et inutilisable.
+La partie est chargée.
+La sauvegarde est supprimée.
+La partie est sauvegardée.
+Veuillez patienter.
+Répartition du processeur
+Commandes dans le journal
+Tous les cœurs
+Une moitié
+Les deux moitiés, à part
+Pouvoir spécial
+La grenade et autres, selon le pouvoir de Delsin.
+Maintenu en l'air, il plane.
+Une ruée dans les airs, au sol, à travers aérations et grillages.
+Actions karmiques
+Neutralise ou exécute les ennemis hors de combat.
+Absorbe fumée, néon et autres, ouvre et soulève : tout ce que le jeu demande au pavé tactile.
+Attaque karmique
+Où aller
+Montre le chemin vers la prochaine tâche. Sur une manette : le stick droit enfoncé.
+La carte, les pouvoirs et les options.
+Stick gauche enfoncé
+Fenêtre
+Écran
+Fréquence d'affichage
+Résolution
+Limite d'images par seconde
+V-Sync
+Faible latence
+Images intermédiaires
+Affichage des performances
+Tout
+Champ de vision
+Distance de la caméra
+Échelle de rendu
+Lissage des contours
+Netteté
+Filtrage des textures
+Détail des ombres
+Distance des ombres
+Qualité
+Règle d'un coup le filtrage des textures, les ombres et la distance de détail : pour un PC modeste, comme sur PS4, ou au-delà. Chacun peut aussi être changé seul.
+Comme sur PS4
+Personnalisé
+Bas
+Élevé
+Maximal
+Distance de détail
+Flou de mouvement
+Profondeur de champ
+Halo lumineux
+Reflets d'objectif
+Vignettage
+Grain
+Sensibilité de la souris
+Sensibilité verticale
+Inverser l'horizontale
+Inverser la verticale
+Périphérique audio
+Haut-parleurs
+Volume
+Muet en arrière-plan
+Langue
+Touches affichées
+Taille de l'interface
+Distance des bords
+Largeur sur écrans larges
+Votre copie du jeu
+Passer les logos
+Pause en arrière-plan
+Avancer
+Reculer
+Aller à gauche
+Aller à droite
+Tirer
+Zoom
+Attaque lourde
+Sauter
+Sprinter
+Attaquer
+Interagir
+Menu de pause
+Touche directionnelle haut
+Touche directionnelle gauche
+Touche directionnelle droite
+Marcher, courir et grimper.
+Tire sur ce qui est visé.
+Vise de plus près, tant qu'on la maintient.
+Le tir puissant.
+Frappe qui est proche.
+Le pouvoir le plus fort, une fois chargé. Sur une manette : touche directionnelle bas.
+Là où le jeu le demande.
+Réglages PC
+Réglages
+Affichage et graphismes
+Affichage
+Graphismes
+Effets
+Souris
+Clavier et boutons de souris
+Manette
+Son
+Interface
+Jeu
+Quitter le jeu
+Résolution, images par seconde, V-Sync, images intermédiaires, DLSS, FSR et XeSS.
+Comment la souris tourne la caméra.
+Quelle touche fait quoi.
+Quelle touche de la manette fait quoi.
+Le périphérique, les haut-parleurs et le volume.
+Les touches affichées, et ce qui se passe quand un autre programme est au premier plan.
+Ferme le jeu et revient au bureau.
+Continuer à jouer
+Revenir au bureau
+Ce qui n'a pas été sauvegardé est perdu. Le jeu sauvegarde lui-même à chaque point de contrôle, et vous pouvez sauvegarder sur la page des options.
+Prend effet au prochain démarrage.
+Oui
+Non
+Auto
+Rapide
+Aucune
+Une
+Deux
+Trois
+Celle de l'écran
+Celle de la fenêtre
+Celui du jeu
+Comme l'horizontale
+Sans bordure
+Dans une fenêtre
+Plein écran exclusif
+L'écran principal
+Comme sur le bureau
+Le choix du système
+Stéréo
+Surround
+Clavier et souris
+Choisir
+Modifier
+Par défaut
+Retour
+Appuyez sur une touche
+Appuyez sur un bouton
+Dossier
+Copies gardées
+Sauvegardes
+Où elles se trouvent, les copies automatiques, et les sauvegardes d'ailleurs.
+Reprendre une copie
+Des copies de toutes vos sauvegardes, faites à chaque démarrage et pendant le jeu.
+Importer une sauvegarde
+Des sauvegardes d'une PS4 ou d'un émulateur, une fois déchiffrées : placez leurs dossiers dans saves-import, à côté des réglages du portage.
+Il n'y a pas encore de copie.
+Il n'y a pas de sauvegarde dans le dossier saves-import, à côté des réglages du portage.
+Reprendre ces sauvegardes ?
+Vos sauvegardes actuelles sont d'abord copiées, puis celles-ci prennent leur place :
+Ces sauvegardes sont de retour :
+Cette sauvegarde peut être chargée :
+Cela n'a pas marché. Rien n'a été changé.
+Ce n'est pas une sauvegarde de ce jeu, ou elle est encore chiffrée.
+Les dix emplacements de sauvegarde sont pris.
+Celui du portage
+Le dossier de sauvegardes du système
+Sauvegarder
+Charger une partie
+Nouvelle sauvegarde
+Écrite par le jeu à un point de contrôle.
+Écrite par vous.
+Oui
+Non
+OK
+{} sur {}
+Le jeu a été fermé.
+Le jeu a été lancé avec une option qu'il ne connaît pas.
+Retirez vos propres options de lancement et relancez-le.
+La carte graphique a cessé de travailler pour le jeu.
+En général son pilote a été réinitialisé, ou un overclocking est excessif. Mettez à jour le pilote graphique, annulez tout overclocking et essayez des réglages plus bas.
+Le jeu est déjà lancé.
+Cherchez sa fenêtre dans la barre des tâches. S'il n'y en a pas, arrêtez-le dans le gestionnaire des tâches.
+Les fichiers du jeu n'ont pas été trouvés.
+Choisissez à nouveau le dossier de votre jeu.
+Les fichiers du jeu sont inutilisables.
+Certains manquent peut-être, sont endommagés ou encore chiffrés. Vérifiez les fichiers du jeu pour voir lesquels.
+C'est une autre version du jeu que celle de ce portage.
+Il faut la version européenne, CUSA00004, avec sa mise à jour 1.07.
+Aucune carte graphique ici ne peut faire ce que le jeu demande.
+Il faut Vulkan 1.3. Mettez à jour le pilote graphique ; une carte d'environ 2016 ou plus récente devrait suffire.
+Le jeu ne peut pas écrire dans son propre dossier.
+Le disque est peut-être plein, ou le dossier protégé en écriture.
+Il n'y a pas de place pour le jeu dans la mémoire de ce PC, ou un autre programme gêne.
+Fermez les autres programmes, superpositions et outils d'enregistrement et relancez-le.
+Le processeur de ce PC est trop ancien pour le jeu.
+Il faut AVX, que les processeurs ont depuis 2011 environ.
+Le jeu a planté.
+Relancez-le. Si cela se reproduit au même endroit, essayez le mode sans échec ; le journal en dit plus.
+Le jeu s'est arrêté à cause d'une erreur qu'il a remarquée lui-même.
+Relancez-le. Si cela se reproduit, le journal en dit plus.
+Le jeu n'a pas démarré.
+Le journal dit pourquoi.
+Le jeu a été arrêté de l'extérieur.
+S'il ne répondait plus, essayez le mode sans échec ; le journal en dit plus.
+Le jeu s'est arrêté de façon inattendue.
+bon
+octets
+Mo
+Go
+tout est là
+intact
+incomplet
+endommagé
+introuvable
+un autre jeu
+sans sa mise à jour
+autre version
+inconnu
+inutilisable
+Le jeu
+Son programme
+Ville, personnages et son
+Vidéos
+Voix, textes et le reste
+Aucun dossier n'est encore choisi.
+Il n'y a pas de jeu dans ce dossier : ni lui ni un dossier à l'intérieur n'a d'eboot.bin.
+Impossible de le lire ({}).
+Ce n'est pas un programme PS4.
+Il est encore chiffré. Déchiffrez d'abord votre copie avec vos propres outils.
+Il n'est pas entier. Copiez-le à nouveau.
+inFAMOUS Second Son, {}, version {} : celle de ce portage.
+C'est {} ({}). Il faut la version européenne d'inFAMOUS Second Son, {}.
+C'est la version {}. Il faut le jeu avec sa mise à jour {}.
+Son dossier ne dit pas ce que c'est ; le programme ci-dessous le dit.
+Déchiffré, et de la version de ce portage.
+Il est déchiffré, mais ce n'est pas le programme de la version {}, ou il a été modifié (triche ou correctif).
+et {} autres
+Votre copie n'est pas complète. Il manque {} fichiers sur {} :
+Ceux-ci n'ont pas la bonne taille. Copiez-les à nouveau :
+Ceux-ci ont la bonne taille, mais un autre contenu. Copiez-les à nouveau :
+{} fichiers, {}, lus en entier : chaque octet est bon.
+{} fichiers, {}, chacun de la bonne taille.
+rien
+Impossible d'écrire les réglages : {}
+Jouer
+Lance le jeu.
+Les fichiers du jeu sont en cours d'examen.
+Les fichiers du jeu ne conviennent pas. Voir Fichiers du jeu.
+Fichiers du jeu
+Ce que le jeu doit savoir avant de démarrer. Tout le reste est dans le jeu : Options, Réglages PC.
+En faire une copie, en reprendre une, ou importer des sauvegardes d'ailleurs.
+aucune
+Aide
+Quand quelque chose ne va pas : mode sans échec, réglages neufs, journaux. Les raccourcis, et tout retirer de ce PC.
+Quitter
+Ferme cette fenêtre.
+Votre copie du jeu
+Choisir le dossier
+Choisir un autre dossier
+Le dossier de votre copie : celui qui contient CUSA00004 et CUSA00004-patch, ou celui avec eboot.bin si vous avez mis la mise à jour dans le jeu. Rien n'est copié ni modifié : le jeu est joué depuis là.
+Continuer
+Les fichiers du jeu sont là et peuvent être joués.
+Il faut d'abord les bons fichiers du jeu.
+appuyer pour arrêter
+terminé
+Lire chaque octet
+Compare les 31 Go avec ce qu'ils doivent être. Cela prend de quelques secondes à quelques minutes, selon la vitesse du disque. Utile quand le jeu s'arrête toujours au même endroit.
+Ce qu'il y a
+Un instant : la carte graphique est en cours d'examen.
+Tout cela peut être changé à tout moment, ici ou dans le jeu.
+Choisir pour ce PC
+Examine la carte graphique, le processeur et la mémoire, et règle les graphismes en conséquence.
+examen
+Raccourcis
+Terminer
+Copier maintenant
+Copie toutes vos sauvegardes. Le jeu fait aussi ces copies lui-même, à chaque démarrage et pendant le jeu.
+Des sauvegardes d'une PS4 ou d'un émulateur, une fois déchiffrées. Choisissez leur dossier ; chacune reçoit sa propre place, rien n'est écrasé.
+Ouvrir le dossier
+Vos sauvegardes
+Copier maintenant en fait une ; le jeu en fait lui-même pendant que vous jouez.
+Tout reste tel quel.
+Vos sauvegardes actuelles sont d'abord copiées, puis celles-ci prennent leur place.
+Chacune reçoit sa propre place, rien n'est écrasé.
+Démarrer en mode sans échec
+Lance le jeu une fois avec des réglages comme sur PS4, dans une fenêtre. Vos propres réglages restent tels quels. Pour quand un réglage empêche le jeu de démarrer.
+Vérifier les fichiers du jeu
+S'ils sont tous là, et intacts.
+Réinitialiser les réglages
+Tous les réglages et touches comme à l'origine. Les anciens sont gardés à côté.
+Ouvrir les journaux
+Ce que le jeu a noté à chaque lancement, le plus récent en dernier. Sans noms ni dossiers personnels.
+Retirer de ce PC
+Retire ce que le portage a mis sur ce PC : réglages, fichiers préparés, journaux, raccourcis, et les sauvegardes seulement si vous le dites.
+Ils sont choisis à nouveau pour ce PC. Les anciens réglages et touches sont gardés dans le dossier settings-before-reset.
+reste
+part
+Il n'y en a pas.
+Retirer ceci
+Demande encore une fois.
+Rien n'est choisi.
+C'est irréversible. Votre copie du jeu reste où elle est.
+Retiré
+Ouvrir le dossier de ce programme
+Supprimez-le, et il ne reste rien du portage sur ce PC. Votre copie du jeu est où vous l'avez mise.
+Le jeu s'est arrêté
+Regarder les fichiers du jeu
+Lesquels manquent ou ne conviennent pas, et que faire.
+Le relancer
+Un fichier endommagé peut arrêter le jeu chaque fois au même endroit.
+Ouvrir son journal
+Le dossier avec ce que le jeu a noté ; le fichier le plus récent est celui de cette fois. Envoyez-le si vous signalez le problème.
+Retour au début
+Mène à cette fenêtre.
+à revoir
+Ce portage joue votre propre copie du jeu : la version européenne, CUSA00004, avec sa mise à jour 1.07, extraite de votre PS4 et déchiffrée avec vos propres outils. Il ne contient rien du jeu.
+Choisi pour ce PC et sa {}. Changez ce que vous voulez.
+Le jeu est prêt.
+Reprendre les sauvegardes du {} ?
+Importer ces sauvegardes ?
+Remettre tous les réglages comme à l'origine ?
+Choisissez ce qui part. Votre copie du jeu n'est jamais touchée.
+Vraiment les retirer ?
+Le programme du jeu (iss) n'est pas à côté de celui-ci. Décompressez tout le téléchargement dans un seul dossier.
+Étape {} sur {}
+Version {}
+Le raccourci n'a pas pu être changé : {}
+Toutes vos sauvegardes sont copiées.
+Il n'y a pas encore de sauvegarde.
+Rien n'a changé depuis la dernière copie.
+Rien n'a été copié : {}
+Ces sauvegardes sont de retour. Ce qu'elles ont remplacé est parmi les copies.
+Elles peuvent être chargées dans le jeu.
+{} sur {} ont été importées. {}
+Les réglages sont comme à l'origine, choisis pour ce PC.
+Ce que vous avez choisi est parti.
+Une partie n'a pas pu être retirée : {}
+Fichiers préparés et journaux
+Ce que le jeu refait quand il en a besoin.
+Réglages et touches
+Sur le bureau et dans le menu des programmes.
+Sauvegardes et leurs copies
+Tout ce que vous avez joué.
+La lecture a été arrêtée.
+Tout n'est pas comme il faut : ce qui ne va pas est écrit à côté de chaque partie.
+Chaque octet est comme il faut.
+La carte graphique n'a pas répondu ; les réglages sont comme sur PS4. ({})
+Il n'y a pas de sauvegarde de ce jeu dans ce dossier.
+Raccourci sur le bureau
+Raccourci dans le menu Démarrer
+Entrée dans le menu des applications
+Presque prêt
+Attendre que ce soit fait
+Le jeu démarre alors tout seul. Ce qui est fait maintenant est gardé : c'est nécessaire une fois, puis après une mise à jour du pilote graphique.
+Jouer maintenant
+Le reste se fait pendant que vous jouez. D'ici là, le jeu peut se figer un instant là où quelque chose est vu pour la première fois.
+Tout le reste est à la page suivante. Pendant ce temps, le jeu est préparé pour votre carte graphique, une seule fois ; vous pouvez jouer avant la fin.
+Le jeu démarre dès qu'il est préparé pour votre carte graphique.
+Le jeu est encore en préparation pour votre carte graphique.
+Préparation du jeu pour votre carte graphique : {} %

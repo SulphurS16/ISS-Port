@@ -263,3 +263,33 @@ pub fn local_time(seconds: i64) -> [i32; 5] {
     };
     [t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min]
 }
+
+// --- What a launcher asks for (from the owner's First Light port, `crates/sys`) ------------------------------------------------------
+
+pub fn installed() -> u64 {
+    // SAFETY: plain questions.
+    let [pages, size] = unsafe { [libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)] };
+    pages.max(0) as u64 * size.max(0) as u64
+}
+/// The system as it calls itself.
+pub fn system() -> String {
+    let l = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let name = l.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|n| n.trim_matches('"').to_string());
+    name.unwrap_or_else(|| if cfg!(target_os = "macos") { "macOS".into() } else { std::env::consts::OS.into() })
+}
+pub fn console() {}
+
+/// The desktops of Linux list the programs that have a file in this folder; macOS has its own way, a program that is a folder.
+pub fn shortcuts(w: crate::shortcut::Where) -> Option<std::path::PathBuf> {
+    if cfg!(target_os = "macos") || w == crate::shortcut::Where::Desktop {
+        return None;
+    }
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("applications"))
+}
+pub fn shortcut(at: &std::path::Path, name: &str, program: &std::path::Path, icon: Option<&std::path::Path>) -> Result<(), String> {
+    let folder = program.parent().unwrap_or(std::path::Path::new("/"));
+    let icon = icon.map_or(String::new(), |i| format!("Icon={}\n", i.display()));
+    let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\"\nPath={}\n{icon}Categories=Game;\nTerminal=false\n", program.display(), folder.display());
+    std::fs::write(at, text).map_err(|e| e.to_string())
+}

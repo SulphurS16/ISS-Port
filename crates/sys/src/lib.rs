@@ -69,6 +69,10 @@ pub mod memory {
     pub fn code_written(at: usize, size: usize) {
         own::code_written(at, size)
     }
+    /// How much memory the PC has (0: not known).
+    pub fn installed() -> u64 {
+        own::installed()
+    }
     /// How much memory this program has been promised, and how much of it is in RAM (bytes). None: the system doesn't say.
     pub fn of_this_program() -> Option<(u64, u64)> {
         own::memory_of_this_program()
@@ -244,6 +248,92 @@ pub fn worked() -> Option<std::time::Duration> {
 /// taken away from under them. (Nothing is tidied up: files that matter have to be written before.)
 pub fn leave(code: i32) -> ! {
     own::leave(code)
+}
+
+pub mod time {
+    /// A moment by the clock on the player's wall: year, month, day, hour, minute.
+    pub fn on_the_wall(t: std::time::SystemTime) -> Option<[u32; 5]> {
+        let s = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        Some(super::local_time(i64::try_from(s).ok()?).map(|n| n.max(0) as u32))
+    }
+}
+
+/// Shortcuts to a program, where the player's system has places for them.
+pub mod shortcut {
+    use super::own;
+    use std::path::{Path, PathBuf};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Where {
+        Desktop,
+        /// The system's menu of programs.
+        Menu,
+    }
+    /// The folder shortcuts lie in; None: this system has no such place.
+    pub fn folder(w: Where) -> Option<PathBuf> {
+        own::shortcuts(w)
+    }
+    /// How a shortcut's file is called.
+    pub fn file(name: &str) -> String {
+        format!("{name}.{}", if cfg!(windows) { "lnk" } else { "desktop" })
+    }
+    /// Makes one, or makes it anew. (`icon`: a picture's file, for systems that don't take the program's own.)
+    pub fn make(at: &Path, name: &str, program: &Path, icon: Option<&Path>) -> Result<(), String> {
+        if let Some(d) = at.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        own::shortcut(at, name, program, icon)
+    }
+}
+
+/// This PC in a line, for a log: processor, memory, system. Nothing that says whose it is.
+pub fn about() -> String {
+    let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+    format!("{}, {threads} threads, {:.0} GB of memory, {}", processor(), memory::installed() as f64 / (1u64 << 30) as f64, own::system())
+}
+/// What the processor's maker calls it.
+fn processor() -> String {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::__cpuid;
+        if __cpuid(0x8000_0000).eax >= 0x8000_0004 {
+            let b: Vec<u8> = (0x8000_0002..=0x8000_0004u32).flat_map(|n| { let r = __cpuid(n); [r.eax, r.ebx, r.ecx, r.edx].into_iter().flat_map(u32::to_le_bytes) }).collect();
+            return String::from_utf8_lossy(&b).trim_matches(['\0', ' ']).split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+    }
+    std::env::consts::ARCH.into()
+}
+/// Instructions that code made for the PS4's processor uses and this one doesn't have (none on other kinds of processor, where such code is translated).
+pub fn lacks() -> Vec<&'static str> {
+    #[cfg(target_arch = "x86_64")]
+    return [
+        ("AVX", is_x86_feature_detected!("avx")),
+        ("F16C", is_x86_feature_detected!("f16c")),
+        ("BMI1", is_x86_feature_detected!("bmi1")),
+        ("LZCNT", is_x86_feature_detected!("lzcnt")),
+        ("POPCNT", is_x86_feature_detected!("popcnt")),
+        ("MOVBE", is_x86_feature_detected!("movbe")),
+        ("AES", is_x86_feature_detected!("aes")),
+    ]
+    .into_iter()
+    .filter(|x| !x.1)
+    .map(|x| x.0)
+    .collect();
+    #[cfg(not(target_arch = "x86_64"))]
+    Vec::new()
+}
+/// For a program that has no console of its own and is asked something from one: answers appear there. (Where they already go somewhere they stay.)
+pub fn console() {
+    own::console()
+}
+
+/// Puts a window behind all others, without taking the keyboard from any. (`handle`: what the system calls it. Only Windows has a way;
+/// elsewhere such a window stays where it is.)
+pub fn window_behind(handle: usize) {
+    #[cfg(windows)]
+    own::window_behind(handle);
+    #[cfg(unix)]
+    let _ = handle;
 }
 
 /// How many times a second the processor's own counter counts, measured against the system's clock.

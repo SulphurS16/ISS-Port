@@ -1,5 +1,5 @@
-//! What the port tells: lines with the time and the thread, in a file and (asked for) on the console. Nothing personal: folders of
-//! the player's are named by what they are, not by their paths.
+//! What the port tells: lines with the time and the thread, in a file and (asked for) on the console. Nothing personal: the player's own
+//! folder, which has their name in it, becomes `~`.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -15,12 +15,9 @@ struct Log {
 }
 static LOG: OnceLock<Log> = OnceLock::new();
 
-/// Starts a new file; the last one is kept beside it.
-pub fn start(folder: &Path, console: bool) {
-    let (new, old) = (folder.join("iss.log"), folder.join("iss-before.log"));
-    let _ = std::fs::create_dir_all(folder);
-    let _ = std::fs::rename(&new, &old);
-    let _ = LOG.set(Log { start: Instant::now(), file: Mutex::new(File::create(new).ok()), console });
+/// Starts a new file.
+pub fn start(file: &Path, console: bool) {
+    let _ = LOG.set(Log { start: Instant::now(), file: Mutex::new(File::create(file).ok()), console });
 }
 /// Since the start, as the lines have it.
 pub fn seconds() -> f64 {
@@ -30,7 +27,7 @@ pub fn line(text: std::fmt::Arguments) {
     let Some(l) = LOG.get() else { return eprintln!("{text}") };
     let t = l.start.elapsed().as_secs_f64();
     let who = clib::threads::name().map(str::to_string).or_else(|| std::thread::current().name().map(str::to_string)).unwrap_or_default();
-    let s = format!("{t:9.3} [{who}] {text}\n");
+    let s = config::paths::nobodys(&format!("{t:9.3} [{who}] {text}\n"));
     if let Ok(mut f) = l.file.lock()
         && let Some(f) = f.as_mut()
     {

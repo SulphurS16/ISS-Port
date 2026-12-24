@@ -29,7 +29,7 @@ const LAYERS: usize = 0xc;
 const WISHES: usize = 0xf4;
 const FOR_SHADOWS: u32 = 0x2b;
 /// The port's places for them: one for each set, large enough for the finest.
-const PLACES: u64 = 0x70_0000_0000;
+const PLACES: u64 = super::size::ALL_NAMES;
 const PLACE: u64 = 0x1_0000_0000;
 
 thread_local! {

@@ -1,0 +1,21 @@
+[package]
+name = "iss-launcher"
+description = "The port's launcher: the first start step by step, the game's files checked, the display, saves and their backups, help when something is wrong"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+canvas = { path = "../canvas" }
+config = { path = "../config" }
+pages = { path = "../pages" }
+saves = { path = "../saves" }
+sdl = { path = "../sdl", default-features = false }
+settings = { path = "../settings" }
+sys = { path = "../sys" }
+
+[features]
+default = ["build-sdl"]
+# (As in `audio`.)
+build-sdl = ["sdl/build-sdl"]

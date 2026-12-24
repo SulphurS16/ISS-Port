@@ -9,7 +9,7 @@
 //!   function of the library (`placed`). It becomes a picture when it is first used, with the pixels of that moment if it is read,
 //!   and again whenever it is given an address anew.
 
-use super::core;
+use super::{core, size};
 use crate::say;
 use gnm::gpu::Format;
 use gnm::sharp;
@@ -91,8 +91,8 @@ struct All {
     /// By address; the latest of a place last.
     known: BTreeMap<u64, Vec<Known>>,
     described: BTreeMap<u64, Vec<Described>>,
-    /// No picture is larger than this (bytes), which bounds how far back one can begin.
-    largest: u64,
+    /// No picture is larger than this (bytes), which bounds how far back one can begin: in the game's memory, and among the targets' names.
+    largest: [u64; 2],
     /// Descriptions seen before, by address: their first six words and the number programs need.
     seen: BTreeMap<u64, Vec<([u32; 6], u32)>>,
     /// Descriptions made while running, by address, whose pictures may not be there yet.
@@ -283,9 +283,17 @@ host::theirs! {
 }
 
 impl All {
+    /// The first place a picture can begin at that reaches as far as this one.
+    fn least(&self, address: u64) -> u64 {
+        address.saturating_sub(self.largest[size::is_name(address) as usize])
+    }
+    fn as_large_as(&mut self, k: &Known) {
+        let l = &mut self.largest[size::is_name(k.t.address) as usize];
+        *l = (*l).max(k.size);
+    }
     /// Whatever the engine has described at an address without having used it yet becomes a picture now, if it fits.
     fn first_use(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) {
-        let least = address.saturating_sub(self.largest);
+        let least = self.least(address);
         let found = self.described.range(least..=address).rev().find_map(|(base, l)| {
             let i = l.iter().rposition(|d| {
                 let off = address - base;
@@ -318,7 +326,7 @@ impl All {
     }
     /// What lies at an address: the latest there that fits, and which of its levels and layers begins there.
     fn at(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) -> Option<(&mut Known, u32, u32)> {
-        let least = address.saturating_sub(self.largest);
+        let least = self.least(address);
         for (base, l) in self.known.range_mut(least..=address).rev() {
             for k in l.iter_mut().rev() {
                 let off = address - base;
@@ -332,7 +340,7 @@ impl All {
         None
     }
     fn keep(&mut self, k: Known) {
-        self.largest = self.largest.max(k.size);
+        self.as_large_as(&k);
         self.forget_seen(k.t.address, k.size);
         let l = self.known.entry(k.t.address).or_default();
         // (Another of the same kind at the same place takes the place of the one before.)
@@ -352,8 +360,8 @@ impl All {
     }
     /// What was made while running and lay in a part of the memory is no more: it has another description now.
     fn forget_placed(&mut self, from: u64, bytes: u64, but: &sharp::Texture) {
-        let mut empty = Vec::new();
-        for (a, l) in self.known.range_mut(from.saturating_sub(self.largest)..from + bytes) {
+        let (mut empty, least) = (Vec::new(), self.least(from));
+        for (a, l) in self.known.range_mut(least..from + bytes) {
             l.retain(|k| {
                 let gone = !k.target && a + k.size > from && k.t != *but;
                 if gone {
@@ -374,8 +382,8 @@ impl All {
     }
     /// Pictures of files' textures that began there are no more.
     fn forget_files(&mut self, from: u64, bytes: u64) {
-        let mut empty = Vec::new();
-        for (a, l) in self.known.range_mut(from.saturating_sub(self.largest)..from + bytes) {
+        let (mut empty, least) = (Vec::new(), self.least(from));
+        for (a, l) in self.known.range_mut(least..from + bytes) {
             l.retain(|k| {
                 let gone = !k.native() && a + k.size > from;
                 if gone {
@@ -649,7 +657,7 @@ pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
         }
         return true;
     }
-    let least = to.saturating_sub(a.largest);
+    let least = a.least(to);
     let known = a.known.range(least..=to).rev().flat_map(|(at, l)| l.iter().rev().map(move |k| (*at, k))).find(|(at, k)| !k.target && to - at < k.size);
     match known {
         Some((at, k)) => {
@@ -724,15 +732,19 @@ pub unsafe fn make_targets(set: usize) {
         if exchanged {
             t.order = exchange(t.order);
         }
+        if let Some(l) = ANEW.lock().unwrap().as_mut() {
+            l.push((t.address, (t.width, t.height)));
+            l.extend((depth && rd(e + STENCIL) != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4)))).map(|s| (s.address, (s.width, s.height))));
+        }
         let same = |k: &Known, m: u32, _: u32| m == 0 && (k.t.width, k.t.height) == (t.width, t.height) && (k.use_ == Use::Depth) == depth && k.native() && (depth || alike(&k.t, &t));
         if a.at(t.address, same).is_some_and(|x| x.0.t.address == t.address) {
             continue;
         }
         a.placed.remove(&t.address);
         let k = Known { target: true, exchanged, ..Known::new(u32::MAX, t, if depth { Use::Depth } else { Use::Color }) };
+        a.as_large_as(&k);
         let l = a.described.entry(t.address).or_default();
         l.retain(|d| !same(&d.k, 0, 0));
-        a.largest = a.largest.max(k.size);
         let stencil = (depth && rd(e + STENCIL) != 0).then(|| sharp::Texture::read(&std::array::from_fn(|k| rd(e + STENCIL + k * 4))));
         l.push(Described { k, stencil });
         // (Programs' descriptions of what lies there are looked at anew.)
@@ -759,6 +771,34 @@ pub fn forget_targets(from: u64, bytes: u64) {
     let l: Vec<u64> = a.described.range(from..from + bytes).map(|x| *x.0).collect();
     l.iter().for_each(|at| drop(a.described.remove(at)));
     a.forget_seen(from, bytes);
+}
+
+/// While all sets are described anew for other sizes: where the targets lie, and how large they are.
+static ANEW: Mutex<Option<Vec<(u64, (u32, u32))>>> = Mutex::new(None);
+pub fn anew() {
+    *ANEW.lock().unwrap() = Some(Vec::new());
+}
+/// Every set is described: what lay at the same places in one of these sizes, the frame's until now, is no more. (Others are the map's and the like, which
+/// go by themselves.)
+pub fn only_the_new(old: &[(u32, u32)]) {
+    let Some(l) = ANEW.lock().unwrap().take() else { return };
+    let mut g = all();
+    let a = g.as_mut().expect("made above");
+    let gone = |at: u64, k: &Known| k.target && old.contains(&(k.t.width, k.t.height)) && !l.contains(&(at, (k.t.width, k.t.height)));
+    let mut places: Vec<u64> = l.iter().map(|x| x.0).collect();
+    places.sort_unstable();
+    places.dedup();
+    for at in places {
+        let mut old: Vec<Known> = Vec::new();
+        if let Some(l) = a.known.get_mut(&at) {
+            old.extend(l.extract_if(.., |k| gone(at, k)));
+        }
+        if let Some(l) = a.described.get_mut(&at) {
+            l.retain(|d| !gone(at, &d.k));
+        }
+        old.iter().for_each(drop_picture);
+        a.forget_seen(at, 1);
+    }
 }
 
 /// A colour target's picture, level, layers and format, by the console's 16 words for it.

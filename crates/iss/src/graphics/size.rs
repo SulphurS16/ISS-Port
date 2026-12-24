@@ -13,6 +13,10 @@
 //!   the lit picture, its depth and its motion: these three are brought over (`resolve::commands`).
 //! - Without one, and where the scene is larger than what is shown, it is behind pass 32: the finished picture is scaled (`scaled`), and the interface
 //!   drawn on it at full size.
+//!
+//! **Any size at any time.** On the PS4 the targets' memory is taken once, for the largest size each may have. Here a target is a picture on the card, and its
+//! address in the game's memory only its name: so they get names of the port's own (`name`), a range with no memory behind it that has room for the largest
+//! there can be, and the game's block keeps what they took of it.
 
 use super::calls::rd;
 use super::{core, pictures};
@@ -20,7 +24,8 @@ use crate::say;
 use gnm::gpu::{Access, Submission};
 use gnm::own::Own;
 use gnm::textures::Texture;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 static SCALE: Own = Own::new("the finished picture scaled", include_bytes!("../../programs/scale.spv"));
@@ -28,33 +33,31 @@ static SCALE: Own = Own::new("the finished picture scaled", include_bytes!("../.
 /// What is shown, and what the scene is drawn as.
 pub type Sizes = ((u32, u32), (u32, u32));
 static WISHED: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
-/// The largest size anything may have: the engine takes memory for its targets once, at its start.
-static MOST: Mutex<(u32, u32)> = Mutex::new((1920, 1080));
+/// The largest size anything may have: a screen of 7680x4320 with the scene twice as fine. (Four layers of eight bytes a point of it, the most a set
+/// has, still have a size the engine can count: 32 bits.)
+const MOST: (u32, u32) = (15360, 8640);
 /// The scene, in percent of what is shown.
 static PERCENT: Mutex<f64> = Mutex::new(100.0);
 
-/// By the settings. (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; `ISS_MOST=3840x2160`: room for as much as that later; for
-/// tests, before the game begins.)
+/// By the settings. (`ISS_SIZE=2560x1440`; `ISS_RENDER=67`: the scene at so many percent of it each way; for tests, before the game begins.)
 pub fn start() {
     let size = |name| std::env::var(name).ok().and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
     let s = crate::settings::sizes();
     let shown: (u32, u32) = size("ISS_SIZE").unwrap_or(s.0);
     let percent = std::env::var("ISS_RENDER").ok().and_then(|v| v.parse().ok()).unwrap_or(s.1);
-    let most: (u32, u32) = size("ISS_MOST").unwrap_or(shown);
-    let s = of(shown, percent);
-    *MOST.lock().unwrap() = (most.0.max(shown.0).max(s.0), most.1.max(shown.1).max(s.1));
-    *PERCENT.lock().unwrap() = percent;
-    *WISHED.lock().unwrap() = (shown, s);
+    if !choose(shown, percent) {
+        choose((1920, 1080), 100.0);
+    }
 }
 /// So many percent of a size each way, to whole pairs of points.
 fn of(shown: (u32, u32), percent: f64) -> (u32, u32) {
-    let of = |n: u32| (n as f64 * percent.clamp(33.0, 200.0) / 200.0).round() as u32 * 2;
+    let of = |n: u32| (n as f64 * percent.clamp(25.0, 200.0) / 200.0).round() as u32 * 2;
     (of(shown.0), of(shown.1))
 }
 pub fn wished() -> Sizes {
     *WISHED.lock().unwrap()
 }
-/// The scene at so many percent of what is shown each way, from the next frame on. False: there is no room for that in this run.
+/// The scene at so many percent of what is shown each way, from the next frame on. False: larger than anything may be.
 pub fn scene(percent: f64) -> bool {
     choose(wished().0, percent)
 }
@@ -64,15 +67,46 @@ pub fn show(shown: (u32, u32)) -> bool {
     choose(shown, percent)
 }
 fn choose(shown: (u32, u32), percent: f64) -> bool {
-    let (s, most) = (of(shown, percent), *MOST.lock().unwrap());
-    if shown.0.max(s.0) > most.0 || shown.1.max(s.1) > most.1 {
-        say!("no room for pictures of {}x{} with the scene at {percent} %: at most {}x{}", shown.0, shown.1, most.0, most.1);
+    let s = of(shown, percent);
+    if shown.0.max(s.0) > MOST.0 || shown.1.max(s.1) > MOST.1 {
+        say!("no pictures of {}x{} with the scene at {percent} %: at most {}x{}", shown.0, shown.1, MOST.0, MOST.1);
         return false;
     }
     *PERCENT.lock().unwrap() = percent;
     *WISHED.lock().unwrap() = (shown, s);
     true
 }
+/// Where the targets' names are: addresses that nothing lies at, from here to the end of what a description can hold (40 bits).
+const NAMES: u64 = 0x78_0000_0000;
+const NAMES_END: u64 = 0x100_0000_0000;
+static NEXT: AtomicU64 = AtomicU64::new(NAMES);
+thread_local! {
+    /// Targets are being made.
+    static MAKES: Cell<bool> = const { Cell::new(false) };
+}
+/// Pieces the engine takes from the card's block meanwhile are targets'.
+pub fn named<T>(f: impl FnOnce() -> T) -> T {
+    let before = MAKES.replace(true);
+    let r = super::behind::names(f);
+    MAKES.set(before);
+    r
+}
+/// The name for a target's piece. None: no target is being made, or there are no names left. (All are made at the engine's start and stay.)
+pub fn name(size: u64, align: u64) -> Option<u64> {
+    if !MAKES.get() {
+        return None;
+    }
+    let begin = |v: u64| v.next_multiple_of(align.max(0x1_0000));
+    let r = NEXT.fetch_update(Relaxed, Relaxed, |v| Some(begin(v) + size).filter(|e| *e <= NAMES_END));
+    r.ok().map(begin)
+}
+/// Where all names of pictures begin that nothing lies at: these, and before them the finer shadow maps' (`shadows`).
+pub const ALL_NAMES: u64 = 0x70_0000_0000;
+/// Whether an address is one of those.
+pub fn is_name(at: u64) -> bool {
+    (ALL_NAMES..NAMES_END).contains(&at)
+}
+
 /// The larger of the two each way: every whole picture of a frame is one of them.
 pub fn largest() -> (u32, u32) {
     let (a, b) = wished();
@@ -146,6 +180,8 @@ struct Both {
     colors: [[u32; 16]; 2],
 }
 static BOTH: Mutex<Option<Both>> = Mutex::new(None);
+/// The sizes everything is described for now.
+static ARE: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
 /// All sets are to be described anew although the sizes stay: in HDR what is shown has other formats.
 static ANEW: AtomicBool = AtomicBool::new(false);
 pub fn anew() {
@@ -198,8 +234,16 @@ unsafe fn describe(s: Sizes) -> Both {
         let words = |at: usize, n: usize| (0..n).map(move |k| at + 4 * k).map(|a| (a, rd::<u32>(a)));
         words(r + SCENE, 2).chain(words(r + KINDS, 26)).chain(sets.into_iter().flat_map(|s| words(s, SET / 4))).collect::<Vec<_>>()
     };
+    pictures::anew();
     let shown = version(s.0);
     let scene = version(s.1);
+    // (Those of sizes that are no more: gone, once nothing on its way needs them.)
+    let was = std::mem::replace(&mut *ARE.lock().unwrap(), s);
+    super::between::alone(|| {
+        let g = core().g;
+        g.wait(g.next_submission() - 1);
+        pictures::only_the_new(&[kinds((was.0, was.0)), kinds(was)].concat());
+    });
     // SAFETY: as above. (The display's own only change with what is shown; the interface's space with its shape.)
     unsafe {
         DISPLAY.iter().for_each(|d| again(r + d));
@@ -266,17 +310,13 @@ host::for_game! {
     fn sizes(renderer: usize) {
         own::sizes()(renderer);
         let s = wished();
+        *ARE.lock().unwrap() = s;
         // SAFETY: the engine's renderer.
         unsafe {
-            let first = (renderer as *const (u32, u32)).read();
-            if s == (first, first) && *MOST.lock().unwrap() == first {
-                return;
-            }
             (renderer as *mut (u32, u32)).write(s.0);
             ((renderer + SCENE) as *mut (u32, u32)).write(s.1);
             ((renderer + KINDS) as *mut [(u32, u32); 13]).write(kinds(s));
-            let most = *MOST.lock().unwrap();
-            ((renderer + LARGEST) as *mut [(u32, u32); 13]).write(kinds((most, most)));
+            ((renderer + LARGEST) as *mut [(u32, u32); 13]).write(kinds((MOST, MOST)));
             // (Its margins to the sides and above, sixteen points at least, stay what they are.)
             (host::at(SPACE) as *mut (i32, i32)).write(space(s.0));
             crate::hud::again();
@@ -286,7 +326,7 @@ host::for_game! {
     /// the most: beyond that nothing was written, and the engine added up what lay behind them.
     fn measures(o: usize) {
         own::measures()(o);
-        let n = tiles(*MOST.lock().unwrap());
+        let n = tiles(MOST);
         if n > 625 {
             for at in [0x23c, 0x250].map(|d| o + d) {
                 theirs::buffer()(at, theirs::piece()(host::at(0xe0ca70), 4 * n as u64, 4, 0xe), 4, n);
@@ -307,7 +347,8 @@ host::for_game! {
         let s = wished();
         *SHOWN.lock().unwrap() = None;
         let anew = ANEW.swap(false, Relaxed);
-        if s.0 == s.1 && !anew && BOTH.lock().unwrap().is_none() {
+        // (As at the engine's start, and nothing has changed since.)
+        if s.0 == s.1 && !anew && BOTH.lock().unwrap().is_none() && *ARE.lock().unwrap() == s {
             return own::passes()(frame, context);
         }
         if anew || BOTH.lock().unwrap().as_ref().is_none_or(|b| b.sizes != s) {
@@ -348,6 +389,19 @@ host::for_game! {
         }
     }
 }
+host::for_game! {
+    /// The engine fills three of its targets with nought by the processor when it makes them: there is no memory behind a name, and a new picture is empty.
+    fn emptied(to: *mut u8, v: i32, n: usize) -> *mut u8 {
+        if !is_name(to as u64) {
+            // SAFETY: the engine's own memory, as it asked.
+            unsafe { std::ptr::write_bytes(to, v as u8, n) };
+        }
+        to
+    }
+}
+pub fn calls() -> Vec<host::Call> {
+    [0x18f817, 0x471f4e, 0x471fe9].map(|at| host::Call { at, from: 0x9843b0, ours: emptied as *const () as usize }).into()
+}
 host::ours! {
     sizes(also): 0x1eff00, fn(usize), sizes;
     again(also): 0x300b00, fn(usize), again;
@@ -384,7 +438,7 @@ pub fn scaled() -> Result<Option<Submission>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{kinds, space, tiles};
+    use super::{MOST, NAMES, is_name, kinds, name, named, of, space, tiles};
     /// As the engine works them out for a PS4.
     #[test]
     fn a_ps4s_sizes_come_out() {
@@ -395,6 +449,16 @@ mod tests {
     #[test]
     fn a_ps4_pro_fills_its_tiles() {
         assert_eq!([(1920, 1080), (3200, 1800), (3840, 2160), (5120, 1440)].map(tiles), [225, 625, 900, 800]);
+    }
+    #[test]
+    fn targets_have_names_of_their_own() {
+        assert_eq!(name(256, 256), None);
+        // (As many as the engine makes, each as large as it can be.)
+        let most = MOST.0 as u64 * MOST.1 as u64 * 8;
+        assert!(most * 4 < 1 << 32 && of((7680, 4320), 200.0) == MOST);
+        let l: Vec<u64> = named(|| (0..100).map(|_| name(most, 256).unwrap()).collect());
+        assert!(l[0] >= NAMES && l.windows(2).all(|w| w[1] >= w[0] + most && is_name(w[1]) && w[1] % 0x1_0000 == 0));
+        assert_eq!(name(256, 256), None);
     }
     #[test]
     fn the_interface_has_room_on_every_screen() {

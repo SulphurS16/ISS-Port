@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sdl = { path = "../sdl", default-features = false }
 sdl3-sys = { version = "0.7.4", default-features = false }
 
 [target."cfg(windows)".dependencies]
@@ -15,4 +16,4 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 [features]
 default = ["build-sdl"]
 # (As in `audio`.)
-build-sdl = ["sdl3-sys/build-from-source-static"]
+build-sdl = ["sdl3-sys/build-from-source-static", "sdl/build-sdl"]

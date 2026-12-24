@@ -1,0 +1,9 @@
+[package]
+name = "saves"
+description = "A game's saves as folders: copies of them at intervals, bringing one back, saves from elsewhere"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

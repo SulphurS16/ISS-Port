@@ -1,0 +1,15 @@
+[package]
+name = "sdl"
+version = "0.1.0"
+description = "SDL 3's windows, controllers and sound devices"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sdl3-sys = { version = "0.7.4", default-features = false }
+
+[features]
+default = ["build-sdl"]
+# (As in `audio`.)
+build-sdl = ["sdl3-sys/build-from-source-static"]

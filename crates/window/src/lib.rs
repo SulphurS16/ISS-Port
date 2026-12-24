@@ -9,7 +9,7 @@ use std::ffi::{CStr, CString};
 
 pub struct Wish<'a> {
     pub title: &'a str,
-    /// In pixels.
+    /// In pixels, until it is put somewhere (`Window::put`).
     pub size: (u32, u32),
     /// For test runs: behind all other windows and kept there, never in front, never with the keyboard or the mouse; the screen
     /// saver is left alone.
@@ -48,42 +48,30 @@ fn error(what: &str) -> String {
     format!("{what}: {}", unsafe { CStr::from_ptr(SDL_GetError()) }.to_string_lossy())
 }
 
-/// The size of the system's main display, in pixels.
-pub fn desktop() -> Option<(u32, u32)> {
-    // SAFETY: SDL's own description, copied at once; the display part is counted, and let go again.
+pub use sdl::{How, Mode, Screen, languages, message};
+/// The screens there are, each with what it can be set to, the system's main one first. (Before the first window too.)
+pub fn screens() -> Vec<(Screen, Vec<Mode>)> {
+    // SAFETY: the video part is counted, and let go again.
     unsafe {
         if !SDL_InitSubSystem(SDL_INIT_VIDEO) {
-            return None;
+            return Vec::new();
         }
-        let m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-        let r = m.as_ref().map(|m| ((m.w as f32 * m.pixel_density).round() as u32, (m.h as f32 * m.pixel_density).round() as u32));
+        let l = sdl::screens().into_iter().map(|s| (s.modes(), s)).map(|(m, s)| (s, m)).collect();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        r.filter(|r| r.0 > 0 && r.1 > 0)
+        l
     }
-}
-
-/// The languages the player's system speaks, the best first, as in `de-DE` or `fr`.
-pub fn languages() -> Vec<String> {
-    let mut l = Vec::new();
-    // SAFETY: SDL's own list, copied at once and let go.
-    unsafe {
-        let mut n = 0;
-        let list = SDL_GetPreferredLocales(&mut n);
-        for i in 0..if list.is_null() { 0 } else { n as usize } {
-            let one = **list.add(i);
-            let text = |p: *const std::ffi::c_char| (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
-            l.extend(text(one.language).map(|a| text(one.country).map_or(a.clone(), |b| format!("{a}-{b}"))));
-        }
-        SDL_free(list.cast());
-    }
-    l
 }
 
 impl Window {
-    /// Over the whole display it is on, without a frame; or a window again.
-    pub fn fullscreen(&self, on: bool) {
-        // SAFETY: our window.
-        unsafe { SDL_SetWindowFullscreen(self.raw, on) };
+    /// Puts it on a screen: in a frame, over all of it, or with the screen set to a size and rate of its own.
+    pub fn put(&self, on: &Screen, how: How) -> Result<(), String> {
+        // SAFETY: ours, there as long as this is.
+        unsafe { sdl::Window::of(self.raw.cast()) }.put(on, how)
+    }
+    /// The mouse's pointer in its middle.
+    pub fn mouse_to_the_middle(&self) {
+        // SAFETY: as above.
+        unsafe { sdl::Window::of(self.raw.cast()) }.mouse_to_the_middle();
     }
     /// Pictures a second its display shows, in thousandths (0: not known).
     pub fn rate(&self) -> u32 {

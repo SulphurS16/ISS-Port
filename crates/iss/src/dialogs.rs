@@ -6,6 +6,7 @@
 
 use crate::{paper::Theirs, say, saves};
 use ::pages::{Draw, Letters, Look, Page, Rect, Row, Style, What};
+use config::texts::{fill, say as words, upper};
 use host::for_game;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -93,22 +94,22 @@ pub fn lists() -> bool {
 }
 /// What it says, as a page: its rows are what can be chosen.
 pub fn page() -> Page {
-    let press = |id: &str, label: &str, value: String, help: &str| Row::new(id, label, help, What::Press(value));
+    let press = |id: &str, label: &str, value: String, help: &str| Row::new(id, words(label), words(help), What::Press(value));
     match &SCREEN.lock().unwrap().asked {
         Some(Asked::Saves { saving, names, new }) => {
             let title = if *saving { "Save Game" } else { "Load Game" };
-            let mut rows = vec![Row::heading(if *saving { "SAVE TO" } else { "SAVES" })];
+            let mut rows = vec![Row::heading(&upper(words(if *saving { "Save to" } else { "Saves" })))];
             if *new {
                 rows.push(press("new", "New save", String::new(), "Keeps all other saves as they are."));
             }
             for n in names {
                 let a = saves::about(n);
-                rows.push(press(&format!("save {n}"), &a.title, a.when.clone(), &format!("{}\n{}\n{}", a.detail, a.kind, a.when)));
+                rows.push(press(&format!("save {n}"), &a.title, a.when.clone(), &format!("{}\n{}\n{}", a.detail, words(&a.kind), a.when)));
             }
             if rows.len() == 1 {
                 rows.push(press("back", "Back", String::new(), "There is no save yet."));
             }
-            Page { name: "dialog".into(), title: title.into(), rows }
+            Page { name: "dialog".into(), title: words(title).into(), rows }
         }
         Some(Asked::Message { title, answers, .. }) => {
             Page { name: "dialog".into(), title: title.clone(), rows: answers.iter().map(|(t, b)| press(&format!("answer {b}"), t, String::new(), "")).collect() }
@@ -143,7 +144,7 @@ pub fn look(usual: Look, strength: f32) -> (Look, Option<(Rect, Vec<Draw>)>) {
     let mut out = Vec::new();
     let faded = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * strength];
     let head = Style { font: usual.heading.font, size: usual.heading.size * 1.2 };
-    out.push(Draw::Text { x: panel.left + 48.0, y: panel.top - 48.0, style: head, colour: faded(usual.accent), text: title.to_uppercase(), clip: panel });
+    out.push(Draw::Text { x: panel.left + 48.0, y: panel.top - 48.0, style: head, colour: faded(usual.accent), text: upper(title), clip: panel });
     for (i, t) in lines.into_iter().enumerate() {
         out.push(Draw::Text { x: panel.left + 48.0, y: panel.top - 100.0 - i as f32 * line, style: usual.help_text, colour: faded(usual.headings), text: t, clip: panel });
     }
@@ -198,7 +199,8 @@ fn systems(number: i32, what: i32) -> (&'static str, bool) {
 /// What a description of a screen for saves asks.
 fn asked(p: usize) -> (i32, Asked) {
     let (kind, what): (i32, i32) = (at(p, 0x34), at(p, 0x38));
-    let title = ["Saves", "Save Game", "Load Game", "Delete Save"][what.clamp(0, 3) as usize].to_string();
+    let title = ["Saves", "Save Game", "Load Game", "Delete Save"][what.clamp(0, 3) as usize];
+    let title = words(title).to_string();
     let part = |by: usize| -> usize { at(p, by) };
     let message = |text: String, answers: Vec<(&'static str, i32)>| Asked::Message { title: title.clone(), text, answers };
     let a = match kind {
@@ -215,11 +217,11 @@ fn asked(p: usize) -> (i32, Asked) {
         SYSTEMS => {
             let m = part(0x58);
             let (t, question) = systems(if m == 0 { 0 } else { at(m, 0) }, what);
-            message(t.into(), answers(question as i32))
+            message(words(t).into(), answers(question as i32))
         }
         _ => {
             let m = part(0x60);
-            message(format!("Something went wrong with this save (0x{:08X}).", if m == 0 { 0 } else { at::<u32>(m, 0) }), answers(0))
+            message(fill("Something went wrong with this save ({}).", &[&format!("0x{:08X}", if m == 0 { 0 } else { at::<u32>(m, 0) })]), answers(0))
         }
     };
     (if (LIST..=FAILED).contains(&kind) { kind } else { MESSAGE }, a)
@@ -265,12 +267,12 @@ for_game! {
     fn message_open(p: usize) -> i32 {
         // (Its own message; of the system's others the game has none.)
         let m: usize = at(p, 0x40);
-        let a = Asked::Message { title: "Message".into(), text: text(if m == 0 { 0 } else { at(m, 8) }).unwrap_or_default(), answers: answers(if m == 0 { 0 } else { at(m, 0) }) };
+        let a = Asked::Message { title: words("Message").into(), text: text(if m == 0 { 0 } else { at(m, 8) }).unwrap_or_default(), answers: answers(if m == 0 { 0 } else { at(m, 0) }) };
         open(MESSAGE, a);
         0
     }
     fn error_open(p: usize) -> i32 {
-        open(FAILED, Asked::Message { title: "Error".into(), text: format!("Something went wrong (0x{:08X}).", at::<u32>(p, 4)), answers: answers(0) });
+        open(FAILED, Asked::Message { title: words("Error").into(), text: fill("Something went wrong ({}).", &[&format!("0x{:08X}", at::<u32>(p, 4))]), answers: answers(0) });
         0
     }
     /// The saves whose name is like the one asked for (% stands for anything): how many there are, and their names, as far as there is room.

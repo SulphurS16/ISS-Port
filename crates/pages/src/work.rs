@@ -93,6 +93,10 @@ impl Book {
         self.asking = what_stands_there.is_some();
         self.asks = what_stands_there.unwrap_or_default().into();
     }
+    /// Whether the list or its bar was somewhere else before: it may still be on its way.
+    pub fn glides(&self, before: &Book) -> bool {
+        self.at != before.at || self.bar != before.bar
+    }
     /// Everything at its place at once (a page that has just been opened).
     pub fn settle(&mut self, page: &Page, look: &Look) {
         self.aim(page, look, true);

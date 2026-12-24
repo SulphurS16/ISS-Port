@@ -65,5 +65,6 @@ pub fn fault(f: &Fault) {
     }
     let l = callers(f.registers[4], 24);
     say!("  called from: {}", l.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
-    sys::leave(3);
+    crate::tell_the_player(config::exit::CRASH);
+    sys::leave(config::exit::CRASH as i32);
 }

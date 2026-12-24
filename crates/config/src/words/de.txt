@@ -1,0 +1,424 @@
+Der Ordner, in dem deine Kopie des Spiels liegt.
+Randlos: über den ganzen Bildschirm, und schnell zu verlassen.\n\nFenster: in einem Rahmen.\n\nExklusiv: Der Bildschirm gehört dem Spiel allein, mit der hier gewählten Auflösung und Bildwiederholrate.\n\nAlt+Eingabe und F11 wechseln zwischen einem Fenster und dem ganzen Bildschirm.
+Auf welchem Bildschirm das Spiel ist.
+Wie oft der Bildschirm ein neues Bild zeigt. Nur im exklusiven Vollbild; sonst bleibt es wie auf dem Desktop.
+Die Größe des Bildes. Die des Bildschirms ist die schärfste.
+Die meisten Bilder pro Sekunde. Das Spiel behält bei jeder Zahl sein Tempo.\n\nWie der Bildschirm: so viele, wie er zeigen kann. Keine: so viele, wie dieser PC schafft.
+An: Das Bild reißt nie.\n\nSchnell: auch ohne Reißen, und mit weniger Verzögerung, wenn dieser PC mehr Bilder schafft, als der Bildschirm zeigen kann.\n\nAus: die geringste Verzögerung, aber das Bild kann reißen.
+Zeichnet bis zu drei weitere Bilder zwischen zwei Bildern des Spiels, für flüssigere Bewegung.\n\nAuto: so viele, wie die Grafikkarte Zeit hat.
+Wie groß die Szene gezeichnet wird. Weniger ist schneller, mehr ist schärfer. DLSS, FSR und XeSS bringen eine kleinere Szene auf die volle Größe. Die Menüs sind immer scharf.
+Zeigt oben links, wie viele Bilder pro Sekunde es sind.\n\nAlles: auch das langsamste Hundertstel davon, und wie ausgelastet Grafikkarte und Prozessor sind.
+Wie weit du beim Spielen siehst, in Grad von Seite zu Seite auf einem 16:9-Bildschirm. Ein breiterer Bildschirm sieht an den Seiten mehr.\n\n70 ist der Wert des Spiels.
+Wie weit die Kamera beim Spielen weg bleibt. 100 ist der Abstand des Spiels.
+Was Kanten glättet: die eigene Art des Spiels, NVIDIA DLSS (GeForce-RTX-Karten), AMD FSR oder Intel XeSS (alle Karten). Die letzten drei bringen auch eine kleinere Szene auf die volle Größe.
+Hebt feine Details hervor.
+Wie scharf Boden und Wände bleiben, wo man sie schräg sieht (anisotrope Filterung). Es kostet auf den meisten Grafikkarten wenig.
+Wie fein Schatten sind: halb so fein wie auf der PS4, wie dort, doppelt so fein, oder viermal so fein bei denen der Sonne.
+Wie weit weg die Schatten der Sonne gezeichnet werden. 100 ist wie auf der PS4.
+Wie weit weg Dinge ihre Details behalten und überhaupt gezeichnet werden. 100 ist wie auf der PS4; mehr braucht einen schnelleren PC.
+Wie stark schnelle Bewegung verwischt wird. 0 ist aus, 100 der Wert des Spiels.
+Wie stark unscharf wird, worauf die Kamera nicht scharfgestellt ist: in Szenen und beim Zielen.
+Wie weit helle Dinge in ihre Umgebung leuchten.
+Spiegelungen heller Lichter in der Linse der Kamera.
+Wie viel dunkler das Bild zu seinen Ecken hin ist.
+Feines Rauschen über dem Bild.
+Wie weit die Maus die Kamera dreht. Ihre Bewegung wird weitergegeben, wie sie ist, ohne Beschleunigung oder Glättung.
+Dasselbe für den Blick nach oben und unten.
+Die Maus nach rechts blickt nach links.
+Die Maus nach vorn blickt nach unten.
+Welches Gerät spielt. Wechselt die Wahl des Systems, folgt das Spiel ihr.
+Auto: so viele, wie das Gerät hat. Der 3D-Klang des Systems für Kopfhörer zählt als Surround.
+Wie laut alles ist. Musik, Stimmen und Effekte haben in den Optionen des Spiels eigene Regler.
+Kein Ton, solange ein anderes Programm vorn ist.
+Wo deine Spielstände liegen: beim Port, oder wo dein System Spielstände hat. Die vorhandenen gehen mit, wenn der neue Ordner keine hat. Jeder andere Ordner kann in die Datei der Einstellungen geschrieben werden.
+Alle Spielstände werden von selbst kopiert, bei jedem Start und während du spielst. So viele dieser Sicherungen bleiben.
+Die Sprache der Stimmen und Texte.\n\nAuto: die, auf die dein System eingestellt ist, wenn das Spiel sie hat.
+Die Tasten, die das Spiel zeigt.\n\nAuto: die von dem, was du in der Hand hast, mit deinen eigenen Tasten, und sie wechseln mit.
+Wie groß das HUD ist: Gesundheit, Karte, Aufgaben. Fadenkreuz und Menüs behalten ihre Größe.
+Wie weit das HUD von den Rändern des Bildschirms weg bleibt.
+Wie weit außen das HUD auf Bildschirmen liegt, die breiter als 16:9 sind.\n\n0: wie auf einem 16:9-Bildschirm. 100: an den Rändern des Bildschirms.
+Das Logo der Macher vor dem Titel wird ausgelassen.
+Das Spiel steht still, solange ein anderes Programm vorn ist.
+Auf welchen Kernen des Prozessors das Spiel läuft.\n\nAlle Kerne: wie das System es will.\n\nEine Hälfte: die, die sich einen Cache teilen.\n\nBeide Hälften, getrennt: das Spiel auf der einen, die Arbeit des Ports auf der anderen.
+Um herauszufinden, warum eine Taste nichts tut: Das Protokoll sagt, was gedrückt wurde und was es tat.
+Tastatur
+System
+Wie das Spiel den Prozessor nutzt, und was das Protokoll sagt.
+Sicherungen
+Importieren
+Wähle es, dann drücke die neue Taste.
+Wähle es, dann drücke die neue Taste oder Maustaste.
+Was sie vorher sonst tat, verliert sie. Escape behält, was eingestellt ist.
+Spielstand löschen
+Speichern in
+Lässt alle anderen Spielstände, wie sie sind.
+Es gibt noch keinen Spielstand.
+Vom Spiel selbst gespeichert
+Von dir gespeichert
+Abbrechen
+Nachricht
+Fehler
+Etwas ist schiefgegangen ({}).
+Etwas ist mit diesem Spielstand schiefgegangen ({}).
+Es gibt keine Spielstände.
+Möchtest du diesen Spielstand laden?
+Möchtest du diesen Spielstand löschen?
+Möchtest du das Spiel speichern?
+Möchtest du diesen Spielstand überschreiben?
+Es ist nicht genug Platz frei, um das Spiel zu speichern.
+Dieser Spielstand ist beschädigt und kann nicht benutzt werden.
+Das Spiel wurde geladen.
+Der Spielstand wurde gelöscht.
+Das Spiel wurde gespeichert.
+Bitte warten.
+Aufteilung des Prozessors
+Tasten im Protokoll
+Alle Kerne
+Eine Hälfte
+Beide Hälften, getrennt
+Spezialkraft
+Die Granate und Ähnliches, je nach Delsins Kraft.
+In der Luft gehalten gleitet er.
+Ein Sprint durch die Luft, über den Boden, durch Lüftungen und Zäune.
+Karma-Aktionen
+Überwältigt oder tötet Gegner, die nicht mehr kämpfen können.
+Saugt Rauch, Neon und Ähnliches auf, öffnet und hebt: was immer das Spiel auf dem Touchpad verlangt.
+Karma-Angriff
+Wohin es geht
+Zeigt den Weg zur nächsten Aufgabe. Auf einem Controller: der rechte Stick gedrückt.
+Die Karte, die Kräfte und die Optionen.
+Linker Stick gedrückt
+Fenster
+Bildschirm
+Bildwiederholrate
+Auflösung
+Grenze der Bildrate
+V-Sync
+Geringe Verzögerung
+Bilder dazwischen
+Leistungsanzeige
+Alles
+Sichtfeld
+Kameraabstand
+Renderskala
+Kantenglättung
+Schärfen
+Texturfilterung
+Schattendetails
+Schattenweite
+Qualität
+Stellt Texturfilterung, Schatten und Detailweite auf einmal ein: für einen bescheidenen PC, wie auf der PS4, oder darüber hinaus. Jedes lässt sich auch einzeln ändern.
+Wie auf der PS4
+Eigene
+Niedrig
+Hoch
+Höchste
+Detailweite
+Bewegungsunschärfe
+Tiefenschärfe
+Bloom
+Linsenreflexe
+Vignette
+Filmkorn
+Mausempfindlichkeit
+Mausempfindlichkeit, oben und unten
+Maus umkehren, seitwärts
+Maus umkehren, oben und unten
+Audiogerät
+Lautsprecher
+Lautstärke
+Im Hintergrund stumm
+Sprache
+Tastenanzeige
+HUD-Größe
+HUD-Abstand vom Rand
+HUD-Breite auf breiten Bildschirmen
+Deine Kopie des Spiels
+Logos überspringen
+Pause im Hintergrund
+Vorwärts
+Rückwärts
+Nach links
+Nach rechts
+Hauptangriff
+Zoom
+Schwerer Angriff
+Springen
+Sprint
+Nahkampf
+Interagieren
+Pausenmenü
+Richtungstaste oben
+Richtungstaste links
+Richtungstaste rechts
+Gehen, Laufen und Klettern.
+Schießt auf das, worauf gezielt wird.
+Zielt näher heran, solange es gehalten wird.
+Der starke Schuss.
+Schlägt, wer in der Nähe ist.
+Die stärkste Kraft, sobald sie geladen ist. Auf einem Controller: unten auf den Richtungstasten.
+Wo das Spiel danach fragt.
+PC-Einstellungen
+Einstellungen
+Anzeige und Grafik
+Anzeige
+Grafik
+Effekte
+Maus
+Tasten und Maustasten
+Controller
+Ton
+Oberfläche
+Spiel
+Spiel beenden
+Auflösung, Bildrate, V-Sync, Bilder dazwischen, DLSS, FSR und XeSS.
+Wie die Maus die Kamera dreht.
+Welche Taste was tut.
+Welche Taste des Controllers was tut.
+Das Gerät, das spielt, Lautsprecher und Lautstärke.
+Tastenanzeige, und was geschieht, solange ein anderes Programm vorn ist.
+Beendet das Spiel und geht zurück zum Desktop.
+Weiterspielen
+Zum Desktop
+Was nicht gespeichert ist, geht verloren. Das Spiel speichert selbst an jedem Kontrollpunkt, und du kannst auf der Seite der Optionen speichern.
+Gilt ab dem nächsten Start.
+An
+Aus
+Auto
+Schnell
+Keine
+Eins
+Zwei
+Drei
+Wie der Bildschirm
+Wie das Fenster
+Wie im Spiel
+Wie seitwärts
+Randlos
+Fenster
+Exklusiv
+Der Hauptbildschirm
+Wie auf dem Desktop
+Wahl des Systems
+Stereo
+Surround
+Tastatur und Maus
+Wählen
+Ändern
+Standard
+Zurück
+Drücke eine Taste
+Drücke eine Taste
+Ordner
+Anzahl der Sicherungen
+Spielstände
+Wo sie liegen, Sicherungen von selbst, und Spielstände von anderswo.
+Eine Sicherung zurückholen
+Kopien all deiner Spielstände, gemacht bei jedem Start und während du spielst.
+Einen Spielstand importieren
+Spielstände von einer PS4 oder einem Emulator, sobald sie entschlüsselt sind: Lege ihre Ordner in saves-import, neben die Einstellungen des Ports.
+Es gibt noch keine Sicherungen.
+Im Ordner saves-import neben den Einstellungen des Ports ist kein Spielstand.
+Diese Spielstände zurückholen?
+Deine jetzigen Spielstände werden zuerst gesichert, dann treten diese an ihre Stelle:
+Diese Spielstände sind zurück:
+Dieser Spielstand kann jetzt geladen werden:
+Das hat nicht geklappt. Nichts wurde geändert.
+Das ist kein Spielstand dieses Spiels, oder er ist noch verschlüsselt.
+Alle zehn Plätze für Spielstände sind belegt.
+Der des Ports
+Der Ordner des Systems für Spielstände
+Spiel speichern
+Spiel laden
+Neuer Spielstand
+Vom Spiel selbst an einem Kontrollpunkt geschrieben.
+Von dir geschrieben.
+Ja
+Nein
+OK
+{} von {}
+Das Spiel wurde geschlossen.
+Das Spiel wurde mit einer Startoption gestartet, die es nicht kennt.
+Nimm deine eigenen Startoptionen heraus und starte es wieder.
+Die Grafikkarte hat für das Spiel aufgehört zu arbeiten.
+Meist wurde ihr Treiber zurückgesetzt, oder eine Übertaktung ist zu viel. Aktualisiere den Grafiktreiber, nimm jede Übertaktung zurück und versuche niedrigere Einstellungen.
+Das Spiel läuft bereits.
+Suche sein Fenster in der Taskleiste. Gibt es keines, beende es im Task-Manager.
+Die Dateien des Spiels wurden nicht gefunden.
+Wähle den Ordner deines Spiels noch einmal.
+Die Dateien des Spiels können nicht benutzt werden.
+Einige könnten fehlen, beschädigt oder noch verschlüsselt sein. Prüfe die Dateien des Spiels, um zu sehen, welche.
+Das ist eine andere Version des Spiels als die, für die der Port ist.
+Er braucht die europäische Version, CUSA00004, mit ihrem Update 1.07.
+Keine Grafikkarte hier kann, was das Spiel braucht.
+Es braucht Vulkan 1.3. Aktualisiere den Grafiktreiber; eine Karte ab etwa 2016 sollte reichen.
+Das Spiel kann seinen eigenen Ordner nicht beschreiben.
+Die Festplatte könnte voll sein, oder der Ordner schreibgeschützt.
+Im Speicher dieses PCs ist kein Platz für das Spiel, oder ein anderes Programm ist im Weg.
+Schließe andere Programme, Overlays und Aufnahmeprogramme und starte es wieder.
+Der Prozessor dieses PCs ist zu alt für das Spiel.
+Es braucht AVX, das Prozessoren seit etwa 2011 haben.
+Das Spiel ist abgestürzt.
+Starte es wieder. Geschieht es noch einmal an derselben Stelle, versuche den abgesicherten Modus; das Protokoll sagt mehr.
+Das Spiel hat wegen eines Fehlers angehalten, den es selbst bemerkt hat.
+Starte es wieder. Geschieht es noch einmal, sagt das Protokoll mehr.
+Das Spiel ist nicht gestartet.
+Das Protokoll sagt, warum.
+Das Spiel wurde von außen beendet.
+Hat es nicht mehr geantwortet, versuche den abgesicherten Modus; das Protokoll sagt mehr.
+Das Spiel wurde unerwartet beendet.
+richtig
+Bytes
+MB
+GB
+alles da
+unbeschädigt
+unvollständig
+beschädigt
+nicht gefunden
+ein anderes Spiel
+ohne sein Update
+andere Version
+nicht bekannt
+unbrauchbar
+Das Spiel
+Sein Programm
+Stadt, Menschen und Ton
+Filme
+Stimmen, Texte und der Rest
+Es ist noch kein Ordner gewählt.
+In diesem Ordner ist kein Spiel: Weder in ihm noch in einem Ordner darin ist eine eboot.bin.
+Es kann nicht gelesen werden ({}).
+Das ist kein PS4-Programm.
+Es ist noch verschlüsselt. Entschlüssle deinen Dump zuerst mit deinen eigenen Werkzeugen.
+Es ist nicht vollständig. Kopiere es noch einmal.
+inFAMOUS Second Son, {}, Version {}: die, für die dieser Port ist.
+Das ist {} ({}). Der Port braucht die europäische Version von inFAMOUS Second Son, {}.
+Das ist Version {}. Der Port braucht das Spiel mit seinem Update {}.
+Was das ist, lässt sich am Ordner nicht erkennen; das Programm darunter sagt es.
+Entschlüsselt, und die Version, für die dieser Port ist.
+Es ist entschlüsselt, aber nicht das Programm der Version {}, oder es wurde verändert (ein Cheat oder ein Patch).
+und {} mehr
+Dein Dump ist nicht vollständig. {} von {} Dateien fehlen:
+Diese sind nicht so lang, wie sie sein sollten. Kopiere sie noch einmal:
+Diese sind so lang, wie sie sein sollten, aber nicht dieselben. Kopiere sie noch einmal:
+{} Dateien, {}, ganz gelesen: Jedes Byte stimmt.
+{} Dateien, {}, jede so lang, wie sie sein soll.
+nichts
+Die Einstellungen können nicht geschrieben werden: {}
+Spielen
+Startet das Spiel.
+Die Dateien des Spiels werden angesehen.
+Die Dateien des Spiels stimmen nicht. Siehe Spieldateien.
+Spieldateien
+Was das Spiel vor dem Start wissen muss. Alles andere ist im Spiel selbst: Optionen, PC-Einstellungen.
+Sichere sie, hole eine Sicherung zurück oder importiere Spielstände von anderswo.
+noch keine
+Hilfe
+Wenn etwas nicht stimmt: abgesicherter Modus, neue Einstellungen, die Protokolle. Verknüpfungen, und alles von diesem PC entfernen.
+Beenden
+Schließt dieses Fenster.
+Deine Kopie des Spiels
+Ordner wählen
+Einen anderen Ordner wählen
+Der Ordner deines Dumps: der mit CUSA00004 und CUSA00004-patch darin, oder der mit eboot.bin, wenn du das Update ins Spiel gelegt hast. Nichts wird kopiert oder geändert: Das Spiel wird von dort gespielt.
+Weiter
+Die Dateien des Spiels sind da und können gespielt werden.
+Zuerst müssen die Dateien des Spiels stimmen.
+drücken zum Anhalten
+fertig
+Jedes Byte lesen
+Vergleicht alle 31 GB damit, wie sie sein sollten. Es dauert ein paar Sekunden bis ein paar Minuten, je nachdem, wie schnell die Festplatte ist. Lohnt sich, wenn das Spiel immer wieder an derselben Stelle anhält.
+Was da ist
+Einen Moment: Die Grafikkarte wird angesehen.
+All das kann jederzeit geändert werden, hier oder im Spiel.
+Für diesen PC wählen
+Sieht sich Grafikkarte, Prozessor und Speicher an und stellt die Grafik danach ein.
+sieht nach
+Verknüpfungen
+Fertigstellen
+Jetzt sichern
+Kopiert all deine Spielstände. Das Spiel macht auch selbst solche Kopien, bei jedem Start und während du spielst.
+Spielstände von einer PS4 oder einem Emulator, sobald sie entschlüsselt sind. Wähle den Ordner, in dem sie liegen; jeder bekommt einen eigenen Platz, nichts wird überschrieben.
+Ordner öffnen
+Deine Spielstände
+„Jetzt sichern“ macht eine; das Spiel macht sie selbst, während du spielst.
+Alles bleibt, wie es ist.
+Deine jetzigen Spielstände werden zuerst gesichert, dann treten diese an ihre Stelle.
+Jeder bekommt einen eigenen Platz, nichts wird überschrieben.
+Im abgesicherten Modus starten
+Startet das Spiel einmal mit Einstellungen wie auf einer PS4, in einem Fenster. Deine eigenen Einstellungen bleiben, wie sie sind. Für den Fall, dass eine Einstellung das Spiel am Starten hindert.
+Die Dateien des Spiels prüfen
+Ob sie alle da und unbeschädigt sind.
+Einstellungen zurücksetzen
+Alle Einstellungen und Tasten, wie sie anfangs sind. Die alten werden daneben aufgehoben.
+Protokolle öffnen
+Was das Spiel bei jedem Lauf aufgeschrieben hat, das neueste zuletzt. Sie enthalten keine Namen und keine persönlichen Ordner.
+Von diesem PC entfernen
+Nimmt weg, was der Port auf diesem PC angelegt hat: Einstellungen, vorbereitete Dateien, Protokolle, Verknüpfungen, und die Spielstände nur, wenn du es sagst.
+Sie werden für diesen PC neu gewählt. Die alten Einstellungen und Tasten bleiben im Ordner settings-before-reset.
+bleibt
+geht
+Es gibt keine.
+Diese entfernen
+Fragt noch einmal.
+Nichts ist gewählt.
+Das kann nicht rückgängig gemacht werden. Deine Kopie des Spiels bleibt, wo sie ist.
+Entfernt
+Den Ordner dieses Programms öffnen
+Lösche ihn, und nichts vom Port ist mehr auf diesem PC. Deine Kopie des Spiels ist, wo du sie hingelegt hast.
+Das Spiel hat angehalten
+Die Dateien des Spiels ansehen
+Welche davon fehlen oder falsch sind, und was zu tun ist.
+Noch einmal starten
+Eine beschädigte Datei kann das Spiel jedes Mal an derselben Stelle anhalten.
+Sein Protokoll öffnen
+Der Ordner mit dem, was das Spiel aufgeschrieben hat; die neueste Datei ist von diesem Mal. Schicke diese mit, wenn du es meldest.
+Zurück zum Anfang
+Führt zu diesem Fenster.
+nicht richtig
+Dieser Port spielt deine eigene Kopie des Spiels: die europäische Version, CUSA00004, mit ihrem Update 1.07, von deiner PS4 gedumpt und mit deinen eigenen Werkzeugen entschlüsselt. Er enthält nichts vom Spiel.
+Gewählt für diesen PC und seine {}. Ändere, was du willst.
+Das Spiel ist bereit.
+Die Spielstände vom {} zurückholen?
+Diese Spielstände importieren?
+Alle Einstellungen auf den Anfang zurücksetzen?
+Wähle, was geht. Deine Kopie des Spiels wird nie angerührt.
+Diese wirklich entfernen?
+Das Programm des Spiels (iss) liegt nicht neben diesem. Entpacke den ganzen Download in einen Ordner.
+Schritt {} von {}
+Version {}
+Die Verknüpfung konnte nicht geändert werden: {}
+All deine Spielstände sind gesichert.
+Es gibt noch keine Spielstände.
+Seit der letzten Sicherung hat sich nichts geändert.
+Nichts wurde gesichert: {}
+Diese Spielstände sind zurück. Was sie ersetzt haben, ist unter den Sicherungen.
+Sie können jetzt im Spiel geladen werden.
+{} von {} wurden importiert. {}
+Die Einstellungen sind wie am Anfang, für diesen PC gewählt.
+Was du gewählt hast, ist weg.
+Einiges konnte nicht entfernt werden: {}
+Vorbereitete Dateien und Protokolle
+Was das Spiel wieder macht, wenn es gebraucht wird.
+Einstellungen und Tasten
+Auf dem Desktop und im Menü der Programme.
+Spielstände und ihre Sicherungen
+Alles, was du gespielt hast.
+Das Lesen wurde angehalten.
+Nicht alles ist, wie es sein soll: Was falsch ist, steht bei jedem Teil.
+Jedes Byte ist, wie es sein soll.
+Die Grafikkarte hat nicht geantwortet; die Einstellungen sind wie auf einer PS4. ({})
+In diesem Ordner ist kein Spielstand dieses Spiels.
+Verknüpfung auf dem Desktop
+Verknüpfung im Startmenü
+Eintrag im Anwendungsmenü
+Fast fertig
+Warten, bis es fertig ist
+Das Spiel startet dann von selbst. Was jetzt gemacht wird, bleibt: Es wird einmal gebraucht, und wieder nach einem Update des Grafiktreibers.
+Jetzt spielen
+Der Rest wird gemacht, während du spielst. Bis dahin kann das Spiel einen Moment stillstehen, wo etwas zum ersten Mal zu sehen ist.
+Alles andere ist auf der nächsten Seite. Das Spiel wird inzwischen einmal für deine Grafikkarte vorbereitet; du kannst spielen, bevor das fertig ist.
+Das Spiel startet, sobald es für deine Grafikkarte vorbereitet ist.
+Das Spiel wird noch für deine Grafikkarte vorbereitet.
+Das Spiel wird für deine Grafikkarte vorbereitet: {} %

@@ -1,0 +1,424 @@
+Oyunun sendeki kopyasının bulunduğu klasör.
+Çerçevesiz: tüm ekranda, ve çıkması hızlı.\n\nPencere: bir çerçeve içinde.\n\nÖzel: ekran yalnızca oyunundur, burada seçilen çözünürlük ve yenileme hızıyla.\n\nAlt+Enter ve F11 pencere ile tüm ekran arasında geçiş yapar.
+Oyunun hangi ekranda olduğu.
+Ekranın ne sıklıkta yeni görüntü gösterdiği. Yalnızca özel tam ekranda; yoksa masaüstündeki gibi kalır.
+Görüntünün boyutu. Ekranın kendi boyutu en keskin olanıdır.
+Saniyedeki en çok görüntü. Oyun her sayıda hızını korur.\n\nEkranınki: gösterebildiği kadar. Yok: bu bilgisayarın yapabildiği kadar.
+Açık: görüntü hiç yırtılmaz.\n\nHızlı: yine yırtılma olmaz, ve bilgisayar ekranın gösterebildiğinden çok görüntü yaparsa gecikme azalır.\n\nKapalı: en az gecikme, ama görüntü yırtılabilir.
+Daha akıcı hareket için oyunun iki görüntüsü arasına üç görüntüye kadar daha çizer.\n\nOtomatik: ekran kartının yetişebildiği kadar.
+Sahnenin ne boyutta çizildiği. Az olan daha hızlı, çok olan daha keskindir. DLSS, FSR ve XeSS küçük bir sahneyi tam boyuta getirir. Menüler her zaman keskindir.
+Sol üst köşede saniyede kaç görüntü olduğunu gösterir.\n\nHepsi: ayrıca bunların en yavaş yüzde birini, ve ekran kartı ile işlemcinin ne kadar meşgul olduğunu.
+Oynarken ne kadar geniş gördüğün, 16:9 bir ekranda bir yandan öbür yana derece olarak. Daha geniş bir ekran yanlarda daha çok görür.\n\n70 oyunun kendi değeridir.
+Oynarken kameranın ne kadar uzakta durduğu. 100 oyunun kendi uzaklığıdır.
+Kenarları yumuşatan şey: oyunun kendi yolu, NVIDIA DLSS (GeForce RTX kartları), AMD FSR veya Intel XeSS (tüm kartlar). Son üçü küçük bir sahneyi tam boyuta da getirir.
+İnce ayrıntıları öne çıkarır.
+Eğik görülen zemin ve duvarların ne kadar keskin kaldığı (anizotropik filtreleme). Çoğu ekran kartında maliyeti azdır.
+Gölgelerin ne kadar ince olduğu: PS4'tekinin yarısı kadar, oradaki gibi, iki kat ince, veya güneşinkiler için dört kat ince.
+Güneşin gölgelerinin ne kadar uzağa çizildiği. 100 PS4'teki gibidir.
+Nesnelerin ayrıntılarını ne kadar uzakta koruduğu ve çizildiği. 100 PS4'teki gibidir; fazlası daha hızlı bir bilgisayar ister.
+Hızlı hareketin ne kadar bulanıklaştığı. 0 kapalı, 100 oyunun kendisidir.
+Kameranın odaklanmadığı şeylerin ne kadar bulanıklaştığı: sahnelerde ve nişan alırken.
+Parlak şeylerin çevrelerine ne kadar uzağa ışık yaydığı.
+Parlak ışıkların kamera merceğindeki yansımaları.
+Görüntünün köşelerine doğru ne kadar karardığı.
+Görüntünün üzerinde ince bir gren.
+Farenin kamerayı ne kadar döndürdüğü. Hareketi olduğu gibi aktarılır, hızlandırma veya yumuşatma olmadan.
+Yukarı ve aşağı bakmak için aynısı.
+Fare sağa gidince sola bakar.
+Fare ileri gidince aşağı bakar.
+Hangi aygıtın çaldığı. Sistemin seçimi değişince ona uyulur.
+Otomatik: aygıtta olduğu kadar. Sistemin kulaklıklar için 3B sesi surround sayılır.
+Her şeyin ne kadar yüksek olduğu. Müzik, sesler ve efektlerin oyunun seçeneklerinde kendi ses düzeyleri vardır.
+Başka bir program öndeyken ses yok.
+Kayıtlarının nerede durduğu: portun yanında, veya sistemin kayıtları tuttuğu yerde. Yeni klasörde hiç yoksa var olanlar da gider. Başka herhangi bir klasör ayarlar dosyasına yazılabilir.
+Tüm kayıtlar kendiliğinden kopyalanır, her başlangıçta ve sen oynarken. Bu yedeklerden bu kadarı saklanır.
+Seslerin ve yazıların dili.\n\nOtomatik: sisteminin ayarlı olduğu dil, oyunda varsa.
+Oyunun gösterdiği tuşlar.\n\nOtomatik: elindekinin tuşları, kendi atadıklarınla, ve onunla birlikte değişir.
+HUD'un ne kadar büyük olduğu: sağlık, harita, görevler. Nişangah ve menüler boyutunu korur.
+HUD'un ekranın kenarlarından ne kadar uzak durduğu.
+16:9'dan geniş ekranlarda HUD'un ne kadar dışta durduğu.\n\n0: 16:9 bir ekrandaki gibi. 100: ekranın kendi kenarlarında.
+Başlıktan önceki yapımcı logosu atlanır.
+Başka bir program öndeyken oyun durur.
+Oyunun işlemcinin hangi çekirdeklerinde çalıştığı.\n\nTüm çekirdekler: sistemin istediği gibi.\n\nBir yarısı: bir önbelleği paylaşanlar.\n\nİki yarısı, ayrı: oyun birinde, portun işi öbüründe.
+Bir tuşun neden bir şey yapmadığını bulmak için: günlük neye basıldığını ve ne yaptığını söyler.
+Klavye
+Sistem
+Oyunun işlemciyi nasıl kullandığı, ve günlüğün ne söylediği.
+Yedekler
+İçe aktar
+Onu seç, sonra yeni düğmeye bas.
+Onu seç, sonra yeni tuşa veya fare düğmesine bas.
+Daha önce yaptığı başka şey onu kaybeder. Escape ayarlı olanı korur.
+Kaydı Sil
+Şuraya kaydet
+Diğer tüm kayıtları olduğu gibi bırakır.
+Henüz kayıt yok.
+Oyunun kendi kaydı
+Senin kaydın
+İptal
+Mesaj
+Hata
+Bir şeyler ters gitti ({}).
+Bu kayıtta bir şeyler ters gitti ({}).
+Kayıt yok.
+Bu kaydı yüklemek istiyor musun?
+Bu kaydı silmek istiyor musun?
+Oyunu kaydetmek istiyor musun?
+Bu kaydın üzerine yazmak istiyor musun?
+Oyunu kaydetmek için yeterli boş alan yok.
+Bu kayıt bozuk ve kullanılamaz.
+Oyun yüklendi.
+Kayıt silindi.
+Oyun kaydedildi.
+Lütfen bekle.
+İşlemcinin paylaşımı
+Kontroller günlükte
+Tüm çekirdekler
+Bir yarısı
+İki yarısı, ayrı
+Özel güç
+Bomba ve benzerleri, Delsin'in gücüne göre.
+Havada basılı tutulunca süzülür.
+Havada, yerde, havalandırmalardan ve çitlerden atılma.
+Karma eylemleri
+Artık dövüşemeyen düşmanları etkisiz hale getirir veya öldürür.
+Duman, neon ve benzerini emer, açar ve kaldırır: oyunun dokunmatik yüzeyde istediği her şey.
+Karma saldırısı
+Nereye gidilecek
+Sonraki görevin yolunu gösterir. Kontrolcüde: sağ çubuğa basılır.
+Harita, güçler ve seçenekler.
+Sol çubuğa basma
+Pencere
+Ekran
+Yenileme hızı
+Çözünürlük
+Saniyedeki görüntü sınırı
+V-Sync
+Düşük gecikme
+Ara görüntüler
+Performans göstergesi
+Hepsi
+Görüş alanı
+Kamera uzaklığı
+Çizim ölçeği
+Kenar yumuşatma
+Keskinleştirme
+Doku filtreleme
+Gölge ayrıntısı
+Gölge uzaklığı
+Kalite
+Doku filtrelemeyi, gölgeleri ve ayrıntı uzaklığını bir kerede ayarlar: mütevazı bir bilgisayar için, PS4'teki gibi, veya ötesi. Her biri ayrı ayrı da değiştirilebilir.
+PS4'teki gibi
+Kendi seçimin
+Düşük
+Yüksek
+En yüksek
+Ayrıntı uzaklığı
+Hareket bulanıklığı
+Alan derinliği
+Bloom
+Mercek parlamaları
+Vinyet
+Film greni
+Fare hassasiyeti
+Fare hassasiyeti, yukarı ve aşağı
+Fareyi ters çevir, yanlara
+Fareyi ters çevir, yukarı ve aşağı
+Ses aygıtı
+Hoparlörler
+Ses düzeyi
+Arka planda sessiz
+Dil
+Gösterilen tuşlar
+HUD boyutu
+HUD'un kenarlara uzaklığı
+Geniş ekranlarda HUD genişliği
+Oyunun sendeki kopyası
+Logoları atla
+Arka planda duraklat
+İleri
+Geri
+Sola
+Sağa
+Ana saldırı
+Yakınlaştırma
+Ağır saldırı
+Zıplama
+Atılma
+Yakın dövüş
+Etkileşim
+Duraklatma menüsü
+Yön tuşu yukarı
+Yön tuşu sol
+Yön tuşu sağ
+Yürüme, koşma ve tırmanma.
+Nişan alınana ateş eder.
+Basılı tutulduğu sürece daha yakından nişan alır.
+Güçlü atış.
+Yakındakine vurur.
+Dolduğunda en güçlü güç. Kontrolcüde: yön tuşlarında aşağı.
+Oyunun istediği yerde.
+PC Ayarları
+Ayarlar
+Görüntü ve Grafik
+Görüntü
+Grafik
+Efektler
+Fare
+Tuşlar ve Fare Düğmeleri
+Kontrolcü
+Ses
+Arayüz
+Oyun
+Oyundan Çık
+Çözünürlük, saniyedeki görüntü, V-Sync, ara görüntüler, DLSS, FSR ve XeSS.
+Farenin kamerayı nasıl döndürdüğü.
+Hangi tuşun ne yaptığı.
+Kontrolcünün hangi tuşunun ne yaptığı.
+Çalan aygıt, hoparlörler ve ses düzeyi.
+Gösterilen tuşlar, ve başka bir program öndeyken ne olduğu.
+Oyunu bitirir ve masaüstüne döner.
+Oynamaya devam et
+Masaüstüne çık
+Kaydedilmeyen kaybolur. Oyun her kontrol noktasında kendisi kaydeder, ve seçenekler sayfasında kaydedebilirsin.
+Sonraki başlangıçta geçerli olur.
+Açık
+Kapalı
+Otomatik
+Hızlı
+Yok
+Bir
+İki
+Üç
+Ekranınki
+Pencereninki
+Oyunun kendisi
+Yanlardaki gibi
+Çerçevesiz
+Pencerede
+Özel
+Ana ekran
+Masaüstündeki gibi
+Sistemin seçimi
+Stereo
+Surround
+Klavye ve fare
+Seç
+Değiştir
+Varsayılan
+Geri
+Bir tuşa bas
+Bir düğmeye bas
+Klasör
+Saklanan yedekler
+Kayıtlar
+Nerede durdukları, kendiliğinden yapılan yedekler, ve başka yerlerden kayıtlar.
+Bir yedeği geri getir
+Tüm kayıtlarının kopyaları, her başlangıçta ve sen oynarken yapılır.
+Bir kayıt içe aktar
+Bir PS4'ten veya emülatörden kayıtlar, şifreleri çözüldükten sonra: klasörlerini portun ayarlarının yanındaki saves-import içine koy.
+Henüz yedek yok.
+Portun ayarlarının yanındaki saves-import klasöründe kayıt yok.
+Bu kayıtlar geri getirilsin mi?
+Önce şimdiki kayıtların yedeklenir, sonra bunlar yerlerini alır:
+Bu kayıtlar geri geldi:
+Bu kayıt artık yüklenebilir:
+Olmadı. Hiçbir şey değişmedi.
+Bu, bu oyunun bir kaydı değil, veya hâlâ şifreli.
+Kayıtlar için on yerin hepsi dolu.
+Portunki
+Sistemin kayıt klasörü
+Oyunu Kaydet
+Oyun Yükle
+Yeni kayıt
+Bir kontrol noktasında oyunun kendisi yazdı.
+Sen yazdın.
+Evet
+Hayır
+Tamam
+{} / {}
+Oyun kapatıldı.
+Oyun, bilmediği bir başlatma seçeneğiyle başlatıldı.
+Kendi başlatma seçeneklerini çıkar ve yeniden başlat.
+Ekran kartı oyun için çalışmayı bıraktı.
+Genellikle sürücüsü sıfırlanmıştır, veya hız aşırtma fazladır. Grafik sürücüsünü güncelle, hız aşırtmayı geri al ve daha düşük ayarları dene.
+Oyun zaten çalışıyor.
+Penceresini görev çubuğunda ara. Yoksa görev yöneticisinde sonlandır.
+Oyunun dosyaları bulunamadı.
+Oyununun klasörünü yeniden seç.
+Oyunun dosyaları kullanılamıyor.
+Bazıları eksik, bozuk veya hâlâ şifreli olabilir. Hangileri olduğunu görmek için oyunun dosyalarını denetle.
+Bu, portun yapıldığı sürümden başka bir sürüm.
+Avrupa sürümü gerekir, CUSA00004, 1.07 güncellemesiyle.
+Buradaki hiçbir ekran kartı oyunun gerektirdiğini yapamıyor.
+Vulkan 1.3 gerekir. Grafik sürücüsünü güncelle; yaklaşık 2016'dan sonraki bir kart yetmeli.
+Oyun kendi klasörüne yazamıyor.
+Disk dolu olabilir, veya klasör yazmaya karşı korumalı.
+Bu bilgisayarın belleğinde oyuna yer yok, veya başka bir program engel oluyor.
+Diğer programları, katmanları ve kayıt araçlarını kapat ve yeniden başlat.
+Bu bilgisayarın işlemcisi oyun için çok eski.
+İşlemcilerde yaklaşık 2011'den beri olan AVX gerekir.
+Oyun çöktü.
+Yeniden başlat. Aynı yerde yine olursa güvenli modu dene; günlük daha fazlasını söyler.
+Oyun, kendisinin fark ettiği bir hata yüzünden durdu.
+Yeniden başlat. Yine olursa günlük daha fazlasını söyler.
+Oyun başlamadı.
+Nedenini günlük söyler.
+Oyun dışarıdan sonlandırıldı.
+Yanıt vermeyi bıraktıysa güvenli modu dene; günlük daha fazlasını söyler.
+Oyun beklenmedik şekilde sonlandı.
+doğru
+bayt
+MB
+GB
+hepsi yerinde
+sağlam
+eksik
+bozuk
+bulunamadı
+başka bir oyun
+güncellemesi yok
+başka sürüm
+bilinmiyor
+kullanılamaz
+Oyun
+Programı
+Şehir, insanlar ve ses
+Filmler
+Sesler, yazılar ve kalanı
+Henüz klasör seçilmedi.
+Bu klasörde oyun yok: ne içinde ne de içindeki bir klasörde eboot.bin var.
+Okunamıyor ({}).
+Bu bir PS4 programı değil.
+Hâlâ şifreli. Önce dökümünün şifresini kendi araçlarınla çöz.
+Tam değil. Yeniden kopyala.
+inFAMOUS Second Son, {}, sürüm {}: bu portun yapıldığı sürüm.
+Bu {} ({}). Port, inFAMOUS Second Son'ın Avrupa sürümünü gerektirir, {}.
+Bu sürüm {}. Port, oyunu {} güncellemesiyle gerektirir.
+Bunun ne olduğu klasöründen anlaşılmıyor; aşağıdaki program söyler.
+Şifresi çözülmüş, ve bu portun yapıldığı sürüm.
+Şifresi çözülmüş, ama {} sürümünün programı değil, veya değiştirilmiş (bir hile veya yama).
+ve {} tane daha
+Dökümün tam değil. Eksik dosyalar, {} / {}:
+Bunlar olmaları gereken uzunlukta değil. Yeniden kopyala:
+Bunlar olmaları gereken uzunlukta, ama aynı değil. Yeniden kopyala:
+{} dosya, {}, tamamı okundu: her bayt doğru.
+{} dosya, {}, her biri olması gereken uzunlukta.
+hiçbir şey
+Ayarlar yazılamıyor: {}
+Oyna
+Oyunu başlatır.
+Oyunun dosyalarına bakılıyor.
+Oyunun dosyaları uygun değil. Oyun Dosyaları'na bak.
+Oyun Dosyaları
+Oyunun başlamadan önce bilmesi gerekenler. Geri kalan her şey oyunun kendisinde: Seçenekler, PC Ayarları.
+Yedekle, bir yedeği geri getir, veya başka yerlerden kayıt aktar.
+henüz yok
+Yardım
+Bir şey ters gidince: güvenli mod, yeni ayarlar, günlükler. Kısayollar, ve her şeyi bu bilgisayardan kaldırma.
+Çık
+Bu pencereyi kapatır.
+Oyunun Sendeki Kopyası
+Klasörü seç
+Başka bir klasör seç
+Dökümünün klasörü: içinde CUSA00004 ve CUSA00004-patch olan, veya güncellemeyi oyunun içine koyduysan eboot.bin olan. Hiçbir şey kopyalanmaz veya değiştirilmez: oyun oradan oynanır.
+Devam
+Oyunun dosyaları yerinde ve oynanabilir.
+Önce oyunun dosyaları doğru olmalı.
+durdurmak için bas
+bitti
+Her baytı oku
+31 GB'ın tamamını olması gerekenle karşılaştırır. Diskin hızına göre birkaç saniye ile birkaç dakika sürer. Oyun hep aynı yerde duruyorsa buna değer.
+Neler var
+Bir dakika: ekran kartına bakılıyor.
+Bunların hepsi her zaman değiştirilebilir, burada veya oyunda.
+Bu bilgisayar için seç
+Ekran kartına, işlemciye ve belleğe bakar, ve grafiği onlara göre ayarlar.
+bakıyor
+Kısayollar
+Bitir
+Şimdi yedekle
+Tüm kayıtlarını kopyalar. Oyun böyle kopyaları kendisi de yapar, her başlangıçta ve sen oynarken.
+Bir PS4'ten veya emülatörden kayıtlar, şifreleri çözüldükten sonra. Bulundukları klasörü seç; her biri kendi yerini alır, hiçbir şeyin üzerine yazılmaz.
+Klasörü aç
+Kayıtların
+"Şimdi yedekle" bir tane yapar; oyun sen oynarken kendisi yapar.
+Her şey olduğu gibi kalır.
+Önce şimdiki kayıtların yedeklenir, sonra bunlar yerlerini alır.
+Her biri kendi yerini alır, hiçbir şeyin üzerine yazılmaz.
+Güvenli modda başlat
+Oyunu bir kez PS4'teki gibi ayarlarla, bir pencerede başlatır. Kendi ayarların olduğu gibi kalır. Bir ayar oyunun başlamasını engellediğinde.
+Oyunun dosyalarını denetle
+Hepsi yerinde mi, ve sağlam mı.
+Ayarları sıfırla
+Tüm ayarlar ve tuşlar baştaki gibi. Eskileri yanlarında saklanır.
+Günlükleri aç
+Oyunun her çalıştığında yazdıkları, en yenisi sonda. İçlerinde ad veya kişisel klasör yoktur.
+Bu bilgisayardan kaldır
+Portun bu bilgisayara koyduklarını kaldırır: ayarlar, hazırlanmış dosyalar, günlükler, kısayollar, ve kayıtları yalnızca sen istersen.
+Bu bilgisayar için yeniden seçilir. Eski ayarlar ve tuşlar settings-before-reset klasöründe saklanır.
+kalır
+gider
+Hiç yok.
+Bunları kaldır
+Bir kez daha sorar.
+Hiçbir şey seçilmedi.
+Bu geri alınamaz. Oyunun sendeki kopyası olduğu yerde kalır.
+Kaldırıldı
+Bu programın klasörünü aç
+Onu sil, ve bu bilgisayarda porttan hiçbir şey kalmaz. Oyunun sendeki kopyası koyduğun yerde.
+Oyun Durdu
+Oyunun dosyalarına bak
+Hangileri eksik veya yanlış, ve ne yapmalı.
+Yeniden başlat
+Bozuk bir dosya oyunu her seferinde aynı yerde durdurabilir.
+Günlüğünü aç
+Oyunun yazdıklarının bulunduğu klasör; en yeni dosya bu seferkidir. Bildirirken onu gönder.
+Başa dön
+Bu pencereye götürür.
+uygun değil
+Bu port oyunun sendeki kopyasını oynatır: Avrupa sürümü, CUSA00004, 1.07 güncellemesiyle, PS4'ünden dökülmüş ve kendi araçlarınla şifresi çözülmüş. İçinde oyundan hiçbir şey yoktur.
+Bu bilgisayar ve {} için seçildi. İstediğini değiştir.
+Oyun hazır.
+{} tarihli kayıtlar geri getirilsin mi?
+Bu kayıtlar içe aktarılsın mı?
+Tüm ayarlar başa döndürülsün mü?
+Nelerin gideceğini seç. Oyunun sendeki kopyasına asla dokunulmaz.
+Bunlar gerçekten kaldırılsın mı?
+Oyunun programı (iss) bunun yanında değil. İndirilenin tamamını tek bir klasöre çıkar.
+Adım {} / {}
+Sürüm {}
+Kısayol değiştirilemedi: {}
+Tüm kayıtların yedeklendi.
+Henüz kayıt yok.
+Son yedekten beri hiçbir şey değişmedi.
+Hiçbir şey yedeklenmedi: {}
+Bu kayıtlar geri geldi. Yerlerini aldıkları yedeklerin arasında.
+Artık oyunda yüklenebilirler.
+{} / {} içe aktarıldı. {}
+Ayarlar baştaki gibi, bu bilgisayar için seçildi.
+Seçtiklerin gitti.
+Bazıları kaldırılamadı: {}
+Hazırlanmış dosyalar ve günlükler
+Gerektiğinde oyunun yeniden yaptıkları.
+Ayarlar ve tuşlar
+Masaüstünde ve programlar menüsünde.
+Kayıtlar ve yedekleri
+Oynadığın her şey.
+Okuma durduruldu.
+Her şey olması gerektiği gibi değil: yanlış olan her parçanın yanında yazıyor.
+Her bayt olması gerektiği gibi.
+Ekran kartı yanıt vermedi; ayarlar PS4'teki gibi. ({})
+O klasörde bu oyunun kaydı yok.
+Masaüstünde kısayol
+Başlat menüsünde kısayol
+Uygulamalar menüsünde girdi
+Neredeyse Hazır
+Bitene kadar bekle
+Oyun o zaman kendiliğinden başlar. Şimdi yapılanlar saklanır: bir kez gerekir, ve grafik sürücüsü güncellenince yeniden.
+Şimdi oyna
+Kalanı sen oynarken yapılır. O zamana dek bir şey ilk kez görüldüğünde oyun bir an durabilir.
+Geri kalan her şey sonraki sayfada. Bu arada oyun ekran kartın için bir kez hazırlanır; bitmeden de oynayabilirsin.
+Oyun, ekran kartın için hazırlanır hazırlanmaz başlar.
+Oyun hâlâ ekran kartın için hazırlanıyor.
+Oyun ekran kartın için hazırlanıyor: % {}

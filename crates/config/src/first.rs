@@ -1,0 +1,97 @@
+//! The first start: settings that suit the device.
+//!
+//! What the graphics card, the processor and the memory are is known, not how quick they are; so this is a careful guess by their sizes, written into the
+//! settings' file like anything the player chooses, and theirs to change. (After the owner's SOTC port, `crates/config/src/auto.rs`, which goes by the same
+//! steps.)
+
+/// What there is to go by.
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub card: String,
+    /// A card of its own, not part of the processor.
+    pub discrete: bool,
+    /// Its memory and the PC's, in MiB (0: not known).
+    pub video: u64,
+    pub memory: u64,
+    pub threads: usize,
+    /// The picture's size.
+    pub picture: [u32; 2],
+    /// Which of the upscalers can run here, the best first.
+    pub upscaler: Option<&'static str>,
+}
+
+/// 0: graphics in the processor, or a small PC; 1: an old or small card; 2: one in the middle; 3: a large one.
+fn size_of(d: &Device) -> usize {
+    let card = match d.video {
+        _ if !d.discrete => 0,
+        0..3500 => 1,
+        3500..7500 => 2,
+        _ => 3,
+    };
+    let processor = match d.threads {
+        0..6 => 1,
+        6..12 => 2,
+        _ => 3,
+    };
+    let memory = if d.memory != 0 && d.memory < 11_000 { 1 } else { 3 };
+    card.min(processor).min(memory)
+}
+
+/// The settings that aren't to be as they come.
+pub fn choose(d: &Device) -> Vec<(&'static str, String)> {
+    let n = size_of(d);
+    let quality = &crate::list::QUALITY;
+    let as_it_comes = &quality[1].1;
+    let mut l: Vec<(&str, String)> = quality[[0, 1, 1, 2][n]].1.iter().filter(|x| !as_it_comes.contains(x)).map(|(k, v)| (*k, v.to_string())).collect();
+    // As many points as the scene may have: a card of 16 GB and more is taken to be quick enough for 4K.
+    let most: u64 = [1_100_000, 2_100_000, 3_700_000, if d.video >= 15_000 { 8_300_000 } else { 4_000_000 }][n];
+    let points = d.picture[0] as u64 * d.picture[1] as u64;
+    if points > most {
+        let fits = |percent: i32| points as f64 * crate::list::scale(percent).powi(2) <= most as f64 * 1.02;
+        let scale = [67, 58, 50, 33].into_iter().find(|p| fits(*p)).unwrap_or(33);
+        l.push(("graphics.render_scale", scale.to_string()));
+        l.extend(d.upscaler.map(|u| ("graphics.smoothing", u.to_string())));
+    }
+    l
+}
+/// The same in a line for the log.
+pub fn said(d: &Device) -> String {
+    let kind = ["graphics in the processor, or a small PC", "a small card", "a card in the middle", "a large card"][size_of(d)];
+    format!("{} ({}, {} MB), {} threads, {} MB of memory: {kind}", d.card, if d.discrete { "a card of its own" } else { "part of the processor" }, d.video, d.threads, d.memory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn device(discrete: bool, video: u64, threads: usize, memory: u64, picture: [u32; 2]) -> Device {
+        Device { card: "a card".into(), discrete, video, memory, threads, picture, upscaler: Some("fsr") }
+    }
+    #[test]
+    fn what_suits_the_owners_pcs_and_small_ones() {
+        let of = |d: &Device, k: &str| choose(d).into_iter().find(|x| x.0 == k).map(|x| x.1);
+        // 24 GB, 24 threads, 32 GB: everything at the screen's own size, 4K too.
+        for picture in [[2560, 1440], [3840, 2160]] {
+            let d = device(true, 24_564, 24, 32_768, picture);
+            assert_eq!([of(&d, "graphics.render_scale"), of(&d, "graphics.shadows")], [None, Some("high".into())]);
+        }
+        // 8 GB: 1440p as it is, 4K from two thirds.
+        assert_eq!(of(&device(true, 8192, 12, 16_384, [2560, 1440]), "graphics.render_scale"), None);
+        assert_eq!(of(&device(true, 8192, 12, 16_384, [3840, 2160]), "graphics.render_scale"), Some("67".into()));
+        // Graphics in the processor (a Steam Deck's screen fits; a 1080p one from a half or so).
+        assert_eq!(of(&device(false, 4096, 8, 16_384, [1280, 800]), "graphics.render_scale"), None);
+        let d = device(false, 2048, 8, 16_384, [1920, 1080]);
+        assert_eq!([of(&d, "graphics.render_scale"), of(&d, "graphics.smoothing")], [Some("67".into()), Some("fsr".into())]);
+        // The weakest part decides.
+        assert_eq!(size_of(&device(true, 24_564, 4, 32_768, [1920, 1080])), 1);
+        assert_eq!(size_of(&device(true, 24_564, 24, 8192, [1920, 1080])), 1);
+    }
+    #[test]
+    fn everything_chosen_can_be() {
+        for d in [device(false, 2048, 4, 8192, [3840, 2160]), device(true, 3000, 8, 16_384, [2560, 1440]), device(true, 12_000, 16, 32_768, [3840, 2160])] {
+            for (k, v) in choose(&d) {
+                let s = crate::list::all().iter().find(|s| s.key == k).unwrap();
+                assert_eq!(settings::fit(s, &v), Ok(v.clone()), "{k}");
+            }
+        }
+    }
+}

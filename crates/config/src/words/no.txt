@@ -1,0 +1,424 @@
+Mappen der din kopi av spillet ligger.
+Uten ramme: over hele skjermen, og rask å forlate.\n\nVindu: i en ramme.\n\nEksklusiv: skjermen er bare spillets, med oppløsningen og oppdateringsfrekvensen som er valgt her.\n\nAlt+Enter og F11 bytter mellom et vindu og hele skjermen.
+Hvilken skjerm spillet er på.
+Hvor ofte skjermen viser et nytt bilde. Bare i eksklusiv fullskjerm; ellers blir det som på skrivebordet.
+Størrelsen på bildet. Skjermens egen er den skarpeste.
+Det høyeste antallet bilder i sekundet. Spillet beholder farten sin uansett tall.\n\nSkjermens: så mange som den kan vise. Ingen: så mange som denne PC-en kan lage.
+På: bildet revner aldri.\n\nRask: heller ingen revner, og mindre forsinkelse, hvis PC-en lager flere bilder enn skjermen kan vise.\n\nAv: den minste forsinkelsen, men bildet kan revne.
+Tegner opptil tre ekstra bilder mellom to av spillets, så bevegelser blir jevnere.\n\nAuto: så mange som grafikkortet har tid til.
+Hvor stor scenen tegnes. Mindre er raskere, mer er skarpere. DLSS, FSR og XeSS bringer en mindre scene opp til full størrelse. Menyene er alltid skarpe.
+Viser øverst til venstre hvor mange bilder i sekundet det er.\n\nAlt: også den tregeste hundredelen av dem, og hvor travelt grafikkortet og prosessoren har det.
+Hvor vidt du ser mens du spiller, i grader fra side til side på en 16:9-skjerm. En bredere skjerm ser mer på sidene.\n\n70 er spillets eget.
+Hvor langt unna kameraet holder seg mens du spiller. 100 er spillets egen avstand.
+Hva som glatter ut kanter: spillets egen måte, NVIDIA DLSS (GeForce RTX-kort), AMD FSR eller Intel XeSS (alle kort). De siste tre bringer også en mindre scene opp til full størrelse.
+Får frem fine detaljer.
+Hvor skarpe bakken og veggene holder seg der du ser dem på skrå (anisotropisk filtrering). Det koster lite på de fleste grafikkort.
+Hvor fine skygger er: halvparten så fine som på PS4, som der, dobbelt så fine, eller fire ganger så fine for solens.
+Hvor langt unna solens skygger tegnes. 100 er som på PS4.
+Hvor langt unna ting beholder detaljene og i det hele tatt tegnes. 100 er som på PS4; mer krever en raskere PC.
+Hvor mye rask bevegelse gjøres uskarp. 0 er av, 100 spillets eget.
+Hvor uskarpt det blir som kameraet ikke er stilt inn på: i scener, og mens du sikter.
+Hvor langt lyse ting stråler ut i det som er rundt dem.
+Speilinger av sterkt lys i kameraets linse.
+Hvor mye mørkere bildet er mot hjørnene.
+Fin støy over bildet.
+Hvor langt musen dreier kameraet. Bevegelsen gis videre som den er, uten akselerasjon eller utjevning.
+Det samme for å se opp og ned.
+Musen til høyre ser til venstre.
+Musen fremover ser ned.
+Hvilken enhet som spiller. Systemets valg følges når det endrer seg.
+Auto: så mange som enheten har. Systemets 3D-lyd for hodetelefoner teller som surround.
+Hvor høyt alt er. Musikk, stemmer og effekter har sitt eget volum i spillets innstillinger.
+Ingen lyd mens et annet program er foran.
+Hvor de lagrede spillene dine ligger: hos porten, eller der systemet ditt har lagrede spill. De som finnes følger med hvis den nye mappen ikke har noen. Enhver annen mappe kan skrives i filen med innstillinger.
+Alle lagrede spill kopieres av seg selv, ved hver start og mens du spiller. Så mange av disse kopiene beholdes.
+Språket for stemmer og tekster.\n\nAuto: det systemet ditt er satt til, hvis spillet har det.
+Knappene spillet viser.\n\nAuto: de fra det du har i hånden, med dine egne taster, og de bytter med.
+Hvor stort HUD-et er: helse, kart, oppgaver. Siktet og menyene beholder størrelsen.
+Hvor langt HUD-et holder seg fra skjermens kanter.
+Hvor langt ute HUD-et ligger på skjermer bredere enn 16:9.\n\n0: som på en 16:9-skjerm. 100: ved skjermens egne kanter.
+Skapernes logo før tittelen hoppes over.
+Spillet står stille mens et annet program er foran.
+Hvilke av prosessorens kjerner spillet kjører på.\n\nAlle kjerner: som systemet vil.\n\nDen ene halvparten: de som deler en cache.\n\nBegge halvpartene, hver for seg: spillet på den ene, portens arbeid på den andre.
+For å finne ut hvorfor en tast eller knapp ikke gjør noe: loggen sier hva som ble trykket, og hva det gjorde.
+Tastatur
+System
+Hvordan spillet bruker prosessoren, og hva loggen forteller.
+Sikkerhetskopier
+Importer
+Velg den, og trykk så på den nye knappen.
+Velg den, og trykk så på den nye tasten eller museknappen.
+Det den ellers gjorde før, mister den. Escape beholder det som er satt.
+Slett lagret spill
+Lagre i
+Lar alle andre lagrede spill være som de er.
+Det er ingen lagrede spill ennå.
+Lagret av spillet selv
+Lagret av deg
+Avbryt
+Melding
+Feil
+Noe gikk galt ({}).
+Noe gikk galt med dette lagrede spillet ({}).
+Det er ingen lagrede spill.
+Vil du laste dette lagrede spillet?
+Vil du slette dette lagrede spillet?
+Vil du lagre spillet?
+Vil du overskrive dette lagrede spillet?
+Det er ikke nok ledig plass til å lagre spillet.
+Dette lagrede spillet er skadet og kan ikke brukes.
+Spillet er lastet.
+Det lagrede spillet er slettet.
+Spillet er lagret.
+Vennligst vent.
+Prosessorens fordeling
+Styring i loggen
+Alle kjerner
+Den ene halvparten
+Begge halvpartene, hver for seg
+Spesiell kraft
+Granaten og slikt, etter kraften Delsin har.
+Holdt i luften svever han.
+Et byks gjennom luften, over bakken, gjennom rister og gjerder.
+Karmahandlinger
+Overmanner eller henretter fiender som ikke kan kjempe mer.
+Suger røyk, neon og slikt, åpner og løfter: alt spillet ber om på touchpaden.
+Karmaangrep
+Hvor du skal
+Viser veien til neste oppgave. På en kontroller: høyre stikke trykket inn.
+Kartet, kreftene og innstillingene.
+Venstre stikke trykket inn
+Vindu
+Skjerm
+Oppdateringsfrekvens
+Oppløsning
+Grense for bilder i sekundet
+V-Sync
+Lav forsinkelse
+Bilder imellom
+Ytelsesmåler
+Alt
+Synsfelt
+Kameraavstand
+Renderskala
+Kantutjevning
+Skarphet
+Teksturfiltrering
+Skyggedetaljer
+Skyggeavstand
+Kvalitet
+Setter teksturfiltrering, skygger og detaljavstand på én gang: for en beskjeden PC, som på PS4, eller over det. Hver av dem kan også endres for seg.
+Som på PS4
+Egen
+Lav
+Høy
+Høyest
+Detaljavstand
+Bevegelsesuskarphet
+Dybdeskarphet
+Bloom
+Linserefleksjoner
+Vignett
+Filmkorn
+Musens følsomhet
+Musens følsomhet, opp og ned
+Snu musen, sidelengs
+Snu musen, opp og ned
+Lydenhet
+Høyttalere
+Volum
+Lydløs i bakgrunnen
+Språk
+Viste knapper
+HUD-størrelse
+HUD-ets avstand fra kantene
+HUD-ets bredde på brede skjermer
+Din kopi av spillet
+Hopp over logoene
+Pause i bakgrunnen
+Fremover
+Bakover
+Til venstre
+Til høyre
+Hovedangrep
+Zoom
+Tungt angrep
+Hopp
+Byks
+Nærkamp
+Bruk
+Pausemeny
+Retningsknapp opp
+Retningsknapp venstre
+Retningsknapp høyre
+Å gå, løpe og klatre.
+Skyter på det du sikter på.
+Sikter nærmere, så lenge den holdes.
+Det kraftige skuddet.
+Slår den som er nær.
+Den sterkeste kraften, når den er ladet. På en kontroller: ned på retningsknappene.
+Der spillet ber om det.
+PC-innstillinger
+Innstillinger
+Skjerm og grafikk
+Skjerm
+Grafikk
+Effekter
+Mus
+Taster og museknapper
+Kontroller
+Lyd
+Grensesnitt
+Spill
+Avslutt spillet
+Oppløsning, bilder i sekundet, V-Sync, bilder imellom, DLSS, FSR og XeSS.
+Hvordan musen dreier kameraet.
+Hvilken tast som gjør hva.
+Hvilken av kontrollerens knapper som gjør hva.
+Enheten som spiller, høyttalere og volum.
+Viste knapper, og hva som skjer mens et annet program er foran.
+Avslutter spillet og går tilbake til skrivebordet.
+Spill videre
+Til skrivebordet
+Det som ikke er lagret, går tapt. Spillet lagrer selv ved hvert kontrollpunkt, og du kan lagre på siden med innstillinger.
+Gjelder fra neste start.
+På
+Av
+Auto
+Rask
+Ingen
+Ett
+To
+Tre
+Skjermens
+Vinduets
+Spillets eget
+Som sidelengs
+Uten ramme
+I vindu
+Eksklusiv
+Hovedskjermen
+Som på skrivebordet
+Systemets valg
+Stereo
+Surround
+Tastatur og mus
+Velg
+Endre
+Standard
+Tilbake
+Trykk en tast
+Trykk en knapp
+Mappe
+Antall kopier
+Lagrede spill
+Hvor de ligger, kopier som lages av seg selv, og lagrede spill fra andre steder.
+Hent tilbake en kopi
+Kopier av alle de lagrede spillene dine, laget ved hver start og mens du spiller.
+Importer et lagret spill
+Lagrede spill fra en PS4 eller en emulator, når de er dekryptert: legg mappene deres i saves-import, ved siden av portens innstillinger.
+Det er ingen kopier ennå.
+Det er ingen lagrede spill i mappen saves-import ved siden av portens innstillinger.
+Hente tilbake disse lagrede spillene?
+De nåværende lagrede spillene kopieres først, så tar disse plassen deres:
+Disse lagrede spillene er tilbake:
+Dette lagrede spillet kan lastes nå:
+Det gikk ikke. Ingenting ble endret.
+Dette er ikke et lagret spill fra dette spillet, eller det er fortsatt kryptert.
+Alle ti plassene for lagrede spill er opptatt.
+Portens
+Systemets mappe for lagrede spill
+Lagre spill
+Last spill
+Nytt lagret spill
+Skrevet av spillet selv ved et kontrollpunkt.
+Skrevet av deg.
+Ja
+Nei
+OK
+{} av {}
+Spillet ble lukket.
+Spillet ble startet med et oppstartsvalg det ikke kjenner.
+Ta bort dine egne oppstartsvalg og start det igjen.
+Grafikkortet sluttet å arbeide for spillet.
+Som regel ble driveren startet på nytt, eller en overklokking er for mye. Oppdater grafikkdriveren, fjern all overklokking og prøv lavere innstillinger.
+Spillet kjører allerede.
+Se etter vinduet på oppgavelinjen. Er det ikke der, avslutt det i Oppgavebehandling.
+Spillets filer ble ikke funnet.
+Velg mappen til spillet ditt på nytt.
+Spillets filer kan ikke brukes.
+Noen kan mangle, være skadet eller fortsatt kryptert. Sjekk spillets filer for å se hvilke.
+Dette er en annen versjon av spillet enn den porten er for.
+Den trenger den europeiske versjonen, CUSA00004, med oppdatering 1.07.
+Ingen grafikkort her kan det spillet trenger.
+Det trenger Vulkan 1.3. Oppdater grafikkdriveren; et kort fra rundt 2016 og senere burde holde.
+Spillet kan ikke skrive i sin egen mappe.
+Disken kan være full, eller mappen skrivebeskyttet.
+Det er ikke plass til spillet i minnet på denne PC-en, eller et annet program er i veien.
+Lukk andre programmer, overlegg og opptaksprogrammer og start det igjen.
+Prosessoren i denne PC-en er for gammel for spillet.
+Det trenger AVX, som prosessorer har hatt siden rundt 2011.
+Spillet krasjet.
+Start det igjen. Skjer det igjen på samme sted, prøv sikker modus; loggen sier mer.
+Spillet stoppet på grunn av en feil det selv oppdaget.
+Start det igjen. Skjer det igjen, sier loggen mer.
+Spillet startet ikke.
+Loggen sier hvorfor.
+Spillet ble avsluttet utenfra.
+Hadde det sluttet å svare, prøv sikker modus; loggen sier mer.
+Spillet avsluttet uventet.
+riktig
+byte
+MB
+GB
+alt er der
+uskadet
+ufullstendig
+skadet
+ikke funnet
+et annet spill
+uten oppdateringen
+annen versjon
+ukjent
+kan ikke brukes
+Spillet
+Programmet dets
+By, mennesker og lyd
+Filmer
+Stemmer, tekster og resten
+Ingen mappe er valgt ennå.
+Det er ikke noe spill i denne mappen: verken i den eller i en mappe i den er det en eboot.bin.
+Den kan ikke leses ({}).
+Dette er ikke et PS4-program.
+Det er fortsatt kryptert. Dekrypter først dumpen din med dine egne verktøy.
+Det er ikke helt. Kopier det på nytt.
+inFAMOUS Second Son, {}, versjon {}: den denne porten er for.
+Dette er {} ({}). Porten trenger den europeiske versjonen av inFAMOUS Second Son, {}.
+Dette er versjon {}. Porten trenger spillet med oppdatering {}.
+Hva dette er, vises ikke på mappen; programmet nedenfor sier det.
+Dekryptert, og versjonen denne porten er for.
+Det er dekryptert, men ikke programmet fra versjon {}, eller det er endret (en juksekode eller en patch).
+og {} til
+Dumpen din er ikke fullstendig. {} av {} filer mangler:
+Disse er ikke så lange som de skal være. Kopier dem på nytt:
+Disse er så lange som de skal være, men ikke de samme. Kopier dem på nytt:
+{} filer, {}, lest helt: hver byte er riktig.
+{} filer, {}, hver så lang som den skal være.
+ingenting
+Innstillingene kan ikke skrives: {}
+Spill
+Starter spillet.
+Spillets filer blir undersøkt.
+Spillets filer er ikke i orden. Se Spillfiler.
+Spillfiler
+Det spillet må vite før det starter. Alt annet er i selve spillet: Innstillinger, PC-innstillinger.
+Lag en kopi av dem, hent tilbake en kopi, eller importer lagrede spill fra andre steder.
+ingen ennå
+Hjelp
+Når noe er galt: sikker modus, nye innstillinger, loggene. Snarveier, og å fjerne alt fra denne PC-en.
+Avslutt
+Lukker dette vinduet.
+Din kopi av spillet
+Velg mappen
+Velg en annen mappe
+Mappen med dumpen din: den med CUSA00004 og CUSA00004-patch i, eller den med eboot.bin hvis du har lagt oppdateringen inn i spillet. Ingenting kopieres eller endres: spillet spilles derfra.
+Fortsett
+Spillets filer er der og kan spilles.
+Først må spillets filer være i orden.
+trykk for å stoppe
+ferdig
+Les hver byte
+Sammenligner alle 31 GB med hvordan de skal være. Det tar fra noen sekunder til noen minutter, etter hvor rask disken er. Verdt det når spillet stopper på samme sted igjen og igjen.
+Hva som er der
+Et øyeblikk: grafikkortet blir undersøkt.
+Alt dette kan endres når som helst, her eller i spillet.
+Velg for denne PC-en
+Ser på grafikkortet, prosessoren og minnet, og stiller inn grafikken etter dem.
+ser etter
+Snarveier
+Fullfør
+Lag en kopi nå
+Kopierer alle de lagrede spillene dine. Spillet lager slike kopier også selv, ved hver start og mens du spiller.
+Lagrede spill fra en PS4 eller en emulator, når de er dekryptert. Velg mappen de ligger i; hvert får sin egen plass, ingenting overskrives.
+Åpne mappen
+Dine lagrede spill
+«Lag en kopi nå» lager en; spillet lager dem selv mens du spiller.
+Alt blir som det er.
+De nåværende lagrede spillene kopieres først, så tar disse plassen deres.
+Hvert får sin egen plass, ingenting overskrives.
+Start i sikker modus
+Starter spillet én gang med innstillinger som på en PS4, i et vindu. Dine egne innstillinger blir som de er. For når en innstilling hindrer spillet i å starte.
+Sjekk spillets filer
+Om alle er der, og uskadet.
+Tilbakestill innstillingene
+Alle innstillinger og taster som i begynnelsen. De gamle beholdes ved siden av.
+Åpne loggene
+Det spillet skrev ned hver gang det kjørte, det nyeste sist. De inneholder ingen navn og ingen personlige mapper.
+Fjern fra denne PC-en
+Tar bort det porten har lagt på denne PC-en: innstillinger, forberedte filer, logger, snarveier, og de lagrede spillene bare hvis du sier det.
+De velges på nytt for denne PC-en. De gamle innstillingene og tastene beholdes i mappen settings-before-reset.
+blir
+forsvinner
+Det er ingen.
+Fjern disse
+Spør en gang til.
+Ingenting er valgt.
+Dette kan ikke angres. Din kopi av spillet blir der den er.
+Fjernet
+Åpne mappen til dette programmet
+Slett den, og det er ingenting igjen av porten på denne PC-en. Din kopi av spillet er der du la den.
+Spillet stoppet
+Se på spillets filer
+Hvilke som mangler eller er feil, og hva du kan gjøre.
+Start det igjen
+En skadet fil kan stoppe spillet på samme sted hver gang.
+Åpne loggen dets
+Mappen med det spillet skrev ned; den nyeste filen er fra denne gangen. Send den med når du melder fra.
+Tilbake til begynnelsen
+Fører til dette vinduet.
+ikke i orden
+Denne porten spiller din egen kopi av spillet: den europeiske versjonen, CUSA00004, med oppdatering 1.07, dumpet fra din PS4 og dekryptert med dine egne verktøy. Den inneholder ingenting av spillet.
+Valgt for denne PC-en og dens {}. Endre det du vil.
+Spillet er klart.
+Hente tilbake de lagrede spillene fra {}?
+Importere disse lagrede spillene?
+Sette alle innstillinger tilbake til begynnelsen?
+Velg hva som forsvinner. Din kopi av spillet røres aldri.
+Virkelig fjerne disse?
+Spillets program (iss) ligger ikke ved siden av dette. Pakk ut hele nedlastingen i én mappe.
+Trinn {} av {}
+Versjon {}
+Snarveien kunne ikke endres: {}
+Alle de lagrede spillene dine er kopiert.
+Det er ingen lagrede spill ennå.
+Ingenting er endret siden siste kopi.
+Ingenting ble kopiert: {}
+Disse lagrede spillene er tilbake. Det de erstattet, er blant kopiene.
+De kan lastes i spillet nå.
+{} av {} ble importert. {}
+Innstillingene er som i begynnelsen, valgt for denne PC-en.
+Det du valgte, er borte.
+Noe kunne ikke fjernes: {}
+Forberedte filer og logger
+Det spillet lager på nytt når det trengs.
+Innstillinger og taster
+På skrivebordet og i menyen med programmer.
+Lagrede spill og kopiene deres
+Alt du har spilt.
+Lesingen ble stoppet.
+Ikke alt er som det skal være: hva som er galt, står ved hver del.
+Hver byte er som den skal være.
+Grafikkortet svarte ikke; innstillingene er som på en PS4. ({})
+Det er ikke noe lagret spill fra dette spillet i den mappen.
+Snarvei på skrivebordet
+Snarvei i Start-menyen
+Oppføring i programmenyen
+Nesten klart
+Vent til det er ferdig
+Da starter spillet av seg selv. Det som lages nå, beholdes: det trengs én gang, og igjen etter en oppdatering av grafikkdriveren.
+Spill nå
+Resten lages mens du spiller. Til da kan spillet stå stille et øyeblikk der noe vises for første gang.
+Alt annet er på neste side. Imens forberedes spillet én gang for grafikkortet ditt; du kan spille før det er ferdig.
+Spillet starter så snart det er forberedt for grafikkortet ditt.
+Spillet forberedes fortsatt for grafikkortet ditt.
+Spillet forberedes for grafikkortet ditt: {} %

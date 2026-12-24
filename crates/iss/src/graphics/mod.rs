@@ -42,21 +42,34 @@ const LAST: u64 = 0x5f_ffff_ffff;
 /// them, written slot 1 takes those that live on, written slot 2 their records for the draws.
 const PARTICLES: gnm::shaders::Moves = gnm::shaders::Moves { before: 1, now: 1, into: 2 };
 
-/// Opens the card. `own`: the port's folder, where what was made for it is kept.
-pub fn start(own: &Path) -> Result<(), String> {
-    gnm::gpu::set_log(|level, text| say!("{}{text}", ["", "warning: ", "error: "][level.min(2) as usize]));
-    ahead::remember(own.join("fetches.txt"));
-    let cache = own.join("pipelines.bin");
-    // The upscalers' libraries: in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.)
+/// The upscalers' libraries lie in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.)
+fn upscalers(own: &Path) {
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("upscalers")));
     upscale::set_folders(std::env::var_os("ISS_UPSCALERS").map(PathBuf::from).into_iter().chain(beside).chain([own.join("upscalers")]).collect(), own.join("ngx"));
-    let made = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
+}
+/// The card alone, to ask what it is (`--probe-hardware`).
+pub fn card(own: &Path) -> Result<&'static Gpu, String> {
+    upscalers(own);
+    let g = Gpu::new(&[], false, Some(&upscale::Wishes))?;
+    upscale::attach(g);
+    Ok(g)
+}
+/// Opens the card. `made`: the port's folder for what is made for it, `notes`: for what it notes of it meanwhile. `safe`: without the upscalers' libraries.
+pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
+    gnm::gpu::set_log(|level, text| say!("{}{text}", ["", "warning: ", "error: "][level.min(2) as usize]));
+    let _ = std::fs::create_dir_all(notes);
+    ahead::remember(notes.join("fetches.txt"));
+    let cache = notes.join("pipelines.bin");
+    upscalers(made);
+    let ready = if crate::prepare::driver_keeps() { vec![] } else { std::fs::read(&cache).unwrap_or_default() };
     let (kept, first) = crate::prepare::store();
     *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
-    let g = Gpu::new(&made, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), Some(&upscale::Wishes))?;
-    upscale::attach(g);
+    let g = Gpu::new(&ready, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), if safe { None } else { Some(&upscale::Wishes) })?;
+    if !safe {
+        upscale::attach(g);
+    }
     // (Else every thread that waits for the card would wait for ever, and the picture stand still.)
-    g.when_lost(|| crate::end(Err("the graphics card has stopped answering")));
+    g.when_lost(|| crate::stop(config::exit::CARD_LOST, Err("the graphics card has stopped answering")));
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
@@ -65,9 +78,9 @@ pub fn start(own: &Path) -> Result<(), String> {
     let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
-    c.programs.remember(own.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
-    c.programs.uses.keep(&own.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
-    c.programs.keep_pipelines(own.join("pipelines.txt"));
+    c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
+    c.programs.uses.keep(&notes.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
+    c.programs.keep_pipelines(notes.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     let _ = CACHE.set(cache);
     size::start();

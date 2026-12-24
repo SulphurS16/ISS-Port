@@ -121,7 +121,16 @@ impl Font {
         // SAFETY: the font's own table.
         let l = unsafe { std::slice::from_raw_parts(l as *const Letter, n.max(0) as usize) };
         let find = |c: u32| l.binary_search_by_key(&c, |x| x.code as u32).ok().map(|i| l[i]);
-        find(if code == 0xa0 { 0x20 } else { code }).or_else(|| find('?' as u32))
+        // (Not every language's font has every sign: the next best one, before the engine's own way out.)
+        let others: &[char] = match char::from_u32(code) {
+            Some('\u{a0}') => &[' '],
+            Some('\u{b0}') => &['\u{ba}', '\u{2da}', ' '],
+            Some('\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}') => &['"'],
+            Some('\u{2018}' | '\u{2019}') => &['\''],
+            Some('\u{2013}' | '\u{2014}') => &['-'],
+            _ => &[],
+        };
+        find(code).or_else(|| others.iter().chain(&['?']).find_map(|c| find(*c as u32)))
     }
     /// How far on the letter behind stands, for a size of 1.
     fn on(self, l: &Letter, next: u32) -> f32 {
@@ -283,7 +292,10 @@ impl Letters for Theirs {
 }
 /// A text's letters: the font, the letter, and how far on the next one stands.
 fn run(style: Style, text: &str) -> impl Iterator<Item = (Font, Letter, f32)> + '_ {
-    let mut l = text.chars().peekable();
+    // (The font of titles has capitals alone: which ones is the language's.)
+    const TITLES: u32 = 1;
+    let l: Vec<char> = if style.font == TITLES { config::texts::upper(text).chars().collect() } else { text.chars().collect() };
+    let mut l = l.into_iter().peekable();
     // (A sign another one stands for is as wide as that one: `signs`.)
     std::iter::from_fn(move || {
         loop {

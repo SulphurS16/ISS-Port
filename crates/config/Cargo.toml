@@ -1,0 +1,15 @@
+[package]
+name = "config"
+description = "What the game's program and its launcher both know: the settings and their texts, the player's folders and files, exit codes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+keys = { path = "../keys" }
+pages = { path = "../pages" }
+saves = { path = "../saves" }
+sce-elf = { path = "../sce-elf" }
+settings = { path = "../settings" }
+sha2 = "0.10"

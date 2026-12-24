@@ -6,6 +6,7 @@
 
 pub mod nid;
 
+use sha2::{Digest, Sha256};
 use std::fmt;
 
 pub const SELF_MAGIC: u32 = 0x1D3D154F;
@@ -338,6 +339,16 @@ impl Module {
         let p = self.phdrs.get(i)?;
         let off = self.sources.get(i).copied().flatten()? as usize;
         self.bytes.get(off..off + p.p_filesz as usize)
+    }
+
+    /// SHA-256 over all it loads and links by, one part after the other: the same program has the same whatever its file is wrapped in. None: a part is missing.
+    pub fn identity(&self) -> Option<String> {
+        let mut h = Sha256::new();
+        for (i, p) in self.phdrs.iter().enumerate().filter(|(_, p)| matches!(p.p_type, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA) && p.p_filesz > 0) {
+            h.update(p.p_vaddr.to_le_bytes());
+            h.update(self.segment_data(i)?);
+        }
+        Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
     }
 
     pub fn find_phdr(&self, p_type: u32) -> Option<usize> {

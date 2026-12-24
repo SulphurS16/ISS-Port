@@ -1,10 +1,11 @@
 //! The game's saves: a folder for each in the port's own, with the game's file, its picture and what it says about itself. Ours
 //! stand where the engine looks for them, lists them and opens one; it reads and writes the file itself, at the path we name.
 
-use crate::{places, say};
+use crate::say;
 use clib::string;
 use host::{for_game, ours, theirs};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The engine's errors for these.
 const NOT_FOUND: i32 = 0x809f_0008u32 as i32;
@@ -52,9 +53,8 @@ fn name_of(number: i32) -> String {
         n => format!("infamousssNil{n}"),
     }
 }
-fn folder() -> PathBuf {
-    places::get().own.join("saves")
-}
+/// Where they lie: the player's folder for them.
+use crate::keeping::folder;
 /// Where the engine's path for an opened save lies.
 pub fn place(rest: &str) -> PathBuf {
     folder().join(rest)
@@ -106,8 +106,16 @@ fn is_like(name: &str, pattern: &str) -> bool {
     }
 }
 
+/// Whether one is being written.
+static WRITES: Mutex<bool> = Mutex::new(false);
+/// Runs something while none is. None: one is.
+pub fn at_rest<T>(f: impl FnOnce() -> T) -> Option<T> {
+    let w = WRITES.lock().unwrap();
+    (!*w).then(f)
+}
 /// Makes the folder a save is written into, with the files it has already.
 fn begin(name: &str, title: &str, detail: &str) -> std::io::Result<String> {
+    *WRITES.lock().unwrap() = true;
     let (old, new) = (folder().join(name), folder().join(format!("{name}{NEW}")));
     let _ = std::fs::remove_dir_all(&new);
     std::fs::create_dir_all(&new)?;
@@ -131,9 +139,12 @@ fn begin(name: &str, title: &str, detail: &str) -> std::io::Result<String> {
 fn finish(path: &str) -> std::io::Result<()> {
     let Some(name) = path.strip_prefix(ROOT).and_then(|n| n.strip_suffix(NEW)) else { return Ok(()) };
     let (new, at, before) = (folder().join(format!("{name}{NEW}")), folder().join(name), folder().join(format!("{name}.before")));
+    let mut writes = WRITES.lock().unwrap();
+    *writes = false;
     if !whole(&new) {
         return Err(std::io::Error::other("it has no data"));
     }
+    crate::keeping::before_a_change();
     if at.exists() {
         let _ = std::fs::remove_dir_all(&before);
         std::fs::rename(&at, &before)?;
@@ -145,7 +156,11 @@ fn finish(path: &str) -> std::io::Result<()> {
 /// After a stop in the middle of `finish` the one before may still lie beside its place.
 pub fn start() {
     let Ok(d) = std::fs::read_dir(folder()) else { return };
-    for p in d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "before")) {
+    let l: Vec<PathBuf> = d.flatten().map(|e| e.path()).collect();
+    let ends = |p: &PathBuf, with: &str| p.extension().is_some_and(|e| e == with);
+    // (One that was still being written is nothing.)
+    l.iter().filter(|p| ends(p, "new")).for_each(|p| drop(std::fs::remove_dir_all(p)));
+    for p in l.into_iter().filter(|p| ends(p, "before")) {
         let at = p.with_extension("");
         if whole(&at) {
             let _ = std::fs::remove_dir_all(&p);

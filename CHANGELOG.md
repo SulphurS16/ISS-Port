@@ -3,6 +3,11 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- A launcher that takes you through the first start: it finds and checks your copy of the game (which files are missing or damaged, in plain words), sets the display to suit your PC, prepares the game for your graphics card meanwhile, backs up and brings back saves, has a safe mode and a reset, makes shortcuts, and can take everything off the PC again.
+- Backups of all your saves by themselves, at each start and while you play; bring one back, or import saves from a PS4 or an emulator, in the game or in the launcher. The saves can lie in any folder. With a file `portable.txt` beside the program everything stays in its own folder.
+- The port's own pages, questions and launcher speak the 14 languages the game's texts come in.
+- Resolution and render scale change at once while you play, at any size. Choose the monitor, a window, the whole screen, or a screen of the game's own with its refresh rate.
+- When the game stops for a reason of its own, the launcher says what happened and what to do.
 - Keyboard and mouse, and controllers (Xbox, DUALSHOCK 4, DualSense and others, by cable or Bluetooth, connected any time, with vibration, touchpad, motion and light bar). The mouse turns the game's own camera directly: no acceleration, no smoothing, the same at every frame rate. Every key and button can be changed.
 - The graffiti can be laid out, shaken and painted with the mouse, or with a controller that doesn't feel how it is held.
 - Sunlight in the distance and the shadows of street lamps are right in the pictures drawn between frames: they looked at the wrong part of the shadows.

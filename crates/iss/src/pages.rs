@@ -6,9 +6,11 @@
 
 use crate::pads::{Held, button};
 use crate::paper::Theirs;
-use crate::{dialogs, menus, say, settings, sounds};
+use crate::screens::Here;
+use crate::{dialogs, keeping, menus, say, settings, sounds};
 use ::pages::{Book, Done, Draw, Input, Letters, Look, Page, Rect, Row, Style, What};
 use ::settings::{Kind, Setting};
+use config::texts::{say as words, upper};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::Instant;
@@ -214,174 +216,116 @@ pub fn wheel(by: f32) {
     STATE.lock().unwrap().wheel += by;
 }
 
-const NAMES: [&str; 9] = ["pc", "display", "mouse", "keys", "controller", "sound", "game", "system", "quit"];
+const NAMES: [&str; 14] = ["pc", "display", "mouse", "keys", "controller", "sound", "game", "saves", "backups", "bring", "import", "told", "system", "quit"];
 /// The page of what the game asks the system for.
 const DIALOG: &str = "dialog";
-/// A page as it is now.
+/// A page as it is now, in the player's language.
 fn page(name: &'static str) -> Page {
     if name == DIALOG {
         return dialogs::page();
     }
-    let to = |id: &str, label: &str, help: &str| Row::new(&format!("page {id}"), label, help, What::Press(String::new()));
+    let heading = |t: &str| Row::heading(&upper(words(t)));
+    let press = |id: &str, label: &str, help: &str| Row::new(id, words(label), help, What::Press(String::new()));
+    let to = |id: &str, label: &str, help: &str| press(&format!("page {id}"), label, words(help));
     let of = |keys: &[&str]| keys.iter().filter_map(|k| settings::get().about(k)).map(row).collect::<Vec<_>>();
-    let section = |s: &str| settings::get().list().iter().filter(|x| x.key.split_once('.').is_some_and(|k| k.0 == s)).map(row).collect::<Vec<_>>();
+    // (Where the game lies is the launcher's to ask.)
+    let section = |s: &str| settings::get().list().iter().filter(|x| x.key.split_once('.').is_some_and(|k| k.0 == s) && x.key != "game.folder").map(row).collect::<Vec<_>>();
     let (title, rows) = match name {
         "display" => (
             "Display and Graphics",
             [
-                vec![Row::heading("DISPLAY")],
-                of(&["display.mode", "display.resolution", "display.frame_limit", "display.v_sync", "display.pictures_between", "display.overlay"]),
-                vec![Row::heading("GRAPHICS")],
-                of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening", "graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance"]),
-                vec![Row::heading("EFFECTS")],
+                vec![heading("Display")],
+                of(&["display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.pictures_between", "display.overlay"]),
+                vec![heading("Graphics")],
+                of(&["graphics.field_of_view", "graphics.camera_distance", "graphics.render_scale", "graphics.smoothing", "graphics.sharpening"]),
+                vec![config::shown::quality_row(settings::get())],
+                of(&["graphics.texture_filtering", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance"]),
+                vec![heading("Effects")],
                 of(&["graphics.motion_blur", "graphics.depth_of_field", "graphics.bloom", "graphics.lens_flares", "graphics.vignette", "graphics.film_grain"]),
             ]
             .concat(),
         ),
-        "mouse" => ("Mouse", [vec![Row::heading("CAMERA")], section("controls")].concat()),
-        "keys" => ("Keyboard", [vec![Row::heading("KEYS AND MOUSE BUTTONS")], section("keys")].concat()),
-        "controller" => ("Controller", [vec![Row::heading("BUTTONS")], section("controller")].concat()),
+        "mouse" => ("Mouse", [vec![heading("Mouse")], section("controls")].concat()),
+        "keys" => ("Keyboard", [vec![heading("Keyboard and Mouse Buttons")], section("keys")].concat()),
+        "controller" => ("Controller", [vec![heading("Controller")], section("controller")].concat()),
+        "sound" => ("Sound", [vec![heading("Sound")], section("sound")].concat()),
+        "game" => ("Interface", [vec![heading("Interface")], section("game")].concat()),
+        "system" => ("System", [vec![heading("System")], section("system")].concat()),
+        "saves" => (
+            "Saves",
+            [
+                vec![heading("Saves")],
+                section("saves"),
+                vec![
+                    to("backups", "Bring back a backup", "Copies of all your saves, made at each start and while you play."),
+                    to("import", "Import a save", "Saves from a PS4 or an emulator, once they are decrypted: put their folders into saves-import, beside the port's settings."),
+                ],
+            ]
+            .concat(),
+        ),
+        "backups" => ("Backups", listed("Bring back a backup", "bring", keeping::backups(), "There are no backups yet.")),
+        "import" => ("Import", listed("Import a save", "take", keeping::others(), "There is no save in the folder saves-import, beside the port's settings.")),
+        "bring" => {
+            let c = keeping::chosen();
+            let help = format!("{}\n\n{}\n{}", words("Your saves of now are backed up first, then these take their place:"), c.label, c.help);
+            ("Backups", vec![heading("Bring back these saves?"), press("back", "No", ""), press("restore", "Yes", &help)])
+        }
+        "told" => ("Saves", vec![heading("Saves"), press("back", "OK", &keeping::said())]),
         "quit" => (
             "Quit Game",
             vec![
-                Row::heading("QUIT GAME"),
-                Row::new("back", "Go on playing", "", What::Press(String::new())),
-                Row::new("quit", "Quit to the desktop", "What was not saved is lost. The game saves by itself at every checkpoint.", What::Press(String::new())),
+                heading("Quit Game"),
+                press("back", "Go on playing", ""),
+                press("quit", "Quit to the desktop", words("What was not saved is lost. The game saves by itself at every checkpoint, and you can save on the page of options.")),
             ],
         ),
-        "sound" => ("Sound", [vec![Row::heading("DEVICE AND VOLUME")], section("sound")].concat()),
-        "game" => ("Interface", [vec![Row::heading("HINTS AND HUD")], section("game")].concat()),
-        "system" => ("System", [vec![Row::heading("PROCESSOR AND LOG")], section("system")].concat()),
         _ => (
             "PC Settings",
             vec![
-                Row::heading("SETTINGS"),
-                to("display", "Display and Graphics", "Resolution, frame rate, V-Sync, pictures between frames, field of view, DLSS, FSR and XeSS, effects."),
+                heading("Settings"),
+                to("display", "Display and Graphics", "Resolution, frame rate, V-Sync, pictures between frames, DLSS, FSR and XeSS."),
                 to("mouse", "Mouse", "How the mouse turns the camera."),
                 to("keys", "Keyboard and Mouse Buttons", "Which key does what."),
                 to("controller", "Controller", "Which of the controller's buttons does what."),
-                to("sound", "Sound", "The device that plays, speakers, volume, and whether anything is heard while another program is in front."),
-                to("game", "Interface", "Which buttons and keys the game's texts show, how large the HUD is and where it lies."),
+                to("sound", "Sound", "The device that plays, speakers, and volume."),
+                to("saves", "Saves", "Where they lie, backups made by themselves, and saves from elsewhere."),
+                to("game", "Interface", "Button prompts, and what happens while another program is in front."),
                 to("system", "System", "How the game uses the processor, and what the log tells."),
-                Row::heading("GAME"),
+                heading("Game"),
                 to("quit", "Quit Game", "Ends the game and goes back to the desktop."),
             ],
         ),
     };
-    Page { name: name.into(), title: title.into(), rows }
+    Page { name: name.into(), title: words(title).into(), rows }
+}
+/// A list of saves or backups: each row with what pressing it does.
+fn listed(title: &str, id: &str, l: Vec<keeping::Shown>, none: &str) -> Vec<Row> {
+    let mut rows = vec![Row::heading(&upper(words(title)))];
+    if l.is_empty() {
+        rows.push(Row::new("back", words("OK"), words(none), What::Press(String::new())));
+    }
+    rows.extend(l.into_iter().enumerate().map(|(i, s)| Row::new(&format!("{id} {i}"), &s.label, &s.help, What::Press(s.right))));
+    rows
 }
 
-/// The values the page offers for a setting that may be many things, in their order: the player's own always among them.
-fn offered(s: &Setting, now: &str) -> Vec<String> {
-    let mut l: Vec<String> = match (s.kind, s.key) {
-        (Kind::Switch, _) => vec!["off".into(), "on".into()],
-        (Kind::Choice(l), _) => l.iter().map(|w| w.to_string()).collect(),
-        (Kind::Number(words, ..), "display.frame_limit") => {
-            words.iter().map(|w| w.to_string()).chain([30, 60, 90, 120, 144, 165, 240].map(|n| n.to_string())).collect()
-        }
-        (Kind::Size(words), _) => {
-            const SIZES: [[u32; 2]; 14] = [
-                [1280, 720], [1280, 800], [1600, 900], [1920, 1080], [1920, 1200], [2560, 1080], [2560, 1440], [2560, 1600], [3440, 1440], [3840, 1080], [3840, 1600], [3840, 2160], [5120, 1440], [5120, 2160],
-            ];
-            words.iter().map(|w| w.to_string()).chain(SIZES.iter().map(|[w, h]| format!("{w}x{h}"))).collect()
-        }
-        (Kind::Text, "sound.device") => std::iter::once(String::new()).chain(audio::devices()).collect(),
-        _ => Vec::new(),
-    };
-    if !l.iter().any(|v| v == now) {
-        // (Among numbers and sizes at its place, else last.)
-        let size = |v: &str| v.split('x').filter_map(|n| n.parse::<u64>().ok()).product::<u64>();
-        let at = l.iter().position(|v| size(v) > size(now) && size(now) > 1).unwrap_or(l.len());
-        l.insert(at, now.into());
-    }
-    l
-}
-/// What a value is called on the page.
-fn called(s: &Setting, value: &str) -> String {
-    match (s.key, value) {
-        ("display.mode", "fullscreen") => "Fullscreen".into(),
-        ("display.mode", "window") => "Window".into(),
-        ("display.resolution", "display") => settings::screen_size().map_or("The screen's".into(), |(w, h)| format!("The screen's ({w} x {h})")),
-        ("display.resolution", v) => v.replace('x', " x "),
-        ("display.frame_limit", "display") => match settings::screen_rate() {
-            0 => "The screen's".into(),
-            n => format!("The screen's ({})", (n as f64 / 1e3).round()),
-        },
-        ("display.v_sync", "fast") => "Fast".into(),
-        ("display.overlay", "rate") => "FPS".into(),
-        ("display.overlay", "all") => "Everything".into(),
-        ("graphics.field_of_view", v) => format!("{v}\u{b0}"),
-        ("display.pictures_between", "1") => "One".into(),
-        ("display.pictures_between", "2") => "Two".into(),
-        ("display.pictures_between", "3") => "Three".into(),
-        ("system.processor", "all") => "All cores".into(),
-        ("system.processor", "home") => "One half".into(),
-        ("system.processor", "split") => "Both halves, apart".into(),
-        ("game.prompts", "keyboard") => "Keyboard and mouse".into(),
-        ("game.prompts", "xbox") => "Xbox".into(),
-        ("game.prompts", "playstation") => "PlayStation".into(),
-        ("graphics.smoothing" | "graphics.texture_filtering" | "graphics.shadows", "game") => "The game's own".into(),
-        ("graphics.texture_filtering", v) => v.into(),
-        ("graphics.smoothing", "dlss") => "NVIDIA DLSS".into(),
-        ("graphics.smoothing", "fsr") => "AMD FSR".into(),
-        ("graphics.smoothing", "xess") => "Intel XeSS".into(),
-        ("sound.device", "") => "The system's choice".into(),
-        (_, "same") => "As sideways".into(),
-        (_, "none") => "None".into(),
-        (_, v) if is_bar(s) => format!("{v} %"),
-        (_, v) => {
-            let mut c = v.chars();
-            c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+/// The graphics' quality at one stroke, so many steps further, or as on the PS4.
+fn turn_quality(by: Option<i32>) {
+    for (key, value) in config::shown::quality_turned(settings::get(), by) {
+        if let Err(e) = settings::set(key, value) {
+            say!("pages: {e}");
         }
     }
-}
-fn is_bar(s: &Setting) -> bool {
-    matches!(s.kind, Kind::Number(..)) && s.key != "display.frame_limit"
 }
 fn row(s: &Setting) -> Row {
-    let now = settings::get().get(s.key);
-    let what = match s.kind {
-        Kind::Checked(_) => What::Keys(if now.is_empty() { "-".into() } else { now }),
-        Kind::Number(_, from, to) if is_bar(s) => {
-            let full = now.parse::<i32>().map_or(0.0, |n| (n - from) as f32 / (to - from) as f32);
-            What::Bar { full, text: called(s, &now) }
-        }
-        _ => {
-            let l = offered(s, &now);
-            let at = l.iter().position(|v| *v == now).unwrap_or(0);
-            What::Choice { text: called(s, &now), before: at > 0, after: at + 1 < l.len() }
-        }
-    };
-    let mut help = s.help.to_string();
+    let mut r = config::shown::row(s, settings::get().get(s.key), &Here);
     if matches!(s.kind, Kind::Checked(_)) {
-        let what = if s.key.starts_with("controller.") { "the new button" } else { "the new key or mouse button" };
-        help = format!("Choose it, then press {what}. Whatever else it did before loses it. Escape keeps what is set.");
+        let how = if s.key.starts_with("controller.") { "Choose it, then press the new button." } else { "Choose it, then press the new key or mouse button." };
+        r.help = format!("{}\n\n{} {}", r.help, words(how), words("Whatever else it did before loses it. Escape keeps what is set."));
     }
-    if s.next_start {
-        help += "\n\nTakes effect at the next start.";
-    }
-    Row::new(s.key, s.label, &help, what)
+    r
 }
-/// The value so many further than now (at the end the first one again, if only one step is asked for and there is no more).
 fn turned(s: &Setting, by: i32) -> String {
-    let now = settings::get().get(s.key);
-    match s.kind {
-        Kind::Number(words, from, to) if is_bar(s) => match now.parse::<i32>() {
-            Ok(n) if n == from && by < 0 && !words.is_empty() => words[0].into(),
-            Ok(n) => (n + by).clamp(from, to).to_string(),
-            Err(_) if by > 0 => from.to_string(),
-            Err(_) => now,
-        },
-        _ => {
-            let l = offered(s, &now);
-            let at = l.iter().position(|v| *v == now).unwrap_or(0) as i32 + by;
-            l[if at >= l.len() as i32 { 0 } else { at.max(0) as usize }].clone()
-        }
-    }
-}
-fn pulled(s: &Setting, full: f32) -> Option<String> {
-    let Kind::Number(_, from, to) = s.kind else { return None };
-    Some((from + ((to - from) as f32 * full).round() as i32).to_string())
+    config::shown::turned(s, settings::get().get(s.key), by, &Here)
 }
 
 /// What buttons do here, as the game writes them on dark bands at the screen's lower corners: to the left (`at` left of nought) or to the right.
@@ -395,6 +339,7 @@ fn prompts(list: &[(u32, &str)], right: bool, strength: f32, out: &mut Vec<Draw>
         button::TRIANGLE => "\u{f082}",
         _ => "\u{f083}",
     };
+    let list: Vec<(u32, &str)> = list.iter().map(|(b, t)| (*b, words(t))).collect();
     let wide: f32 = list.iter().map(|(b, t)| Theirs.width(style, sign(*b)) + 8.0 + Theirs.width(style, t)).sum::<f32>() + apart * list.len().saturating_sub(1) as f32;
     // (The game's band for "Back" ends 168 units before the edge, its words begin 26 from its other end.)
     let edge = if right { PROMPTS_FROM } else { PROMPTS_FROM + 66.0 };
@@ -403,8 +348,8 @@ fn prompts(list: &[(u32, &str)], right: bool, strength: f32, out: &mut Vec<Draw>
     let mut x = if right { edge - wide - 26.0 } else { 26.0 - edge };
     let y = -428.0;
     for (b, text) in list {
-        out.push(Draw::Text { x, y, style, colour, text: sign(*b).into(), clip: WHOLE });
-        x += Theirs.width(style, sign(*b)) + 8.0;
+        out.push(Draw::Text { x, y, style, colour, text: sign(b).into(), clip: WHOLE });
+        x += Theirs.width(style, sign(b)) + 8.0;
         out.push(Draw::Text { x, y, style, colour, text: text.to_string(), clip: WHOLE });
         x += Theirs.width(style, text) + apart;
     }
@@ -559,7 +504,7 @@ pub fn draw() -> Vec<Draw> {
         let of = |id: &str| settings::get().about(id);
         sound = match d {
             Done::Chose => sounds::ROW,
-            Done::Turn(id, _) if of(id).is_some_and(is_bar) => sounds::STEP,
+            Done::Turn(id, _) if of(id).is_some_and(config::shown::is_bar) => sounds::STEP,
             Done::Pull(..) => sounds::STEP,
             Done::Turn(..) | Done::Reset(_) | Done::Ask(_) => sounds::VALUE,
             Done::Press(_) => sounds::PAGE,
@@ -576,13 +521,15 @@ pub fn draw() -> Vec<Draw> {
             continue;
         }
         match d {
+            Done::Turn(id, by) if id == config::shown::AT_ONE_STROKE => turn_quality(Some(*by)),
+            Done::Reset(id) if id == config::shown::AT_ONE_STROKE => turn_quality(None),
             Done::Turn(id, by) => {
                 if let Some(x) = of(id) {
                     set(id, turned(x, *by));
                 }
             }
             Done::Pull(id, full) => {
-                if let Some(v) = of(id).and_then(|x| pulled(x, *full)) {
+                if let Some(v) = of(id).and_then(|x| config::shown::pulled(x, *full)) {
                     set(id, v);
                 }
             }
@@ -593,9 +540,29 @@ pub fn draw() -> Vec<Draw> {
             }
             Done::Press(id) if id == "quit" => crate::quit(),
             Done::Press(id) if id == "back" => drop(s.open.pop()),
+            Done::Press(id) if id == "restore" => {
+                keeping::bring_back();
+                // (Back to the page of saves, with what came of it over that.)
+                let left = s.open.len().saturating_sub(2).max(1);
+                s.open.truncate(left);
+                let place = s.place;
+                s.go("told", place);
+            }
             Done::Press(id) => {
-                if let Some(n) = id.strip_prefix("page ").and_then(|n| NAMES.iter().find(|x| **x == n)) {
-                    let place = s.place;
+                let place = s.place;
+                let which = |id: &str, of: &str| id.strip_prefix(of).and_then(|n| n.parse::<usize>().ok());
+                if let Some(i) = which(id, "bring ") {
+                    if keeping::choose(i) {
+                        s.go("bring", place);
+                    }
+                } else if let Some(i) = which(id, "take ") {
+                    keeping::take_over(i);
+                    s.open.pop();
+                    s.go("told", place);
+                } else if let Some(n) = id.strip_prefix("page ").and_then(|n| NAMES.iter().find(|x| **x == n)) {
+                    if ["backups", "import"].contains(n) {
+                        keeping::look();
+                    }
                     s.go(n, place);
                 }
             }
@@ -603,7 +570,7 @@ pub fn draw() -> Vec<Draw> {
                 let pad = id.starts_with("controller.");
                 crate::pads::catch(Some(pad));
                 s.asked = Some(id.clone());
-                s.open.last_mut().unwrap().1.ask(Some(if pad { "Press a button" } else { "Press a key" }));
+                s.open.last_mut().unwrap().1.ask(Some(words(if pad { "Press a button" } else { "Press a key" })));
             }
             Done::Back => drop(s.open.pop()),
             Done::Chose | Done::Refuse => {}
@@ -633,7 +600,7 @@ pub fn draw() -> Vec<Draw> {
         panel(LIST, strength, 0.9, &mut out);
         panel(HELP, strength, 0.9, &mut out);
         let title = Style { font: 1, size: TITLE };
-        out.push(Draw::Text { x: -612.0, y: 381.0, style: title, colour: [ACCENT[0], ACCENT[1], ACCENT[2], strength], text: p.title.to_uppercase(), clip: LIST });
+        out.push(Draw::Text { x: -612.0, y: 381.0, style: title, colour: [ACCENT[0], ACCENT[1], ACCENT[2], strength], text: upper(&p.title), clip: LIST });
     }
     out.extend(book.draw(&p, &look, &Theirs, strength));
     let mut l = Vec::new();
@@ -668,9 +635,6 @@ fn only_there(id: &str, name: &str) {
 mod tests {
     use super::*;
 
-    fn about(key: &str) -> Setting {
-        *settings::all().iter().find(|s| s.key == key).unwrap()
-    }
     /// The button that opened a page, or a question of the game's, doesn't answer it.
     #[test]
     fn what_opened_it_does_nothing_on_it() {
@@ -686,21 +650,5 @@ mod tests {
         }
         assert_eq!(answered, [false, false, false, false, true]);
         s.close();
-    }
-    #[test]
-    fn a_value_of_the_players_own_stands_among_the_others() {
-        let l = offered(&about("display.frame_limit"), "100");
-        assert_eq!(l, ["display", "none", "30", "60", "90", "100", "120", "144", "165", "240"]);
-        let l = offered(&about("display.resolution"), "2048x1152");
-        assert_eq!(l.iter().position(|v| v == "2048x1152"), Some(6), "{l:?}");
-        assert_eq!(offered(&about("display.v_sync"), "on"), ["on", "fast", "off"]);
-    }
-    #[test]
-    fn values_have_names() {
-        assert_eq!(called(&about("graphics.render_scale"), "67"), "67 %");
-        assert_eq!(called(&about("display.frame_limit"), "144"), "144");
-        assert_eq!(called(&about("display.v_sync"), "off"), "Off");
-        assert_eq!(called(&about("display.resolution"), "2560x1440"), "2560 x 1440");
-        assert_eq!(pulled(&about("sound.volume"), 0.5).as_deref(), Some("50"));
     }
 }

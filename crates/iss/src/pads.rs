@@ -62,47 +62,7 @@ pub fn hold(h: Held) {
 // ---------------------------------------------------------------------------
 // What a hand does in the game
 
-/// A button of the PS4's controller, or a way of its left stick (right and down are more).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Does {
-    Button(u32),
-    Stick(i8, i8),
-}
-/// A control: its name in the settings (`keys.<name>`, `controller.<name>`), what the player reads, what it does, and the keys and the controller's
-/// buttons it comes with (`keys`: how they are written).
-pub struct Control {
-    pub name: &'static str,
-    pub label: &'static str,
-    pub does: Does,
-    pub keys: &'static str,
-    pub pad: &'static str,
-}
-const fn control(name: &'static str, label: &'static str, does: Does, keys: &'static str, pad: &'static str) -> Control {
-    Control { name, label, does, keys, pad }
-}
-/// (The game's own words for them, `u_controls_...` in its texts; the keys lie as in most PC games of this kind.)
-pub static CONTROLS: [Control; 20] = [
-    control("move_forward", "Move forward", Does::Stick(0, -1), "W", ""),
-    control("move_back", "Move back", Does::Stick(0, 1), "S", ""),
-    control("move_left", "Move left", Does::Stick(-1, 0), "A", ""),
-    control("move_right", "Move right", Does::Stick(1, 0), "D", ""),
-    control("main_attack", "Main attack", Does::Button(button::R2), "Mouse1", "RT"),
-    control("zoom", "Zoom: aim", Does::Button(button::L2), "Mouse2", "LT"),
-    control("heavy_attack", "Heavy attack", Does::Button(button::R1), "R, Mouse3", "RB"),
-    control("special_power", "Special power", Does::Button(button::L1), "Q", "LB"),
-    control("jump", "Jump", Does::Button(button::CROSS), "Space", "A"),
-    control("dash", "Dash", Does::Button(button::CIRCLE), "Shift", "B"),
-    control("melee", "Melee", Does::Button(button::SQUARE), "F", "X"),
-    control("karmic_actions", "Karmic actions: subdue or execute", Does::Button(button::TRIANGLE), "T", "Y"),
-    control("interact", "Interactions: drain, open, lift (the touchpad pressed)", Does::Button(button::TOUCHPAD), "E", "Back, Touchpad"),
-    control("karmic_attack", "Karmic attack (directional button down)", Does::Button(button::DOWN), "X, Down", "Down"),
-    control("ping", "Where to go (the right stick pressed)", Does::Button(button::R3), "Tab", "RS"),
-    control("pause", "Pause menu", Does::Button(button::OPTIONS), "Escape", "Start"),
-    control("up", "Directional button up", Does::Button(button::UP), "Up", "Up"),
-    control("left", "Directional button left", Does::Button(button::LEFT), "Left", "Left"),
-    control("right", "Directional button right", Does::Button(button::RIGHT), "Right", "Right"),
-    control("left_stick", "The left stick pressed", Does::Button(button::L3), "C", "LS"),
-];
+pub use config::controls::{CONTROLS, Control, Does};
 /// In a menu these do the same whatever is set, so that nobody can lock themselves out: Enter and Space confirm, Escape and Backspace go back, the arrows go
 /// about, Q and E go to the pages beside, F1 does what triangle does. (The mouse's buttons and its wheel: `with_keyboard`.)
 const IN_MENUS: [(u16, u32); 12] = {

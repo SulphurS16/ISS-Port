@@ -134,6 +134,11 @@ impl Uses {
             2
         }
     }
+    /// How many are known to be used.
+    pub fn count(&self) -> usize {
+        let b = self.l.lock();
+        b.shipped.all.len() + b.own.all.keys().filter(|k| !b.shipped.all.contains_key(k)).count()
+    }
     pub fn ways(&self, key: u64) -> Vec<Way> {
         let b = self.l.lock();
         let mut l: Vec<Way> = vec![];

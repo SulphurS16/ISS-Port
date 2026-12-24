@@ -8,8 +8,11 @@ pub struct Places {
     pub game: Vec<PathBuf>,
     /// The add-ons the player has, by the names the game knows them by.
     pub add_ons: Vec<String>,
-    /// The port's own folder: saves, settings, logs.
+    /// What is the player's: settings, saves (`config::paths`).
     pub own: PathBuf,
+    /// What can be made again: programs for the graphics card, and what is noted of them (in its place among a player's things; beside everything else in tests).
+    pub made: PathBuf,
+    pub notes: PathBuf,
 }
 static PLACES: OnceLock<Places> = OnceLock::new();
 pub fn set(p: Places) {
@@ -17,19 +20,6 @@ pub fn set(p: Places) {
 }
 pub fn get() -> &'static Places {
     PLACES.get().expect("set at the start")
-}
-
-/// Finds the game and its update in a folder: the folder itself, or `CUSA…` folders in it. The update's comes first.
-pub fn find_game(folder: &Path) -> Vec<PathBuf> {
-    let has = |p: &Path| p.join("eboot.bin").is_file();
-    let mut l: Vec<PathBuf> = std::fs::read_dir(folder).map(|d| d.flatten().map(|e| e.path()).filter(|p| has(p)).collect()).unwrap_or_default();
-    if has(folder) {
-        l.push(folder.into());
-    }
-    // ("CUSA00575-patch", "CUSA00575-UPDATE" and the like; a name by itself is the game.)
-    let update = |p: &PathBuf| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains('-') || n.to_lowercase().contains("patch") || n.to_lowercase().contains("update"));
-    l.sort_by_key(|p| (!update(p), p.clone()));
-    l
 }
 
 /// Finds the player's add-ons in a folder or up to three below it. They hold no data: one that is there is owned.
@@ -109,14 +99,14 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, f).unwrap();
         }
-        let game = find_game(&t);
+        let game = config::game::find(&t);
         assert_eq!(game, [t.join("CUSA1-patch"), t.join("CUSA1")]);
         for f in ["DLC/CUSA1/UNLOCKONE0000000/sce_sys/param.sfo", "DLC/CUSA1/UNLOCKTWO0000000/nothing", "CUSA1/art/UNLOCKTHREE00000/sce_sys/param.sfo"] {
             std::fs::create_dir_all(t.join(f).parent().unwrap()).unwrap();
             std::fs::write(t.join(f), "").unwrap();
         }
         assert_eq!(find_add_ons(&t), ["UNLOCKONE0000000"]);
-        set(Places { game, add_ons: Vec::new(), own: t.join("own") });
+        set(Places { game, add_ons: Vec::new(), own: t.join("own"), made: t.join("own"), notes: t.join("own") });
         let text = |n: &str| read(n).map(|p| std::fs::read_to_string(p).unwrap());
         assert_eq!((text("/app0/art/a.x").as_deref(), text("/app0/art/B.X").as_deref()), (Some("CUSA1-patch/art/A.x"), Some("CUSA1/art/b.x")));
         assert!(read("/app0/../x").is_none() && read("/data/app/x").is_none() && write("/app0/x").is_none());
