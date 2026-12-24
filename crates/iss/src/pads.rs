@@ -51,6 +51,7 @@ impl Held {
 /// What scripts hold. In a run of theirs that counts, and the player's devices are never looked at.
 static HELD: Mutex<Held> = Mutex::new(Held::NOTHING);
 pub static BY_SCRIPT: AtomicBool = AtomicBool::new(false);
+pub static BY_HAND: AtomicBool = AtomicBool::new(false);
 pub fn hold(h: Held) {
     *HELD.lock().unwrap() = h;
 }
@@ -160,11 +161,13 @@ pub fn let_all_go() {
 }
 /// The keyboard and the mouse's buttons, added to what a controller holds (or to nothing).
 fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held {
+    // (In a menu the mouse points: its buttons do what is under it, the wheel goes up and down.)
+    let mouse = |b: &Bound| matches!(b.input, keys::Input::Mouse(_) | keys::Input::Wheel(_));
     let pressed = look.pressed(&layout.keys);
     let (mut x, mut y) = (0i8, 0i8);
     for (n, c) in CONTROLS.iter().enumerate().filter(|(n, _)| pressed >> n & 1 != 0) {
         // (In a menu its own keys go first: Escape is back there, not another pause.)
-        if menu && layout.keys[n].iter().any(|b| matches!(b.input, keys::Input::Key(k) if IN_MENUS.iter().any(|m| m.0 == k) && look.has(b.input))) {
+        if menu && layout.keys[n].iter().any(|b| look.has(b.input) && (mouse(b) || matches!(b.input, keys::Input::Key(k) if IN_MENUS.iter().any(|m| m.0 == k)))) {
             continue;
         }
         match c.does {
@@ -174,6 +177,12 @@ fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held 
     }
     if menu {
         IN_MENUS.iter().filter(|(k, _)| look.has(keys::Input::Key(*k))).for_each(|(_, bit)| h.buttons |= bit);
+        (1..=2).filter(|n| look.has(keys::Input::Mouse(*n))).for_each(|n| h.buttons |= crate::menus::button(n));
+        for (up, bit) in [(true, button::UP), (false, button::DOWN)] {
+            if look.has(keys::Input::Wheel(up)) {
+                h.buttons |= bit;
+            }
+        }
     }
     // (The triggers go all the way with their buttons: the game reads how far they are in.)
     for (i, bit) in [button::L2, button::R2].into_iter().enumerate() {
@@ -274,8 +283,8 @@ pub fn device(e: &window::Event) {
         _ => {}
     }
 }
-/// What the controller holds that the player has in hand.
-fn controller() -> Held {
+/// What the controller holds that the player has in hand, and whether it feels how it is held.
+fn controller() -> (Held, bool) {
     window::pads::read();
     let mut l = PADS.lock().unwrap();
     let new = std::mem::take(&mut l.new);
@@ -296,8 +305,8 @@ fn controller() -> Held {
     if let Some((id, ..)) = stands.iter().find(|(id, s, _)| *id != last && used(s)).filter(|_| !stands.iter().any(|(id, s, _)| *id == last && used(s))) {
         l.last = *id;
     }
-    let Some((_, s, turned)) = stands.iter().find(|s| s.0 == l.last).or(stands.first()) else { return Held::NOTHING };
-    Held { turned: *turned, ..from_sdl(s, &layout()) }
+    let Some((_, s, turned)) = stands.iter().find(|s| s.0 == l.last).or(stands.first()) else { return (Held::NOTHING, false) };
+    (Held { turned: *turned, ..from_sdl(s, &layout()) }, s.turning.is_some() && s.pushed.is_some())
 }
 fn from_sdl(s: &Stand, layout: &Layout) -> Held {
     let mut buttons = (0..BUTTONS as usize).filter(|b| s.buttons >> b & 1 != 0).fold(0, |a, b| a | layout.pad[b]);
@@ -388,7 +397,12 @@ for_game! {
         1
     }
     fn read(_pad: i32, to: *mut State) -> i32 {
-        let h = and_keyboard(if BY_SCRIPT.load(Relaxed) { *HELD.lock().unwrap() } else { controller() });
+        // (Scripts turn their controller themselves, unless one has given it out of the hand: `hand on`.)
+        let (h, feels) = if BY_SCRIPT.load(Relaxed) { (*HELD.lock().unwrap(), !BY_HAND.load(Relaxed)) } else { controller() };
+        let mut h = and_keyboard(h);
+        if !feels {
+            crate::hand::hold(&mut h);
+        }
         let stick = |v: f32| ((v.clamp(-1.0, 1.0) * 127.5) + 127.5).round() as u8;
         let trigger = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let mut finger = [Finger { x: 0, y: 0, number: 0, _a: [0; 3] }; 2];

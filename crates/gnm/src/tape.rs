@@ -47,7 +47,7 @@ impl Begun {
 }
 
 /// How things stand at a place of the list: all a new list of commands has to be told to go on there.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct State {
     /// The number of the pass under way.
     pub pass: Option<u32>,
@@ -163,6 +163,19 @@ struct Counted {
 
 type Other = Box<dyn Fn(&mut Commands) + Send + Sync>;
 
+/// When a part of a list is done: once, in the frame itself; there and when it is drawn again; only when it is drawn again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum When {
+    Once,
+    Both,
+    Again,
+}
+impl When {
+    fn of(again: bool) -> When {
+        if again { When::Both } else { When::Once }
+    }
+}
+
 #[derive(Default)]
 pub struct Tape {
     ops: Vec<Op>,
@@ -182,8 +195,10 @@ pub struct Tape {
     pub touches: Vec<Touch>,
     /// Other work that may use images or draw: only for drawing's queue.
     drawing: u32,
-    /// Where among the entries work begins that a frame drawn again does again, or doesn't.
+    /// Where among the entries work begins that a frame drawn again does again, or doesn't: the list's stretches.
     kinds: Vec<(u32, bool)>,
+    /// What is done in front of some of them (`in_front`): the entry that begins it; in the frame itself; when it is drawn again.
+    front: Vec<(u32, [Other; 2])>,
     pub marks: Vec<Mark>,
     /// What each pass draws to, in order; while frames are kept also what compute steps that make pictures write, and while that is asked
     /// (`Core::learning`) what they look at.
@@ -192,10 +207,26 @@ pub struct Tape {
     pub part: i32,
 }
 /// A pass or a compute step: whether a frame drawn again does it again, the pictures it writes and reads.
+#[derive(Default)]
 pub struct Pictures {
     pub again: bool,
     pub written: Vec<Arc<Texture>>,
     pub read: Vec<Arc<Texture>>,
+    /// The depth target among them is written, not only there. (The game leaves old ones set.)
+    pub deep: bool,
+    /// The list's stretch it belongs to, if one had begun.
+    stretch: Option<u32>,
+}
+impl Pictures {
+    /// Those it changes.
+    pub fn changed(&self) -> impl Iterator<Item = &Arc<Texture>> {
+        self.written.iter().filter(|t| self.deep || !t.is_depth())
+    }
+}
+
+/// Whether draws with it change their depth target.
+fn writes_depth(r: &RasterState) -> bool {
+    r.depth_write || r.stencil && r.stencil_write != 0
 }
 
 impl Tape {
@@ -219,6 +250,7 @@ impl Tape {
         self.at.clear();
         self.touches.clear();
         self.kinds.clear();
+        self.front.clear();
         self.marks.clear();
         self.pictures.clear();
     }
@@ -233,9 +265,31 @@ impl Tape {
         i > 0 && self.kinds[i - 1].1
     }
 
-    pub fn begin(&mut self, b: Begun) {
+    /// Its stretches in order: the number of each (none: what came before the first), whether it is done again, and its pictures.
+    pub fn stretches(&self) -> impl Iterator<Item = (Option<usize>, bool, &[Pictures])> {
+        let from = |k: usize| self.pictures.partition_point(|p| p.stretch.is_none_or(|s| (s as usize) < k));
+        let first = self.pictures.partition_point(|p| p.stretch.is_none());
+        std::iter::once((None, false, &self.pictures[..first]))
+            .chain(self.kinds.iter().enumerate().map(move |(k, x)| (Some(k), x.1, &self.pictures[from(k)..from(k + 1)])))
+    }
+    /// In front of one of its stretches (its number) something is done: `once` in the frame itself, `again` when it is drawn again. Both see
+    /// to it themselves that they wait for what comes before and are waited for.
+    pub fn in_front(&mut self, stretch: usize, once: impl Fn(&mut Commands) + Send + Sync + 'static, again: impl Fn(&mut Commands) + Send + Sync + 'static) {
+        let at = self.kinds[stretch].0;
+        let i = self.front.partition_point(|f| f.0 <= at);
+        self.front.insert(i, (at, [Box::new(once), Box::new(again)]));
+    }
+    /// A pass or a step that makes pictures, in the stretch under way.
+    pub fn note_pictures(&mut self, written: Vec<Arc<Texture>>, read: Vec<Arc<Texture>>) {
+        self.pictures.push(Pictures { again: self.kinds.last().is_some_and(|k| k.1), written, read, deep: true, stretch: (self.kinds.len() as u32).checked_sub(1) });
+    }
+
+    /// `counted`: only for the card to count points: it draws nothing.
+    pub fn begin(&mut self, b: Begun, counted: bool) {
         self.ops.push(Op::Begin(self.passes.len() as u32));
-        self.pictures.push(Pictures { again: self.kinds.last().is_some_and(|k| k.1), written: b.keep.clone(), read: Vec::new() });
+        self.note_pictures(if counted { vec![] } else { b.keep.clone() }, vec![]);
+        let cleared = b.depth.is_some_and(|(_, d, s, _)| [d, s].iter().any(|l| !matches!(l, Load::Keep)));
+        self.pictures.last_mut().unwrap().deep = cleared || self.rasters.last().is_some_and(writes_depth);
         self.passes.push(b);
     }
     pub fn end(&mut self) {
@@ -251,6 +305,9 @@ impl Tape {
     }
     #[inline]
     pub fn raster(&mut self, r: &RasterState) {
+        if writes_depth(r) && let Some(p) = self.pictures.last_mut() {
+            p.deep = true;
+        }
         self.ops.push(Op::Raster(self.rasters.len() as u32));
         self.rasters.push(*r);
     }
@@ -455,6 +512,8 @@ impl Tape {
 enum Part {
     Entries(usize, Range<usize>, Option<u32>),
     Steps(usize, Range<usize>),
+    /// What is done in front of one of a list's stretches: by its place among those, in the frame itself (0) or when it is drawn again (1).
+    Front(usize, usize, usize),
 }
 
 /// Compute work in its new order.
@@ -511,8 +570,7 @@ fn ordering() -> bool {
 #[derive(Default)]
 pub struct Frame {
     lists: Vec<Tape>,
-    /// With each whether a frame drawn again does it again.
-    parts: Vec<(Part, bool)>,
+    parts: Vec<(Part, When)>,
     runs: Vec<Run>,
     /// Runs put in order, parts made into commands so far.
     ordered: usize,
@@ -525,8 +583,8 @@ pub struct Frame {
     made: Vec<(Submission, Times)>,
     /// What is made again is recorded so that it can be handed in more than once, apart from the rest.
     pub kept: bool,
-    /// Of what was made whether it is that.
-    again: Vec<bool>,
+    /// When each of what was made is done.
+    when: Vec<When>,
     /// Entries handed over since commands were last made.
     waiting: usize,
     /// Recorded for the second queue, beside drawing (`gpu::Gpu::submit_beside`).
@@ -557,7 +615,7 @@ impl Frame {
         let mut from = 0;
         for (k, &at) in l.at.iter().enumerate().filter(|_| ordering()) {
             let between = &l.ops[from..at as usize];
-            let again = l.is_again(at as usize);
+            let again = When::of(l.is_again(at as usize));
             if self.open && self.parts.last().is_some_and(|p| p.1 == again) && between.iter().all(|o| wait(o) || matches!(o, Op::Carry)) {
                 self.epoch += between.iter().any(wait) as u32;
             } else {
@@ -596,21 +654,26 @@ impl Frame {
         let t = std::time::Instant::now();
         let (lists, runs) = (&self.lists, &self.runs);
         // Shares of about the same size.
-        let mut shares: Vec<(Vec<Part>, bool)> = vec![];
+        let mut shares: Vec<(Vec<Part>, When)> = vec![];
         let mut room = 0usize;
-        for (p, again) in &self.parts[self.made_parts..end] {
-            let again = self.kept && *again;
-            if shares.last().is_some_and(|s| s.1 != again) {
+        for (p, when) in &self.parts[self.made_parts..end] {
+            let when = match when {
+                When::Both if !self.kept => When::Once,
+                When::Again if !self.kept => continue,
+                w => *w,
+            };
+            if shares.last().is_some_and(|s| s.1 != when) {
                 room = 0;
             }
             // (A step counts as three entries.)
             let (mut from, end, weight) = match p {
                 Part::Entries(_, r, _) => (r.start, r.end, 1),
                 Part::Steps(r, _) => (0, runs[*r].placed.len(), 3),
+                Part::Front(..) => (0, 1, 1),
             };
             while from < end {
                 if room == 0 {
-                    shares.push((vec![], again));
+                    shares.push((vec![], when));
                     room = share_size();
                 }
                 let s = &mut shares.last_mut().unwrap().0;
@@ -630,15 +693,21 @@ impl Frame {
                         room = room.saturating_sub(n * weight);
                         from += n;
                     }
+                    Part::Front(t, i, which) => {
+                        s.push(Part::Front(*t, *i, *which));
+                        room -= 1;
+                        from = end;
+                    }
                 }
             }
         }
         self.made_parts = end;
         let first = self.made.is_empty();
         let made: Vec<parking_lot::Mutex<Option<(Submission, Times)>>> = shares.iter().map(|_| Default::default()).collect();
-        core.crew.run(shares.len(), &|i| match if shares[i].1 { core.g.commands_again() } else { self.commands(core) } {
+        core.crew.run(shares.len(), &|i| match if shares[i].1 != When::Once { core.g.commands_again() } else { self.commands(core) } {
             Ok(mut c) => {
-                let mut times = trail::times();
+                // (The frame itself doesn't hand in what is only for drawing it again: no times of that.)
+                let mut times = if shares[i].1 == When::Again { Times::default() } else { trail::times() };
                 if i == 0 && first {
                     times.edge(&mut c, || "what came before".to_string());
                 }
@@ -646,6 +715,10 @@ impl Frame {
                     match p {
                         Part::Entries(t, r, state) => lists[*t].play(r.clone(), *state, &mut c, &mut times, core.programs),
                         Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core.programs),
+                        Part::Front(t, i, which) => {
+                            (lists[*t].front[*i].1[*which])(&mut c);
+                            times.note(&mut c, || "a picture kept as it is".to_string());
+                        }
                     }
                 }
                 *made[i].lock() = Some((c.finish(), times));
@@ -655,7 +728,7 @@ impl Frame {
         for (m, s) in made.into_iter().zip(&shares) {
             if let Some(m) = m.into_inner() {
                 self.made.push(m);
-                self.again.push(s.1);
+                self.when.push(s.1);
             }
         }
         BUILT[1].fetch_add(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
@@ -680,22 +753,25 @@ impl Frame {
         }
         let (l, times): (Vec<_>, Vec<_>) = self.made.into_iter().unzip();
         trail::keep(times);
-        let mut again = Vec::new();
+        let (mut out, mut again) = (Vec::with_capacity(l.len()), Vec::new());
         let mut gap = true;
-        for (s, a) in l.iter().zip(&self.again) {
-            if *a {
+        for (s, w) in l.into_iter().zip(self.when.into_iter().chain(std::iter::repeat(When::Once))) {
+            if w != When::Once {
                 again.push((s.clone(), gap));
             }
-            gap = !*a;
+            gap = w == When::Once;
+            if w != When::Again {
+                out.push(s);
+            }
         }
         BUILT[2].fetch_add(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
-        (l, self.lists, again)
+        (out, self.lists, again)
     }
 }
 
 impl Tape {
     /// Entries as parts, cut where the list says how things stand. (Nothing the card was told before them counts for them.)
-    fn entries(&self, t: usize, r: Range<usize>, out: &mut Vec<(Part, bool)>) {
+    fn entries(&self, t: usize, r: Range<usize>, out: &mut Vec<(Part, When)>) {
         let (mut from, mut state) = (r.start, None);
         let first = self.cuts.partition_point(|c| (*c as usize) < r.start);
         for (i, c) in self.cuts.iter().enumerate().skip(first) {
@@ -704,12 +780,71 @@ impl Tape {
                 break;
             }
             if c > from {
-                out.push((Part::Entries(t, from..c, state), self.is_again(from)));
+                out.push((Part::Entries(t, from..c, state), When::of(self.is_again(from))));
+            }
+            // (A stretch's own entry is the one before the cut.)
+            for (i, _) in self.front.iter().enumerate().filter(|f| f.1.0 as usize + 1 == c) {
+                out.extend([(Part::Front(t, i, 0), When::Once), (Part::Front(t, i, 1), When::Again)]);
             }
             (from, state) = (c, Some(i as u32));
         }
         if r.end > from {
-            out.push((Part::Entries(t, from..r.end, state), self.is_again(from)));
+            out.push((Part::Entries(t, from..r.end, state), When::of(self.is_again(from))));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list with a pass's worth of work in each of its stretches.
+    fn list(kinds: &[bool]) -> Tape {
+        let mut t = Tape::default();
+        for again in kinds {
+            t.kind(*again);
+            t.state(State::default());
+            t.note_pictures(vec![], vec![]);
+            t.draw(3, 1, 0, 0);
+        }
+        t
+    }
+
+    #[test]
+    fn stretches_have_their_own_pictures() {
+        let mut t = list(&[false, true, false]);
+        t.note_pictures(vec![], vec![]);
+        let l: Vec<_> = t.stretches().map(|(k, again, p)| (k, again, p.len())).collect();
+        assert_eq!(l, [(None, false, 0), (Some(0), false, 1), (Some(1), true, 1), (Some(2), false, 2)]);
+        let mut t = Tape::default();
+        t.note_pictures(vec![], vec![]);
+        assert_eq!(t.stretches().map(|x| x.2.len()).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn what_is_in_front_of_a_stretch_comes_behind_the_one_before() {
+        let mut t = list(&[false, true, false, true]);
+        t.in_front(3, |_| {}, |_| {});
+        t.in_front(1, |_| {}, |_| {});
+        let mut out = vec![];
+        t.entries(0, 0..t.ops.len(), &mut out);
+        let l: Vec<_> = out.iter().map(|(p, w)| (matches!(p, Part::Front(..)), if let Part::Front(_, i, which) = p { i * 2 + which } else { 0 }, *w)).collect();
+        use When::*;
+        // (A stretch's first entry still goes with the one before it: it does nothing.)
+        let entries = |w| (false, 0, w);
+        assert_eq!(
+            l,
+            [
+                entries(Once),
+                entries(Once),
+                (true, 0, Once),
+                (true, 1, Again),
+                entries(Both),
+                entries(Once),
+                (true, 2, Once),
+                (true, 3, Again),
+                entries(Both),
+            ]
+        );
     }
 }

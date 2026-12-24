@@ -161,24 +161,46 @@ impl Parts {
 
     /// Sees to it that there is memory behind stretches of the buffer (from, to), once more for each time it is asked. Returns those that had none:
     /// anything may stand there. Waits until it is there.
+    /// Err: there is no more memory, and nothing has changed.
     pub fn back(&self, l: &[(u64, u64)]) -> Result<Vec<(u64, u64)>, String> {
         let g = self.buffer.gpu;
         let mut all = self.all.lock();
         let (pages, slabs) = &mut *all;
-        let mut new = vec![];
+        let (mut new, mut done) = (vec![], Ok(()));
         for r in l.iter().filter(|r| r.1 > r.0) {
             let (from, to) = self.pages(*r);
             let (runs, made) = pages.take(from, to);
             for s in made {
                 let req = vk::MemoryRequirements { size: SLAB.max(self.page), alignment: self.page, memory_type_bits: self.bits };
-                let m = g.memory.alloc(&g.dev, req, Kind::Device, true)?;
                 slabs.resize(slabs.len().max(s as usize + 1), None);
-                slabs[s as usize] = Some(m);
+                match g.memory.alloc(&g.dev, req, Kind::Device, true) {
+                    Ok(m) => slabs[s as usize] = Some(m),
+                    Err(e) => done = Err(e),
+                }
             }
             new.extend(runs);
         }
-        self.bind(&new, slabs)?;
+        if let Err(e) = done.and_then(|()| self.bind(&new, slabs)) {
+            let mut gone = vec![];
+            for r in l.iter().filter(|r| r.1 > r.0) {
+                let (from, to) = self.pages(*r);
+                gone.extend(pages.give(from, to));
+            }
+            self.free(&gone, pages, slabs);
+            return Err(e);
+        }
         Ok(new.iter().map(|r| (r.0 * self.page, (r.0 + r.1 as u64) * self.page)).collect())
+    }
+    /// Bytes of a page.
+    pub fn page(&self) -> u64 {
+        self.page
+    }
+    fn free(&self, gone: &[(u64, (u32, u32))], pages: &mut Pages, slabs: &mut [Option<Memory>]) {
+        for s in pages.freed(gone) {
+            if let Some(m) = slabs[s as usize].take() {
+                self.buffer.gpu.memory.free(&self.buffer.gpu.dev, m);
+            }
+        }
     }
     /// Whether there is memory behind all of a stretch.
     pub fn has(&self, from: u64, to: u64) -> bool {
@@ -196,11 +218,7 @@ impl Parts {
         }
         gone.sort_unstable();
         self.bind(&runs(&gone), slabs)?;
-        for s in pages.freed(&gone) {
-            if let Some(m) = slabs[s as usize].take() {
-                self.buffer.gpu.memory.free(&self.buffer.gpu.dev, m);
-            }
-        }
+        self.free(&gone, pages, slabs);
         Ok(())
     }
     fn bind(&self, l: &[Run], slabs: &[Option<Memory>]) -> Result<(), String> {

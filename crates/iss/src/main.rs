@@ -16,6 +16,7 @@ mod display;
 mod drive;
 mod files;
 mod graphics;
+mod hand;
 mod heap;
 mod log;
 mod memory;
@@ -187,8 +188,8 @@ fn main() {
 
     let t = Instant::now();
     let imports = [clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
-    let tests = if w.drive.is_some() { texts::table().into_iter().chain(scripts::table()).chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
+    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
+    let table: Vec<_> = [files::table(), graphics::calls::all(), graphics::placement::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::resolve::table(), graphics::size::table(), memory::table(), menus::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), waits::hooks(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::both::calls(), graphics::frame::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps(), missing).unwrap_or_else(|e| cant_start(&e.to_string()));
     say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
 
@@ -217,7 +218,7 @@ fn main() {
                 win.events(50, |e| match e {
                     window::Event::Close => stop("the window is closed"),
                     window::Event::Size(w, h) => graphics::screen::sized(w, h),
-                    e => hands.tell(&win, e),
+                    e => hands.tell(e),
                 });
                 if until.is_some_and(|t| Instant::now() >= t) {
                     stop("the time is up");
@@ -242,17 +243,17 @@ struct Hands {
     front: bool,
     full: bool,
     asked: Option<Instant>,
+    /// The mouse turns the camera (else it is a pointer).
+    turns: bool,
 }
 impl Hands {
-    fn tell(&mut self, win: &window::Window, e: window::Event) {
+    fn tell(&mut self, e: window::Event) {
         use window::Event::*;
         match e {
             Front(on) => {
                 self.front = on;
                 settings::BEHIND.store(!on, std::sync::atomic::Ordering::Relaxed);
                 settings::loudness();
-                // (While in front, the mouse turns the game's camera.)
-                win.raw_mouse(on);
                 if !on {
                     pads::let_all_go();
                 }
@@ -266,7 +267,8 @@ impl Hands {
             }
             // (The keyboard plays as a controller's buttons.)
             Key { place, down, again: false, .. } => pads::key(place, down),
-            Mouse { by, .. } if self.front => mouse::moved(by.0 as f64, by.1 as f64),
+            Mouse { by, .. } if self.turns => mouse::moved(by.0 as f64, by.1 as f64),
+            Mouse { at, .. } if self.front => menus::point(graphics::screen::on_picture(at)),
             Button { number, down } => pads::mouse_button(number, down),
             Wheel(by) if by != 0.0 => pads::wheel(by > 0.0),
             e => pads::device(&e),
@@ -281,6 +283,16 @@ impl Hands {
         if full != self.full {
             self.full = full;
             win.fullscreen(full);
+        }
+        // (While in front, the mouse turns the game's camera; in a menu it points.)
+        let turns = self.front && !menus::open();
+        if turns != self.turns {
+            self.turns = turns;
+            win.raw_mouse(turns);
+            win.pointer(!turns);
+            if turns {
+                menus::point(None);
+            }
         }
         if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             self.asked = Some(Instant::now());

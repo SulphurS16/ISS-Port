@@ -45,6 +45,7 @@
 //! options, touchpad.
 
 use crate::graphics::frame;
+use crate::hand::{after, up};
 use crate::pads::{Held, button, hold};
 use crate::{display, say};
 use std::path::PathBuf;
@@ -87,14 +88,6 @@ impl Default for Driver {
     fn default() -> Self {
         Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0], aim: [0.0; 2] }
     }
-}
-/// One turn after another: first b, then a.
-fn after([ax, ay, az, aw]: [f32; 4], [bx, by, bz, bw]: [f32; 4]) -> [f32; 4] {
-    [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
-}
-/// What a controller turned like this feels of the ground holding it: straight up, seen from itself.
-fn up([x, y, z, w]: [f32; 4]) -> [f32; 3] {
-    [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)]
 }
 impl Driver {
     fn show(&self) {
@@ -197,6 +190,15 @@ impl Driver {
                 }
             }
             "set" => crate::settings::set(w.first().ok_or("which setting?")?, w.get(1..).unwrap_or_default().join(" ").as_str())?,
+            "hand" => crate::pads::BY_HAND.store(rest != "off", Relaxed),
+            // (The pointer, in parts of the picture from its upper left corner; `point off`.)
+            "point" if rest == "off" => crate::menus::point(None),
+            "point" => {
+                let (w, h) = crate::graphics::size::wished().0;
+                let (x, y) = (number(0, None)?, number(1, None)?);
+                crate::menus::point(Some([(x - 0.5) * w as f32 / h as f32, 0.5 - y]));
+            }
+            "menus" => crate::menus::tell(w.first().unwrap_or(&"menus")),
             "faces" => say!("the camera faces {:?}", crate::graphics::between::faces().map(|a| a.map(|v| (v * 100.0).round() / 100.0))),
             "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home or split")?)),
             "say" => {}

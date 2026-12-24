@@ -101,6 +101,6 @@ pub fn report() -> String {
         mb(game),
         p.made.load(Relaxed),
         p.parts_kept(),
-        crate::graphics::placement::held()
+        crate::graphics::behind::held()
     )
 }

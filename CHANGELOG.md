@@ -4,6 +4,9 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Keyboard and mouse, and controllers (Xbox, DUALSHOCK 4, DualSense and others, by cable or Bluetooth, connected any time, with vibration, touchpad, motion and light bar). The mouse turns the game's own camera directly: no acceleration, no smoothing, the same at every frame rate. Every key and button can be changed.
+- The graffiti can be laid out, shaken and painted with the mouse, or with a controller that doesn't feel how it is held.
+- Sunlight in the distance and the shadows of street lamps are right in the pictures drawn between frames: they looked at the wrong part of the shadows.
+- Streets, stairs and walls can't lose the memory they lie in any more when the game has gone through many places.
 - Settings in `settings.ini`, which may be changed while the game runs: display mode, resolution, frame rate limit, V-Sync, pictures between frames, render scale, edge smoothing, mouse, keys, buttons, volume, sound device. (Not in the game's menus yet.)
 - Lamps with a glare (spotlights, headlights and the like) have it: it was never drawn, because the card wasn't asked how much of the lamp is seen. It stays on its lamp in the pictures drawn between frames, on a driving car too.
 - Water and wet ground mirror the city: what lies below the ground no longer covers the mirror image.

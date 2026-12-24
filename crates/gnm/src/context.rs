@@ -1017,7 +1017,7 @@ impl Context {
         {
             self.kind(shape(p.size.0, p.size.1) && !self.counting);
         }
-        self.tape.begin(p);
+        self.tape.begin(p, self.counting);
         self.in_pass = true;
         self.did(|s| {
             let t: Vec<&str> = s.colors.iter().flatten().chain(&s.depth).map(|t| t.texture.name.as_str()).collect();
@@ -1487,7 +1487,7 @@ impl Context {
                     self.kind(picture || self.core.anew.get().is_some_and(|f| f(p.code)));
                     if picture && self.core.learning.load(std::sync::atomic::Ordering::Relaxed) {
                         let (written, read) = self.looked_at(COMPUTE);
-                        self.tape.pictures.push(crate::tape::Pictures { again: picture, written, read });
+                        self.tape.note_pictures(written, read);
                     }
                 }
                 _ => {}
@@ -1548,6 +1548,9 @@ impl Context {
             let l: Vec<_> = (0..8).filter_map(|i| Some((i as u32, clear_value(color?, self.colors[i].as_ref()?.format)?))).collect();
             if !l.is_empty() || depth.is_some() || stencil.is_some() {
                 let (area, layers) = (Rect { x: 0, y: 0, width: self.area.0, height: self.area.1 }, self.area.2);
+                if let Some(p) = self.tape.pictures.last_mut() {
+                    p.deep |= depth.is_some() || stencil.is_some();
+                }
                 self.tape.other(move |c| c.clear_targets(&l, depth, stencil, area, layers));
             }
             return;

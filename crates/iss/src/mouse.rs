@@ -32,6 +32,7 @@ const PITCH: [f32; 2] = [-1.4526, 1.5277];
 
 /// The mouse moved so many counts (from the window, or from a script in test runs).
 pub fn moved(dx: f64, dy: f64) {
+    crate::hand::moved(dx, dy);
     let mut m = MOVED.lock().unwrap();
     m.0 += dx;
     m.1 += dy;

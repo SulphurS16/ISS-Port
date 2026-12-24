@@ -500,7 +500,7 @@ for_game! {
                 match f.read(std::slice::from_raw_parts_mut(to.get(), n.max(0) as usize), from as u64) {
                     Ok(n) => {
                         // SAFETY: just read, and the engine looks at it only once it is told.
-                        crate::graphics::placement::told(to.get() as u64, n as u64);
+                        crate::graphics::behind::told(to.get() as u64, n as u64);
                         if KEEP.load(Relaxed) {
                             note_read(to.get() as u64, n as u64);
                         }

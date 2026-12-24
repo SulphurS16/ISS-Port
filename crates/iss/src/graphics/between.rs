@@ -92,7 +92,8 @@ pub struct Drawn {
     records: Option<super::both::Records>,
     /// The camera the lamps are for now.
     lit: Camera,
-    apart: Vec<Apart>,
+    /// How many copies are made of pictures that are drawn over in the frame (`keep_apart`).
+    apart: usize,
     /// For `ISS_HALVES`: the frame's parts of the rings, everything noted, the blocks made anew last.
     checked: Option<(Vec<(u64, u64)>, Vec<Mark>, Vec<(Kind, u64, Vec<f32>)>)>,
 }
@@ -118,13 +119,6 @@ struct Lamps {
     tables: [u64; 2],
     n: u32,
 }
-/// A picture drawn once, read, and drawn over later in the frame: as it was when it was read, and room for what it is now.
-struct Apart {
-    picture: Arc<Texture>,
-    was: Arc<Image>,
-    is: Arc<Image>,
-}
-
 fn lamps() -> Lamps {
     let (tables, n) = super::both::lamps();
     Lamps { tables, n }
@@ -148,60 +142,95 @@ fn like(i: &Image) -> Option<Arc<Image>> {
     Some(Arc::new(new))
 }
 
-/// Two more pictures like this one, the same from frame to frame.
-fn room_for(t: &Arc<Texture>) -> Option<[Arc<Image>; 2]> {
-    static ROOM: Mutex<Vec<(Arc<Texture>, [Arc<Image>; 2])>> = Mutex::new(Vec::new());
+/// `n` more pictures like this one, the same from frame to frame.
+fn room_for(t: &Arc<Texture>, n: usize) -> Option<Vec<Arc<Image>>> {
+    static ROOM: Mutex<Vec<(Arc<Texture>, Vec<Arc<Image>>)>> = Mutex::new(Vec::new());
     let mut r = ROOM.lock().unwrap();
-    if let Some(x) = r.iter().find(|x| Arc::ptr_eq(&x.0, t)) {
-        return Some(x.1.clone());
+    let k = match r.iter().position(|x| Arc::ptr_eq(&x.0, t)) {
+        Some(k) => k,
+        None => {
+            // (Targets nobody else holds any more were made for another size.)
+            r.retain(|x| Arc::strong_count(&x.0) > 1);
+            r.push((t.clone(), vec![]));
+            r.len() - 1
+        }
+    };
+    while r[k].1.len() < n {
+        let new = like(&t.image)?;
+        r[k].1.push(new);
     }
-    // (Targets nobody else holds any more were made for another size.)
-    r.retain(|x| Arc::strong_count(&x.0) > 1);
-    let new = [like(&t.image)?, like(&t.image)?];
-    r.push((t.clone(), new.clone()));
-    Some(new)
+    Some(r[k].1[..n].to_vec())
 }
-/// Pictures drawn once a frame that a later pass of the same frame draws over, though what depends on the camera has read them in between:
-/// a copy goes in front of that pass's list.
-fn keep_apart(lists: &mut Vec<Tape>) -> Vec<Apart> {
-    let mut apart: Vec<Apart> = vec![];
-    let mut once: Vec<(Arc<Texture>, bool)> = vec![];
-    let mut out = Vec::with_capacity(lists.len());
-    for t in lists.drain(..) {
-        let mut over = vec![];
-        for p in &t.pictures {
-            if p.again {
-                once.iter_mut().for_each(|x| x.1 = true);
+/// A picture that isn't drawn again with the frame, and where in the frame work that is begins to follow each of its states: list and stretch.
+struct States {
+    picture: Arc<Texture>,
+    at: Vec<(usize, usize)>,
+    /// Drawn to since the last of them.
+    fresh: bool,
+}
+/// The game draws the sun's shadows in three rounds a frame, near, middle and far, all into one picture, and looks at it after each; lamps'
+/// shadows take turns the same way. A frame drawn again does the looking again but not the drawing: every state is copied as soon as it is
+/// there, and put back in front of the work that follows it when that is done again. How many copies that takes a frame.
+fn keep_apart(lists: &mut Vec<Tape>) -> usize {
+    let mut all: Vec<States> = vec![];
+    let mut anew: Vec<Arc<Texture>> = vec![];
+    for (i, l) in lists.iter().enumerate() {
+        for (k, again, pictures) in l.stretches() {
+            if let (true, Some(k)) = (again, k) {
+                for s in &mut all {
+                    if std::mem::take(&mut s.fresh) {
+                        s.at.push((i, k));
+                    }
+                }
+                for x in pictures.iter().flat_map(|p| p.changed()) {
+                    if !anew.iter().any(|y| Arc::ptr_eq(x, y)) {
+                        anew.push(x.clone());
+                    }
+                }
                 continue;
             }
-            for x in &p.written {
-                match once.iter().find(|y| Arc::ptr_eq(&y.0, x)) {
-                    Some((_, true)) if !over.iter().any(|y| Arc::ptr_eq(y, x)) => over.push(x.clone()),
-                    Some(_) => {}
-                    None => once.push((x.clone(), false)),
+            for x in pictures.iter().flat_map(|p| p.changed()) {
+                match all.iter_mut().find(|s| Arc::ptr_eq(&s.picture, x)) {
+                    Some(s) => s.fresh = true,
+                    None => all.push(States { picture: x.clone(), at: vec![], fresh: true }),
                 }
             }
         }
-        for x in over {
-            if apart.iter().any(|a| Arc::ptr_eq(&a.picture, &x)) {
-                continue;
-            }
-            if let Some([was, is]) = room_for(&x) {
-                let (from, to) = (x.image.clone(), was.clone());
-                out.push(core().list(move |c| {
-                    c.buffers(Access::All, Access::CopyFrom);
-                    c.buffers(Access::All, Access::CopyTo);
-                    c.barriers();
-                    copy(c, &from, &to);
-                    c.buffers(Access::CopyTo, Access::All);
-                }));
-                apart.push(Apart { picture: x, was, is });
-            }
-        }
-        out.push(t);
     }
-    *lists = out;
-    apart
+    // (What the repeated work draws to itself is as it leaves it.)
+    all.retain(|s| s.at.len() + s.fresh as usize > 1 && !anew.iter().any(|x| Arc::ptr_eq(x, &s.picture)));
+    if all.iter().any(|s| s.fresh) {
+        // How they are at the frame's end is what the next one finds.
+        lists.push(core().place());
+        let end = (lists.len() - 1, 0);
+        all.iter_mut().filter(|s| s.fresh).for_each(|s| s.at.push(end));
+    }
+    let across = |from: &Arc<Image>, to: &Arc<Image>| {
+        let (from, to) = (from.clone(), to.clone());
+        move |c: &mut gnm::gpu::Commands| {
+            c.buffers(Access::All, Access::CopyFrom);
+            c.buffers(Access::All, Access::CopyTo);
+            c.barriers();
+            copy(c, &from, &to);
+            c.buffers(Access::CopyTo, Access::All);
+        }
+    };
+    let mut copies = 0;
+    for s in &all {
+        let Some(room) = room_for(&s.picture, s.at.len()) else { continue };
+        for (&(i, k), kept) in s.at.iter().zip(&room) {
+            lists[i].in_front(k, across(&s.picture.image, kept), across(kept, &s.picture.image));
+            copies += 1;
+        }
+        static SAID: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+        let mut said = SAID.lock().unwrap();
+        let it = (s.picture.name.clone(), s.at.len());
+        if !said.contains(&it) {
+            say!("{} has {} states in a frame, each kept for the pictures between", it.0, it.1);
+            said.push(it);
+        }
+    }
+    copies
 }
 
 /// Makes a frame's lists into commands, and keeps them to be drawn again.
@@ -487,15 +516,6 @@ impl Drawn {
         let mut c = g.commands()?;
         c.buffers(Access::All, Access::All);
         c.barriers();
-        // What was drawn over, as it was.
-        for a in &self.apart {
-            copy(&mut c, &a.picture.image, &a.is);
-        }
-        c.buffers(Access::CopyTo, Access::All);
-        c.barriers();
-        for a in &self.apart {
-            copy(&mut c, &a.was, &a.picture.image);
-        }
         // How the lamps move, then the blocks.
         let d = from_lamps.moved();
         let change: Vec<f32> = d.iter().chain([&0.0]).chain(from_lamps.points.iter().flatten()).map(|x| *x as f32).collect();
@@ -555,14 +575,6 @@ impl Drawn {
             }
             out.extend(step.and_then(|s| s.commands(self.inputs.as_ref(), Some(&line))));
         }
-        let mut c = g.commands()?;
-        c.buffers(Access::All, Access::All);
-        c.barriers();
-        for a in &self.apart {
-            copy(&mut c, &a.is, &a.picture.image);
-        }
-        c.buffers(Access::CopyTo, Access::All);
-        out.push(c.finish());
         Ok(out)
     }
     /// Its lists aren't needed any more.
@@ -626,7 +638,7 @@ fn know_back(lists: &[Tape]) -> bool {
     b.looked = Instant::now();
     for t in back.into_iter().filter(|t| !b.targets.iter().any(|x| Arc::ptr_eq(&x.0, t))).collect::<Vec<_>>() {
         say!("a frame looks back at {}", t.name);
-        if let Some([i, _]) = room_for(&t) {
+        if let Some(i) = room_for(&t, 1).and_then(|mut l| l.pop()) {
             b.targets.push((t, i));
         }
     }
@@ -1438,7 +1450,7 @@ fn save_looks(name: &str, l: Vec<gnm::trail::Look>, submission: u64) {
 /// The test's frame drawn again, in front of the next: what that one looks back at is put back behind it.
 fn draw_again(d: &mut Drawn, shown: u32, p: &Picture, name: &str) -> Result<u64, String> {
     let old = d.camera.clone();
-    say!("a frame of {} blocks, {} lamps, {} pieces, {} pictures kept apart; the camera moves by {:.3?}, its motion blurred {:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.iter().flat_map(|k| &k.0).map(|k| k.again.len()).sum::<usize>(), d.apart.len(), Follow::new(&old, &p.from, None, d.size).moved(), p.pace);
+    say!("a frame of {} blocks, {} lamps, {} pieces, {} copies of pictures drawn over; the camera moves by {:.3?}, its motion blurred {:.3} times as strongly", d.blocks.len(), d.lamps.n, d.kept.iter().flat_map(|k| &k.0).map(|k| k.again.len()).sum::<usize>(), d.apart, Follow::new(&old, &p.from, None, d.size).moved(), p.pace);
     let mut l = vec![aside(false)?];
     l.extend(d.again(p)?);
     let taken = super::frame::take_shown(shown, &mut l);

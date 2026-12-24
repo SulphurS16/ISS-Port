@@ -183,6 +183,14 @@ impl Core {
             t.push(l);
         }
     }
+    /// A list with nothing in it but a stretch, for what is put in front of that (`tape::Tape::in_front`).
+    pub fn place(&self) -> tape::Tape {
+        let mut t = self.tape();
+        t.part = -1;
+        t.kind(true);
+        t.state(Default::default());
+        t
+    }
     /// A list of one piece of work, after all before it and before all behind it.
     pub fn list(&self, f: impl Fn(&mut gpu::Commands) + Send + Sync + 'static) -> tape::Tape {
         let mut t = self.tape();
@@ -212,7 +220,11 @@ impl Core {
         self.g.collect();
     }
 
-    /// Submits commands. Returns the submission's number (0: it failed).
+    /// How many have ended.
+    pub fn frames_so_far(&self) -> u64 {
+        self.frame.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Work that uses no image, beside drawing where the card has a second queue (the PS4's compute queue).
     pub fn submit_beside(&self, l: Vec<Submission>) -> u64 {
         if l.is_empty() {

@@ -33,6 +33,16 @@ pub fn sized(w: u32, h: u32) {
     CHANGED.store(true, Relaxed);
 }
 
+/// Where a place in the window lies on the picture shown in it: in parts of its height from its middle, right and up.
+pub fn on_picture(at: (f32, f32)) -> Option<[f32; 2]> {
+    let w = (SIZE[0].load(Relaxed), SIZE[1].load(Relaxed));
+    if w.0 == 0 || w.1 == 0 {
+        return None;
+    }
+    let ([x, y, _], [a, b, _]) = fit(super::size::wished().0, w);
+    let (a, b) = (a as f32, b as f32);
+    Some([(at.0 - x as f32 - a / 2.0) / b, (y as f32 + b / 2.0 - at.1) / b])
+}
 /// Where a picture goes in a window: as large as it fits, in the middle.
 fn fit(p: (u32, u32), w: (u32, u32)) -> ([i32; 3], [u32; 3]) {
     let (pw, ph, ww, wh) = (p.0 as u64, p.1 as u64, w.0 as u64, w.1 as u64);

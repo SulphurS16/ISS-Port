@@ -604,7 +604,7 @@ pub unsafe fn arrived(object: usize) {
         a.placed.remove(&t.address);
         let bytes = end(&t, &levels_of(&t));
         a.forget_files(t.address, bytes);
-        super::placement::pixels(t.address, t.address + bytes);
+        super::behind::pixels(t.address, t.address + bytes);
     }
     // SAFETY: as above.
     unsafe { texture((object + 0x18) as *mut _, false) };
