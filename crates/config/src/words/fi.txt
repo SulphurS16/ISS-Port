@@ -1,443 +1,315 @@
-Kansio, jossa oma kopiosi pelistä on.
-Reunaton: koko näytöllä, ja nopea jättää.\n\nIkkuna: kehyksissä.\n\nYksinomainen: näyttö on vain pelin, tässä valitulla tarkkuudella ja virkistystaajuudella.\n\nAlt+Enter ja F11 vaihtavat ikkunan ja koko näytön välillä.
-Millä näytöllä peli on.
-Kuinka usein näyttö näyttää uuden kuvan. Vain yksinomaisessa koko näytössä; muuten se pysyy kuten työpöydällä.
-Kuvan koko. Näytön oma on terävin.
-Suurin määrä kuvia sekunnissa. Peli pitää nopeutensa millä tahansa luvulla.\n\nNäytön: niin monta kuin se voi näyttää. Ei mitään: niin monta kuin tämä tietokone ehtii.
-Päällä: kuva ei koskaan repeä.\n\nNopea: ei repeämiä sekään, ja vähemmän viivettä, jos tietokone tekee enemmän kuvia kuin näyttö voi näyttää.\n\nPois: pienin viive, mutta kuva voi repeytyä.
-Piirtää enintään kolme lisäkuvaa pelin kahden kuvan väliin, jotta liike on sulavampaa.\n\nAuto: niin monta kuin näytönohjain ehtii.
-Kuinka suurena maisema piirretään. Vähemmän on nopeampi, enemmän terävämpi. DLSS, FSR ja XeSS tuovat pienemmän maiseman täyteen kokoon. Valikot ovat aina teräviä.
-Näyttää vasemmassa yläkulmassa, montako kuvaa sekunnissa on.\n\nKaikki: myös niiden hitain sadasosa, ja kuinka kiireisiä näytönohjain ja suoritin ovat.
-Kuinka laajalti näet pelatessasi, asteina laidasta laitaan 16:9-näytöllä. Leveämpi näyttö näkee sivuilla enemmän.\n\n70 on pelin oma.
-Kuinka kaukana kamera pysyy pelatessasi. 100 on pelin oma etäisyys.
-Mikä pehmentää reunat: pelin oma tapa, NVIDIA DLSS (GeForce RTX -kortit), AMD FSR tai Intel XeSS (kaikki kortit). Kolme viimeistä tuovat myös pienemmän maiseman täyteen kokoon.
-Tuo hienot yksityiskohdat esiin.
-Kuinka terävinä maa ja seinät pysyvät vinosta katsottuna (anisotrooppinen suodatus). Useimmilla näytönohjaimilla se maksaa vähän.
-Kuinka tarkkoja varjot ovat: puolet PS4:n tarkkuudesta, kuten siellä, kaksi kertaa tarkempia, tai auringon varjoissa neljä kertaa.
-Kuinka kauas auringon varjot piirretään. 100 on kuten PS4:llä.
-Kuinka kaukana asiat säilyttävät yksityiskohtansa ja ylipäätään piirretään. 100 on kuten PS4:llä; enempi vaatii nopeamman tietokoneen.
-Kuinka paljon nopea liike sumenee. 0 on pois, 100 pelin oma.
-Kuinka paljon se sumenee, mihin kamera ei tarkenna: kohtauksissa ja tähdätessä.
-Kuinka kauas kirkkaat asiat hehkuvat ympäristöönsä.
-Kirkkaiden valojen heijastukset kameran linssissä.
-Kuinka paljon tummempi kuva on kulmiaan kohti.
-Hienoa kohinaa kuvan päällä.
-Kuinka paljon hiiri kääntää kameraa. Sen liike välitetään sellaisenaan, ilman kiihdytystä tai tasoitusta.
-Sama ylös ja alas katsomiselle.
-Hiiri oikealle katsoo vasemmalle.
-Hiiri eteenpäin katsoo alas.
-Mikä laite soittaa. Järjestelmän valintaa seurataan, kun se vaihtuu.
-Auto: niin monta kuin laitteessa on. Järjestelmän 3D-ääni kuulokkeille lasketaan tilaääneksi.
-Kuinka kovalla kaikki on. Musiikilla, äänillä ja tehosteilla on omat säätönsä pelin asetuksissa.
-Ei ääntä, kun toinen ohjelma on edessä.
-Missä tallennuksesi ovat: portin luona, tai siellä missä järjestelmäsi pitää tallennuksia. Olemassa olevat tulevat mukaan, jos uudessa kansiossa ei ole yhtään. Minkä tahansa muun kansion voi kirjoittaa asetustiedostoon.
-Kaikki tallennukset kopioidaan itsestään, joka käynnistyksessä ja pelatessasi. Näin monta kopiota säilytetään.
-Äänien ja tekstien kieli.\n\nAuto: se, joka järjestelmässäsi on, jos pelissä on se.
-Painikkeet, jotka peli näyttää.\n\nAuto: sen, mitä pidät kädessäsi, omilla näppäimilläsi, ja ne vaihtuvat mukana.
-Kuinka suuri HUD on: terveys, kartta, tehtävät. Tähtäin ja valikot pitävät kokonsa.
-Kuinka kaukana HUD pysyy näytön reunoista.
-Kuinka laidalla HUD on 16:9:ää leveämmillä näytöillä.\n\n0: kuten 16:9-näytöllä. 100: näytön omilla reunoilla.
-Tekijöiden logo ennen otsikkoa jätetään pois.
-Peli seisoo paikallaan, kun toinen ohjelma on edessä.
-Millä suorittimen ytimillä peli pyörii.\n\nKaikki ytimet: kuten järjestelmä haluaa.\n\nToinen puolikas: ne, jotka jakavat välimuistin.\n\nMolemmat puolikkaat, erikseen: peli toisella, portin työ toisella.
-Sen selvittämiseksi, miksi näppäin tai painike ei tee mitään: loki kertoo, mitä painettiin ja mitä se teki.
-Näppäimistö
-Järjestelmä
-Miten peli käyttää suoritinta, ja mitä loki kertoo.
-Varmuuskopiot
-Tuo
-Valitse se ja paina sitten uutta painiketta.
-Valitse se ja paina sitten uutta näppäintä tai hiiren painiketta.
-Se, mitä se teki ennen, menettää sen. Escape pitää sen, mikä on asetettu.
-Poista tallennus
-Tallenna paikkaan
-Jättää kaikki muut tallennukset ennalleen.
-Tallennuksia ei ole vielä.
-Pelin itsensä tallentama
-Sinun tallentamasi
-Peruuta
-Viesti
-Virhe
-Jokin meni vikaan ({}).
-Tämän tallennuksen kanssa meni jokin vikaan ({}).
-Tallennuksia ei ole.
-Haluatko ladata tämän tallennuksen?
-Haluatko poistaa tämän tallennuksen?
-Haluatko tallentaa pelin?
-Haluatko korvata tämän tallennuksen?
-Pelin tallentamiseen ei ole tarpeeksi vapaata tilaa.
-Tämä tallennus on vioittunut, eikä sitä voi käyttää.
-Peli on ladattu.
-Tallennus on poistettu.
-Peli on tallennettu.
-Odota hetki.
-Suorittimen jako
-Ohjaus lokiin
-Kaikki ytimet
-Toinen puolikas
-Molemmat puolikkaat, erikseen
-Erikoisvoima
-Kranaatti ja sen kaltaiset, Delsinin voiman mukaan.
-Ilmassa pidettynä hän liitää.
-Syöksy ilman halki, maata pitkin, ritilöiden ja aitojen läpi.
-Karmateot
-Taltuttaa tai teloittaa viholliset, jotka eivät voi enää taistella.
-Imee savua, neonia ja sen kaltaista, avaa ja nostaa: mitä peli sitten kosketuslevyllä pyytääkin.
-Karmahyökkäys
-Minne mennä
-Näyttää tien seuraavaan tehtävään. Ohjaimella: oikea sauva painettuna.
-Kartta, voimat ja asetukset.
-Vasen sauva painettuna
-Ikkuna
-Näyttö
-Virkistystaajuus
-Tarkkuus
-Kuvia sekunnissa enintään
-V-Sync
-Pieni viive
-Välikuvat
-Suorituskyvyn mittari
-Kaikki
-Näkökenttä
-Kameran etäisyys
-Piirtokoko
-Reunojen pehmennys
-Terävöinti
-Tekstuurien suodatus
-Varjojen tarkkuus
-Varjojen etäisyys
-Laatu
-Asettaa tekstuurien suodatuksen, varjot ja yksityiskohtien etäisyyden kerralla: vaatimattomalle tietokoneelle, kuten PS4:llä, tai sen yli. Kutakin voi muuttaa myös erikseen.
-Kuten PS4:llä
-Oma
-Matala
-Korkea
-Korkein
-Yksityiskohtien etäisyys
-Liikesumennus
-Syväterävyys
-Bloom
-Linssiheijastukset
-Vinjetti
-Filmin rakeisuus
-Hiiren herkkyys
-Hiiren herkkyys, ylös ja alas
-Käännä hiiri, sivuille
-Käännä hiiri, ylös ja alas
-Äänilaite
-Kaiuttimet
-Äänenvoimakkuus
-Mykkä taustalla
-Kieli
-Näytettävät painikkeet
-HUD:n koko
-HUD:n etäisyys reunoista
-HUD:n leveys leveillä näytöillä
-Kopiosi pelistä
-Ohita logot
-Tauko taustalla
-Eteenpäin
-Taaksepäin
-Vasemmalle
-Oikealle
-Päähyökkäys
-Zoomaus
-Raskas hyökkäys
-Hyppy
-Syöksy
-Lähitaistelu
-Käytä
-Taukovalikko
-Suuntanäppäin ylös
-Suuntanäppäin vasemmalle
-Suuntanäppäin oikealle
-Kävely, juoksu ja kiipeily.
-Ampuu sitä, mihin tähdätään.
-Tähtää lähempää niin kauan kuin sitä pidetään.
-Voimakas laukaus.
-Lyö lähellä olevaa.
-Vahvin voima, kun se on ladattu. Ohjaimella: alas suuntanäppäimillä.
-Siellä, missä peli sitä pyytää.
-PC-asetukset
-Asetukset
-Näyttö ja grafiikka
-Näyttö
-Grafiikka
-Tehosteet
-Hiiri
-Näppäimet ja hiiren painikkeet
-Ohjain
-Ääni
-Käyttöliittymä
-Peli
-Lopeta peli
-Tarkkuus, kuvat sekunnissa, V-Sync, välikuvat, DLSS, FSR ja XeSS.
-Miten hiiri kääntää kameraa.
-Mikä näppäin tekee mitä.
-Mikä ohjaimen painike tekee mitä.
-Laite, joka soittaa, kaiuttimet ja äänenvoimakkuus.
-Näytettävät painikkeet, ja mitä tapahtuu, kun toinen ohjelma on edessä.
-Lopettaa pelin ja palaa työpöydälle.
-Jatka pelaamista
-Lopeta työpöydälle
-Tallentamaton menetetään. Peli tallentaa itse jokaisessa tarkistuspisteessä, ja voit tallentaa asetusten sivulla.
-Voimassa seuraavasta käynnistyksestä.
-Päällä
-Pois
-Auto
-Nopea
-Ei mitään
-Yksi
-Kaksi
-Kolme
-Näytön
-Ikkunan
-Pelin oma
-Kuten sivuille
-Reunaton
-Ikkunassa
-Yksinomainen
-Päänäyttö
-Kuten työpöydällä
-Järjestelmän valinta
-Stereo
-Tilaääni
-Näppäimistö ja hiiri
-Valitse
-Muuta
-Oletus
-Takaisin
-Paina näppäintä
-Paina painiketta
-Kansio
-Säilytettävät kopiot
-Tallennukset
-Missä ne ovat, itsestään tehtävät kopiot, ja tallennukset muualta.
-Palauta kopio
-Kopiot kaikista tallennuksistasi, tehty joka käynnistyksessä ja pelatessasi.
-Tuo tallennus
-PS4:n tai emulaattorin tallennukset, kun niiden salaus on purettu: laita niiden kansiot kansioon saves-import, portin asetusten viereen.
-Kopioita ei ole vielä.
-Kansiossa saves-import portin asetusten vieressä ei ole tallennusta.
-Palautetaanko nämä tallennukset?
-Nykyiset tallennuksesi kopioidaan ensin, sitten nämä tulevat niiden tilalle:
-Nämä tallennukset ovat takaisin:
-Tämän tallennuksen voi nyt ladata:
-Se ei onnistunut. Mitään ei muutettu.
-Se ei ole tämän pelin tallennus, tai se on vielä salattu.
-Kaikki kymmenen tallennuspaikkaa ovat käytössä.
-Portin
-Järjestelmän kansio tallennuksille
-Tallenna peli
-Lataa peli
-Uusi tallennus
-Pelin itsensä kirjoittama tarkistuspisteessä.
-Sinun kirjoittamasi.
-Kyllä
-Ei
-OK
-{} / {}
-Peli suljettiin.
-Peli käynnistettiin valinnalla, jota se ei tunne.
-Poista omat käynnistysvalintasi ja käynnistä se uudelleen.
-Näytönohjain lakkasi toimimasta pelille.
-Yleensä sen ajuri nollautui, tai ylikellotus on liikaa. Päivitä näytönohjaimen ajuri, poista ylikellotus ja kokeile matalampia asetuksia.
-Peli on jo käynnissä.
-Etsi sen ikkuna tehtäväpalkista. Jos sitä ei ole, lopeta se tehtävienhallinnassa.
-Pelin tiedostoja ei löytynyt.
-Valitse pelisi kansio uudelleen.
-Pelin tiedostoja ei voi käyttää.
-Osa voi puuttua, olla vioittunut tai vielä salattu. Tarkista pelin tiedostot nähdäksesi, mitkä.
-Tämä on pelin eri versio kuin se, jolle portti on tehty.
-Se tarvitsee eurooppalaisen version, CUSA00004, päivityksellä 1.07.
-Mikään näytönohjain täällä ei osaa sitä, mitä peli tarvitsee.
-Se tarvitsee Vulkan 1.3:n. Päivitä näytönohjaimen ajuri; suunnilleen vuodesta 2016 alkaen tehdyn kortin pitäisi riittää.
-Peli ei voi kirjoittaa omaan kansioonsa.
-Levy voi olla täynnä, tai kansio kirjoitussuojattu.
-Tämän tietokoneen muistissa ei ole tilaa pelille, tai toinen ohjelma on tiellä.
-Sulje muut ohjelmat, päällysnäytöt ja tallennusohjelmat ja käynnistä se uudelleen.
-Tämän tietokoneen suoritin on liian vanha pelille.
-Se tarvitsee AVX:n, joka suorittimissa on ollut suunnilleen vuodesta 2011.
-Peli kaatui.
-Käynnistä se uudelleen. Jos se tapahtuu taas samassa paikassa, kokeile vikasietotilaa; loki kertoo lisää.
-Peli pysähtyi virheeseen, jonka se huomasi itse.
-Käynnistä se uudelleen. Jos se tapahtuu taas, loki kertoo lisää.
-Peli ei käynnistynyt.
-Loki kertoo miksi.
-Peli lopetettiin ulkopuolelta.
-Jos se oli lakannut vastaamasta, kokeile vikasietotilaa; loki kertoo lisää.
-Peli päättyi odottamatta.
-oikein
-tavua
-Mt
-Gt
-kaikki paikalla
-ehjä
-vajaa
-vioittunut
-ei löytynyt
-toinen peli
-ilman päivitystään
-eri versio
-ei tiedossa
-ei voi käyttää
-Peli
-Sen ohjelma
-Kaupunki, ihmiset ja äänet
-Elokuvat
-Äänet, tekstit ja loput
-Kansiota ei ole vielä valittu.
-Tässä kansiossa ei ole peliä: ei siinä eikä sen sisällä olevassa kansiossa ole tiedostoa eboot.bin.
-Sitä ei voi lukea ({}).
-Tämä ei ole PS4-ohjelma.
-Se on vielä salattu. Pura ensin vedoksesi salaus omilla työkaluillasi.
-Se ei ole kokonainen. Kopioi se uudelleen.
-inFAMOUS Second Son, {}, versio {}: se, jolle tämä portti on.
-Tämä on {} ({}). Portti tarvitsee inFAMOUS Second Sonin eurooppalaisen version, {}.
-Tämä on versio {}. Portti tarvitsee pelin päivityksellä {}.
-Kansiosta ei näe, mikä tämä on; alla oleva ohjelma kertoo sen.
-Salaus purettu, ja versio, jolle tämä portti on.
-Salaus on purettu, mutta se ei ole version {} ohjelma, tai sitä on muutettu (huijaus tai paikkaus).
-ja {} muuta
-Vedoksesi ei ole täydellinen. {} / {} tiedostosta puuttuu:
-Nämä eivät ole niin pitkiä kuin pitäisi. Kopioi ne uudelleen:
-Nämä ovat niin pitkiä kuin pitää, mutta eivät samat. Kopioi ne uudelleen:
-{} tiedostoa, {}, luettu kokonaan: jokainen tavu on oikein.
-{} tiedostoa, {}, kukin niin pitkä kuin pitää.
-ei mitään
-Asetuksia ei voi kirjoittaa: {}
-Pelaa
-Käynnistää pelin.
-Pelin tiedostoja tutkitaan.
-Pelin tiedostot eivät ole kunnossa. Katso Pelin tiedostot.
-Pelin tiedostot
-Mitä pelin on tiedettävä ennen käynnistystä. Kaikki muu on itse pelissä: Asetukset, PC-asetukset.
-Tee niistä kopio, palauta kopio, tai tuo tallennuksia muualta.
-ei vielä
-Ohje
-Kun jokin on vialla: vikasietotila, uudet asetukset, lokit. Pikakuvakkeet, ja kaiken poistaminen tältä tietokoneelta.
-Lopeta
-Sulkee tämän ikkunan.
-Kopiosi pelistä
-Valitse kansio
-Valitse toinen kansio
-Vedoksesi kansio: se, jossa ovat CUSA00004 ja CUSA00004-patch, tai se, jossa on eboot.bin, jos laitoit päivityksen peliin. Mitään ei kopioida tai muuteta: peliä pelataan sieltä.
-Jatka
-Pelin tiedostot ovat paikalla, ja niillä voi pelata.
-Ensin pelin tiedostojen on oltava kunnossa.
-pysäytä painamalla
-valmis
-Lue jokainen tavu
-Vertaa kaikkia 31 Gt:ta siihen, millaisia niiden pitää olla. Se kestää muutamasta sekunnista muutamaan minuuttiin levyn nopeuden mukaan. Kannattaa, kun peli pysähtyy yhä uudelleen samaan paikkaan.
-Mitä on paikalla
-Hetki: näytönohjainta tutkitaan.
-Kaikkea tätä voi muuttaa milloin tahansa, täällä tai pelissä.
-Valitse tälle tietokoneelle
-Katsoo näytönohjaimen, suorittimen ja muistin, ja asettaa grafiikan niiden mukaan.
-katsoo
-Pikakuvakkeet
-Valmis
-Tee kopio nyt
-Kopioi kaikki tallennuksesi. Peli tekee tällaisia kopioita myös itse, joka käynnistyksessä ja pelatessasi.
-PS4:n tai emulaattorin tallennukset, kun niiden salaus on purettu. Valitse kansio, jossa ne ovat; kukin saa oman paikan, mitään ei korvata.
-Avaa kansio
-Tallennuksesi
-"Tee kopio nyt" tekee yhden; peli tekee niitä itse pelatessasi.
-Kaikki pysyy ennallaan.
-Nykyiset tallennuksesi kopioidaan ensin, sitten nämä tulevat niiden tilalle.
-Kukin saa oman paikan, mitään ei korvata.
-Käynnistä vikasietotilassa
-Käynnistää pelin kerran asetuksilla kuten PS4:llä, ikkunassa. Omat asetuksesi pysyvät ennallaan. Sen varalle, että jokin asetus estää pelin käynnistymisen.
-Tarkista pelin tiedostot
-Ovatko kaikki paikalla ja ehjiä.
-Palauta asetukset
-Kaikki asetukset ja näppäimet kuten alussa. Vanhat säilytetään vieressä.
-Avaa lokit
-Mitä peli kirjoitti muistiin joka kerta, kun se kävi, uusin viimeisenä. Niissä ei ole nimiä eikä henkilökohtaisia kansioita.
-Poista tältä tietokoneelta
-Poistaa sen, mitä portti on laittanut tälle tietokoneelle: asetukset, valmistellut tiedostot, lokit, pikakuvakkeet, ja tallennukset vain, jos sanot niin.
-Ne valitaan uudelleen tälle tietokoneelle. Vanhat asetukset ja näppäimet säilytetään kansiossa settings-before-reset.
-jää
-lähtee
-Ei ole.
-Poista nämä
-Kysyy vielä kerran.
-Mitään ei ole valittu.
-Tätä ei voi perua. Kopiosi pelistä pysyy paikallaan.
-Poistettu
-Avaa tämän ohjelman kansio
-Poista se, eikä tällä tietokoneella ole portista enää mitään. Kopiosi pelistä on siellä, minne laitoit sen.
-Peli pysähtyi
-Katso pelin tiedostot
-Mitkä niistä puuttuvat tai ovat väärin, ja mitä tehdä.
-Käynnistä se uudelleen
-Vioittunut tiedosto voi pysäyttää pelin joka kerta samaan paikkaan.
-Avaa sen loki
-Kansio, jossa on pelin muistiin kirjoittama; uusin tiedosto on tältä kerralta. Lähetä se, kun ilmoitat asiasta.
-Takaisin alkuun
-Johtaa tähän ikkunaan.
-ei kunnossa
-Tämä portti pelaa omaa kopiotasi pelistä: eurooppalaista versiota, CUSA00004, päivityksellä 1.07, vedostettuna PS4:ltäsi ja purettuna omilla työkaluillasi. Siinä ei ole mitään pelistä.
-Valittu tälle tietokoneelle ja sen kortille {}. Muuta mitä haluat.
-Peli on valmis.
-Palautetaanko tallennukset ajalta {}?
-Tuodaanko nämä tallennukset?
-Palautetaanko kaikki asetukset alkuun?
-Valitse, mikä lähtee. Kopioosi pelistä ei koskaan kosketa.
-Poistetaanko nämä todella?
-Pelin ohjelma (iss) ei ole tämän vieressä. Pura koko lataus yhteen kansioon.
-Vaihe {} / {}
-Versio {}
-Pikakuvaketta ei voitu muuttaa: {}
-Kaikki tallennuksesi on kopioitu.
-Tallennuksia ei ole vielä.
-Mikään ei ole muuttunut viime kopion jälkeen.
-Mitään ei kopioitu: {}
-Nämä tallennukset ovat takaisin. Se, minkä ne korvasivat, on kopioiden joukossa.
-Ne voi nyt ladata pelissä.
-{} / {} tuotiin. {}
-Asetukset ovat kuten alussa, valittuna tälle tietokoneelle.
-Valitsemasi on poissa.
-Jotakin ei voitu poistaa: {}
-Valmistellut tiedostot ja lokit
-Mitä peli tekee uudelleen, kun sitä tarvitaan.
-Asetukset ja näppäimet
-Työpöydällä ja ohjelmien valikossa.
-Tallennukset ja niiden kopiot
-Kaikki, mitä olet pelannut.
-Lukeminen pysäytettiin.
-Kaikki ei ole niin kuin pitää: mikä on vialla, lukee kunkin osan kohdalla.
-Jokainen tavu on niin kuin pitää.
-Näytönohjain ei vastannut; asetukset ovat kuten PS4:llä. ({})
-Siinä kansiossa ei ole tämän pelin tallennusta.
-Pikakuvake työpöydällä
-Pikakuvake Käynnistä-valikossa
-Kohta sovellusvalikossa
-Melkein valmis
-Odota, kunnes se on valmis
-Peli käynnistyy sitten itse. Se, mitä nyt tehdään, säilyy: sitä tarvitaan kerran, ja uudelleen näytönohjaimen ajurin päivityksen jälkeen.
-Pelaa nyt
-Loput tehdään pelatessasi. Siihen asti peli voi seisahtua hetkeksi siellä, missä jokin näkyy ensimmäistä kertaa.
-Kaikki muu on seuraavalla sivulla. Sillä välin peli valmistellaan kerran näytönohjaimellesi; voit pelata ennen kuin se on valmis.
-Peli käynnistyy heti, kun se on valmisteltu näytönohjaimellesi.
-Peliä valmistellaan vielä näytönohjaimellesi.
-Peliä valmistellaan näytönohjaimellesi: {} %
-Peli lukee ohjauksesi niin myöhään kuin voi: mikään kuva ei odota näyttöä (V-Sync) tai näytönohjainta kauemmin kuin on pakko.
-Trophyt
-Ansaitsemasi ja se, mitä muut vaativat.
-Trophy ansaittu
-Tekstuurien tarkkuus
-Kuinka tarkkoja pintojen kuvat ovat: kuten PS4:llä, tai suuret puolet karkeampina. Pienennetty on näytönohjaimille, joissa on vähän muistia.
-Pienennetty
-Auringon varjot säteenseurannalla
-Ympäristön peitto säteenseurannalla
-Mitä aurinko näkee, säteillä laskettuna: varjot ovat teräviä lähellä sitä, mikä ne heittää, ja pehmeämpiä kauempana. Paljon enemmän työtä näytönohjaimelle.\n\nLähellä: ei sille, mikä on kaukana, noin puolella siitä työstä.
-Kuinka paljon valoa pääsee nurkkiin, rakoihin ja esineiden alle, säteillä laskettuna: tarkemmin kuin pelin omalla tavalla ja paljon enemmän työtä näytönohjaimelle.
-Valikoiden koko
-Kuinka suuria pelin valikot ja nämä sivut ovat.
-Lähellä
-Kaikkialla
-HDR-kirkkaus
-Kuinka kirkas kuva on näytöllä, joka on asetettu HDR-tilaan.\n\nKuten työpöydällä: valkoinen on yhtä kirkas kuin muualla tällä näytöllä.\n\n100 %: kuten PS4:llä, jossa se oli tehty pimeään huoneeseen.
-Asetukset ja tallennukset otettiin kansiosta {}. Siellä ei muutettu mitään.
-Kansion {} asetuksia ja tallennuksia ei voitu ottaa kaikkia: {}. Ne ovat yhä siellä.
+Graphics	Grafiikka
+Quality, ray tracing and the camera.	Laatu, säteenseuranta ja kamera.
+Image	Kuva
+Anti-aliasing, upscaling, HDR, HUD and menus.	Reunanpehmennys, skaalaus, HDR, HUD ja valikot.
+Effects	Tehosteet
+Blur, glow and other effects.	Sumennus, hehku ja muut tehosteet.
+Display	Näyttö
+Frame rate, resolution, screen and window.	Kuvataajuus, resoluutio, näyttö ja ikkuna.
+Controls	Ohjaus
+Mouse, button prompts, keys and buttons.	Hiiri, painikemerkit, näppäimet ja painikkeet.
+General	Yleiset
+Sound, language and more.	Ääni, kieli ja muuta.
+Saves	Tallennukset
+Save folder, backups and import.	Tallennuskansio, varmuuskopiot ja tuonti.
+Game	Peli
+Trophies	Pokaalit
+Keys and Buttons	Näppäimet ja painikkeet
+Window Mode	Ikkunatila
+Alt+Enter switches between a window and the whole screen.	Alt+Enter vaihtaa ikkunan ja koko näytön välillä.
+Monitor	Näyttö
+The screen the game is on.	Näyttö, jolla peli on.
+Resolution	Resoluutio
+The size of the picture.	Kuvan koko.
+Refresh Rate	Virkistystaajuus
+The screen's rate in fullscreen.	Näytön virkistystaajuus koko näytön tilassa.
+Frame Rate Limit	Kuvataajuuden rajoitus
+The most frames per second.	Kuvia sekunnissa enintään.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Estää repeilyn. Pois antaa pienimmän viiveen.
+HDR Brightness	HDR-kirkkaus
+How bright white is in HDR.	Kuinka kirkas valkoinen on HDR-tilassa.
+Low Latency	Pieni viive
+Starts each frame as late as possible for faster response.	Aloittaa kuvat mahdollisimman myöhään, jotta vaste on nopeampi.
+Frames In Between	Välikuvat
+Draws more frames for smoother motion when the card has time.	Piirtää lisäkuvia sulavampaan liikkeeseen, kun näytönohjain ehtii.
+Performance Overlay	Suorituskykynäyttö
+Shows the frame rate and more in the corner.	Näyttää kuvataajuuden ja muuta kulmassa.
+Render Scale	Renderöintiskaala
+Lower is faster. Higher is smoother.	Pienempi on nopeampi. Suurempi on tasaisempi.
+Field of View	Näkökenttä
+How much you see at once.	Kuinka paljon näet kerralla.
+Camera Distance	Kameran etäisyys
+How far the camera stays behind Delsin.	Kuinka kaukana kamera pysyy Delsinin takana.
+Anti-Aliasing	Reunanpehmennys
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Pehmentää reunat. DLSS, FSR ja XeSS myös skaalaavat pienemmällä renderöintiskaalalla.
+Sharpening	Terävöinti
+Makes the picture crisper.	Terävöittää kuvaa.
+Texture Filtering	Tekstuurisuodatus
+Keeps textures sharp at an angle.	Pitää tekstuurit terävinä viistosti katsottuina.
+Texture Quality	Tekstuurien laatu
+Low needs less graphics memory.	Matala vaatii vähemmän näyttömuistia.
+Shadow Quality	Varjojen laatu
+How sharp shadows are.	Kuinka teräviä varjot ovat.
+Shadow Distance	Varjojen etäisyys
+How far shadows reach.	Kuinka kauas varjot ulottuvat.
+Ray-Traced Shadows	Säteenseuratut varjot
+Truer shadows of the sun.	Aidommat auringon varjot.
+Ray-Traced AO	Säteenseurattu AO
+Truer shading in corners.	Aidompi varjostus kulmissa.
+Detail Distance	Yksityiskohtien etäisyys
+How far away models keep their detail.	Kuinka kaukana mallit pysyvät tarkkoina.
+Motion Blur	Liike-epäterävyys
+Blurs fast movement.	Sumentaa nopean liikkeen.
+Depth of Field	Syväterävyys
+Blurs what is out of focus.	Sumentaa sen, mikä ei ole tarkennettuna.
+Bloom	Bloom
+A glow around bright lights.	Hehku kirkkaiden valojen ympärillä.
+Lens Flares	Linssiheijastukset
+Reflections of bright lights in the camera's lens.	Kirkkaiden valojen heijastukset kameran linssissä.
+Vignette	Vinjetointi
+Darker corners of the picture.	Kuvan kulmat tummempina.
+Film Grain	Filmin rakeisuus
+Fine noise over the picture.	Hienoa kohinaa kuvan päällä.
+Mouse Sensitivity	Hiiren herkkyys
+How fast the mouse turns the camera.	Kuinka nopeasti hiiri kääntää kameraa.
+Vertical Sensitivity	Pystyherkkyys
+How fast the mouse turns the camera up and down.	Kuinka nopeasti hiiri kääntää kameraa ylös ja alas.
+Invert Mouse X	Käänteinen hiiri X
+Moving the mouse right looks left.	Hiiri oikealle katsoo vasemmalle.
+Invert Mouse Y	Käänteinen hiiri Y
+Moving the mouse forward looks down.	Hiiri eteenpäin katsoo alas.
+Audio Device	Äänilaite
+The device that plays the sound.	Ääntä toistava laite.
+Speaker Setup	Kaiuttimien asettelu
+Automatic follows the audio device.	Automaattinen seuraa äänilaitetta.
+Volume	Äänenvoimakkuus
+How loud the game is.	Pelin äänenvoimakkuus.
+Mute in Background	Mykistä taustalla
+Mutes the game while another window is in front.	Mykistää pelin, kun toinen ikkuna on etualalla.
+Game Folder	Pelikansio
+The folder with the game.	Pelin kansio.
+Language	Kieli
+The language of voices and texts.	Äänien ja tekstien kieli.
+Button Prompts	Painikkeiden merkit
+The buttons the menus show. Automatic follows the last device used.	Valikoiden painikkeet. Automaattinen seuraa viimeksi käytettyä laitetta.
+Menu Size	Valikoiden koko
+The size of the menus.	Valikoiden koko.
+HUD Size	HUD-näytön koko
+The size of the HUD.	HUD-näytön koko.
+HUD Edge Distance	HUD-reunaväli
+How far the HUD stays from the screen's edges.	Kuinka kaukana HUD pysyy näytön reunoista.
+HUD Width	HUD-leveys
+Where the HUD sits on wide screens.	Missä HUD on leveillä näytöillä.
+Skip Intro Logos	Ohita alkulogot
+Starts at the title screen.	Aloittaa aloitusnäytöstä.
+Pause in Background	Tauko taustalla
+Pauses the game while another window is in front.	Pysäyttää pelin, kun toinen ikkuna on etualalla.
+Save Folder	Tallennuskansio
+The folder with your saves.	Tallennusten kansio.
+Save Backups	Varmuuskopiot
+How many backups to keep.	Montako varmuuskopiota säilytetään.
+Processor Cores	Suorittimen ytimet
+The cores the game runs on.	Ytimet, joilla peli toimii.
+Log Controls	Kirjaa ohjaus lokiin
+Writes pressed keys and buttons to the log.	Kirjoittaa painetut näppäimet lokiin.
+Quality Preset	Laatuasetus
+Sets filtering, shadows and detail together.	Asettaa suodatuksen, varjot ja yksityiskohdat kerralla.
+Takes effect at the next start.	Voimassa seuraavasta käynnistyksestä.
+On	Päällä
+Off	Pois
+Low	Matala
+High	Korkea
+Max	Suurin
+Full	Täysi
+Custom	Mukautettu
+Automatic	Automaattinen
+Default	Oletus
+Same	Sama
+Same as Desktop	Sama kuin työpöytä
+Unlimited	Rajoittamaton
+Display ({})	Näytön ({})
+Windowed	Ikkunassa
+Borderless	Reunaton
+Fullscreen	Koko näyttö
+Stereo	Stereo
+Surround	Tilaääni
+Fast	Nopea
+Near	Lähellä
+Everywhere	Kaikkialla
+All Cores	Kaikki ytimet
+One Half	Toinen puolikas
+Both Halves	Molemmat puolikkaat
+Keyboard & Mouse	Näppäimistö ja hiiri
+Controller	Ohjain
+{} % (Ultra Performance)	{} % (huippusuorituskyky)
+{} % (Performance)	{} % (suorituskyky)
+{} % (Balanced)	{} % (tasapainoinen)
+{} % (Quality)	{} % (laatu)
+{} % (Ultra Quality)	{} % (huippulaatu)
+{} % (Native)	{} % (natiivi)
+Move Forward	Liiku eteen
+Move Back	Liiku taakse
+Move Left	Liiku vasemmalle
+Move Right	Liiku oikealle
+Main Attack	Päähyökkäys
+Zoom	Zoomaus
+Heavy Attack	Raskas hyökkäys
+Special Power	Erikoisvoima
+Jump	Hyppy
+Dash	Syöksy
+Melee	Lähitaistelu
+Karmic Actions	Karmateot
+Interact	Käytä
+Karmic Attack	Karmahyökkäys
+Where to Go	Minne mennä
+Pause Menu	Taukovalikko
+D-pad Up	Suuntapainike ylös
+D-pad Left	Suuntapainike vasemmalle
+D-pad Right	Suuntapainike oikealle
+Left Stick Press	Vasen sauva painettuna
+Choose an action, then press its new key or mouse button.	Valitse toiminto ja paina sen uutta näppäintä tai hiiren painiketta.
+Choose an action, then press its new controller button.	Valitse toiminto ja paina ohjaimen uutta painiketta.
+Press the new key for {}. Escape keeps {}.	Paina uusi näppäin toiminnolle {}. Escape säilyttää näppäimen {}.
+Press the new button for {}. Escape keeps {}.	Paina uusi painike toiminnolle {}. Escape säilyttää painikkeen {}.
+All keys and buttons are back to default.	Kaikki näppäimet ja painikkeet on palautettu oletuksiin.
+Press a key	Paina näppäintä
+Press a button	Paina painiketta
+Select	Valitse
+Back	Takaisin
+PC Settings	PC-asetukset
+Settings	Asetukset
+Restore	Palauta
+Puts back an older copy of your saves.	Palauttaa vanhemman kopion tallennuksista.
+Import PS4 Save	Tuo PS4-tallennus
+Put decrypted saves in the folder {}.	Laita salaamattomat tallennukset kansioon {}.
+There is no backup yet.	Varmuuskopiota ei ole vielä.
+There is no PS4 save in {}.	Ei PS4-tallennusta kansiossa {}.
+There is no PS4 save in that folder.	Siinä kansiossa ei ole PS4-tallennusta.
+Restore this backup?	Palautetaanko tämä varmuuskopio?
+Your current saves are backed up first.	Nykyiset tallennukset varmuuskopioidaan ensin.
+Restored the backup of {}.	Varmuuskopio {} palautettiin.
+{} is imported.	{} tuotiin.
+That didn't work. Nothing was changed.	Se ei onnistunut. Mitään ei muutettu.
+It isn't a save of this game, or it is still encrypted.	Se ei ole tämän pelin tallennus, tai se on vielä salattu.
+All ten places for saves are taken.	Kaikki kymmenen tallennuspaikkaa ovat käytössä.
+Yes	Kyllä
+No	Ei
+OK	OK
+Cancel	Peruuta
+{} of {} Earned	{}/{} ansaittu
+{} of {} trophies earned.	{}/{} pokaalia ansaittu.
+Trophy earned	Trophy ansaittu
+Quit Game	Lopeta peli
+Ends the game. The last moments may not be saved.	Lopettaa pelin. Viime hetket eivät ehkä tallennu.
+Keep Playing	Jatka pelaamista
+Quit to Desktop	Poistu työpöydälle
+Save Game	Tallenna peli
+Load Game	Lataa peli
+Delete Save	Poista tallennus
+Save to	Tallenna paikkaan
+New save	Uusi tallennus
+Keeps all other saves as they are.	Jättää kaikki muut tallennukset ennalleen.
+There is no save yet.	Tallennuksia ei ole vielä.
+Written by the game itself at a checkpoint.	Pelin itsensä kirjoittama tarkistuspisteessä.
+Written by you.	Sinun kirjoittamasi.
+Message	Viesti
+Error	Virhe
+Something went wrong ({}).	Jokin meni vikaan ({}).
+Something went wrong with this save ({}).	Tämän tallennuksen kanssa meni jokin vikaan ({}).
+There are no saves.	Tallennuksia ei ole.
+Do you want to load this save?	Haluatko ladata tämän tallennuksen?
+Do you want to delete this save?	Haluatko poistaa tämän tallennuksen?
+Do you want to save the game?	Haluatko tallentaa pelin?
+Do you want to overwrite this save?	Haluatko korvata tämän tallennuksen?
+There is not enough free space to save the game.	Pelin tallentamiseen ei ole tarpeeksi vapaata tilaa.
+This save is damaged and can't be used.	Tämä tallennus on vioittunut, eikä sitä voi käyttää.
+The game was loaded.	Peli on ladattu.
+The save was deleted.	Tallennus on poistettu.
+The game was saved.	Peli on tallennettu.
+Please wait.	Odota hetki.
+The game was started in a way it doesn't know.	Peli käynnistettiin tavalla, jota se ei tunne.
+The graphics card stopped answering. A current driver may help.	Näytönohjain lakkasi vastaamasta. Ajantasainen ajuri voi auttaa.
+The game is already running.	Peli on jo käynnissä.
+The game's files aren't right.	Pelin tiedostot eivät ole kunnossa.
+The game couldn't start. A current graphics driver may help.	Peli ei käynnistynyt. Ajantasainen näytönohjaimen ajuri voi auttaa.
+The game can't write to its folder.	Peli ei voi kirjoittaa kansioonsa.
+Another program is in the way of the game. Close overlays and try again.	Toinen ohjelma häiritsee peliä. Sulje peittokuvat ja yritä uudelleen.
+This PC's processor is too old for the game.	Tämän PC-koneen suoritin on liian vanha peliin.
+The game stopped because of a fault.	Peli pysähtyi vian takia.
+The logs show what happened.	Lokeista näkee, mitä tapahtui.
+There are no logs yet.	Lokeja ei ole vielä.
+Close	Sulje
+Play	Pelaa
+Reset Settings	Palauta asetukset
+Reset	Palauta
+Open Logs	Avaa lokit
+Uninstall	Poista asennus
+Update	Päivitä
+Undo Update	Kumoa päivitys
+Join the Discord	Liity Discordiin
+Choose...	Valitse...
+Open	Avaa
+The game's files are fine.	Pelin tiedostot ovat kunnossa.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Valitse kansio, jossa ovat CUSA00004 ja CUSA00004-patch.
+There is no CUSA00004 folder in it.	Siinä ei ole CUSA00004-kansiota.
+{} is missing.	{} puuttuu.
+{} is still encrypted. The port needs decrypted files.	{} on yhä salattu. Portti tarvitsee puretut tiedostot.
+{} is damaged.	{} on vioittunut.
+{} is missing or damaged.	{} puuttuu tai on vioittunut.
+{} holds {}. The port needs the European release CUSA00004.	{} sisältää version {}. Portti vaatii eurooppalaisen julkaisun CUSA00004.
+The update is version {}. The port needs {}.	Päivitys on versio {}. Portti vaatii version {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä CUSA00004-patch.
+And {} more files.	Ja {} muuta tiedostoa.
+Check Files	Tarkista tiedostot
+Checking the files, {} %	Tarkistetaan tiedostoja, {} %
+Preparing the game, {} %	Valmistellaan peliä, {} %
+The settings suit this PC.	Asetukset sopivat tälle PC-koneelle.
+Every file is undamaged.	Yksikään tiedosto ei ole vioittunut.
+Settings and saves came along from {}.	Asetukset ja tallennukset tulivat kansiosta {}.
+Not all settings and saves came along. {}	Kaikki asetukset ja tallennukset eivät siirtyneet. {}
+The game isn't prepared yet and may stutter. Play now?	Peliä ei ole vielä valmisteltu ja se voi nykiä. Pelataanko nyt?
+The game starts when it is prepared.	Peli käynnistyy, kun se on valmisteltu.
+Wait	Odota
+{} saves are imported.	{} tallennusta on tuotu.
+The shortcut can't be changed. {}	Pikakuvaketta ei voi muuttaa. {}
+Safe Mode	Vikasietotila
+Starts once with default graphics.	Käynnistää kerran oletusgrafiikalla.
+Check for Updates	Tarkista päivitykset
+Looks for a new version at every start.	Etsii uutta versiota joka käynnistyksessä.
+Desktop Shortcut	Työpöydän pikakuvake
+Start Menu Shortcut	Käynnistä-pikakuvake
+Menu Entry	Valikkomerkintä
+No Backup	Ei kopiota
+Backup of {}	Varmuuskopio {}
+The save is in use. Nothing was changed. {}	Tallennus varattu. Ei muutettu. {}
+The backup can't be put back. Nothing was changed. {}	Varmuuskopiota ei voi palauttaa. Mitään ei muutettu. {}
+The settings can't be read. {}	Asetuksia ei voi lukea. {}
+The settings can't be read now.	Asetuksia ei voi nyt lukea.
+The settings can't be written. {}	Asetuksia ei voi kirjoittaa. {}
+The game can't be started. {}	Peliä ei voi käynnistää. {}
+The game is running.	Peli on käynnissä.
+The game didn't end properly last time. Safe Mode may help.	Peli ei sulkeutunut viimeksi kunnolla. Vikasietotila voi auttaa.
+Close the game first.	Sulje ensin peli.
+Version {} is out.	Versio {} on julkaistu.
+Downloading version {}, {} %	Ladataan versiota {}, {} %
+Installing...	Asennetaan...
+Version {} is installed.	Versio {} on asennettu.
+The update was interrupted. The old version is back.	Päivitys keskeytyi. Vanha versio on palautettu.
+The new version didn't start. The old one is back.	Uusi versio ei käynnistynyt. Vanha on palautettu.
+The download stopped. {}	Lataus pysähtyi. {}
+The download isn't right. Nothing was changed.	Lataus ei ole kunnollinen. Mitään ei muutettu.
+The disk can't take the update. {}	Levy ei ota päivitystä vastaan. {}
+Put all settings back to default?	Palautetaanko kaikki asetukset oletuksiin?
+All settings are back to default.	Kaikki asetukset on palautettu oletuksiin.
+Remove the port from this PC? The game's files stay.	Poistetaanko portti tältä PC-koneelta? Pelin tiedostot säilyvät.
+Delete saves too	Poista myös tallennukset
+The port is removed.	Portti on poistettu.
+The port is removed. Delete what is left by hand. {}	Portti on poistettu. Poista loput käsin. {}
+Download DLSS	Lataa DLSS
+Download	Lataa
+License	Lisenssi
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladataanko DLSS NVIDIAlta? Samalla hyväksyt NVIDIAn lisenssin.
+Downloading DLSS, {} %	Ladataan DLSS, {} %
+DLSS is ready.	DLSS on valmis.
+Enter a number from 20 to 1000.	Anna luku väliltä 20-1000.

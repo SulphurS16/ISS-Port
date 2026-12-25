@@ -1,443 +1,315 @@
-Mappen, som din kopi af spillet ligger i.
-Uden ramme: over hele skærmen, og hurtig at forlade.\n\nVindue: i en ramme.\n\nEksklusiv: skærmen er kun spillets, med den opløsning og opdateringshastighed, der er valgt her.\n\nAlt+Enter og F11 skifter mellem et vindue og hele skærmen.
-Hvilken skærm spillet er på.
-Hvor ofte skærmen viser et nyt billede. Kun i eksklusiv fuld skærm; ellers bliver det som på skrivebordet.
-Billedets størrelse. Skærmens egen er den skarpeste.
-Det højeste antal billeder i sekundet. Spillet beholder sin fart ved alle tal.\n\nSkærmens: så mange, som den kan vise. Ingen: så mange, som denne pc kan lave.
-Til: billedet revner aldrig.\n\nHurtig: heller ingen revner, og mindre forsinkelse, hvis pc'en laver flere billeder, end skærmen kan vise.\n\nFra: den mindste forsinkelse, men billedet kan revne.
-Tegner op til tre ekstra billeder mellem to af spillets, så bevægelser bliver mere jævne.\n\nAuto: så mange, som grafikkortet har tid til.
-Hvor stor scenen tegnes. Mindre er hurtigere, mere er skarpere. DLSS, FSR og XeSS bringer en mindre scene op i fuld størrelse. Menuerne er altid skarpe.
-Viser øverst til venstre, hvor mange billeder i sekundet der er.\n\nAlt: også den langsomste hundrededel af dem, og hvor travlt grafikkortet og processoren har.
-Hvor bredt du ser, mens du spiller, i grader fra side til side på en 16:9-skærm. En bredere skærm ser mere i siderne.\n\n70 er spillets eget.
-Hvor langt væk kameraet holder sig, mens du spiller. 100 er spillets egen afstand.
-Hvad der udjævner kanter: spillets egen måde, NVIDIA DLSS (GeForce RTX-kort), AMD FSR eller Intel XeSS (alle kort). De sidste tre bringer også en mindre scene op i fuld størrelse.
-Fremhæver fine detaljer.
-Hvor skarpe jord og vægge forbliver, hvor man ser dem på skrå (anisotropisk filtrering). Det koster kun lidt på de fleste grafikkort.
-Hvor fine skygger er: halvt så fine som på PS4, som der, dobbelt så fine, eller fire gange så fine for solens.
-Hvor langt væk solens skygger tegnes. 100 er som på PS4.
-Hvor langt væk ting beholder deres detaljer og overhovedet tegnes. 100 er som på PS4; mere kræver en hurtigere pc.
-Hvor meget hurtig bevægelse sløres. 0 er fra, 100 spillets eget.
-Hvor meget det sløres, som kameraet ikke stiller skarpt på: i scener, og mens du sigter.
-Hvor langt lyse ting stråler ud i det, der er omkring dem.
-Spejlinger af kraftigt lys i kameraets linse.
-Hvor meget mørkere billedet er mod hjørnerne.
-Fin støj over billedet.
-Hvor langt musen drejer kameraet. Dens bevægelse gives videre, som den er, uden acceleration eller udjævning.
-Det samme for at se op og ned.
-Musen til højre ser til venstre.
-Musen fremad ser ned.
-Hvilken enhed der spiller. Systemets valg følges, når det ændrer sig.
-Auto: så mange, som enheden har. Systemets 3D-lyd til hovedtelefoner tæller som surround.
-Hvor højt alting er. Musik, stemmer og effekter har deres egen lydstyrke i spillets indstillinger.
-Ingen lyd, mens et andet program er forrest.
-Hvor dine gemte spil ligger: hos porten, eller hvor dit system har gemte spil. De, der er, følger med, hvis den nye mappe ingen har. Enhver anden mappe kan skrives i filen med indstillinger.
-Alle gemte spil kopieres af sig selv, ved hver start og mens du spiller. Så mange af disse kopier beholdes.
-Sproget for stemmer og tekster.\n\nAuto: det, dit system er sat til, hvis spillet har det.
-De knapper, spillet viser.\n\nAuto: dem fra det, du har i hånden, med dine egne taster, og de skifter med.
-Hvor stort HUD'et er: helbred, kort, opgaver. Sigtet og menuerne beholder deres størrelse.
-Hvor langt HUD'et holder sig fra skærmens kanter.
-Hvor langt ude HUD'et ligger på skærme bredere end 16:9.\n\n0: som på en 16:9-skærm. 100: ved skærmens egne kanter.
-Skabernes logo før titlen springes over.
-Spillet står stille, mens et andet program er forrest.
-På hvilke af processorens kerner spillet kører.\n\nAlle kerner: som systemet vil.\n\nDen ene halvdel: dem, der deler en cache.\n\nBegge halvdele, hver for sig: spillet på den ene, portens arbejde på den anden.
-Til at finde ud af, hvorfor en tast eller knap ikke gør noget: loggen siger, hvad der blev trykket, og hvad det gjorde.
-Tastatur
-System
-Hvordan spillet bruger processoren, og hvad loggen fortæller.
-Sikkerhedskopier
-Importer
-Vælg den, og tryk så på den nye knap.
-Vælg den, og tryk så på den nye tast eller museknap.
-Det, den ellers gjorde før, mister den. Escape beholder det, der er sat.
-Slet gemt spil
-Gem i
-Lader alle andre gemte spil være, som de er.
-Der er intet gemt spil endnu.
-Gemt af spillet selv
-Gemt af dig
-Annuller
-Besked
-Fejl
-Noget gik galt ({}).
-Noget gik galt med dette gemte spil ({}).
-Der er ingen gemte spil.
-Vil du indlæse dette gemte spil?
-Vil du slette dette gemte spil?
-Vil du gemme spillet?
-Vil du overskrive dette gemte spil?
-Der er ikke nok ledig plads til at gemme spillet.
-Dette gemte spil er beskadiget og kan ikke bruges.
-Spillet er indlæst.
-Det gemte spil er slettet.
-Spillet er gemt.
-Vent venligst.
-Processorens fordeling
-Styring i loggen
-Alle kerner
-Den ene halvdel
-Begge halvdele, hver for sig
-Særlig kraft
-Granaten og den slags, efter den kraft Delsin har.
-Holdt i luften svæver han.
-Et spring gennem luften, over jorden, gennem riste og hegn.
-Karmahandlinger
-Overmander eller henretter fjender, der ikke kan kæmpe mere.
-Suger røg, neon og den slags, åbner og løfter: alt, hvad spillet beder om på touchpad'en.
-Karmaangreb
-Hvorhen
-Viser vejen til den næste opgave. På en controller: højre stick trykket ind.
-Kortet, kræfterne og indstillingerne.
-Venstre stick trykket ind
-Vindue
-Skærm
-Opdateringshastighed
-Opløsning
-Grænse for billeder i sekundet
-V-Sync
-Lav forsinkelse
-Billeder imellem
-Ydelsesmåler
-Alt
-Synsfelt
-Kameraafstand
-Renderskala
-Kantudjævning
-Skarphed
-Teksturfiltrering
-Skyggedetaljer
-Skyggeafstand
-Kvalitet
-Sætter teksturfiltrering, skygger og detaljeafstand på én gang: til en beskeden pc, som på PS4, eller derover. Hver af dem kan også ændres for sig.
-Som på PS4
-Egen
-Lav
-Høj
-Højest
-Detaljeafstand
-Bevægelsessløring
-Dybdeskarphed
-Bloom
-Linserefleksioner
-Vignette
-Filmkorn
-Musens følsomhed
-Musens følsomhed, op og ned
-Vend musen, sidelæns
-Vend musen, op og ned
-Lydenhed
-Højttalere
-Lydstyrke
-Lydløs i baggrunden
-Sprog
-Viste knapper
-HUD-størrelse
-HUD'ets afstand fra kanterne
-HUD'ets bredde på brede skærme
-Din kopi af spillet
-Spring logoerne over
-Pause i baggrunden
-Fremad
-Tilbage
-Til venstre
-Til højre
-Hovedangreb
-Zoom
-Tungt angreb
-Hop
-Sprint
-Nærkamp
-Brug
-Pausemenu
-Retningsknap op
-Retningsknap venstre
-Retningsknap højre
-At gå, løbe og klatre.
-Skyder på det, der sigtes på.
-Sigter tættere på, så længe den holdes.
-Det kraftige skud.
-Slår den, der er tæt på.
-Den stærkeste kraft, når den er ladet op. På en controller: ned på retningsknapperne.
-Hvor spillet beder om det.
-Pc-indstillinger
-Indstillinger
-Skærm og grafik
-Skærm
-Grafik
-Effekter
-Mus
-Taster og museknapper
-Controller
-Lyd
-Brugerflade
-Spil
-Afslut spillet
-Opløsning, billeder i sekundet, V-Sync, billeder imellem, DLSS, FSR og XeSS.
-Hvordan musen drejer kameraet.
-Hvilken tast der gør hvad.
-Hvilken af controllerens knapper der gør hvad.
-Enheden, der spiller, højttalere og lydstyrke.
-Viste knapper, og hvad der sker, mens et andet program er forrest.
-Afslutter spillet og går tilbage til skrivebordet.
-Spil videre
-Til skrivebordet
-Det, der ikke er gemt, går tabt. Spillet gemmer selv ved hvert kontrolpunkt, og du kan gemme på siden med indstillinger.
-Gælder fra næste start.
-Til
-Fra
-Auto
-Hurtig
-Ingen
-Et
-To
-Tre
-Skærmens
-Vinduets
-Spillets egen
-Som sidelæns
-Uden ramme
-I vindue
-Eksklusiv
-Hovedskærmen
-Som på skrivebordet
-Systemets valg
-Stereo
-Surround
-Tastatur og mus
-Vælg
-Skift
-Standard
-Tilbage
-Tryk på en tast
-Tryk på en knap
-Mappe
-Antal kopier
-Gemte spil
-Hvor de ligger, kopier der laves af sig selv, og gemte spil andre steder fra.
-Hent en kopi tilbage
-Kopier af alle dine gemte spil, lavet ved hver start og mens du spiller.
-Importer et gemt spil
-Gemte spil fra en PS4 eller en emulator, når de er dekrypteret: læg deres mapper i saves-import, ved siden af portens indstillinger.
-Der er ingen kopier endnu.
-Der er intet gemt spil i mappen saves-import ved siden af portens indstillinger.
-Hent disse gemte spil tilbage?
-Dine nuværende gemte spil kopieres først, så tager disse deres plads:
-Disse gemte spil er tilbage:
-Dette gemte spil kan indlæses nu:
-Det lykkedes ikke. Intet blev ændret.
-Det er ikke et gemt spil fra dette spil, eller det er stadig krypteret.
-Alle ti pladser til gemte spil er optaget.
-Portens
-Systemets mappe til gemte spil
-Gem spil
-Indlæs spil
-Nyt gemt spil
-Skrevet af spillet selv ved et kontrolpunkt.
-Skrevet af dig.
-Ja
-Nej
-OK
-{} af {}
-Spillet blev lukket.
-Spillet blev startet med en startindstilling, det ikke kender.
-Fjern dine egne startindstillinger, og start det igen.
-Grafikkortet holdt op med at arbejde for spillet.
-Som regel blev driveren nulstillet, eller en overclocking er for meget. Opdater grafikdriveren, fjern enhver overclocking, og prøv lavere indstillinger.
-Spillet kører allerede.
-Find dets vindue på proceslinjen. Er der intet, så afslut det i Jobliste.
-Spillets filer blev ikke fundet.
-Vælg mappen med dit spil igen.
-Spillets filer kan ikke bruges.
-Nogle kan mangle, være beskadiget eller stadig krypteret. Tjek spillets filer for at se hvilke.
-Dette er en anden version af spillet end den, porten er til.
-Den kræver den europæiske version, CUSA00004, med opdatering 1.07.
-Intet grafikkort her kan det, spillet kræver.
-Det kræver Vulkan 1.3. Opdater grafikdriveren; et kort fra omkring 2016 og frem burde være nok.
-Spillet kan ikke skrive i sin egen mappe.
-Disken er måske fuld, eller mappen skrivebeskyttet.
-Der er ikke plads til spillet i denne pc's hukommelse, eller et andet program er i vejen.
-Luk andre programmer, overlays og optageprogrammer, og start det igen.
-Denne pc's processor er for gammel til spillet.
-Det kræver AVX, som processorer har haft siden omkring 2011.
-Spillet gik ned.
-Start det igen. Sker det igen samme sted, så prøv sikker tilstand; loggen siger mere.
-Spillet stoppede på grund af en fejl, det selv opdagede.
-Start det igen. Sker det igen, siger loggen mere.
-Spillet startede ikke.
-Loggen siger hvorfor.
-Spillet blev afsluttet udefra.
-Svarede det ikke længere, så prøv sikker tilstand; loggen siger mere.
-Spillet sluttede uventet.
-rigtigt
-byte
-MB
-GB
-alt er der
-ubeskadiget
-ufuldstændigt
-beskadiget
-ikke fundet
-et andet spil
-uden sin opdatering
-anden version
-ukendt
-kan ikke bruges
-Spillet
-Dets program
-By, mennesker og lyd
-Film
-Stemmer, tekster og resten
-Der er ikke valgt nogen mappe endnu.
-Der er intet spil i denne mappe: hverken i den eller i en mappe i den er der en eboot.bin.
-Den kan ikke læses ({}).
-Dette er ikke et PS4-program.
-Det er stadig krypteret. Dekrypter først dit dump med dine egne værktøjer.
-Det er ikke helt. Kopier det igen.
-inFAMOUS Second Son, {}, version {}: den, denne port er til.
-Dette er {} ({}). Porten kræver den europæiske version af inFAMOUS Second Son, {}.
-Dette er version {}. Porten kræver spillet med opdatering {}.
-Hvad dette er, kan ikke ses på mappen; programmet nedenfor siger det.
-Dekrypteret, og den version, denne port er til.
-Det er dekrypteret, men ikke programmet fra version {}, eller det er ændret (et snydeprogram eller en patch).
-og {} mere
-Dit dump er ikke fuldstændigt. {} af {} filer mangler:
-Disse er ikke så lange, som de skal være. Kopier dem igen:
-Disse er så lange, som de skal være, men ikke de samme. Kopier dem igen:
-{} filer, {}, læst helt: hver byte er rigtig.
-{} filer, {}, hver så lang, som den skal være.
-intet
-Indstillingerne kan ikke skrives: {}
-Spil
-Starter spillet.
-Spillets filer bliver undersøgt.
-Spillets filer er ikke i orden. Se Spilfiler.
-Spilfiler
-Hvad spillet skal vide, før det starter. Alt andet er i selve spillet: Indstillinger, Pc-indstillinger.
-Lav en kopi af dem, hent en kopi tilbage, eller importer gemte spil andre steder fra.
-ingen endnu
-Hjælp
-Når noget er galt: sikker tilstand, nye indstillinger, loggene. Genveje, og at fjerne alt fra denne pc.
-Afslut
-Lukker dette vindue.
-Din kopi af spillet
-Vælg mappen
-Vælg en anden mappe
-Mappen med dit dump: den med CUSA00004 og CUSA00004-patch i, eller den med eboot.bin, hvis du har lagt opdateringen ind i spillet. Intet kopieres eller ændres: spillet spilles derfra.
-Fortsæt
-Spillets filer er der og kan spilles.
-Først skal spillets filer være i orden.
-tryk for at stoppe
-færdig
-Læs hver byte
-Sammenligner alle 31 GB med, hvordan de skal være. Det tager fra få sekunder til få minutter, alt efter hvor hurtig disken er. Det er umagen værd, når spillet stopper samme sted igen og igen.
-Hvad der er
-Et øjeblik: grafikkortet bliver undersøgt.
-Alt dette kan altid ændres, her eller i spillet.
-Vælg til denne pc
-Ser på grafikkortet, processoren og hukommelsen og sætter grafikken efter dem.
-ser efter
-Genveje
-Afslut
-Lav en kopi nu
-Kopierer alle dine gemte spil. Spillet laver også selv sådanne kopier, ved hver start og mens du spiller.
-Gemte spil fra en PS4 eller en emulator, når de er dekrypteret. Vælg mappen, de ligger i; hvert får sin egen plads, intet overskrives.
-Åbn mappen
-Dine gemte spil
-"Lav en kopi nu" laver en; spillet laver dem selv, mens du spiller.
-Alt bliver, som det er.
-Dine nuværende gemte spil kopieres først, så tager disse deres plads.
-Hvert får sin egen plads, intet overskrives.
-Start i sikker tilstand
-Starter spillet én gang med indstillinger som på en PS4, i et vindue. Dine egne indstillinger bliver, som de er. Til når en indstilling forhindrer spillet i at starte.
-Tjek spillets filer
-Om de alle er der, og er ubeskadigede.
-Nulstil indstillingerne
-Alle indstillinger og taster som i begyndelsen. De gamle beholdes ved siden af.
-Åbn loggene
-Hvad spillet skrev ned, hver gang det kørte, det nyeste sidst. De indeholder ingen navne og ingen personlige mapper.
-Fjern fra denne pc
-Fjerner det, porten har lagt på denne pc: indstillinger, forberedte filer, logge, genveje, og de gemte spil kun hvis du siger det.
-De vælges på ny til denne pc. De gamle indstillinger og taster beholdes i mappen settings-before-reset.
-bliver
-forsvinder
-Der er ingen.
-Fjern disse
-Spørger en gang til.
-Intet er valgt.
-Dette kan ikke fortrydes. Din kopi af spillet bliver, hvor den er.
-Fjernet
-Åbn dette programs mappe
-Slet den, og der er intet af porten tilbage på denne pc. Din kopi af spillet er, hvor du lagde den.
-Spillet stoppede
-Se på spillets filer
-Hvilke der mangler eller er forkerte, og hvad du kan gøre.
-Start det igen
-En beskadiget fil kan stoppe spillet samme sted hver gang.
-Åbn dets log
-Mappen med det, spillet skrev ned; den nyeste fil er fra denne gang. Send den med, når du melder det.
-Tilbage til begyndelsen
-Fører til dette vindue.
-ikke i orden
-Denne port spiller din egen kopi af spillet: den europæiske version, CUSA00004, med opdatering 1.07, dumpet fra din PS4 og dekrypteret med dine egne værktøjer. Den indeholder intet af spillet.
-Valgt til denne pc og dens {}. Ændr, hvad du vil.
-Spillet er klar.
-Hent de gemte spil fra {} tilbage?
-Importer disse gemte spil?
-Sæt alle indstillinger tilbage til begyndelsen?
-Vælg, hvad der forsvinder. Din kopi af spillet røres aldrig.
-Fjern virkelig disse?
-Spillets program (iss) ligger ikke ved siden af dette. Pak hele downloaden ud i én mappe.
-Trin {} af {}
-Version {}
-Genvejen kunne ikke ændres: {}
-Alle dine gemte spil er kopieret.
-Der er ingen gemte spil endnu.
-Intet er ændret siden den sidste kopi.
-Intet blev kopieret: {}
-Disse gemte spil er tilbage. Det, de erstattede, er blandt kopierne.
-De kan indlæses i spillet nu.
-{} af {} blev importeret. {}
-Indstillingerne er som i begyndelsen, valgt til denne pc.
-Det, du valgte, er væk.
-Noget kunne ikke fjernes: {}
-Forberedte filer og logge
-Hvad spillet laver igen, når det er nødvendigt.
-Indstillinger og taster
-På skrivebordet og i menuen med programmer.
-Gemte spil og deres kopier
-Alt, hvad du har spillet.
-Læsningen blev stoppet.
-Ikke alt er, som det skal være: hvad der er galt, står ved hver del.
-Hver byte er, som den skal være.
-Grafikkortet svarede ikke; indstillingerne er som på en PS4. ({})
-Der er intet gemt spil fra dette spil i den mappe.
-Genvej på skrivebordet
-Genvej i menuen Start
-Punkt i programmenuen
-Næsten klar
-Vent, til det er færdigt
-Så starter spillet af sig selv. Det, der laves nu, beholdes: det er nødvendigt én gang, og igen efter en opdatering af grafikdriveren.
-Spil nu
-Resten laves, mens du spiller. Indtil da kan spillet stå stille et øjeblik, hvor noget ses for første gang.
-Alt andet er på næste side. Imens forberedes spillet én gang til dit grafikkort; du kan spille, før det er færdigt.
-Spillet starter, så snart det er forberedt til dit grafikkort.
-Spillet forberedes stadig til dit grafikkort.
-Spillet forberedes til dit grafikkort: {} %
-Spillet læser din styring så sent som muligt: intet billede står i kø til skærmen (V-Sync) eller grafikkortet længere end nødvendigt.
-Trofæer
-Dem, du har fået, og hvad de andre kræver.
-Trofæ opnået
-Teksturdetaljer
-Hvor fine billederne på overflader er: som på PS4, eller de store halvt så fine. Reduceret er til grafikkort med lidt hukommelse.
-Reduceret
-Solskygger med raytracing
-Omgivende okklusion med raytracing
-Det, solen ser, beregnet med stråler: skygger er skarpe tæt på det, der kaster dem, og blødere længere væk. Meget mere arbejde for grafikkortet.\n\nTæt på: ikke for det, der er langt væk, for omkring halvdelen af det arbejde.
-Hvor meget lys der når hjørner, sprækker og jorden under ting, beregnet med stråler: mere præcist end spillets egen måde og meget mere arbejde for grafikkortet.
-Menustørrelse
-Hvor store spillets menuer og disse sider er.
-Tæt på
-Overalt
-HDR-lysstyrke
-Hvor lyst billedet er på en skærm, der er sat til HDR.\n\nSom på skrivebordet: hvid er lige så lys som alle andre steder på denne skærm.\n\n100 %: som på PS4, hvor den var lavet til et mørkt rum.
-Indstillinger og gemte spil blev overtaget fra {}. Der blev ikke ændret noget der.
-Indstillingerne og de gemte spil i {} kunne ikke alle overtages: {}. De ligger der stadig.
+Graphics	Grafik
+Quality, ray tracing and the camera.	Kvalitet, raytracing og kamera.
+Image	Billede
+Anti-aliasing, upscaling, HDR, HUD and menus.	Kantudjævning, opskalering, HDR, HUD og menuer.
+Effects	Effekter
+Blur, glow and other effects.	Sløring, glød og andre effekter.
+Display	Visning
+Frame rate, resolution, screen and window.	Billedhastighed, opløsning, skærm og vindue.
+Controls	Styring
+Mouse, button prompts, keys and buttons.	Mus, knapsymboler, taster og knapper.
+General	Generelt
+Sound, language and more.	Lyd, sprog og mere.
+Saves	Gemte data
+Save folder, backups and import.	Mappe til gemte data, kopier og import.
+Game	Spil
+Trophies	Trofæer
+Keys and Buttons	Taster og knapper
+Window Mode	Vinduestilstand
+Alt+Enter switches between a window and the whole screen.	Alt+Enter skifter mellem vindue og fuld skærm.
+Monitor	Skærm
+The screen the game is on.	Skærmen, spillet vises på.
+Resolution	Opløsning
+The size of the picture.	Billedets størrelse.
+Refresh Rate	Opdateringshastighed
+The screen's rate in fullscreen.	Skærmens frekvens i fuld skærm.
+Frame Rate Limit	Grænse for billedhastighed
+The most frames per second.	Højeste antal billeder i sekundet.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Stopper tearing. Fra giver mindst forsinkelse.
+HDR Brightness	HDR-lysstyrke
+How bright white is in HDR.	Hvor lys hvid er i HDR.
+Low Latency	Lav latenstid
+Starts each frame as late as possible for faster response.	Starter hvert billede så sent som muligt for hurtigere respons.
+Frames In Between	Mellembilleder
+Draws more frames for smoother motion when the card has time.	Tegner flere billeder for blødere bevægelser, når kortet har tid.
+Performance Overlay	Ydelsesoverlay
+Shows the frame rate and more in the corner.	Viser billedhastighed med mere i hjørnet.
+Render Scale	Renderingsskala
+Lower is faster. Higher is smoother.	Lavere er hurtigere. Højere er blødere.
+Field of View	Synsfelt
+How much you see at once.	Hvor meget du kan se på én gang.
+Camera Distance	Kameraafstand
+How far the camera stays behind Delsin.	Hvor langt kameraet holdes bag Delsin.
+Anti-Aliasing	Kantudjævning
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Glatter kanter. DLSS, FSR og XeSS opskalerer også ved lavere renderingsskala.
+Sharpening	Skarphed
+Makes the picture crisper.	Gør billedet skarpere.
+Texture Filtering	Teksturfiltrering
+Keeps textures sharp at an angle.	Holder teksturer skarpe set skråt.
+Texture Quality	Teksturkvalitet
+Low needs less graphics memory.	Lav kræver mindre grafikhukommelse.
+Shadow Quality	Skyggekvalitet
+How sharp shadows are.	Hvor skarpe skygger er.
+Shadow Distance	Skyggeafstand
+How far shadows reach.	Hvor langt skygger rækker.
+Ray-Traced Shadows	Raytracede skygger
+Truer shadows of the sun.	Mere ægte skygger fra solen.
+Ray-Traced AO	Raytracet AO
+Truer shading in corners.	Mere ægte skygge i hjørner.
+Detail Distance	Detaljeafstand
+How far away models keep their detail.	Hvor langt væk modeller beholder detaljer.
+Motion Blur	Bevægelsessløring
+Blurs fast movement.	Slører hurtige bevægelser.
+Depth of Field	Dybdeskarphed
+Blurs what is out of focus.	Slører det, der er uden for fokus.
+Bloom	Bloom
+A glow around bright lights.	En glød omkring stærke lys.
+Lens Flares	Linserefleks
+Reflections of bright lights in the camera's lens.	Spejlinger af kraftigt lys i kameraets linse.
+Vignette	Vignettering
+Darker corners of the picture.	Mørkere hjørner i billedet.
+Film Grain	Filmkorn
+Fine noise over the picture.	Fin støj over billedet.
+Mouse Sensitivity	Musefølsomhed
+How fast the mouse turns the camera.	Hvor hurtigt musen drejer kameraet.
+Vertical Sensitivity	Lodret følsomhed
+How fast the mouse turns the camera up and down.	Hvor hurtigt musen drejer kameraet op og ned.
+Invert Mouse X	Omvendt mus X
+Moving the mouse right looks left.	Mus mod højre kigger til venstre.
+Invert Mouse Y	Omvendt mus Y
+Moving the mouse forward looks down.	Mus fremad kigger nedad.
+Audio Device	Lydenhed
+The device that plays the sound.	Enheden, der afspiller lyden.
+Speaker Setup	Højttaleropsætning
+Automatic follows the audio device.	Automatisk følger lydenheden.
+Volume	Lydstyrke
+How loud the game is.	Hvor højt spillet lyder.
+Mute in Background	Lydløs i baggrunden
+Mutes the game while another window is in front.	Lydløs, når et andet vindue er forrest.
+Game Folder	Spilmappe
+The folder with the game.	Mappen med spillet.
+Language	Sprog
+The language of voices and texts.	Sproget for stemmer og tekster.
+Button Prompts	Knapsymboler
+The buttons the menus show. Automatic follows the last device used.	Knapperne i menuerne. Automatisk følger den senest brugte enhed.
+Menu Size	Menustørrelse
+The size of the menus.	Menuernes størrelse.
+HUD Size	HUD-størrelse
+The size of the HUD.	HUD'ens størrelse.
+HUD Edge Distance	HUD-kantafstand
+How far the HUD stays from the screen's edges.	Hvor langt HUD'en holdes fra skærmens kanter.
+HUD Width	HUD-bredde
+Where the HUD sits on wide screens.	Hvor HUD'en sidder på brede skærme.
+Skip Intro Logos	Spring intrologoer over
+Starts at the title screen.	Starter ved titelskærmen.
+Pause in Background	Pause i baggrunden
+Pauses the game while another window is in front.	Holder pause, når et andet vindue er forrest.
+Save Folder	Mappe til gemte data
+The folder with your saves.	Mappen med gemte data.
+Save Backups	Sikkerhedskopier af gemte data
+How many backups to keep.	Hvor mange sikkerhedskopier der gemmes.
+Processor Cores	Processorkerner
+The cores the game runs on.	De kerner, spillet kører på.
+Log Controls	Log styring
+Writes pressed keys and buttons to the log.	Skriver trykkede taster i logfilen.
+Quality Preset	Kvalitetsforvalg
+Sets filtering, shadows and detail together.	Indstiller filtrering, skygger og detaljer samlet.
+Takes effect at the next start.	Gælder fra næste start.
+On	Til
+Off	Fra
+Low	Lav
+High	Høj
+Max	Maks.
+Full	Fuld
+Custom	Brugerdefineret
+Automatic	Automatisk
+Default	Standard
+Same	Samme
+Same as Desktop	Som skrivebordet
+Unlimited	Ubegrænset
+Display ({})	Skærmens ({})
+Windowed	I vindue
+Borderless	Uden ramme
+Fullscreen	Fuld skærm
+Stereo	Stereo
+Surround	Surround
+Fast	Hurtig
+Near	Tæt på
+Everywhere	Overalt
+All Cores	Alle kerner
+One Half	Den ene halvdel
+Both Halves	Begge halvdele
+Keyboard & Mouse	Tastatur og mus
+Controller	Controller
+{} % (Ultra Performance)	{} % (ultraydeevne)
+{} % (Performance)	{} % (ydeevne)
+{} % (Balanced)	{} % (balanceret)
+{} % (Quality)	{} % (kvalitet)
+{} % (Ultra Quality)	{} % (ultrakvalitet)
+{} % (Native)	{} % (indbygget)
+Move Forward	Gå frem
+Move Back	Gå tilbage
+Move Left	Gå til venstre
+Move Right	Gå til højre
+Main Attack	Hovedangreb
+Zoom	Zoom
+Heavy Attack	Tungt angreb
+Special Power	Særlig kraft
+Jump	Hop
+Dash	Sprint
+Melee	Nærkamp
+Karmic Actions	Karmahandlinger
+Interact	Brug
+Karmic Attack	Karmaangreb
+Where to Go	Hvorhen
+Pause Menu	Pausemenu
+D-pad Up	Retningsknap op
+D-pad Left	Retningsknap venstre
+D-pad Right	Retningsknap højre
+Left Stick Press	Venstre stick trykket ind
+Choose an action, then press its new key or mouse button.	Vælg en handling, og tryk på ny tast eller museknap.
+Choose an action, then press its new controller button.	Vælg en handling, og tryk på ny controllerknap.
+Press the new key for {}. Escape keeps {}.	Tryk på ny tast for {}. Escape beholder {}.
+Press the new button for {}. Escape keeps {}.	Tryk på ny knap for {}. Escape beholder {}.
+All keys and buttons are back to default.	Alle taster og knapper er sat til standard.
+Press a key	Tryk på en tast
+Press a button	Tryk på en knap
+Select	Vælg
+Back	Tilbage
+PC Settings	Pc-indstillinger
+Settings	Indstillinger
+Restore	Gendan
+Puts back an older copy of your saves.	Gendanner en ældre kopi af gemte data.
+Import PS4 Save	Importér PS4-data
+Put decrypted saves in the folder {}.	Læg dekrypterede gemte data i mappen {}.
+There is no backup yet.	Der er ingen sikkerhedskopi endnu.
+There is no PS4 save in {}.	Der er ingen PS4-data i {}.
+There is no PS4 save in that folder.	Der er ingen PS4-data i den mappe.
+Restore this backup?	Gendan denne sikkerhedskopi?
+Your current saves are backed up first.	Dine nuværende gemte data kopieres først.
+Restored the backup of {}.	Sikkerhedskopien fra {} er gendannet.
+{} is imported.	{} er importeret.
+That didn't work. Nothing was changed.	Det lykkedes ikke. Intet blev ændret.
+It isn't a save of this game, or it is still encrypted.	Det er ikke et gemt spil fra dette spil, eller det er stadig krypteret.
+All ten places for saves are taken.	Alle ti pladser til gemte spil er optaget.
+Yes	Ja
+No	Nej
+OK	OK
+Cancel	Annuller
+{} of {} Earned	{} af {} opnået
+{} of {} trophies earned.	{} af {} trofæer opnået.
+Trophy earned	Trofæ opnået
+Quit Game	Afslut spillet
+Ends the game. The last moments may not be saved.	Afslutter spillet. De sidste øjeblikke bliver måske ikke gemt.
+Keep Playing	Spil videre
+Quit to Desktop	Afslut til skrivebordet
+Save Game	Gem spil
+Load Game	Indlæs spil
+Delete Save	Slet gemt spil
+Save to	Gem i
+New save	Nyt gemt spil
+Keeps all other saves as they are.	Lader alle andre gemte spil være, som de er.
+There is no save yet.	Der er intet gemt spil endnu.
+Written by the game itself at a checkpoint.	Skrevet af spillet selv ved et kontrolpunkt.
+Written by you.	Skrevet af dig.
+Message	Besked
+Error	Fejl
+Something went wrong ({}).	Noget gik galt ({}).
+Something went wrong with this save ({}).	Noget gik galt med dette gemte spil ({}).
+There are no saves.	Der er ingen gemte spil.
+Do you want to load this save?	Vil du indlæse dette gemte spil?
+Do you want to delete this save?	Vil du slette dette gemte spil?
+Do you want to save the game?	Vil du gemme spillet?
+Do you want to overwrite this save?	Vil du overskrive dette gemte spil?
+There is not enough free space to save the game.	Der er ikke nok ledig plads til at gemme spillet.
+This save is damaged and can't be used.	Dette gemte spil er beskadiget og kan ikke bruges.
+The game was loaded.	Spillet er indlæst.
+The save was deleted.	Det gemte spil er slettet.
+The game was saved.	Spillet er gemt.
+Please wait.	Vent venligst.
+The game was started in a way it doesn't know.	Spillet blev startet på en ukendt måde.
+The graphics card stopped answering. A current driver may help.	Grafikkortet holdt op med at svare. En ny driver kan hjælpe.
+The game is already running.	Spillet kører allerede.
+The game's files aren't right.	Spillets filer er ikke rigtige.
+The game couldn't start. A current graphics driver may help.	Spillet kunne ikke starte. En ny grafikdriver kan hjælpe.
+The game can't write to its folder.	Spillet kan ikke skrive i sin mappe.
+Another program is in the way of the game. Close overlays and try again.	Et andet program står i vejen for spillet. Luk overlays og prøv igen.
+This PC's processor is too old for the game.	Pc'ens processor er for gammel til spillet.
+The game stopped because of a fault.	Spillet stoppede på grund af en fejl.
+The logs show what happened.	Logfilerne viser, hvad der skete.
+There are no logs yet.	Der er ingen logfiler endnu.
+Close	Luk
+Play	Spil
+Reset Settings	Nulstil indstillinger
+Reset	Nulstil
+Open Logs	Åbn logfiler
+Uninstall	Afinstallér
+Update	Opdatér
+Undo Update	Fortryd opdatering
+Join the Discord	Gå ind på Discord
+Choose...	Vælg ...
+Open	Åbn
+The game's files are fine.	Spillets filer er i orden.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Vælg mappen med CUSA00004 og CUSA00004-patch.
+There is no CUSA00004 folder in it.	Der er ingen CUSA00004-mappe i den.
+{} is missing.	{} mangler.
+{} is still encrypted. The port needs decrypted files.	{} er stadig krypteret. Porten kræver dekrypterede filer.
+{} is damaged.	{} er beskadiget.
+{} is missing or damaged.	{} mangler eller er beskadiget.
+{} holds {}. The port needs the European release CUSA00004.	{} indeholder {}. Porten kræver den europæiske udgave CUSA00004.
+The update is version {}. The port needs {}.	Opdateringen er version {}. Porten kræver {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	Opdateringen {} mangler. Den skal i en mappe med navnet CUSA00004-patch.
+And {} more files.	Og {} filer mere.
+Check Files	Tjek filer
+Checking the files, {} %	Tjekker filer, {} %
+Preparing the game, {} %	Forbereder spillet, {} %
+The settings suit this PC.	Indstillingerne passer til denne pc.
+Every file is undamaged.	Ingen filer er beskadiget.
+Settings and saves came along from {}.	Indstillinger og gemte data kommer fra {}.
+Not all settings and saves came along. {}	Ikke alle indstillinger og gemte data kom med. {}
+The game isn't prepared yet and may stutter. Play now?	Spillet er ikke klargjort endnu og kan hakke. Spil nu?
+The game starts when it is prepared.	Spillet starter, når det er klargjort.
+Wait	Vent
+{} saves are imported.	{} gemte spil er importeret.
+The shortcut can't be changed. {}	Genvejen kan ikke ændres. {}
+Safe Mode	Fejlsikret tilstand
+Starts once with default graphics.	Starter én gang med standardgrafik.
+Check for Updates	Søg efter opdateringer
+Looks for a new version at every start.	Leder efter en ny version ved hver start.
+Desktop Shortcut	Genvej på skrivebordet
+Start Menu Shortcut	Genvej i menuen Start
+Menu Entry	Menupunkt
+No Backup	Ingen sikkerhedskopi
+Backup of {}	Sikkerhedskopi fra {}
+The save is in use. Nothing was changed. {}	Data er i brug. Intet ændret. {}
+The backup can't be put back. Nothing was changed. {}	Sikkerhedskopien kan ikke gendannes. Intet blev ændret. {}
+The settings can't be read. {}	Indstillingerne kan ikke læses. {}
+The settings can't be read now.	Indstillingerne kan ikke læses lige nu.
+The settings can't be written. {}	Indstillingerne blev ikke gemt. {}
+The game can't be started. {}	Spillet kan ikke startes. {}
+The game is running.	Spillet kører.
+The game didn't end properly last time. Safe Mode may help.	Spillet sluttede ikke rigtigt sidst. Fejlsikret tilstand kan hjælpe.
+Close the game first.	Luk spillet først.
+Version {} is out.	Version {} er udkommet.
+Downloading version {}, {} %	Henter version {}, {} %
+Installing...	Installerer ...
+Version {} is installed.	Version {} er installeret.
+The update was interrupted. The old version is back.	Opdateringen blev afbrudt. Den gamle version er tilbage.
+The new version didn't start. The old one is back.	Den nye version startede ikke. Den gamle er tilbage.
+The download stopped. {}	Download stoppede. {}
+The download isn't right. Nothing was changed.	Download er ikke rigtig. Intet blev ændret.
+The disk can't take the update. {}	Disken afviser opdateringen. {}
+Put all settings back to default?	Sæt alle indstillinger til standard?
+All settings are back to default.	Alle indstillinger er sat til standard.
+Remove the port from this PC? The game's files stay.	Fjern porten fra denne pc? Spillets filer bliver.
+Delete saves too	Slet også gemte data
+The port is removed.	Porten er fjernet.
+The port is removed. Delete what is left by hand. {}	Porten er fjernet. Slet resten i hånden. {}
+Download DLSS	Hent DLSS
+Download	Hent
+License	Licens
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Hent DLSS fra NVIDIA? Dermed accepterer du NVIDIAs licens.
+Downloading DLSS, {} %	Henter DLSS, {} %
+DLSS is ready.	DLSS er klar.
+Enter a number from 20 to 1000.	Indtast et tal fra 20 til 1000.

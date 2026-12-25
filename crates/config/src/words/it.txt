@@ -1,443 +1,315 @@
-La cartella in cui si trova la tua copia del gioco.
-Senza bordi: su tutto lo schermo, e veloce da lasciare.\n\nFinestra: in una cornice.\n\nEsclusiva: lo schermo è solo del gioco, con la risoluzione e la frequenza scelte qui.\n\nAlt+Invio e F11 passano da una finestra allo schermo intero.
-Su quale schermo sta il gioco.
-Quante volte lo schermo mostra un'immagine nuova. Solo a schermo intero esclusivo; altrimenti resta come sul desktop.
-La dimensione dell'immagine. Quella dello schermo è la più nitida.
-Il massimo di immagini al secondo. Il gioco mantiene la sua velocità con qualsiasi numero.\n\nDello schermo: quante ne può mostrare. Nessuno: quante ne fa questo PC.
-Attivo: l'immagine non si spezza mai.\n\nVeloce: anche qui non si spezza, e con meno ritardo, se questo PC fa più immagini di quante lo schermo ne mostri.\n\nDisattivato: il ritardo minimo, ma l'immagine può spezzarsi.
-Disegna fino a tre immagini in più tra due immagini del gioco, per un movimento più fluido.\n\nAuto: quante ne ha il tempo la scheda grafica.
-Quanto è grande la scena disegnata. Meno è più veloce, più è più nitida. DLSS, FSR e XeSS riportano una scena più piccola alla dimensione piena. I menu sono sempre nitidi.
-Mostra in alto a sinistra quante immagini al secondo ci sono.\n\nTutto: anche il centesimo più lento, e quanto lavorano la scheda grafica e il processore.
-Quanto vedi in larghezza mentre giochi, in gradi da un lato all'altro su uno schermo 16:9. Uno schermo più largo vede di più ai lati.\n\n70 è quello del gioco.
-Quanto resta lontana la telecamera mentre giochi. 100 è la distanza del gioco.
-Che cosa leviga i bordi: il modo del gioco, NVIDIA DLSS (schede GeForce RTX), AMD FSR o Intel XeSS (tutte le schede). Gli ultimi tre riportano anche una scena più piccola alla dimensione piena.
-Fa risaltare i dettagli fini.
-Quanto restano nitidi il terreno e i muri visti di sbieco (filtro anisotropico). Costa poco su quasi tutte le schede grafiche.
-Quanto sono fini le ombre: la metà che su PS4, come lì, il doppio, o quattro volte tanto per quelle del sole.
-Fin dove si disegnano le ombre del sole. 100 è come su PS4.
-Fin dove le cose mantengono i dettagli e vengono disegnate. 100 è come su PS4; di più richiede un PC più veloce.
-Quanto si sfoca il movimento veloce. 0 è disattivato, 100 quello del gioco.
-Quanto si sfoca ciò che la telecamera non mette a fuoco: nelle scene e mentre miri.
-Quanto le cose luminose si diffondono in ciò che hanno intorno.
-Riflessi delle luci forti nell'obiettivo della telecamera.
-Quanto è più scura l'immagine verso gli angoli.
-Un rumore fine sull'immagine.
-Quanto il mouse gira la telecamera. Il suo movimento passa così com'è, senza accelerazione né levigatura.
-Lo stesso per guardare in su e in giù.
-Il mouse a destra guarda a sinistra.
-Il mouse in avanti guarda in giù.
-Quale dispositivo suona. La scelta del sistema viene seguita quando cambia.
-Auto: quanti ne ha il dispositivo. L'audio 3D del sistema per le cuffie conta come surround.
-Quanto è alto tutto. Musica, voci ed effetti hanno volumi propri nelle opzioni del gioco.
-Nessun suono mentre un altro programma è davanti.
-Dove stanno i tuoi salvataggi: con il port, o dove il tuo sistema tiene i salvataggi. Quelli che ci sono vanno insieme se la cartella nuova non ne ha. Qualsiasi altra cartella si può scrivere nel file delle impostazioni.
-Tutti i salvataggi vengono copiati da soli, a ogni avvio e mentre giochi. Si tengono tante copie quante ne dici.
-La lingua delle voci e dei testi.\n\nAuto: quella del tuo sistema, se il gioco ce l'ha.
-I pulsanti che il gioco mostra.\n\nAuto: quelli di ciò che hai in mano, con i tuoi tasti, e cambiano con te.
-Quanto è grande l'HUD: salute, mappa, compiti. Il mirino e i menu mantengono la loro dimensione.
-Quanto l'HUD resta lontano dai bordi dello schermo.
-Su schermi più larghi di 16:9, quanto in fuori sta l'HUD.\n\n0: come su uno schermo 16:9. 100: ai bordi dello schermo.
-Il logo degli autori prima del titolo viene saltato.
-Il gioco sta fermo mentre un altro programma è davanti.
-Su quali core del processore gira il gioco.\n\nTutti i core: come vuole il sistema.\n\nUna metà: quelli che condividono una cache.\n\nLe due metà, separate: il gioco su una, il lavoro del port sull'altra.
-Per scoprire perché un tasto o un pulsante non fa nulla: il registro dice che cosa è stato premuto e che cosa ha fatto.
-Tastiera
-Sistema
-Come il gioco usa il processore, e che cosa dice il registro.
-Copie di sicurezza
-Importa
-Sceglilo, poi premi il nuovo pulsante.
-Sceglilo, poi premi il nuovo tasto o pulsante del mouse.
-Quello che faceva prima lo perde. Esc mantiene ciò che è impostato.
-Elimina salvataggio
-Salva in
-Lascia tutti gli altri salvataggi come sono.
-Non c'è ancora nessun salvataggio.
-Salvato dal gioco stesso
-Salvato da te
-Annulla
-Messaggio
-Errore
-Qualcosa è andato storto ({}).
-Qualcosa è andato storto con questo salvataggio ({}).
-Non ci sono salvataggi.
-Vuoi caricare questo salvataggio?
-Vuoi eliminare questo salvataggio?
-Vuoi salvare la partita?
-Vuoi sovrascrivere questo salvataggio?
-Non c'è abbastanza spazio libero per salvare la partita.
-Questo salvataggio è danneggiato e non si può usare.
-La partita è stata caricata.
-Il salvataggio è stato eliminato.
-La partita è stata salvata.
-Attendi.
-Uso del processore
-Comandi nel registro
-Tutti i core
-Una metà
-Le due metà, separate
-Potere speciale
-La granata e simili, secondo il potere di Delsin.
-Tenuto in aria, plana.
-Uno scatto in aria, a terra, attraverso condotti e reti.
-Azioni karmiche
-Sottomette o giustizia i nemici che non possono più combattere.
-Assorbe fumo, neon e simili, apre e solleva: tutto ciò che il gioco chiede sul touchpad.
-Attacco karmico
-Dove andare
-Mostra la strada per il prossimo compito. Su un controller: lo stick destro premuto.
-La mappa, i poteri e le opzioni.
-Stick sinistro premuto
-Finestra
-Schermo
-Frequenza di aggiornamento
-Risoluzione
-Limite di immagini al secondo
-V-Sync
-Bassa latenza
-Immagini intermedie
-Indicatore delle prestazioni
-Tutto
-Campo visivo
-Distanza della telecamera
-Scala di rendering
-Levigatura dei bordi
-Nitidezza
-Filtro delle texture
-Dettaglio delle ombre
-Distanza delle ombre
-Qualità
-Imposta in un colpo filtro delle texture, ombre e distanza dei dettagli: per un PC modesto, come su PS4, o oltre. Ognuno si può anche cambiare da solo.
-Come su PS4
-Personalizzata
-Bassa
-Alta
-Massima
-Distanza dei dettagli
-Sfocatura di movimento
-Profondità di campo
-Bloom
-Riflessi dell'obiettivo
-Vignettatura
-Grana della pellicola
-Sensibilità del mouse
-Sensibilità del mouse, su e giù
-Inverti il mouse, di lato
-Inverti il mouse, su e giù
-Dispositivo audio
-Altoparlanti
-Volume
-Muto in secondo piano
-Lingua
-Pulsanti mostrati
-Dimensione dell'HUD
-Distanza dell'HUD dai bordi
-Larghezza dell'HUD su schermi larghi
-La tua copia del gioco
-Salta i loghi
-Pausa in secondo piano
-Avanti
-Indietro
-A sinistra
-A destra
-Attacco principale
-Zoom
-Attacco pesante
-Salto
-Scatto
-Corpo a corpo
-Interagisci
-Menu di pausa
-Tasto direzionale su
-Tasto direzionale sinistra
-Tasto direzionale destra
-Camminare, correre e arrampicarsi.
-Spara a ciò che si mira.
-Mira più da vicino, finché è tenuto.
-Il colpo forte.
-Colpisce chi è vicino.
-Il potere più forte, una volta caricato. Su un controller: giù sui tasti direzionali.
-Dove il gioco lo chiede.
-Impostazioni PC
-Impostazioni
-Schermo e grafica
-Schermo
-Grafica
-Effetti
-Mouse
-Tasti e pulsanti del mouse
-Controller
-Audio
-Interfaccia
-Gioco
-Esci dal gioco
-Risoluzione, immagini al secondo, V-Sync, immagini intermedie, DLSS, FSR e XeSS.
-Come il mouse gira la telecamera.
-Quale tasto fa che cosa.
-Quale pulsante del controller fa che cosa.
-Il dispositivo che suona, gli altoparlanti e il volume.
-I pulsanti mostrati, e che cosa succede mentre un altro programma è davanti.
-Chiude il gioco e torna al desktop.
-Continua a giocare
-Esci al desktop
-Ciò che non è salvato va perso. Il gioco salva da solo a ogni punto di controllo, e puoi salvare nella pagina delle opzioni.
-Vale dal prossimo avvio.
-Attivo
-Disattivato
-Auto
-Veloce
-Nessuno
-Una
-Due
-Tre
-Dello schermo
-Della finestra
-Del gioco
-Come di lato
-Senza bordi
-Finestra
-Esclusiva
-Quello principale
-Come sul desktop
-Scelta del sistema
-Stereo
-Surround
-Tastiera e mouse
-Scegli
-Cambia
-Predefinito
-Indietro
-Premi un tasto
-Premi un pulsante
-Cartella
-Copie da tenere
-Salvataggi
-Dove stanno, le copie fatte da sole, e i salvataggi da altrove.
-Riprendi una copia
-Copie di tutti i tuoi salvataggi, fatte a ogni avvio e mentre giochi.
-Importa un salvataggio
-Salvataggi da una PS4 o da un emulatore, una volta decifrati: metti le loro cartelle in saves-import, accanto alle impostazioni del port.
-Non ci sono ancora copie.
-Non c'è nessun salvataggio nella cartella saves-import, accanto alle impostazioni del port.
-Riprendere questi salvataggi?
-I tuoi salvataggi di adesso vengono prima copiati, poi questi prendono il loro posto:
-Questi salvataggi sono tornati:
-Questo salvataggio ora si può caricare:
-Non ha funzionato. Nulla è cambiato.
-Non è un salvataggio di questo gioco, o è ancora cifrato.
-Tutti i dieci posti per i salvataggi sono occupati.
-Quella del port
-La cartella del sistema per i salvataggi
-Salva partita
-Carica partita
-Nuovo salvataggio
-Scritto dal gioco stesso a un punto di controllo.
-Scritto da te.
-Sì
-No
-OK
-{} di {}
-Il gioco è stato chiuso.
-Il gioco è stato avviato con un'opzione che non conosce.
-Togli le tue opzioni di avvio e avvialo di nuovo.
-La scheda grafica ha smesso di lavorare per il gioco.
-Di solito il suo driver è stato riavviato, o un overclock è troppo. Aggiorna il driver grafico, togli ogni overclock e prova impostazioni più basse.
-Il gioco è già in esecuzione.
-Cerca la sua finestra nella barra delle applicazioni. Se non c'è, chiudilo in Gestione attività.
-I file del gioco non sono stati trovati.
-Scegli di nuovo la cartella del tuo gioco.
-I file del gioco non si possono usare.
-Alcuni potrebbero mancare, essere danneggiati o ancora cifrati. Controlla i file del gioco per vedere quali.
-Questa è un'altra versione del gioco rispetto a quella per cui è fatto il port.
-Serve la versione europea, CUSA00004, con il suo aggiornamento 1.07.
-Nessuna scheda grafica qui può fare ciò che serve al gioco.
-Serve Vulkan 1.3. Aggiorna il driver grafico; una scheda dal 2016 circa in poi dovrebbe bastare.
-Il gioco non può scrivere nella propria cartella.
-Il disco potrebbe essere pieno, o la cartella protetta da scrittura.
-Non c'è posto per il gioco nella memoria di questo PC, o un altro programma è di mezzo.
-Chiudi gli altri programmi, gli overlay e i programmi di registrazione e avvialo di nuovo.
-Il processore di questo PC è troppo vecchio per il gioco.
-Serve AVX, che i processori hanno dal 2011 circa.
-Il gioco si è arrestato.
-Avvialo di nuovo. Se succede ancora nello stesso punto, prova la modalità provvisoria; il registro dice di più.
-Il gioco si è fermato per un errore che ha notato da solo.
-Avvialo di nuovo. Se succede ancora, il registro dice di più.
-Il gioco non si è avviato.
-Il registro dice perché.
-Il gioco è stato chiuso dall'esterno.
-Se non rispondeva più, prova la modalità provvisoria; il registro dice di più.
-Il gioco si è chiuso all'improvviso.
-giusto
-byte
-MB
-GB
-tutto presente
-integro
-incompleto
-danneggiato
-non trovato
-un altro gioco
-senza il suo aggiornamento
-altra versione
-sconosciuto
-inutilizzabile
-Il gioco
-Il suo programma
-Città, persone e suoni
-Filmati
-Voci, testi e il resto
-Nessuna cartella è ancora scelta.
-Non c'è nessun gioco in questa cartella: né in essa né in una cartella al suo interno c'è un eboot.bin.
-Non si può leggere ({}).
-Questo non è un programma per PS4.
-È ancora cifrato. Decifra prima il tuo dump con i tuoi strumenti.
-Non è intero. Copialo di nuovo.
-inFAMOUS Second Son, {}, versione {}: quella per cui è fatto questo port.
-Questo è {} ({}). Al port serve la versione europea di inFAMOUS Second Son, {}.
-Questa è la versione {}. Al port serve il gioco con il suo aggiornamento {}.
-Che cosa sia non si capisce dalla cartella; lo dice il programma qui sotto.
-Decifrato, e la versione per cui è fatto questo port.
-È decifrato, ma non è il programma della versione {}, o è stato modificato (un trucco o una patch).
-e altri {}
-Il tuo dump non è completo. Mancano {} file su {}:
-Questi non sono lunghi quanto dovrebbero. Copiali di nuovo:
-Questi sono lunghi quanto dovrebbero, ma non sono gli stessi. Copiali di nuovo:
-{} file, {}, letti interi: ogni byte è giusto.
-{} file, {}, ognuno lungo quanto dovrebbe.
-niente
-Impossibile scrivere le impostazioni: {}
-Gioca
-Avvia il gioco.
-I file del gioco vengono esaminati.
-I file del gioco non vanno bene. Vedi File del gioco.
-File del gioco
-Ciò che il gioco deve sapere prima di avviarsi. Tutto il resto è nel gioco stesso: Opzioni, Impostazioni PC.
-Copiali, riprendi una copia, o importa salvataggi da altrove.
-ancora nessuno
-Aiuto
-Quando qualcosa non va: modalità provvisoria, impostazioni nuove, i registri. Collegamenti, e togliere tutto da questo PC.
-Esci
-Chiude questa finestra.
-La tua copia del gioco
-Scegli la cartella
-Scegli un'altra cartella
-La cartella del tuo dump: quella con CUSA00004 e CUSA00004-patch, o quella con eboot.bin se hai messo l'aggiornamento nel gioco. Nulla viene copiato o cambiato: si gioca da lì.
-Continua
-I file del gioco ci sono e si può giocare.
-Prima i file del gioco devono essere giusti.
-premi per fermare
-fatto
-Leggi ogni byte
-Confronta tutti i 31 GB con come dovrebbero essere. Ci vogliono da pochi secondi a pochi minuti, secondo la velocità del disco. Vale la pena quando il gioco si ferma sempre nello stesso punto.
-Che cosa c'è
-Un momento: la scheda grafica viene esaminata.
-Tutto questo si può cambiare in qualsiasi momento, qui o nel gioco.
-Scegli per questo PC
-Guarda la scheda grafica, il processore e la memoria, e imposta la grafica di conseguenza.
-guarda
-Collegamenti
-Fine
-Copia adesso
-Copia tutti i tuoi salvataggi. Il gioco fa copie simili anche da solo, a ogni avvio e mentre giochi.
-Salvataggi da una PS4 o da un emulatore, una volta decifrati. Scegli la cartella in cui stanno; ognuno riceve un posto suo, nulla viene sovrascritto.
-Apri la cartella
-I tuoi salvataggi
-«Copia adesso» ne fa una; il gioco le fa da solo mentre giochi.
-Tutto resta com'è.
-I tuoi salvataggi di adesso vengono prima copiati, poi questi prendono il loro posto.
-Ognuno riceve un posto suo, nulla viene sovrascritto.
-Avvia in modalità provvisoria
-Avvia il gioco una volta con impostazioni come su PS4, in una finestra. Le tue impostazioni restano come sono. Per quando un'impostazione impedisce al gioco di avviarsi.
-Controlla i file del gioco
-Se ci sono tutti, e integri.
-Ripristina le impostazioni
-Tutte le impostazioni e i tasti come all'inizio. Quelli vecchi restano accanto.
-Apri i registri
-Ciò che il gioco ha scritto ogni volta che è stato avviato, il più recente per ultimo. Non contengono nomi né cartelle personali.
-Togli da questo PC
-Toglie ciò che il port ha messo su questo PC: impostazioni, file preparati, registri, collegamenti, e i salvataggi solo se lo dici tu.
-Vengono scelte di nuovo per questo PC. Le vecchie impostazioni e i tasti restano nella cartella settings-before-reset.
-resta
-va via
-Non ce n'è.
-Togli questi
-Chiede ancora una volta.
-Non è scelto nulla.
-Non si può annullare. La tua copia del gioco resta dov'è.
-Tolto
-Apri la cartella di questo programma
-Eliminala, e del port non resta nulla su questo PC. La tua copia del gioco è dove l'hai messa.
-Il gioco si è fermato
-Guarda i file del gioco
-Quali mancano o sono sbagliati, e che cosa fare.
-Avvialo di nuovo
-Un file danneggiato può fermare il gioco ogni volta nello stesso punto.
-Apri il suo registro
-La cartella con ciò che il gioco ha scritto; il file più recente è di questa volta. Manda quello quando lo segnali.
-Torna all'inizio
-Porta a questa finestra.
-non giusto
-Questo port gioca la tua copia del gioco: la versione europea, CUSA00004, con il suo aggiornamento 1.07, estratta dalla tua PS4 e decifrata con i tuoi strumenti. Non contiene nulla del gioco.
-Scelto per questo PC e la sua {}. Cambia ciò che vuoi.
-Il gioco è pronto.
-Riprendere i salvataggi del {}?
-Importare questi salvataggi?
-Riportare tutte le impostazioni all'inizio?
-Scegli che cosa va via. La tua copia del gioco non viene mai toccata.
-Togliere davvero questi?
-Il programma del gioco (iss) non è accanto a questo. Estrai tutto il download in una cartella.
-Passo {} di {}
-Versione {}
-Impossibile cambiare il collegamento: {}
-Tutti i tuoi salvataggi sono copiati.
-Non ci sono ancora salvataggi.
-Nulla è cambiato dall'ultima copia.
-Nulla è stato copiato: {}
-Questi salvataggi sono tornati. Quelli che hanno sostituito sono tra le copie.
-Ora si possono caricare nel gioco.
-{} di {} importati. {}
-Le impostazioni sono come all'inizio, scelte per questo PC.
-Ciò che hai scelto non c'è più.
-Qualcosa non si è potuto togliere: {}
-File preparati e registri
-Ciò che il gioco rifà quando serve.
-Impostazioni e tasti
-Sul desktop e nel menu dei programmi.
-Salvataggi e le loro copie
-Tutto ciò che hai giocato.
-La lettura è stata fermata.
-Non tutto è come dovrebbe: ciò che non va è scritto accanto a ogni parte.
-Ogni byte è come dovrebbe.
-La scheda grafica non ha risposto; le impostazioni sono come su PS4. ({})
-In quella cartella non c'è nessun salvataggio di questo gioco.
-Collegamento sul desktop
-Collegamento nel menu Start
-Voce nel menu delle applicazioni
-Quasi pronto
-Aspetta che finisca
-Il gioco poi si avvia da solo. Ciò che viene fatto ora resta: serve una volta, e di nuovo dopo un aggiornamento del driver grafico.
-Gioca adesso
-Il resto viene fatto mentre giochi. Fino ad allora il gioco può fermarsi un attimo dove qualcosa si vede per la prima volta.
-Tutto il resto è nella pagina seguente. Intanto il gioco viene preparato una volta per la tua scheda grafica; puoi giocare prima che sia finito.
-Il gioco si avvia appena è preparato per la tua scheda grafica.
-Il gioco viene ancora preparato per la tua scheda grafica.
-Preparazione del gioco per la tua scheda grafica: {} %
-Il gioco legge i tuoi comandi il più tardi possibile: nessuna immagine aspetta lo schermo (V-Sync) o la scheda grafica più del necessario.
-Trofei
-Quelli che hai ottenuto e cosa chiedono gli altri.
-Trofeo ottenuto
-Dettaglio delle texture
-Quanto sono fini le immagini sulle superfici: come su PS4, oppure la metà per quelle grandi. Ridotto è per schede grafiche con poca memoria.
-Ridotto
-Ombre del sole in ray tracing
-Occlusione ambientale in ray tracing
-Ciò che vede il sole, calcolato con raggi: le ombre sono nitide vicino a ciò che le proietta e più morbide più lontano. Molto più lavoro per la scheda grafica.\n\nDa vicino: non per ciò che è lontano, per circa la metà di quel lavoro.
-Quanta luce arriva negli angoli, nelle fessure e sul terreno sotto gli oggetti, calcolata con i raggi: più esatta del metodo del gioco, ma molto più lavoro per la scheda grafica.
-Dimensione dei menu
-Quanto sono grandi i menu del gioco e queste pagine.
-Da vicino
-Ovunque
-Luminosità HDR
-Quanto è luminosa l'immagine su uno schermo impostato su HDR.\n\nCome sul desktop: il bianco è luminoso come ovunque su questo schermo.\n\n100 %: come su PS4, dove era pensata per una stanza buia.
-Le impostazioni e i salvataggi sono stati ripresi da {}. Lì non è stato modificato nulla.
-Non è stato possibile riprendere tutte le impostazioni e i salvataggi da {}: {}. Si trovano ancora lì.
+Graphics	Grafica
+Quality, ray tracing and the camera.	Qualità, ray tracing e visuale.
+Image	Immagine
+Anti-aliasing, upscaling, HDR, HUD and menus.	Anti-aliasing, upscaling, HDR, interfaccia e menu.
+Effects	Effetti
+Blur, glow and other effects.	Sfocature, aloni e altri effetti.
+Display	Schermo
+Frame rate, resolution, screen and window.	Fotogrammi, risoluzione, schermo e finestra.
+Controls	Comandi
+Mouse, button prompts, keys and buttons.	Mouse, icone dei pulsanti, tasti e pulsanti.
+General	Generali
+Sound, language and more.	Audio, lingua e altro.
+Saves	Salvataggi
+Save folder, backups and import.	Cartella salvataggi, copie e importazione.
+Game	Gioco
+Trophies	Trofei
+Keys and Buttons	Tasti e pulsanti
+Window Mode	Modalità finestra
+Alt+Enter switches between a window and the whole screen.	Alt+Enter passa da finestra a schermo intero e viceversa.
+Monitor	Schermo
+The screen the game is on.	Lo schermo su cui sta il gioco.
+Resolution	Risoluzione
+The size of the picture.	Dimensione dell'immagine.
+Refresh Rate	Frequenza di aggiornamento
+The screen's rate in fullscreen.	La frequenza dello schermo a schermo intero.
+Frame Rate Limit	Limite fotogrammi
+The most frames per second.	Massimo di fotogrammi al secondo.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Elimina il tearing. No ha il minor ritardo.
+HDR Brightness	Luminosità HDR
+How bright white is in HDR.	Quanto è luminoso il bianco in HDR.
+Low Latency	Bassa latenza
+Starts each frame as late as possible for faster response.	Inizia ogni fotogramma il più tardi possibile per reagire prima.
+Frames In Between	Fotogrammi intermedi
+Draws more frames for smoother motion when the card has time.	Disegna più fotogrammi per un movimento più fluido se la scheda ha tempo.
+Performance Overlay	Riquadro prestazioni
+Shows the frame rate and more in the corner.	Mostra i fotogrammi al secondo e altro nell'angolo.
+Render Scale	Scala di rendering
+Lower is faster. Higher is smoother.	Più basso è più veloce. Più alto è più morbido.
+Field of View	Campo visivo
+How much you see at once.	Quanto si vede in una volta sola.
+Camera Distance	Distanza visuale
+How far the camera stays behind Delsin.	Quanto la visuale resta dietro Delsin.
+Anti-Aliasing	Anti-aliasing
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Leviga i bordi. DLSS, FSR e XeSS fanno anche upscaling con scala di rendering più bassa.
+Sharpening	Nitidezza
+Makes the picture crisper.	Rende l'immagine più nitida.
+Texture Filtering	Filtro delle texture
+Keeps textures sharp at an angle.	Mantiene nitide le texture viste di sbieco.
+Texture Quality	Qualità delle texture
+Low needs less graphics memory.	Basso richiede meno memoria grafica.
+Shadow Quality	Qualità delle ombre
+How sharp shadows are.	Quanto sono nitide le ombre.
+Shadow Distance	Distanza delle ombre
+How far shadows reach.	Fin dove arrivano le ombre.
+Ray-Traced Shadows	Ombre in ray tracing
+Truer shadows of the sun.	Ombre del sole più fedeli.
+Ray-Traced AO	Occlusione ambientale RT
+Truer shading in corners.	Ombre più fedeli negli angoli.
+Detail Distance	Distanza dei dettagli
+How far away models keep their detail.	Fino a che distanza i modelli restano dettagliati.
+Motion Blur	Sfocatura movimento
+Blurs fast movement.	Sfoca i movimenti rapidi.
+Depth of Field	Profondità di campo
+Blurs what is out of focus.	Sfoca ciò che è fuori fuoco.
+Bloom	Bagliore (bloom)
+A glow around bright lights.	Un alone attorno alle luci forti.
+Lens Flares	Riflessi della lente
+Reflections of bright lights in the camera's lens.	Riflessi delle luci forti nell'obiettivo della telecamera.
+Vignette	Vignettatura
+Darker corners of the picture.	Angoli dell'immagine più scuri.
+Film Grain	Grana della pellicola
+Fine noise over the picture.	Un rumore fine sull'immagine.
+Mouse Sensitivity	Sensibilità mouse
+How fast the mouse turns the camera.	Quanto velocemente il mouse ruota la visuale.
+Vertical Sensitivity	Sensibilità verticale
+How fast the mouse turns the camera up and down.	Velocità verticale col mouse.
+Invert Mouse X	Inverti mouse X
+Moving the mouse right looks left.	Muovendo il mouse a destra si guarda a sinistra.
+Invert Mouse Y	Inverti mouse Y
+Moving the mouse forward looks down.	Muovendo il mouse in avanti si guarda in basso.
+Audio Device	Dispositivo audio
+The device that plays the sound.	Dispositivo che riproduce l'audio.
+Speaker Setup	Configurazione altoparlanti
+Automatic follows the audio device.	Automatico segue il dispositivo audio.
+Volume	Volume
+How loud the game is.	Il volume del gioco.
+Mute in Background	Muto in secondo piano
+Mutes the game while another window is in front.	Silenzia il gioco quando un'altra finestra è in primo piano.
+Game Folder	Cartella del gioco
+The folder with the game.	La cartella del gioco.
+Language	Lingua
+The language of voices and texts.	La lingua delle voci e dei testi.
+Button Prompts	Icone dei pulsanti
+The buttons the menus show. Automatic follows the last device used.	I pulsanti mostrati nei menu. Automatico segue l'ultimo dispositivo usato.
+Menu Size	Dimensione dei menu
+The size of the menus.	La dimensione dei menu.
+HUD Size	Dimensione interfaccia
+The size of the HUD.	La dimensione dell'interfaccia.
+HUD Edge Distance	Margine interfaccia
+How far the HUD stays from the screen's edges.	Distanza dell'interfaccia dai bordi dello schermo.
+HUD Width	Larghezza interfaccia
+Where the HUD sits on wide screens.	Dove sta l'interfaccia sugli schermi larghi.
+Skip Intro Logos	Salta i logo iniziali
+Starts at the title screen.	Parte dalla schermata del titolo.
+Pause in Background	Pausa in secondo piano
+Pauses the game while another window is in front.	Mette in pausa il gioco quando un'altra finestra è in primo piano.
+Save Folder	Cartella salvataggi
+The folder with your saves.	La cartella dei salvataggi.
+Save Backups	Copie dei salvataggi
+How many backups to keep.	Quante copie tenere.
+Processor Cores	Core del processore
+The cores the game runs on.	I core usati dal gioco.
+Log Controls	Registra i comandi
+Writes pressed keys and buttons to the log.	Scrive nel log i tasti premuti.
+Quality Preset	Preimpostazione qualità
+Sets filtering, shadows and detail together.	Regola insieme filtro, ombre e dettagli.
+Takes effect at the next start.	Vale dal prossimo avvio.
+On	Sì
+Off	No
+Low	Basso
+High	Alto
+Max	Max
+Full	Completo
+Custom	Personalizzato
+Automatic	Automatico
+Default	Predefinito
+Same	Uguale
+Same as Desktop	Come il desktop
+Unlimited	Illimitato
+Display ({})	Schermo ({})
+Windowed	In finestra
+Borderless	Senza bordi
+Fullscreen	Schermo intero
+Stereo	Stereo
+Surround	Surround
+Fast	Veloce
+Near	Da vicino
+Everywhere	Ovunque
+All Cores	Tutti i core
+One Half	Una metà
+Both Halves	Le due metà
+Keyboard & Mouse	Tastiera e mouse
+Controller	Controller
+{} % (Ultra Performance)	{} % (ultra prestazioni)
+{} % (Performance)	{} % (prestazioni)
+{} % (Balanced)	{} % (bilanciata)
+{} % (Quality)	{} % (qualità)
+{} % (Ultra Quality)	{} % (ultra qualità)
+{} % (Native)	{} % (nativa)
+Move Forward	Muovi avanti
+Move Back	Muovi indietro
+Move Left	Muovi a sinistra
+Move Right	Muovi a destra
+Main Attack	Attacco principale
+Zoom	Zoom
+Heavy Attack	Attacco pesante
+Special Power	Potere speciale
+Jump	Salto
+Dash	Scatto
+Melee	Corpo a corpo
+Karmic Actions	Azioni karmiche
+Interact	Interagisci
+Karmic Attack	Attacco karmico
+Where to Go	Dove andare
+Pause Menu	Menu di pausa
+D-pad Up	Tasto direzionale su
+D-pad Left	Tasto direzionale sinistra
+D-pad Right	Tasto direzionale destra
+Left Stick Press	Stick sinistro premuto
+Choose an action, then press its new key or mouse button.	Scegli un'azione, poi premi il nuovo tasto o pulsante del mouse.
+Choose an action, then press its new controller button.	Scegli un'azione, poi premi il nuovo pulsante del controller.
+Press the new key for {}. Escape keeps {}.	Premi il nuovo tasto per {}. Esc mantiene {}.
+Press the new button for {}. Escape keeps {}.	Premi il nuovo pulsante per {}. Esc mantiene {}.
+All keys and buttons are back to default.	Tutti i tasti e i pulsanti sono tornati predefiniti.
+Press a key	Premi un tasto
+Press a button	Premi un pulsante
+Select	Scegli
+Back	Indietro
+PC Settings	Impostazioni PC
+Settings	Impostazioni
+Restore	Ripristina
+Puts back an older copy of your saves.	Ripristina una copia precedente dei salvataggi.
+Import PS4 Save	Importa da PS4
+Put decrypted saves in the folder {}.	Metti i salvataggi decifrati nella cartella {}.
+There is no backup yet.	Non c'è ancora nessuna copia.
+There is no PS4 save in {}.	Nessun salvataggio PS4 in {}.
+There is no PS4 save in that folder.	Nessun salvataggio PS4 in quella cartella.
+Restore this backup?	Ripristinare questa copia?
+Your current saves are backed up first.	Prima vengono copiati i salvataggi attuali.
+Restored the backup of {}.	Ripristinata la copia del {}.
+{} is imported.	{} è importato.
+That didn't work. Nothing was changed.	Non ha funzionato. Nulla è cambiato.
+It isn't a save of this game, or it is still encrypted.	Non è un salvataggio di questo gioco, o è ancora cifrato.
+All ten places for saves are taken.	Tutti i dieci posti per i salvataggi sono occupati.
+Yes	Sì
+No	No
+OK	OK
+Cancel	Annulla
+{} of {} Earned	{} di {} ottenuti
+{} of {} trophies earned.	{} trofei ottenuti su {}.
+Trophy earned	Trofeo ottenuto
+Quit Game	Chiudi il gioco
+Ends the game. The last moments may not be saved.	Chiude il gioco. Gli ultimi istanti potrebbero non salvarsi.
+Keep Playing	Continua a giocare
+Quit to Desktop	Torna al desktop
+Save Game	Salva partita
+Load Game	Carica partita
+Delete Save	Elimina salvataggio
+Save to	Salva in
+New save	Nuovo salvataggio
+Keeps all other saves as they are.	Lascia tutti gli altri salvataggi come sono.
+There is no save yet.	Non c'è ancora nessun salvataggio.
+Written by the game itself at a checkpoint.	Scritto dal gioco stesso a un punto di controllo.
+Written by you.	Scritto da te.
+Message	Messaggio
+Error	Errore
+Something went wrong ({}).	Qualcosa è andato storto ({}).
+Something went wrong with this save ({}).	Qualcosa è andato storto con questo salvataggio ({}).
+There are no saves.	Non ci sono salvataggi.
+Do you want to load this save?	Vuoi caricare questo salvataggio?
+Do you want to delete this save?	Vuoi eliminare questo salvataggio?
+Do you want to save the game?	Vuoi salvare la partita?
+Do you want to overwrite this save?	Vuoi sovrascrivere questo salvataggio?
+There is not enough free space to save the game.	Non c'è abbastanza spazio libero per salvare la partita.
+This save is damaged and can't be used.	Questo salvataggio è danneggiato e non si può usare.
+The game was loaded.	La partita è stata caricata.
+The save was deleted.	Il salvataggio è stato eliminato.
+The game was saved.	La partita è stata salvata.
+Please wait.	Attendi.
+The game was started in a way it doesn't know.	Il gioco è stato avviato in un modo che non conosce.
+The graphics card stopped answering. A current driver may help.	La scheda grafica non risponde più. Un driver recente può aiutare.
+The game is already running.	Il gioco è già in esecuzione.
+The game's files aren't right.	I file del gioco non vanno bene.
+The game couldn't start. A current graphics driver may help.	Il gioco non si è avviato. Un driver grafico recente può aiutare.
+The game can't write to its folder.	Il gioco non può scrivere nella sua cartella.
+Another program is in the way of the game. Close overlays and try again.	Un altro programma ostacola il gioco. Chiudi gli overlay e riprova.
+This PC's processor is too old for the game.	Il processore di questo PC è troppo vecchio per il gioco.
+The game stopped because of a fault.	Il gioco si è fermato per un errore.
+The logs show what happened.	I log mostrano cosa è successo.
+There are no logs yet.	Non ci sono ancora log.
+Close	Chiudi
+Play	Gioca
+Reset Settings	Ripristina impostazioni
+Reset	Ripristina
+Open Logs	Apri i log
+Uninstall	Disinstalla
+Update	Aggiorna
+Undo Update	Annulla aggiornamento
+Join the Discord	Entra nel Discord
+Choose...	Scegli...
+Open	Apri
+The game's files are fine.	I file del gioco sono a posto.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Scegli la cartella che contiene CUSA00004 e CUSA00004-patch.
+There is no CUSA00004 folder in it.	Non c'è la cartella CUSA00004.
+{} is missing.	Manca {}.
+{} is still encrypted. The port needs decrypted files.	{} è ancora cifrato. Il port richiede file decifrati.
+{} is damaged.	{} è danneggiato.
+{} is missing or damaged.	{} manca o è danneggiato.
+{} holds {}. The port needs the European release CUSA00004.	{} contiene {}. Il port richiede l'edizione europea CUSA00004.
+The update is version {}. The port needs {}.	L'aggiornamento è la versione {}. Il port richiede la {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	Manca l'aggiornamento {}. Va in una cartella chiamata CUSA00004-patch.
+And {} more files.	E altri {} file.
+Check Files	Controlla i file
+Checking the files, {} %	Controllo dei file, {} %
+Preparing the game, {} %	Preparazione del gioco, {} %
+The settings suit this PC.	Le impostazioni sono adatte a questo PC.
+Every file is undamaged.	Nessun file è danneggiato.
+Settings and saves came along from {}.	Impostazioni e salvataggi vengono da {}.
+Not all settings and saves came along. {}	Non tutte le impostazioni e i salvataggi sono stati copiati. {}
+The game isn't prepared yet and may stutter. Play now?	Il gioco non è ancora pronto e può andare a scatti. Giocare ora?
+The game starts when it is prepared.	Il gioco parte quando è pronto.
+Wait	Attendi
+{} saves are imported.	{} salvataggi sono importati.
+The shortcut can't be changed. {}	Il collegamento non si può modificare. {}
+Safe Mode	Modalità provvisoria
+Starts once with default graphics.	Avvia una volta con grafica predefinita.
+Check for Updates	Cerca aggiornamenti
+Looks for a new version at every start.	Cerca una nuova versione a ogni avvio.
+Desktop Shortcut	Collegamento sul desktop
+Start Menu Shortcut	Collegamento nel menu Start
+Menu Entry	Voce di menu
+No Backup	Nessuna copia
+Backup of {}	Copia del {}
+The save is in use. Nothing was changed. {}	Salvataggio in uso, intatto. {}
+The backup can't be put back. Nothing was changed. {}	Impossibile ripristinare la copia. Nulla è cambiato. {}
+The settings can't be read. {}	Impostazioni illeggibili. {}
+The settings can't be read now.	Le impostazioni ora non si possono leggere.
+The settings can't be written. {}	Impossibile salvare. {}
+The game can't be started. {}	Impossibile avviare il gioco. {}
+The game is running.	Il gioco è in esecuzione.
+The game didn't end properly last time. Safe Mode may help.	L'ultima volta il gioco si è chiuso male. La modalità provvisoria può aiutare.
+Close the game first.	Chiudi prima il gioco.
+Version {} is out.	È uscita la versione {}.
+Downloading version {}, {} %	Scarico versione {}, {} %
+Installing...	Installazione...
+Version {} is installed.	Versione {} installata.
+The update was interrupted. The old version is back.	Aggiornamento interrotto. È tornata la vecchia versione.
+The new version didn't start. The old one is back.	La nuova versione non si è avviata. È tornata quella vecchia.
+The download stopped. {}	Download interrotto. {}
+The download isn't right. Nothing was changed.	Il download non è corretto. Nulla è cambiato.
+The disk can't take the update. {}	Il disco blocca l'update. {}
+Put all settings back to default?	Ripristinare tutte le impostazioni?
+All settings are back to default.	Tutte le impostazioni sono predefinite.
+Remove the port from this PC? The game's files stay.	Rimuovere il port da questo PC? I file del gioco restano.
+Delete saves too	Elimina anche i salvataggi
+The port is removed.	Il port è stato rimosso.
+The port is removed. Delete what is left by hand. {}	Port rimosso. Elimina a mano il resto. {}
+Download DLSS	Scarica DLSS
+Download	Scarica
+License	Licenza
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Scaricare DLSS da NVIDIA? Così accetti la licenza di NVIDIA.
+Downloading DLSS, {} %	Scarico DLSS, {} %
+DLSS is ready.	DLSS è pronto.
+Enter a number from 20 to 1000.	Inserisci un numero da 20 a 1000.

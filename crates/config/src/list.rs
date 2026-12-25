@@ -11,145 +11,43 @@ const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'st
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
 static ALL: [Setting; 49] = [
-    now(
-        "display.window",
-        "Window",
-        Kind::Choice(&["borderless", "windowed", "exclusive"]),
-        "borderless",
-        "Borderless: over the whole screen, and quick to leave. Windowed: in a frame. Exclusive: the screen is the game's alone and set to the size and rate chosen here. (Alt+Enter and F11 change between a window and the whole screen.)",
-    ),
-    now("display.monitor", "Monitor", Kind::Text, "", "Which screen the game is on: the system's main one (nothing here), or one by its name or a part of it. The log lists them."),
-    now("display.resolution", "Resolution", Kind::Size(&["display"]), "display", "How large the picture is: as large as the screen (display), or any size and shape."),
-    now(
-        "display.refresh_rate",
-        "Refresh rate",
-        Kind::Number(&["display"], 24, 1000),
-        "display",
-        "How often the screen shows a new picture while it is the game's alone (exclusive): as on the desktop (display), or the nearest it can to a number.",
-    ),
-    now(
-        "display.frame_limit",
-        "Frame rate limit",
-        Kind::Number(&["display", "none"], 20, 1000),
-        "display",
-        "The most pictures a second: as many as the screen shows (display), as many as the PC can make (none), or a number. The game keeps its speed at each.",
-    ),
-    now(
-        "display.v_sync",
-        "V-Sync",
-        Kind::Choice(&["on", "fast", "off"]),
-        "on",
-        "On: pictures change in step with the screen, without tearing. Fast: at each step the newest picture, without tearing. Off: at once, with the least delay; it may tear.",
-    ),
-    now(
-        "display.hdr_brightness",
-        "HDR brightness",
-        Kind::Number(&["desktop"], 50, 400),
-        "desktop",
-        "How bright the picture is on a screen set to HDR: white as the system has it there (desktop), or in percent of the PS4's, which had it at about 100 nits.",
-    ),
-    now(
-        "display.low_latency",
-        "Low latency",
-        Kind::Switch,
-        "on",
-        "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to.",
-    ),
-    now(
-        "display.pictures_between",
-        "Pictures between frames",
-        Kind::Choice(&["off", "auto", "1", "2", "3"]),
-        "off",
-        "Between two of the game's frames the scene is drawn again for where the camera is by then, so that movement is smoother. Auto: as many as the graphics card has time for.",
-    ),
-    now(
-        "display.overlay",
-        "Performance overlay",
-        Kind::Choice(&["off", "rate", "all"]),
-        "off",
-        "In the picture's upper left corner: pictures a second (rate), or besides the slowest hundredth of them and what the graphics card and the processor do (all).",
-    ),
-    now(
-        "graphics.render_scale",
-        "Render scale",
-        Kind::Number(&[], 25, 200),
-        "100",
-        "How large the scene is drawn, in percent of the resolution. Less is faster; DLSS, FSR or XeSS bring it back to the full size. The menus keep their size.",
-    ),
-    now(
-        "graphics.field_of_view",
-        "Field of view",
-        Kind::Number(&[], 60, 110),
-        "70",
-        "How wide you see while playing, in degrees from side to side on a 16:9 screen (a wider screen sees more at its sides). 70 is the game's own.",
-    ),
-    now("graphics.camera_distance", "Camera distance", Kind::Number(&[], 50, 200), "100", "How far the camera stays away while playing, in percent of the game's own distance."),
-    now(
-        "graphics.smoothing",
-        "Edge smoothing",
-        Kind::Choice(&["game", "dlss", "fsr", "xess"]),
-        "game",
-        "What smooths edges, and enlarges a smaller scene: the game's own way, NVIDIA's DLSS (GeForce RTX cards), AMD's FSR or Intel's XeSS (all cards).",
-    ),
-    now("graphics.sharpening", "Sharpening", Kind::Number(&[], 0, 100), "0", "How much fine detail is brought out. 0 is off."),
-    now(
-        "graphics.texture_filtering",
-        "Texture filtering",
-        Kind::Choice(&["game", "4x", "8x", "16x"]),
-        "game",
-        "How sharp the ground and walls stay where you see them at a slant: as in the game, or with anisotropic filtering of at least so much.",
-    ),
-    later(
-        "graphics.texture_detail",
-        "Texture detail",
-        Kind::Choice(&["reduced", "game"]),
-        "game",
-        "How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine each way. Reduced needs less of the graphics card's memory.",
-    ),
-    now(
-        "graphics.shadows",
-        "Shadow detail",
-        Kind::Choice(&["low", "game", "high", "highest"]),
-        "game",
-        "How fine shadows are: half as fine as on the PS4, as there, with maps twice as fine, or four times as fine for the sun's.",
-    ),
-    now("graphics.shadow_distance", "Shadow distance", Kind::Number(&[], 50, 300), "100", "How far off the sun's shadows are drawn, in percent of the game's own distance."),
-    now(
-        "graphics.ray_traced_shadows",
-        "Ray-traced sun shadows",
-        Kind::Choice(&["off", "near", "on"]),
-        "off",
-        "What the sun sees, worked out with rays: sharp near what throws a shadow and softer farther from it. Near: as far as you see such things well. On: at any distance. Much more work for the graphics card, which has to have ray tracing.",
-    ),
-    now(
-        "graphics.ray_traced_occlusion",
-        "Ray-traced ambient occlusion",
-        Kind::Switch,
-        "off",
-        "How much light corners, cracks and the ground under things get, worked out with rays: more exact than the game's own way, and much more work for the graphics card, which has to have ray tracing.",
-    ),
-    now("graphics.detail_distance", "Detail distance", Kind::Number(&[], 50, 300), "100", "How far off things keep their detail, and are drawn at all, in percent of the game's own distance."),
-    now("graphics.motion_blur", "Motion blur", Kind::Number(&[], 0, 100), "100", "How much of the game's motion blur there is, in percent. 0 is off; so for the five below."),
-    now("graphics.depth_of_field", "Depth of field", Kind::Number(&[], 0, 100), "100", "How much what the game's camera isn't focused on is blurred: in scenes, and while aiming."),
-    now("graphics.bloom", "Bloom", Kind::Number(&[], 0, 150), "100", "How far bright things glow into what is round them."),
-    now("graphics.lens_flares", "Lens flares", Kind::Number(&[], 0, 100), "100", "Reflections of bright lights in the camera's lens."),
-    now("graphics.vignette", "Vignette", Kind::Number(&[], 0, 100), "100", "How much darker the picture is towards its corners."),
-    now("graphics.film_grain", "Film grain", Kind::Number(&[], 0, 100), "100", "Fine noise over the picture."),
-    now("controls.mouse_sensitivity", "Mouse sensitivity", Kind::Number(&[], 1, 500), "100", "How far the mouse turns the camera. It turns it directly: no acceleration, no smoothing, no dead zone."),
-    now("controls.mouse_sensitivity_up_down", "Mouse sensitivity, up and down", Kind::Number(&["same"], 1, 500), "same", "The same for looking up and down: as sideways (same), or a number of its own."),
-    now("controls.mouse_invert_sideways", "Invert the mouse, sideways", Kind::Switch, "off", "The mouse to the right turns the camera to the left."),
-    now("controls.mouse_invert_up_down", "Invert the mouse, up and down", Kind::Switch, "off", "The mouse forward looks down."),
-    now("sound.device", "Sound device", Kind::Text, "", "Which device plays: the system's own choice, followed when it changes (nothing here), or a device by its name or a part of it. The log lists them."),
-    now(
-        "sound.speakers",
-        "Speakers",
-        Kind::Choice(&["auto", "stereo", "surround"]),
-        "auto",
-        "Auto: as many as the device has; the system's 3D sound for headphones counts as surround. Stereo and surround: always so.",
-    ),
-    now("sound.volume", "Volume", Kind::Number(&[], 0, 100), "100", "How loud everything is, in percent. The game's own options have music, voices and effects one by one."),
-    now("sound.mute_behind", "Mute in the background", Kind::Switch, "on", "Nothing is heard while another program is in front."),
-    later("game.folder", "Your copy of the game", Kind::Text, "", "The folder it lies in, a whole path: the one with CUSA00004 in it, and with its update if that has a folder of its own. The launcher asks for it."),
+    now("display.window", "Window Mode", Kind::Choice(&["borderless", "windowed", "exclusive"]), "borderless", "Alt+Enter switches between a window and the whole screen."),
+    now("display.monitor", "Monitor", Kind::Text, "", "The screen the game is on."),
+    now("display.resolution", "Resolution", Kind::Size(&["display"]), "display", "The size of the picture."),
+    now("display.refresh_rate", "Refresh Rate", Kind::Number(&["display"], 24, 1000), "display", "The screen's rate in fullscreen."),
+    now("display.frame_limit", "Frame Rate Limit", Kind::Number(&["display", "none"], 20, 1000), "display", "The most frames per second."),
+    now("display.v_sync", "V-Sync", Kind::Choice(&["on", "fast", "off"]), "on", "Stops tearing. Off has the least delay."),
+    now("display.hdr_brightness", "HDR Brightness", Kind::Number(&["desktop"], 50, 400), "desktop", "How bright white is in HDR."),
+    now("display.low_latency", "Low Latency", Kind::Switch, "on", "Starts each frame as late as possible for faster response."),
+    now("display.pictures_between", "Frames In Between", Kind::Choice(&["off", "auto", "1", "2", "3"]), "off", "Draws more frames for smoother motion when the card has time."),
+    now("display.overlay", "Performance Overlay", Kind::Choice(&["off", "rate", "all"]), "off", "Shows the frame rate and more in the corner."),
+    now("graphics.render_scale", "Render Scale", Kind::Number(&[], 25, 200), "100", "Lower is faster. Higher is smoother."),
+    now("graphics.field_of_view", "Field of View", Kind::Number(&[], 60, 110), "70", "How much you see at once."),
+    now("graphics.camera_distance", "Camera Distance", Kind::Number(&[], 50, 200), "100", "How far the camera stays behind Delsin."),
+    now("graphics.smoothing", "Anti-Aliasing", Kind::Choice(&["game", "dlss", "fsr", "xess"]), "game", "Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale."),
+    now("graphics.sharpening", "Sharpening", Kind::Number(&[], 0, 100), "0", "Makes the picture crisper."),
+    now("graphics.texture_filtering", "Texture Filtering", Kind::Choice(&["game", "4x", "8x", "16x"]), "game", "Keeps textures sharp at an angle."),
+    later("graphics.texture_detail", "Texture Quality", Kind::Choice(&["reduced", "game"]), "game", "Low needs less graphics memory."),
+    now("graphics.shadows", "Shadow Quality", Kind::Choice(&["low", "game", "high", "highest"]), "game", "How sharp shadows are."),
+    now("graphics.shadow_distance", "Shadow Distance", Kind::Number(&[], 50, 300), "100", "How far shadows reach."),
+    now("graphics.ray_traced_shadows", "Ray-Traced Shadows", Kind::Choice(&["off", "near", "on"]), "off", "Truer shadows of the sun."),
+    now("graphics.ray_traced_occlusion", "Ray-Traced AO", Kind::Switch, "off", "Truer shading in corners."),
+    now("graphics.detail_distance", "Detail Distance", Kind::Number(&[], 50, 300), "100", "How far away models keep their detail."),
+    now("graphics.motion_blur", "Motion Blur", Kind::Number(&[], 0, 100), "100", "Blurs fast movement."),
+    now("graphics.depth_of_field", "Depth of Field", Kind::Number(&[], 0, 100), "100", "Blurs what is out of focus."),
+    now("graphics.bloom", "Bloom", Kind::Number(&[], 0, 150), "100", "A glow around bright lights."),
+    now("graphics.lens_flares", "Lens Flares", Kind::Number(&[], 0, 100), "100", "Reflections of bright lights in the camera's lens."),
+    now("graphics.vignette", "Vignette", Kind::Number(&[], 0, 100), "100", "Darker corners of the picture."),
+    now("graphics.film_grain", "Film Grain", Kind::Number(&[], 0, 100), "100", "Fine noise over the picture."),
+    now("controls.mouse_sensitivity", "Mouse Sensitivity", Kind::Number(&[], 1, 500), "100", "How fast the mouse turns the camera."),
+    now("controls.mouse_sensitivity_up_down", "Vertical Sensitivity", Kind::Number(&["same"], 1, 500), "same", "How fast the mouse turns the camera up and down."),
+    now("controls.mouse_invert_sideways", "Invert Mouse X", Kind::Switch, "off", "Moving the mouse right looks left."),
+    now("controls.mouse_invert_up_down", "Invert Mouse Y", Kind::Switch, "off", "Moving the mouse forward looks down."),
+    now("sound.device", "Audio Device", Kind::Text, "", "The device that plays the sound."),
+    now("sound.speakers", "Speaker Setup", Kind::Choice(&["auto", "stereo", "surround"]), "auto", "Automatic follows the audio device."),
+    now("sound.volume", "Volume", Kind::Number(&[], 0, 100), "100", "How loud the game is."),
+    now("sound.mute_behind", "Mute in Background", Kind::Switch, "on", "Mutes the game while another window is in front."),
+    later("game.folder", "Game Folder", Kind::Text, "", "The folder with the game."),
     later(
         "game.language",
         "Language",
@@ -157,60 +55,91 @@ static ALL: [Setting; 49] = [
             "auto", "english", "british", "danish", "dutch", "finnish", "french", "german", "italian", "norwegian", "polish", "portuguese", "russian", "spanish", "swedish", "turkish",
         ]),
         "auto",
-        "The language of voices and texts. Auto: the system's, if the game has it, else English. Where the game has no voices in a language they are English.",
+        "The language of voices and texts.",
     ),
-    now(
-        "game.prompts",
-        "Button prompts",
-        Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]),
-        "auto",
-        "Which buttons the game's texts show. Auto: those of what you have in hand, changing as you change it, with your own keys. Or always the same.",
-    ),
-    now("game.menu_size", "Menu size", Kind::Number(&[], 70, 100), "100", "How large the game's menus and the pages of PC Settings are, in percent."),
-    now("game.hud_size", "HUD size", Kind::Number(&[], 50, 150), "100", "How large the HUD is, in percent: health, map, tasks. The reticle keeps its size, the menus have their own."),
-    now("game.hud_edges", "HUD distance from the edges", Kind::Number(&[], 0, 20), "0", "How far the HUD stays away from the screen's edges, in percent of the picture's height, besides the game's own margin."),
-    now(
-        "game.hud_width",
-        "HUD width on wide screens",
-        Kind::Number(&[], 0, 100),
-        "100",
-        "On screens wider than 16:9, how far out the HUD lies: 0 is as on a 16:9 screen, 100 at the screen's own edges.",
-    ),
-    now("game.skip_logos", "Skip the logos", Kind::Switch, "off", "The makers' logo before the title is left out."),
-    now("game.hold_behind", "Pause in the background", Kind::Switch, "off", "The game stands still while another program is in front."),
-    now("saves.folder", "Folder", Kind::Text, "", "Where the saves lie: beside this file (nothing here), or a whole path. Those there are go along if the new folder has none."),
-    now("saves.backups", "Backups kept", Kind::Number(&["none"], 1, 200), "20", "All saves are copied into saves-backups by themselves, at a start and while playing; so many of these copies are kept."),
-    later(
-        "system.processor",
-        "Processor layout",
-        Kind::Choice(&["all", "home", "split"]),
-        "home",
-        "On which of the processor's cores the game runs: all of them as the system likes, those that share one cache (home), or the game there and the port's own work on the others (split).",
-    ),
-    now("system.log_keys", "Tell controls in the log", Kind::Switch, "off", "For finding out why a key or button does nothing: the log says what was pressed and what it did."),
+    now("game.prompts", "Button Prompts", Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]), "auto", "The buttons the menus show. Automatic follows the last device used."),
+    now("game.menu_size", "Menu Size", Kind::Number(&[], 70, 100), "100", "The size of the menus."),
+    now("game.hud_size", "HUD Size", Kind::Number(&[], 50, 150), "100", "The size of the HUD."),
+    now("game.hud_edges", "HUD Edge Distance", Kind::Number(&[], 0, 20), "0", "How far the HUD stays from the screen's edges."),
+    now("game.hud_width", "HUD Width", Kind::Number(&[], 0, 100), "100", "Where the HUD sits on wide screens."),
+    now("game.skip_logos", "Skip Intro Logos", Kind::Switch, "off", "Starts at the title screen."),
+    now("game.hold_behind", "Pause in Background", Kind::Switch, "off", "Pauses the game while another window is in front."),
+    now("saves.folder", "Save Folder", Kind::Text, "", "The folder with your saves."),
+    now("saves.backups", "Save Backups", Kind::Number(&["none"], 1, 200), "20", "How many backups to keep."),
+    later("system.processor", "Processor Cores", Kind::Choice(&["all", "home", "split"]), "home", "The cores the game runs on."),
+    now("system.log_keys", "Log Controls", Kind::Switch, "off", "Writes pressed keys and buttons to the log."),
 ];
+
+/// The pages the settings stand on, in the game and in the launcher: a page's name, its settings in their order, what it is for. (As the owner's Bloodborne port has
+/// them. `QUALITY_PRESET`: the graphics' quality at one stroke.)
+pub struct Page {
+    pub name: &'static str,
+    pub help: &'static str,
+    pub keys: &'static [&'static str],
+}
+pub const QUALITY_PRESET: &str = "quality";
+pub static PAGES: [Page; 7] = [
+    Page {
+        name: "Display",
+        help: "Frame rate, resolution, screen and window.",
+        keys: &[
+            "display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.low_latency", "display.pictures_between", "display.overlay",
+        ],
+    },
+    Page {
+        name: "Graphics",
+        help: "Quality, ray tracing and the camera.",
+        keys: &[
+            QUALITY_PRESET, "graphics.texture_filtering", "graphics.texture_detail", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance", "graphics.ray_traced_shadows",
+            "graphics.ray_traced_occlusion", "graphics.field_of_view", "graphics.camera_distance",
+        ],
+    },
+    Page {
+        name: "Image",
+        help: "Anti-aliasing, upscaling, HDR, HUD and menus.",
+        keys: &["graphics.smoothing", "graphics.render_scale", "graphics.sharpening", "display.hdr_brightness", "game.hud_size", "game.hud_edges", "game.hud_width", "game.menu_size"],
+    },
+    Page {
+        name: "Effects",
+        help: "Blur, glow and other effects.",
+        keys: &["graphics.motion_blur", "graphics.depth_of_field", "graphics.bloom", "graphics.lens_flares", "graphics.vignette", "graphics.film_grain"],
+    },
+    Page {
+        name: "Controls",
+        help: "Mouse, button prompts, keys and buttons.",
+        keys: &["controls.mouse_sensitivity", "controls.mouse_sensitivity_up_down", "controls.mouse_invert_sideways", "controls.mouse_invert_up_down", "game.prompts"],
+    },
+    Page {
+        name: "General",
+        help: "Sound, language and more.",
+        keys: &[
+            "game.language", "sound.device", "sound.speakers", "sound.volume", "sound.mute_behind", "game.hold_behind", "game.skip_logos", "system.processor", "system.log_keys",
+        ],
+    },
+    Page { name: "Saves", help: "Save folder, backups and import.", keys: &["saves.folder", "saves.backups"] },
+];
+pub fn page(name: &str) -> &'static Page {
+    PAGES.iter().find(|p| p.name == name).expect("one of the pages")
+}
 
 /// What stands at the beginning of a section.
 const NOTES: [(&str, &str); 2] = [
     (
         "keys",
-        "Keys and mouse buttons for what the game does, several between commas. Keys by their place, as they are called on an American keyboard: W, 1, Space, Enter,
-Shift, LeftShift, Up, F1, Numpad0, Minus ... The mouse: Mouse1 (left), Mouse2 (right), Mouse3 (the middle one), Mouse4 and Mouse5 (at the side), WheelUp,
-WheelDown. Shift+, Ctrl+ or Alt+ before one: only with that key held. In menus these are fixed: Enter and Space
-confirm, Escape and Backspace go back, the arrow keys go about, Q and E turn the pages, F1 is triangle; the mouse points, its left button
-confirms and its right one goes back.",
+        "Keys and mouse buttons, several between commas. Keys have their American names, such as W, 1, Space, Enter, Shift, Up, F1 or Numpad0.
+The mouse has Mouse1 to Mouse5, WheelUp and WheelDown. Shift+, Ctrl+ or Alt+ in front needs that key held.",
     ),
     (
         "controller",
-        "The same for a controller's buttons, by their places on an Xbox controller: A, B, X, Y, LB, RB, LT, RT, LS, RS (the sticks pressed), Up, Down, Left, Right,
-Start, Back, Guide, Share, Touchpad, Paddle1 to Paddle4.",
+        "Controller buttons by their Xbox names, A, B, X, Y, LB, RB, LT, RT, LS, RS, Up, Down, Left, Right, Start, Back, Guide, Share, Touchpad and
+Paddle1 to Paddle4.",
     ),
 ];
 /// All of them: those above, and a control's keys and buttons each (`controls::CONTROLS`).
 pub fn all() -> &'static [Setting] {
     let one = |section: &str, c: &crate::controls::Control, fits: fn(&str) -> Result<String, String>, default| Setting {
         key: format!("{section}.{}", c.name).leak(),
-        ..now("", c.label, Kind::Checked(fits), default, c.help)
+        ..now("", c.label, Kind::Checked(fits), default, "")
     };
     let keys = crate::controls::CONTROLS.iter().map(|c| one("keys", c, keys::fit, c.keys));
     let buttons = crate::controls::CONTROLS.iter().filter(|c| !c.pad.is_empty()).map(|c| one("controller", c, keys::fit_pad, c.pad));
@@ -241,7 +170,7 @@ pub fn scale(percent: i32) -> f64 {
 
 /// The settings in this file, with what was wrong in it.
 pub fn open(file: &Path) -> (Settings, Vec<String>) {
-    Settings::open(all(), "inFAMOUS Second Son: the port's settings. They may be changed here while the game runs.", &NOTES, file)
+    Settings::open(all(), "The PC settings of inFAMOUS Second Son. Changes count at once.", &NOTES, file)
 }
 /// What isn't a matter of taste: a reset leaves these as they are.
 pub const KEPT: [&str; 3] = ["game.folder", "game.language", "saves.folder"];
@@ -261,9 +190,14 @@ mod tests {
             assert_eq!(settings::fit(s, s.default).as_deref(), Ok(s.default), "{}", s.key);
             let section = s.key.split('.').next().unwrap();
             assert!(s.key.split('.').count() == 2 && !s.label.is_empty(), "{}", s.key);
-            assert!(s.help.ends_with(['.', ')']) || s.help.is_empty() && NOTES.iter().any(|n| n.0 == section), "{}", s.key);
+            assert!(s.help.ends_with('.') || s.help.is_empty() && NOTES.iter().any(|n| n.0 == section), "{}", s.key);
             assert_eq!(all.iter().filter(|o| o.key == s.key).count(), 1, "{}", s.key);
         }
+        // (Each stands on one page, but for the game's folder, which the launcher asks for, and the controls, which have pages of their own.)
+        for s in ALL.iter().filter(|s| s.key != "game.folder") {
+            assert_eq!(PAGES.iter().flat_map(|p| p.keys).filter(|k| **k == s.key).count(), 1, "{}", s.key);
+        }
+        assert!(PAGES.iter().flat_map(|p| p.keys).all(|k| *k == QUALITY_PRESET || ALL.iter().any(|s| s.key == *k)));
         // (Sections stand together in the file.)
         let sections: Vec<&str> = all.iter().map(|s| s.key.split('.').next().unwrap()).collect();
         let mut seen: Vec<&str> = Vec::new();

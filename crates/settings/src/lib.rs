@@ -108,6 +108,10 @@ fn size(v: &str) -> Option<[u32; 2]> {
     let one = |t: &str| t.trim().parse::<u32>().ok().filter(|n| (320..=LARGEST).contains(n) && n % 2 == 0);
     Some([one(w)?, one(h).or_else(|| h.trim().parse().ok().filter(|n| (200..320).contains(n) && n % 2 == 0))?])
 }
+fn first_large(t: &str) -> String {
+    let mut c = t.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
 /// What a value may be, in words.
 fn may(k: Kind) -> String {
     let either = |l: &[&str], last: &str| if l.is_empty() { last.to_string() } else { format!("{} or {last}", l.join(", ")) };
@@ -153,17 +157,17 @@ fn written(list: &[Setting], (title, notes): (&str, &[(&str, &str)]), values: &B
             notes.iter().filter(|n| n.0 == of).flat_map(|n| n.1.lines()).for_each(|l| o += &format!("# {l}\n"));
             section = of;
         }
-        let when = if s.next_start { " From the next start." } else { "" };
-        let comes = if s.default.is_empty() { "nothing" } else { s.default };
+        let when = if s.next_start { " Takes effect at the next start." } else { "" };
+        let comes = if s.default.is_empty() { "empty" } else { s.default };
         if s.help.is_empty() {
-            o += &format!("# {} (it comes as {comes})\n", s.label);
+            o += &format!("# {}. Default {comes}.\n", s.label);
         } else {
-            o += &format!("# {}: {}{when}\n# ({}; it comes as {comes})\n", s.label, s.help, may(s.kind));
+            o += &format!("# {}. {}{when}\n# {}. Default {comes}.\n", s.label, s.help, first_large(&may(s.kind)));
         }
         o += &format!("{name} = {}\n", values.get(s.key).map_or(s.default, String::as_str));
     }
     if !unknown.is_empty() {
-        o += "\n# Not known to this version, kept as it was:\n";
+        o += "\n# Not known to this version, kept as it was.\n";
         for (key, v) in unknown {
             let (of, name) = parts(key);
             o += &format!("[{of}]\n{name} = {v}\n");

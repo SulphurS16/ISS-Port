@@ -1,61 +1,218 @@
-The folder your copy of the game lies in.
-Borderless: over the whole screen, and quick to leave.\n\nWindowed: in a frame.\n\nExclusive: the screen is the game's alone, with the resolution and refresh rate chosen here.\n\nAlt+Enter and F11 change between a window and the whole screen.
-Which screen the game is on.
-How often the screen shows a new picture. Only in exclusive fullscreen; otherwise it stays as on the desktop.
-The size of the picture. The screen's own is the sharpest.
-The most pictures a second. The game keeps its speed at any number.\n\nThe screen's: as many as it can show. None: as many as this PC can make.
-On: the picture never tears.\n\nFast: no tearing either, and less delay, if this PC makes more pictures than the screen can show.\n\nOff: the least delay, but the picture can tear.
-Draws up to three more pictures between two of the game's frames, for smoother movement.\n\nAuto: as many as the graphics card has time for.
-How large the scene is drawn. Less is faster, more is sharper. DLSS, FSR and XeSS bring a smaller scene back to the full size. The menus are always sharp.
-Shows in the upper left corner how many pictures a second there are.\n\nEverything: also the slowest hundredth of them, and how busy the graphics card and the processor are.
-How wide you see while playing, in degrees from side to side on a 16:9 screen. A wider screen sees more at its sides.\n\n70 is the game's own.
-How far the camera stays away while playing. 100 is the game's own distance.
-What smooths edges: the game's own way, NVIDIA DLSS (GeForce RTX cards), AMD FSR or Intel XeSS (all cards). The last three also bring a smaller scene back to the full size.
-Brings out fine detail.
-How sharp the ground and walls stay where you see them at a slant (anisotropic filtering). It costs little on most graphics cards.
-How fine shadows are: half as fine as on the PS4, as there, twice as fine, or four times as fine for the sun's.
-How far off the sun's shadows are drawn. 100 is as on the PS4.
-How far off things keep their detail, and are drawn at all. 100 is as on the PS4; more needs a faster PC.
-How much fast movement is blurred. 0 is off, 100 the game's own.
-How much is blurred that the camera isn't focused on: in scenes, and while aiming.
-How far bright things glow into what is round them.
+Graphics
+Quality, ray tracing and the camera.
+Image
+Anti-aliasing, upscaling, HDR, HUD and menus.
+Effects
+Blur, glow and other effects.
+Display
+Frame rate, resolution, screen and window.
+Controls
+Mouse, button prompts, keys and buttons.
+General
+Sound, language and more.
+Saves
+Save folder, backups and import.
+Game
+Trophies
+Keys and Buttons
+Window Mode
+Alt+Enter switches between a window and the whole screen.
+Monitor
+The screen the game is on.
+Resolution
+The size of the picture.
+Refresh Rate
+The screen's rate in fullscreen.
+Frame Rate Limit
+The most frames per second.
+V-Sync
+Stops tearing. Off has the least delay.
+HDR Brightness
+How bright white is in HDR.
+Low Latency
+Starts each frame as late as possible for faster response.
+Frames In Between
+Draws more frames for smoother motion when the card has time.
+Performance Overlay
+Shows the frame rate and more in the corner.
+Render Scale
+Lower is faster. Higher is smoother.
+Field of View
+How much you see at once.
+Camera Distance
+How far the camera stays behind Delsin.
+Anti-Aliasing
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.
+Sharpening
+Makes the picture crisper.
+Texture Filtering
+Keeps textures sharp at an angle.
+Texture Quality
+Low needs less graphics memory.
+Shadow Quality
+How sharp shadows are.
+Shadow Distance
+How far shadows reach.
+Ray-Traced Shadows
+Truer shadows of the sun.
+Ray-Traced AO
+Truer shading in corners.
+Detail Distance
+How far away models keep their detail.
+Motion Blur
+Blurs fast movement.
+Depth of Field
+Blurs what is out of focus.
+Bloom
+A glow around bright lights.
+Lens Flares
 Reflections of bright lights in the camera's lens.
-How much darker the picture is towards its corners.
+Vignette
+Darker corners of the picture.
+Film Grain
 Fine noise over the picture.
-How far the mouse turns the camera. Its movement is passed on as it is, without acceleration or smoothing.
-The same for looking up and down.
-The mouse to the right looks to the left.
-The mouse forward looks down.
-Which device plays. The system's choice is followed when it changes.
-Auto: as many as the device has. The system's 3D sound for headphones counts as surround.
-How loud everything is. Music, voices and effects have volumes of their own in the game's options.
-No sound while another program is in front.
-Where your saves lie: with the port, or where your system keeps saves. Those there are go along if the new folder has none. Any other folder can be written into the settings' file.
-All saves are copied by themselves, at each start and while you play. So many of these backups are kept.
-The language of voices and texts.\n\nAuto: the one your system is set to, if the game has it.
-The buttons the game shows.\n\nAuto: those of what you have in hand, with your own keys, changing as you change it.
-How large the HUD is: health, map, tasks. The reticle and the menus keep their size.
-How far the HUD stays away from the screen's edges.
-On screens wider than 16:9, how far out the HUD lies.\n\n0: as on a 16:9 screen. 100: at the screen's own edges.
-The makers' logo before the title is left out.
-The game stands still while another program is in front.
-On which of the processor's cores the game runs.\n\nAll cores: as the system likes.\n\nOne half: those that share one cache.\n\nBoth halves, apart: the game on one, the port's own work on the other.
-For finding out why a key or button does nothing: the log says what was pressed and what it did.
-Keyboard
-System
-How the game uses the processor, and what the log tells.
-Backups
-Import
-Choose it, then press the new button.
-Choose it, then press the new key or mouse button.
-Whatever else it did before loses it. Escape keeps what is set.
+Mouse Sensitivity
+How fast the mouse turns the camera.
+Vertical Sensitivity
+How fast the mouse turns the camera up and down.
+Invert Mouse X
+Moving the mouse right looks left.
+Invert Mouse Y
+Moving the mouse forward looks down.
+Audio Device
+The device that plays the sound.
+Speaker Setup
+Automatic follows the audio device.
+Volume
+How loud the game is.
+Mute in Background
+Mutes the game while another window is in front.
+Game Folder
+The folder with the game.
+Language
+The language of voices and texts.
+Button Prompts
+The buttons the menus show. Automatic follows the last device used.
+Menu Size
+The size of the menus.
+HUD Size
+The size of the HUD.
+HUD Edge Distance
+How far the HUD stays from the screen's edges.
+HUD Width
+Where the HUD sits on wide screens.
+Skip Intro Logos
+Starts at the title screen.
+Pause in Background
+Pauses the game while another window is in front.
+Save Folder
+The folder with your saves.
+Save Backups
+How many backups to keep.
+Processor Cores
+The cores the game runs on.
+Log Controls
+Writes pressed keys and buttons to the log.
+Quality Preset
+Sets filtering, shadows and detail together.
+Takes effect at the next start.
+On
+Off
+Low
+High
+Max
+Full
+Custom
+Automatic
+Default
+Same
+Same as Desktop
+Unlimited
+Display ({})
+Windowed
+Borderless
+Fullscreen
+Stereo
+Surround
+Fast
+Near
+Everywhere
+All Cores
+One Half
+Both Halves
+Keyboard & Mouse
+Controller
+{} % (Ultra Performance)
+{} % (Performance)
+{} % (Balanced)
+{} % (Quality)
+{} % (Ultra Quality)
+{} % (Native)
+Move Forward
+Move Back
+Move Left
+Move Right
+Main Attack
+Zoom
+Heavy Attack
+Special Power
+Jump
+Dash
+Melee
+Karmic Actions
+Interact
+Karmic Attack
+Where to Go
+Pause Menu
+D-pad Up
+D-pad Left
+D-pad Right
+Left Stick Press
+Choose an action, then press its new key or mouse button.
+Choose an action, then press its new controller button.
+Press the new key for {}. Escape keeps {}.
+Press the new button for {}. Escape keeps {}.
+All keys and buttons are back to default.
+Press a key
+Press a button
+Select
+Back
+PC Settings
+Settings
+Restore
+Puts back an older copy of your saves.
+Import PS4 Save
+Put decrypted saves in the folder {}.
+There is no backup yet.
+There is no PS4 save in {}.
+There is no PS4 save in that folder.
+Restore this backup?
+Your current saves are backed up first.
+Restored the backup of {}.
+{} is imported.
+That didn't work. Nothing was changed.
+It isn't a save of this game, or it is still encrypted.
+All ten places for saves are taken.
+Yes
+No
+OK
+Cancel
+{} of {} Earned
+{} of {} trophies earned.
+Trophy earned
+Quit Game
+Ends the game. The last moments may not be saved.
+Keep Playing
+Quit to Desktop
+Save Game
+Load Game
 Delete Save
 Save to
+New save
 Keeps all other saves as they are.
 There is no save yet.
-Saved by the game itself
-Saved by you
-Cancel
+Written by the game itself at a checkpoint.
+Written by you.
 Message
 Error
 Something went wrong ({}).
@@ -71,373 +228,88 @@ The game was loaded.
 The save was deleted.
 The game was saved.
 Please wait.
-Processor layout
-Tell controls in the log
-All cores
-One half
-Both halves, apart
-Special power
-The grenade and the like, by the power Delsin has.
-Held in the air, he glides.
-A dash through the air, over the ground, through vents and fences.
-Karmic actions
-Subdues or executes enemies who can't fight any more.
-Drains smoke, neon and the like, opens and lifts: whatever the game asks for on the touchpad.
-Karmic attack
-Where to go
-Shows the way to the next task. On a controller: the right stick pressed.
-The map, the powers and the options.
-Left stick pressed
-Window
-Monitor
-Refresh rate
-Resolution
-Frame rate limit
-V-Sync
-Low latency
-Pictures between frames
-Performance overlay
-Everything
-Field of view
-Camera distance
-Render scale
-Edge smoothing
-Sharpening
-Texture filtering
-Shadow detail
-Shadow distance
-Quality
-Sets texture filtering, shadows and detail distance at one stroke: for a modest PC, as on the PS4, or beyond it. Each can be changed on its own, too.
-As on the PS4
-Custom
-Low
-High
-Highest
-Detail distance
-Motion blur
-Depth of field
-Bloom
-Lens flares
-Vignette
-Film grain
-Mouse sensitivity
-Mouse sensitivity, up and down
-Invert the mouse, sideways
-Invert the mouse, up and down
-Sound device
-Speakers
-Volume
-Mute in the background
-Language
-Button prompts
-HUD size
-HUD distance from the edges
-HUD width on wide screens
-Your copy of the game
-Skip the logos
-Pause in the background
-Move forward
-Move back
-Move left
-Move right
-Main attack
-Zoom
-Heavy attack
-Jump
-Dash
-Melee
-Interact
-Pause menu
-Directional button up
-Directional button left
-Directional button right
-Walking, running and climbing.
-Shoots what is aimed at.
-Aims closer, for as long as it is held.
-The strong shot.
-Strikes who is near.
-The strongest power, once it is charged. On a controller: down on the directional buttons.
-Where the game asks for it.
-PC Settings
-Settings
-Display and Graphics
-Display
-Graphics
-Effects
-Mouse
-Keyboard and Mouse Buttons
-Controller
-Sound
-Interface
-Game
-Quit Game
-Resolution, frame rate, V-Sync, pictures between frames, DLSS, FSR and XeSS.
-How the mouse turns the camera.
-Which key does what.
-Which of the controller's buttons does what.
-The device that plays, speakers, and volume.
-Button prompts, and what happens while another program is in front.
-Ends the game and goes back to the desktop.
-Go on playing
-Quit to the desktop
-What was not saved is lost. The game saves by itself at every checkpoint, and you can save on the page of options.
-Takes effect at the next start.
-On
-Off
-Auto
-Fast
-None
-One
-Two
-Three
-The screen's
-The window's
-The game's own
-As sideways
-Borderless
-Windowed
-Exclusive
-The main one
-As on the desktop
-The system's choice
-Stereo
-Surround
-Keyboard and mouse
-Select
-Change
-Default
-Back
-Press a key
-Press a button
-Folder
-Backups kept
-Saves
-Where they lie, backups made by themselves, and saves from elsewhere.
-Bring back a backup
-Copies of all your saves, made at each start and while you play.
-Import a save
-Saves from a PS4 or an emulator, once they are decrypted: put their folders into saves-import, beside the port's settings.
-There are no backups yet.
-There is no save in the folder saves-import, beside the port's settings.
-Bring back these saves?
-Your saves of now are backed up first, then these take their place:
-These saves are back:
-This save can be loaded now:
-That didn't work. Nothing was changed.
-It isn't a save of this game, or it is still encrypted.
-All ten places for saves are taken.
-The port's
-The system's folder for saves
-Save Game
-Load Game
-New save
-Written by the game itself at a checkpoint.
-Written by you.
-Yes
-No
-OK
-{} of {}
-The game was closed.
-The game was started with a launch option it doesn't know.
-Take your own launch options out and start it again.
-The graphics card stopped working for the game.
-Usually its driver was reset, or an overclock is too much. Update the graphics driver, undo any overclock, and try lower settings.
-The game is running already.
-Look for its window on the taskbar. If there is none, end it in the task manager.
-The game's files weren't found.
-Choose the folder of your game again.
-The game's files can't be used.
-Some may be missing, damaged or still encrypted. Check the game's files to see which.
-This is another version of the game than the port is for.
-It needs the European version, CUSA00004, with its update 1.07.
-No graphics card here can do what the game needs.
-It needs Vulkan 1.3. Update the graphics driver; a card from about 2016 on should do.
-The game can't write its own folder.
-The disk may be full, or the folder write-protected.
-There is no room for the game in this PC's memory, or another program is in the way.
-Close other programs, overlays and recording tools and start it again.
+The game was started in a way it doesn't know.
+The graphics card stopped answering. A current driver may help.
+The game is already running.
+The game's files aren't right.
+The game couldn't start. A current graphics driver may help.
+The game can't write to its folder.
+Another program is in the way of the game. Close overlays and try again.
 This PC's processor is too old for the game.
-It needs AVX, which processors have had since about 2011.
-The game crashed.
-Start it again. If it happens again at the same place, try safe mode; the log says more.
-The game stopped because of a fault it noticed itself.
-Start it again. If it happens again, the log says more.
-The game didn't start.
-The log says why.
-The game was ended from outside.
-If it had stopped answering, try safe mode; the log says more.
-The game ended unexpectedly.
-right
-bytes
-MB
-GB
-all there
-undamaged
-incomplete
-damaged
-not found
-another game
-without its update
-other version
-not known
-can't be used
-The game
-Its program
-City, people and sound
-Movies
-Voices, texts and the rest
-No folder is chosen yet.
-There is no game in this folder: neither in it nor in a folder in it is an eboot.bin.
-It can't be read ({}).
-This isn't a PS4 program.
-It is still encrypted. Decrypt your dump with your own tools first.
-It isn't whole. Copy it again.
-inFAMOUS Second Son, {}, version {}: the one this port is for.
-This is {} ({}). The port needs the European version of inFAMOUS Second Son, {}.
-This is version {}. The port needs the game with its update {}.
-What this is can't be told by its folder; the program below tells.
-Decrypted, and the version this port is for.
-It is decrypted, but not the program of version {}, or it was changed (a cheat or a patch).
-and {} more
-Your dump isn't complete. {} of {} files are missing:
-These aren't as long as they should be. Copy them again:
-These are as long as they should be, but not the same. Copy them again:
-{} files, {}, read whole: every byte is right.
-{} files, {}, each as long as it should be.
-nothing
-The settings can't be written: {}
+The game stopped because of a fault.
+The logs show what happened.
+There are no logs yet.
+Close
 Play
-Starts the game.
-The game's files are being looked at.
-The game's files aren't right. See Game Files.
-Game Files
-What the game needs to know before it starts. Everything else is in the game itself: Options, PC Settings.
-Back them up, bring a backup back, or import saves from elsewhere.
-none yet
-Help
-When something is wrong: safe mode, new settings, the logs. Shortcuts, and taking everything off this PC.
-Quit
-Closes this window.
-Your Copy of the Game
-Choose the folder
-Choose another folder
-The folder of your dump: the one with CUSA00004 and CUSA00004-patch in it, or the one with eboot.bin if you put the update into the game. Nothing is copied or changed: the game is played from there.
-Continue
-The game's files are there and can be played.
-First the game's files have to be right.
-press to stop
-done
-Read every byte
-Compares all 31 GB with how they should be. It takes from a few seconds to a few minutes, by how fast the disk is. Worth it when the game stops at the same place again and again.
-What is there
-A moment: the graphics card is being looked at.
-All of this can be changed at any time, here or in the game.
-Choose for this PC
-Looks at the graphics card, the processor and the memory, and sets the graphics by them.
-looking
-Shortcuts
-Finish
-Back up now
-Copies all your saves. The game makes such copies by itself too, at each start and while you play.
-Saves from a PS4 or an emulator, once they are decrypted. Choose the folder they lie in; each gets a place of its own, nothing is written over.
-Open the folder
-Your saves
-Back up now makes one; the game makes them by itself while you play.
-Everything stays as it is.
-Your saves of now are backed up first, then these take their place.
-Each gets a place of its own, nothing is written over.
-Start in safe mode
-Starts the game once with settings as on a PS4, in a window. Your own settings stay as they are. For when a setting keeps the game from starting.
-Check the game's files
-Whether they are all there, and undamaged.
-Reset the settings
-All settings and keys as they come. The old ones are kept beside them.
-Open the logs
-What the game wrote down each time it ran, the newest last. They hold no names and no personal folders.
-Remove from this PC
-Takes away what the port has put on this PC: settings, prepared files, logs, shortcuts, and the saves only if you say so.
-They are chosen anew for this PC. The old settings and keys are kept in the folder settings-before-reset.
-stays
-goes
-There is none.
-Remove these
-Asks once more.
-Nothing is chosen.
-This can't be undone. Your copy of the game stays where it is.
-Removed
-Open this program's folder
-Delete it, and nothing of the port is left on this PC. Your copy of the game is where you put it.
-The Game Stopped
-Look at the game's files
-Which of them are missing or wrong, and what to do.
-Start it again
-A damaged file can stop the game at the same place each time.
-Open its log
-The folder with what the game wrote down; the newest file is of this time. Send that one when you report it.
-Back to the start
-Leads to this window.
-not right
-This port plays your own copy of the game: the European version, CUSA00004, with its update 1.07, dumped from your PS4 and decrypted with your own tools. It comes with nothing of the game.
-Chosen for this PC and its {}. Change what you like.
-The game is ready to play.
-Bring back the saves of {}?
-Import these saves?
-Put all settings back to how they come?
-Choose what goes. Your copy of the game is never touched.
-Really remove these?
-The game's program (iss) isn't beside this one. Unzip the whole download into one folder.
-Step {} of {}
-Version {}
-The shortcut couldn't be changed: {}
-All your saves are backed up.
-There are no saves yet.
-Nothing has changed since the last backup.
-Nothing was backed up: {}
-These saves are back. What they replaced is among the backups.
-They can be loaded in the game now.
-{} of {} were imported. {}
-The settings are as they come, chosen for this PC.
-What you chose is gone.
-Some of it couldn't be removed: {}
-Prepared files and logs
-What the game makes again when it is needed.
-Settings and keys
-On the desktop and in the menu of programs.
-Saves and their backups
-Everything you have played.
-Reading was stopped.
-Not everything is as it should be: what is wrong stands beside each part.
-Every byte is as it should be.
-The graphics card didn't answer; the settings are as on a PS4. ({})
-There is no save of this game in that folder.
-Shortcut on the desktop
-Shortcut in the Start menu
-Entry in the applications menu
-Almost Ready
-Wait until it is done
-The game starts by itself then. What is made now is kept: it is needed once, and again after an update of the graphics driver.
-Play now
-The rest is made while you play. Until then the game can stand still for a moment where something is seen for the first time.
-Everything else is on the next page. The game is prepared for your graphics card meanwhile, once; you can play before that is done.
-The game starts as soon as it is prepared for your graphics card.
-The game is still being prepared for your graphics card.
-Preparing the game for your graphics card: {} %
-The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to.
-Trophies
-Those you have earned, and what the others ask for.
-Trophy earned
-Texture detail
-How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine. Reduced is for graphics cards with little memory.
-Reduced
-Ray-traced sun shadows
-Ray-traced ambient occlusion
-What the sun sees, worked out with rays: shadows are sharp close to what throws them and softer farther off. Much more work for the graphics card.\n\nNear: not for what is far away, for about half of that work.
-How much light reaches corners, cracks and the ground under things, worked out with rays: more exact than the game's own way, and much more work for the graphics card.
-Menu size
-How large the game's menus and these pages are.
-Near
-Everywhere
-HDR brightness
-How bright the picture is on a screen set to HDR.\n\nAs on the desktop: white is as bright as everywhere else on this screen.\n\n100 %: as on the PS4, where it was made for a dark room.
-Settings and saves were taken over from {}. Nothing there was changed.
-The settings and saves in {} couldn't all be taken over: {}. They are still there.
+Reset Settings
+Reset
+Open Logs
+Uninstall
+Update
+Undo Update
+Join the Discord
+Choose...
+Open
+The game's files are fine.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.
+There is no CUSA00004 folder in it.
+{} is missing.
+{} is still encrypted. The port needs decrypted files.
+{} is damaged.
+{} is missing or damaged.
+{} holds {}. The port needs the European release CUSA00004.
+The update is version {}. The port needs {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.
+And {} more files.
+Check Files
+Checking the files, {} %
+Preparing the game, {} %
+The settings suit this PC.
+Every file is undamaged.
+Settings and saves came along from {}.
+Not all settings and saves came along. {}
+The game isn't prepared yet and may stutter. Play now?
+The game starts when it is prepared.
+Wait
+{} saves are imported.
+The shortcut can't be changed. {}
+Safe Mode
+Starts once with default graphics.
+Check for Updates
+Looks for a new version at every start.
+Desktop Shortcut
+Start Menu Shortcut
+Menu Entry
+No Backup
+Backup of {}
+The save is in use. Nothing was changed. {}
+The backup can't be put back. Nothing was changed. {}
+The settings can't be read. {}
+The settings can't be read now.
+The settings can't be written. {}
+The game can't be started. {}
+The game is running.
+The game didn't end properly last time. Safe Mode may help.
+Close the game first.
+Version {} is out.
+Downloading version {}, {} %
+Installing...
+Version {} is installed.
+The update was interrupted. The old version is back.
+The new version didn't start. The old one is back.
+The download stopped. {}
+The download isn't right. Nothing was changed.
+The disk can't take the update. {}
+Put all settings back to default?
+All settings are back to default.
+Remove the port from this PC? The game's files stay.
+Delete saves too
+The port is removed.
+The port is removed. Delete what is left by hand. {}
+Download DLSS
+Download
+License
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.
+Downloading DLSS, {} %
+DLSS is ready.
+Enter a number from 20 to 1000.

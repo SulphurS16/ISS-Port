@@ -40,6 +40,10 @@ pub fn set_access(at: usize, size: usize, access: Access) -> bool {
     // SAFETY: as above.
     unsafe { VirtualProtect(at as *const c_void, size, protection(access), &mut old) != 0 }
 }
+pub fn forget(at: usize, size: usize) {
+    // SAFETY: the caller's own memory, whose contents don't matter any more.
+    unsafe { DiscardVirtualMemory(at as *mut c_void, size) };
+}
 pub fn empty(at: usize, size: usize) -> bool {
     // SAFETY: as above.
     unsafe { VirtualFree(at as *mut c_void, size, MEM_DECOMMIT) != 0 }
@@ -614,6 +618,113 @@ pub fn window_behind(handle: usize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
     // SAFETY: a window of this program's.
     unsafe { SetWindowPos(handle as _, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
+}
+
+pub fn light_frame(handle: usize) {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    let dark = 0i32;
+    // SAFETY: a window of this program's; a number as large as it is said to be.
+    unsafe { DwmSetWindowAttribute(handle as _, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &dark as *const i32 as *const _, 4) };
+}
+
+// --- Words ----------------------------------------------------------------------------------------------------------------
+
+/// Windows' own, by GDI. (After the owner's Bloodborne port, `crates/launcher/src/words.rs`.)
+pub struct Words {
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    /// The picture a line is written on before it goes back to where it belongs.
+    bits: *mut u8,
+    fonts: std::cell::RefCell<std::collections::HashMap<(i32, bool), windows_sys::Win32::Graphics::Gdi::HFONT>>,
+}
+impl Words {
+    const WIDE: i32 = 2048;
+    const HIGH: i32 = 128;
+
+    pub fn new() -> Option<Words> {
+        use windows_sys::Win32::Graphics::Gdi::*;
+        // SAFETY: a drawing place in memory and a picture for it, kept until the program ends.
+        unsafe {
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            let mut about: BITMAPINFO = std::mem::zeroed();
+            about.bmiHeader =
+                BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: Self::WIDE, biHeight: -Self::HIGH, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+            let mut bits = std::ptr::null_mut();
+            let b = CreateDIBSection(dc, &about, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            if dc.is_null() || b.is_null() || bits.is_null() {
+                return None;
+            }
+            SelectObject(dc, b as _);
+            SetBkMode(dc, TRANSPARENT as _);
+            Some(Words { dc, bits: bits as *mut u8, fonts: Default::default() })
+        }
+    }
+    /// The font of the system's dialogs, as large as the desktop has it there; the bold one a tenth larger.
+    fn font(&self, k: f32, bold: bool) -> windows_sys::Win32::Graphics::Gdi::HFONT {
+        use windows_sys::Win32::UI::HiDpi::SystemParametersInfoForDpi;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS};
+        let dpi = (k * 96.0).round() as i32;
+        *self.fonts.borrow_mut().entry((dpi, bold)).or_insert_with(|| {
+            // SAFETY: a record of the size it says it has.
+            unsafe {
+                let mut m: NONCLIENTMETRICSW = std::mem::zeroed();
+                m.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
+                SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, m.cbSize, &mut m as *mut _ as *mut _, 0, dpi as u32);
+                let mut f = m.lfMessageFont;
+                if bold {
+                    f.lfHeight = f.lfHeight * 110 / 100;
+                    f.lfWeight = 600;
+                }
+                windows_sys::Win32::Graphics::Gdi::CreateFontIndirectW(&f)
+            }
+        })
+    }
+    /// A line's letters, with the font for them chosen, and how much room they take.
+    fn line(&self, text: &str, k: f32, bold: bool) -> (Vec<u16>, [i32; 2]) {
+        use windows_sys::Win32::Graphics::Gdi::{GetTextExtentPoint32W, SelectObject};
+        let w: Vec<u16> = text.encode_utf16().collect();
+        let mut e = windows_sys::Win32::Foundation::SIZE { cx: 0, cy: 0 };
+        // SAFETY: a font made above; the text's letters and their number.
+        unsafe {
+            SelectObject(self.dc, self.font(k, bold) as _);
+            GetTextExtentPoint32W(self.dc, w.as_ptr(), w.len() as i32, &mut e);
+        }
+        (w, [e.cx, e.cy])
+    }
+    pub fn width(&self, text: &str, k: f32, bold: bool) -> f32 {
+        self.line(text, k, bold).1[0] as f32
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn write(&self, pixels: &mut [u8], size: [u32; 2], text: &str, [x, y]: [f32; 2], k: f32, bold: bool, c: [f32; 4], clip: [f32; 4]) {
+        use windows_sys::Win32::Graphics::Gdi::{GdiFlush, SetTextColor, TextOutW};
+        let (w, [wide, high]) = self.line(text, k, bold);
+        let (left, top) = (x.round() as i32, (y - high as f32 / 2.0).round() as i32);
+        // (With a margin: letters may reach beyond their own width.)
+        let (from, high, wide) = (left - 4, high.min(Self::HIGH), (wide + 8).min(Self::WIDE));
+        let px = |v: f32| v.round() as i32;
+        let area = [from.max(px(clip[0])).max(0), top.max(px(clip[1])).max(0), (from + wide).min(px(clip[2])).min(size[0] as i32), (top + high).min(px(clip[3])).min(size[1] as i32)];
+        if area[2] <= area[0] || area[3] <= area[1] {
+            return;
+        }
+        let n = (area[2] - area[0]) as usize * 4;
+        let mut each = |f: &dyn Fn(&mut [u8], &mut [u8])| {
+            for v in area[1]..area[3] {
+                let at = (v as usize * size[0] as usize + area[0] as usize) * 4;
+                // SAFETY: a part of a row of the picture made above: `area` is inside of what the line covers.
+                let row = unsafe { std::slice::from_raw_parts_mut(self.bits.add(((v - top) * Self::WIDE + area[0] - from) as usize * 4), n) };
+                f(&mut pixels[at..at + n], row);
+            }
+        };
+        // (Its blue comes first.)
+        each(&|p, q| p.chunks_exact(4).zip(q.chunks_exact_mut(4)).for_each(|(p, q)| q.copy_from_slice(&[p[2], p[1], p[0], 255])));
+        // SAFETY: the text's letters; everything drawn is done before the bits are read.
+        unsafe {
+            let b = c.map(|v| (v * 255.0).round() as u32);
+            SetTextColor(self.dc, b[0] | b[1] << 8 | b[2] << 16);
+            TextOutW(self.dc, 4, 0, w.as_ptr(), w.len() as i32);
+            GdiFlush();
+        }
+        each(&|p, q| p.chunks_exact_mut(4).zip(q.chunks_exact(4)).for_each(|(p, q)| p.copy_from_slice(&[q[2], q[1], q[0], 255])));
+    }
 }
 
 /// The folder of the player's the system keeps for that.

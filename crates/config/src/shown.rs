@@ -2,7 +2,7 @@
 //! known of the device just now each of the two says itself (`Here`).
 
 use crate::list::QUALITY;
-use crate::texts::{help, say};
+use crate::texts::{fill, say};
 use pages::{Row, What};
 use settings::{Kind, Setting, Settings};
 
@@ -72,25 +72,25 @@ pub fn offered(s: &Setting, now: &str, here: &dyn Here) -> Vec<String> {
 }
 /// What a value is called on the page.
 pub fn called(s: &Setting, value: &str, here: &dyn Here) -> String {
-    let own = say("The screen's");
     match (s.key, value) {
-        ("display.resolution", "display") => {
-            let own = if here.framed() { say("The window's") } else { own };
-            here.own_size().map_or(own.into(), |[w, h]| format!("{own} ({w} x {h})"))
-        }
+        ("display.resolution", "display") => match (here.own_size().map(|[w, h]| format!("{w} x {h}")), here.framed()) {
+            (Some(t), false) => fill("Display ({})", &[&t]),
+            (Some(t), true) => format!("{} ({t})", say("Automatic")),
+            (None, _) => say("Automatic").into(),
+        },
         ("display.resolution", v) => v.replace('x', " x "),
         ("display.frame_limit", "display") => match here.rate() {
-            0 => own.into(),
-            n => format!("{own} ({})", (n as f64 / 1e3).round()),
+            0 => say("Automatic").into(),
+            n => fill("Display ({})", &[&(n as f64 / 1e3).round().to_string()]),
         },
+        ("display.frame_limit", "none") => say("Unlimited").into(),
+        ("display.window", "exclusive") => say("Fullscreen").into(),
         ("display.v_sync", "fast") => say("Fast").into(),
         ("display.overlay", "rate") => "FPS".into(),
-        ("display.overlay", "all") => say("Everything").into(),
-        ("display.pictures_between", "1") => say("One").into(),
-        ("display.pictures_between", "2") => say("Two").into(),
-        ("display.pictures_between", "3") => say("Three").into(),
-        ("game.prompts", "keyboard") => say("Keyboard and mouse").into(),
+        ("display.overlay", "all") => say("Full").into(),
+        ("game.prompts", "keyboard") => say("Keyboard & Mouse").into(),
         ("game.prompts", "xbox") => "Xbox".into(),
+        ("game.prompts", "playstation") => "PlayStation".into(),
         // (Each in its own words.)
         ("game.language", "english") => "English (US)".into(),
         ("game.language", "british") => "English (UK)".into(),
@@ -103,32 +103,40 @@ pub fn called(s: &Setting, value: &str, here: &dyn Here) -> String {
         ("game.language", "norwegian") => "Norsk".into(),
         ("game.language", "polish") => "Polski".into(),
         ("game.language", "portuguese") => "Português".into(),
-        ("game.language", "russian") => "Русский (Russian)".into(),
+        ("game.language", "russian") => "Русский".into(),
         ("game.language", "spanish") => "Español".into(),
         ("game.language", "swedish") => "Svenska".into(),
         ("game.language", "turkish") => "Türkçe".into(),
-        ("system.processor", "all") => say("All cores").into(),
-        ("system.processor", "home") => say("One half").into(),
-        ("system.processor", "split") => say("Both halves, apart").into(),
-        ("game.prompts", "playstation") => "PlayStation".into(),
-        ("graphics.smoothing" | "graphics.texture_filtering" | "graphics.texture_detail" | "graphics.shadows", "game") => say("The game's own").into(),
+        ("system.processor", "all") => say("All Cores").into(),
+        ("system.processor", "home") => say("One Half").into(),
+        ("system.processor", "split") => say("Both Halves").into(),
+        // (As the console has it.)
+        ("graphics.smoothing" | "graphics.texture_filtering" | "graphics.texture_detail" | "graphics.shadows", "game") => "PS4".into(),
+        ("graphics.texture_detail", "reduced") => say("Low").into(),
         ("graphics.texture_filtering", v) => v.into(),
-        ("graphics.shadows", "highest") => say("Highest").into(),
+        ("graphics.shadows", "highest") => say("Max").into(),
         ("graphics.ray_traced_shadows", "on") => say("Everywhere").into(),
         ("graphics.smoothing", "dlss") => "NVIDIA DLSS".into(),
         ("graphics.smoothing", "fsr") => "AMD FSR".into(),
         ("graphics.smoothing", "xess") => "Intel XeSS".into(),
-        ("sound.device", "") => say("The system's choice").into(),
-        ("display.monitor", "") => say("The main one").into(),
-        ("saves.folder", "") => say("The port's").into(),
-        ("saves.folder", v) if crate::keeping::systems().is_some_and(|p| p.display().to_string() == v) => say("The system's folder for saves").into(),
-        ("saves.folder", v) => v.into(),
-        ("saves.backups", v) if v != "none" => v.into(),
-        ("display.refresh_rate", "display") | ("display.hdr_brightness", "desktop") => say("As on the desktop").into(),
+        // (The makers' own steps by their names.)
+        ("graphics.render_scale", "33") => fill("{} % (Ultra Performance)", &["33"]),
+        ("graphics.render_scale", "50") => fill("{} % (Performance)", &["50"]),
+        ("graphics.render_scale", "58") => fill("{} % (Balanced)", &["58"]),
+        ("graphics.render_scale", "67") => fill("{} % (Quality)", &["67"]),
+        ("graphics.render_scale", "77") => fill("{} % (Ultra Quality)", &["77"]),
+        ("graphics.render_scale", "100") => fill("{} % (Native)", &["100"]),
+        ("sound.device" | "display.monitor" | "saves.folder", "") => say("Default").into(),
+        ("sound.device" | "display.monitor" | "saves.folder", v) => v.into(),
+        ("display.refresh_rate", "display") => say("Same as Desktop").into(),
+        // (Beside a bar there is no room for more.)
+        ("display.hdr_brightness", "desktop") => say("Automatic").into(),
         ("display.refresh_rate", v) => format!("{v} Hz"),
-        ("graphics.field_of_view", v) => format!("{v}\u{b0}"),
-        (_, "same") => say("As sideways").into(),
-        (_, "none") => say("None").into(),
+        // (In degrees; not all of the game's letters have the sign for them.)
+        ("graphics.field_of_view", v) => v.into(),
+        (_, "same") => say("Same").into(),
+        (_, "none") => say("Off").into(),
+        (_, "auto") => say("Automatic").into(),
         (_, v) if is_bar(s) => format!("{v} %"),
         (_, v) => {
             let mut c = v.chars();
@@ -136,17 +144,42 @@ pub fn called(s: &Setting, value: &str, here: &dyn Here) -> String {
         }
     }
 }
+/// The values for a list alone, where there are no bars (the launcher): of a number the steps a player would want, and the one it is.
+pub fn listed(s: &Setting, now: &str, here: &dyn Here) -> Vec<String> {
+    let Kind::Number(words, from, to) = s.kind else { return offered(s, now, here) };
+    if !is_bar(s) {
+        return offered(s, now, here);
+    }
+    let mut l: Vec<i32> = match s.key {
+        "graphics.render_scale" => vec![25, 33, 50, 58, 67, 77, 100, 125, 150, 200],
+        _ => {
+            let step = match to - from {
+                0..=20 => 1,
+                21..=60 => 5,
+                61..=150 => 10,
+                _ => 25,
+            };
+            (from..=to).filter(|n| n % step == 0 || *n == from).collect()
+        }
+    };
+    l.extend(now.parse::<i32>().ok());
+    l.sort_unstable();
+    l.dedup();
+    words.iter().map(|w| w.to_string()).chain(l.iter().map(i32::to_string)).collect()
+}
 /// A number the page shows as a bar.
 pub fn is_bar(s: &Setting) -> bool {
     matches!(s.kind, Kind::Number(..)) && !["display.frame_limit", "display.refresh_rate", "saves.backups"].contains(&s.key)
 }
 /// A setting as a row, as it is now.
 pub fn row(s: &Setting, now: String, here: &dyn Here) -> Row {
+    // (Beside a bar there is room for the number alone: what the makers call a step stands with the help.)
+    let name = if is_bar(s) { called(s, &now, here) } else { String::new() };
     let what = match s.kind {
         Kind::Checked(_) => What::Keys(if now.is_empty() { "-".into() } else { now }),
         Kind::Number(_, from, to) if is_bar(s) => {
             let full = now.parse::<i32>().map_or(0.0, |n| (n - from) as f32 / (to - from) as f32);
-            What::Bar { full, text: called(s, &now, here) }
+            What::Bar { full, text: name.split(" (").next().unwrap_or_default().into() }
         }
         _ => {
             let l = offered(s, &now, here);
@@ -154,8 +187,9 @@ pub fn row(s: &Setting, now: String, here: &dyn Here) -> Row {
             What::Choice { text: called(s, &now, here), before: at > 0, after: at + 1 < l.len() }
         }
     };
-    let help = help(s.key).unwrap_or(say(s.help));
-    let help = if s.next_start { format!("{help}\n\n{}", say("Takes effect at the next start.")) } else { help.to_string() };
+    let help = say(s.help);
+    let more = if s.next_start { say("Takes effect at the next start.") } else if name.contains(" (") { &name } else { "" };
+    let help = if more.is_empty() { help.to_string() } else { format!("{help}\n\n{more}") };
     Row::new(s.key, say(s.label), &help, what)
 }
 /// The value so many further than now (at the end the first one again, if only one step is asked for and there is no more).
@@ -180,19 +214,23 @@ pub fn pulled(s: &Setting, full: f32) -> Option<String> {
     Some((from + ((to - from) as f32 * full).round() as i32).to_string())
 }
 
-/// The row of the graphics' quality at one stroke, which stands for several settings.
-pub const AT_ONE_STROKE: &str = "quality";
+/// What the graphics' quality at one stroke is called, which stands for several settings: the one it is now, if one.
+pub const QUALITY_LABEL: &str = "Quality Preset";
+pub const QUALITY_HELP: &str = "Sets filtering, shadows and detail together.";
+pub fn quality_called(at: Option<usize>) -> &'static str {
+    match at.map(|i| QUALITY[i].0) {
+        Some("low") => say("Low"),
+        Some("game") => "PS4",
+        Some("high") => say("High"),
+        Some(_) => say("Max"),
+        None => say("Custom"),
+    }
+}
+/// Its row.
 pub fn quality_row(settings: &Settings) -> Row {
     let now = crate::list::quality(settings);
-    let text = match now.map(|i| QUALITY[i].0) {
-        Some("low") => "Low",
-        Some("game") => "As on the PS4",
-        Some("high") => "High",
-        Some(_) => "Highest",
-        None => "Custom",
-    };
-    let what = What::Choice { text: say(text).into(), before: now.is_none_or(|i| i > 0), after: now.is_none_or(|i| i + 1 < QUALITY.len()) };
-    Row::new(AT_ONE_STROKE, say("Quality"), say("Sets texture filtering, shadows and detail distance at one stroke: for a modest PC, as on the PS4, or beyond it. Each can be changed on its own, too."), what)
+    let what = What::Choice { text: quality_called(now).into(), before: now.is_none_or(|i| i > 0), after: now.is_none_or(|i| i + 1 < QUALITY.len()) };
+    Row::new(crate::list::QUALITY_PRESET, say(QUALITY_LABEL), say(QUALITY_HELP), what)
 }
 /// So many steps further (none by those names now: from the one as on the PS4 on), or back to that one: the settings and what they are to be.
 pub fn quality_turned(settings: &Settings, by: Option<i32>) -> [(&'static str, &'static str); 4] {
@@ -225,9 +263,17 @@ mod tests {
         assert_eq!(turned(&about("graphics.render_scale"), "100".into(), -3, &Nothing), "97");
     }
     #[test]
+    fn a_list_has_steps_where_the_pages_have_a_bar() {
+        assert_eq!(listed(&about("sound.volume"), "55", &Nothing), ["0", "10", "20", "30", "40", "50", "55", "60", "70", "80", "90", "100"]);
+        assert_eq!(listed(&about("graphics.field_of_view"), "70", &Nothing).len(), 11);
+        assert_eq!(listed(&about("display.hdr_brightness"), "desktop", &Nothing)[..3], ["desktop", "50", "75"]);
+        assert_eq!(listed(&about("display.v_sync"), "on", &Nothing), ["on", "fast", "off"]);
+    }
+    #[test]
     fn values_have_names() {
         let called = |k: &str, v: &str| called(&about(k), v, &Nothing);
-        assert_eq!(called("graphics.render_scale", "67"), "67 %");
+        assert_eq!((called("graphics.render_scale", "67"), called("graphics.render_scale", "70")), ("67 % (Quality)".into(), "70 %".into()));
+        assert_eq!((called("graphics.shadows", "game"), called("display.pictures_between", "2")), ("PS4".into(), "2".into()));
         assert_eq!(called("display.frame_limit", "144"), "144");
         assert_eq!(called("display.v_sync", "off"), "Off");
         assert_eq!(called("display.resolution", "2560x1440"), "2560 x 1440");

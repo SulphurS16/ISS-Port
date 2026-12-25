@@ -1,115 +1,67 @@
-//! The port's launcher: the first start step by step, the game's files checked, the display, saves and their backups, and help when something is wrong.
-//! It needs no graphics driver (the pages are drawn by the processor), works by mouse, keyboard or controller alone, and leaves when the game starts; it comes back
-//! only when the game ends other than it should, to say why.
+//! The port's launcher: the game's folder and what may be wrong with it, every PC setting, keys and buttons, saves and their backups, updates, links, and help when the game
+//! ended other than it should. A plain window drawn by the processor, so that it opens where the game itself can't; mouse, keyboard or controller each do for all of it.
 //!
-//!   iss-launcher                     the window
-//!   iss-launcher --ended CODE        the same, at the page that says why the game ended (the game's program opens it when nobody else would tell)
-//!   iss-launcher --play              prepares the game and then starts it (the game's program opens it so when it was started by itself and isn't prepared yet)
-//!   iss-launcher --script FILE       for tests, without a window: a line each, `up` `down` `left` `right` `ok` `back` (a key), `at X Y` `click X Y` (the mouse,
-//!                                    in units of the page), `folder PATH` (what the folder dialog answers), `wait` (until the work is done), `played` (until the game has ended), `rows` (the page in words),
-//!                                    `shot FILE [WxH]`, `ended CODE` (as if the game had), `pad` or `keys` (whose buttons are named); what it finds goes to FILE.out
-//!   iss-launcher --icon N FILE       for the build: the programs' picture, N points wide and high, as raw RGBA
+//!   iss-launcher                  the window
+//!   iss-launcher --ended CODE     the same, with what is to say about the game's end (the game's program opens it so when nobody else would tell)
+//!   iss-launcher --play           prepares the game and then starts it (the game's program opens it so when it was started by itself and isn't prepared yet)
+//!   iss-launcher --updated        the same as the first, after an update (the launcher before waits for its window)
+//!   iss-launcher --script FILE    for tests, without a window: see `script`
+//!   iss-launcher --icon N FILE    for the build: the programs' picture, N points wide and high, as raw RGBA
 //!
-//! (From the owner's First Light port, `crates/launcher`, which has it after the SOTC port's.)
+//! (After the owner's Bloodborne port, `crates/launcher`, by way of their First Light port's.)
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod links;
-mod look;
-mod state;
+mod app;
+mod dlss;
+mod icon;
+mod remove;
+mod shortcuts;
+mod ui;
+mod update;
 mod words;
 mod work;
 
-use config::paths::Paths;
-use look::{Painter, Place};
-use pages::Input;
-use state::{Act, Opened, Screen, State};
-use std::path::PathBuf;
+use app::{Act, App, Here, Opened};
+use canvas::Paper;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use words::say;
+use ui::{Input, Key, Stay, Ui};
+use words::Words;
 use work::{Told, Work};
 
-/// Which device was used last: its buttons are named.
-#[derive(Clone, Copy, PartialEq)]
-enum Device {
-    Keys,
-    Pad(sdl::Kind),
-}
-fn buttons(d: Device) -> Vec<(String, String)> {
-    let (ok, back) = match d {
-        Device::Keys => ("Enter", "Esc"),
-        Device::Pad(sdl::Kind::Ps4 | sdl::Kind::Ps5) => ("\u{d7}", "\u{25cb}"),
-        Device::Pad(_) => ("A", "B"),
-    };
-    vec![(ok.into(), say("Select").into()), (back.into(), say("Back").into())]
-}
-
-/// The programs' picture as a file, for systems whose shortcuts want one.
-pub fn picture(paths: &Paths) -> Option<PathBuf> {
-    if cfg!(any(windows, target_os = "macos")) {
-        return None;
-    }
-    let p = paths.user.join("icon.png");
-    let (n, px) = (256, look::icon(256));
-    // (The canvas knows no clearness: round, on black.)
-    let c = canvas::Canvas { w: n, h: n, px: px.iter().map(|p| { let a = p >> 24; 0xFF00_0000 | [16, 8, 0].iter().fold(0, |o, s| o | (((p >> s & 255) * a / 255) << s)) }).collect() };
-    std::fs::create_dir_all(&paths.user).ok()?;
-    std::fs::write(&p, canvas::encode(&c)).ok()?;
-    Some(p)
-}
+/// The window's size, in ninety-sixths of an inch.
+const SIZE: (f32, f32) = (780.0, 600.0);
 
 fn main() {
     let own = std::env::current_exe().unwrap_or_default();
-    // (A new copy goes on with what the one before it had.)
-    let (paths, taken) = config::carry::here(&own);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut opened = Opened::ByThePlayer;
+    let (mut opened, mut updated) = (Opened::ByThePlayer, false);
     match args[..] {
-        ["--script", file] => return script(paths, own, file),
-        ["--icon", n, file] => {
-            let n = n.parse().unwrap_or(256);
-            let _ = std::fs::write(file, look::icon(n).iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect::<Vec<u8>>());
-            return;
-        }
+        ["--script", file] => return script(own, Path::new(file)),
+        ["--icon", n, file] => return drop(std::fs::write(file, icon::bytes(n.parse().unwrap_or(256)))),
         ["--ended", code] => opened = code.parse().map_or(opened, Opened::Ended),
         ["--play"] => opened = Opened::ToPlay,
+        ["--updated"] => updated = true,
         _ => {}
     }
-    if let Err(e) = window(paths, own.clone(), opened, taken) {
-        // (No window at all: the system's own box if SDL is there, else a file beside the program.)
-        let t = format!("The launcher can't open its window: {e}.\n\nStart the game itself (iss{}) beside it.", std::env::consts::EXE_SUFFIX);
-        if !sdl::message(config::NAME, &t) {
-            let _ = std::fs::write(own.with_file_name("launcher-error.txt"), &t);
+    if let Err(e) = window(&own, opened, updated) {
+        // (No window at all: the system's own box if there is as much as that, else a file beside the program.)
+        let text = format!("The launcher can't open its window. {e}");
+        if !sdl::message(config::NAME, &text) {
+            let _ = std::fs::write(own.with_file_name("launcher-error.txt"), text);
         }
         std::process::exit(1);
     }
 }
 
-/// USB's numbers for keys, as SDL has them.
-mod key {
-    pub const OK: [u32; 3] = [40, 88, 44];
-    pub const BACK: [u32; 2] = [41, 42];
-    pub const UP: [u32; 2] = [82, 26];
-    pub const DOWN: [u32; 2] = [81, 22];
-    pub const LEFT: [u32; 2] = [80, 4];
-    pub const RIGHT: [u32; 2] = [79, 7];
-}
-/// The bits of a controller's buttons (`sdl::Stand`).
-mod pad {
-    pub const OK: u32 = 1 | 1 << 6;
-    pub const BACK: u32 = 1 << 1;
-    pub const UP: u32 = 1 << 11;
-    pub const DOWN: u32 = 1 << 12;
-    pub const LEFT: u32 = 1 << 13;
-    pub const RIGHT: u32 = 1 << 14;
-}
-
-/// The screens as the game would see them, the one the settings choose first.
-fn screen(wanted: &str) -> Screen {
+/// The screens and what plays sound, as the game would see them.
+fn devices(wanted: &str) -> Here {
     let l = sdl::screens();
-    let Some(s) = l.iter().find(|s| !wanted.is_empty() && s.name.to_lowercase().contains(&wanted.to_lowercase())).or(l.first()) else { return Screen::default() };
+    let sounds = sdl::sounds().into_iter().map(|d| d.1).filter(|n| !n.is_empty()).collect();
+    let Some(s) = l.iter().find(|s| !wanted.is_empty() && s.name.to_lowercase().contains(&wanted.to_lowercase())).or(l.first()) else { return Here { sounds, ..Here::default() } };
     let m = s.modes();
     let mut sizes: Vec<[u32; 2]> = m.iter().map(|m| m.size).collect();
     sizes.sort();
@@ -117,289 +69,459 @@ fn screen(wanted: &str) -> Screen {
     let mut rates: Vec<u32> = m.iter().map(|m| m.rate.round() as u32).collect();
     rates.sort();
     rates.dedup();
-    Screen { names: l.iter().map(|s| s.name.clone()).collect(), sizes, rates, size: Some(s.desktop.size), rate: (s.desktop.rate * 1e3) as u32 }
+    Here { names: l.iter().map(|s| s.name.clone()).collect(), sizes, rates, size: Some(s.desktop.size), rate: (s.desktop.rate * 1e3) as u32, sounds, ..Here::default() }
 }
 
-fn window(paths: Paths, own: PathBuf, opened: Opened, taken: Option<config::carry::Taken>) -> Result<(), String> {
+/// The keys the launcher itself goes by, by their places (USB's numbers).
+mod key {
+    pub const ENTER: u32 = 40;
+    pub const ESCAPE: u32 = 41;
+    pub const BACKSPACE: u32 = 42;
+    pub const TAB: u32 = 43;
+    pub const SPACE: u32 = 44;
+    pub const PAGE_UP: u32 = 75;
+    pub const PAGE_DOWN: u32 = 78;
+    pub const RIGHT: u32 = 79;
+    pub const LEFT: u32 = 80;
+    pub const DOWN: u32 = 81;
+    pub const UP: u32 = 82;
+    pub const NUMPAD_ENTER: u32 = 88;
+    pub const V: u32 = 25;
+}
+/// The bits of a controller's buttons (`sdl::Stand`, `keys::PAD`).
+mod pad {
+    pub const A: u32 = 1;
+    pub const B: u32 = 1 << 1;
+    pub const START: u32 = 1 << 6;
+    pub const LB: u32 = 1 << 9;
+    pub const RB: u32 = 1 << 10;
+    pub const UP: u32 = 1 << 11;
+    pub const DOWN: u32 = 1 << 12;
+    pub const LEFT: u32 = 1 << 13;
+    pub const RIGHT: u32 = 1 << 14;
+}
+
+/// Waits for the input that a control is to have.
+#[derive(Default)]
+struct Catch {
+    /// Shift, Ctrl and Alt held, and one of them pressed and nothing after it.
+    mods: [bool; 3],
+    alone: Option<&'static str>,
+    /// What the controller held when it began.
+    held: Option<u32>,
+}
+/// A controller as bits: its buttons, and the triggers behind them (the order of `keys::PAD`).
+fn bits(s: &sdl::Stand) -> u32 {
+    s.buttons & 0x1F_FFFF | (0..2).filter(|i| s.axes[4 + i] > 16000).fold(0, |a, i| a | 1 << (21 + i))
+}
+impl Catch {
+    fn with(&self, name: &str) -> String {
+        let m = ["Shift+", "Ctrl+", "Alt+"].iter().zip(self.mods).filter(|m| m.1).map(|m| *m.0).collect::<String>();
+        m + name
+    }
+    /// A key's way down or up. Some: that is it (None in it: left as it was).
+    fn key(&mut self, key: u32, down: bool, again: bool) -> Option<Option<String>> {
+        const MODS: [(&str, [u32; 2]); 3] = [("Shift", [225, 229]), ("Ctrl", [224, 228]), ("Alt", [226, 230])];
+        if let Some(i) = MODS.iter().position(|m| m.1.contains(&key)) {
+            self.mods[i] = down;
+            if down {
+                self.alone = Some(MODS[i].0);
+                return None;
+            }
+            return self.alone.take().map(|n| Some(n.to_string()));
+        }
+        if !down || again {
+            return None;
+        }
+        self.alone = None;
+        if key == key::ESCAPE {
+            return Some(None);
+        }
+        u16::try_from(key).ok().and_then(keys::key_name).map(|n| Some(self.with(&n)))
+    }
+    fn pad(&mut self, now: u32) -> Option<String> {
+        let Some(held) = self.held else {
+            self.held = Some(now);
+            return None;
+        };
+        let new = now & !held;
+        self.held = Some(held & now);
+        // (The button in the middle is the system's.)
+        (0..keys::PAD.len()).find(|i| new >> i & 1 != 0 && keys::PAD[*i] != "Guide").map(|i| keys::PAD[i].to_string())
+    }
+}
+
+fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
     use sdl::Event;
     // (For tests: behind all others, and nobody's controllers are read.)
     let quiet = std::env::var_os("ISS_LAUNCHER_QUIET").is_some();
+    let beside = own.parent().map(Path::to_path_buf).unwrap_or_default();
+    // (Before anything of the package is used: an update that was interrupted is taken back.)
+    let recovered = !updated && update::recover(&beside);
+    let (paths, taken) = config::carry::here(own);
     if quiet {
         sdl::hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
     }
     sdl::hint("SDL_VIDEO_ALLOW_SCREENSAVER", "1");
     sdl::hint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
-    sdl::start(config::NAME, if quiet { sdl::VIDEO } else { sdl::VIDEO | sdl::PADS })?;
+    sdl::start(config::NAME, sdl::VIDEO | if quiet { 0 } else { sdl::PADS })?;
+    // (Only to know what plays sound. Without any the launcher works all the same.)
+    let _ = sdl::start(config::NAME, sdl::SOUND);
+    let w = sdl::Window::plain(&format!("{} {}", config::NAME, config::VERSION), SIZE.0 as i32, SIZE.1 as i32, quiet)?;
+    // (Never larger than the screen.)
+    let most = w.screen_size().unwrap_or([1920, 1080]);
+    let k = w.scale().min(most[0] as f32 * 0.95 / SIZE.0).min(most[1] as f32 * 0.88 / SIZE.1).max(0.7);
+    let size = ((SIZE.0 * k) as i32, (SIZE.1 * k) as i32);
+    w.resize(size.0, size.1);
+    w.at_least(size.0, size.1);
+    w.icon(&icon::picture(64), 64, 64);
+    sys::light_frame(w.handle());
     let mut work = Work::new(Arc::new(sdl::wake));
     work.test = quiet;
-    let mut s = State::new(paths, own, screen(""), opened, &work);
+    let mut app = App::new(paths, own.to_path_buf(), devices(""), opened, work);
+    let wanted = app.value("display.monitor");
+    app.devices(devices(&wanted));
     if let Some(t) = &taken {
-        s.taken(t);
+        app.taken(t);
     }
-    // As large as a window should be on this screen: two thirds of its height, the design's shape.
-    let high = s.screen.size.map_or(1080, |s| s[1]);
-    let h = (high * 2 / 3).clamp(600, 1600) as i32;
-    let w = sdl::Window::plain(config::NAME, h * 16 / 10, h, quiet)?;
-    w.at_least(800, 500);
-    w.icon(&look::icon(64), 64, 64);
-    let mut painter = Painter::new();
+    if recovered {
+        app.recovered();
+    }
+    let fonts = words::best();
+    let mut paper = Paper::new(1, 1);
+    let mut stay = Stay::default();
     let mut pads: Vec<sdl::Pad> = Vec::new();
-    let (mut held, mut pointer, mut moved, mut button) = (Vec::<u32>::new(), None::<(f32, f32)>, false, false);
-    let mut device = Device::Keys;
-    let (mut last, mut dirty, mut shown) = (Instant::now(), true, false);
-    let mut before = (0u32, [0i16; 2]);
-    let mut away = false;
+    let (mut pointer, mut held, mut shown, mut hidden, mut writing) = (None, false, false, false, false);
+    let (mut catch, mut shift, mut ctrl) = (None::<Catch>, false, false);
+    let mut before = 0u32;
+    // When a direction held on a controller goes on.
+    let mut goes = Instant::now();
+    let mut dirty = true;
+    // (A test's window closes by itself.)
+    let ends = std::env::var("ISS_LAUNCHER_ENDS").ok().and_then(|v| v.parse().ok()).map(|s| Instant::now() + Duration::from_secs_f32(s));
     loop {
-        let mut i = Input::default();
-        // (Still: what happens next is waited for, a controller looked at now and then.)
-        let mut next = sdl::next(if away { 200 } else if dirty { 0 } else { 30 });
+        if ends.is_some_and(|e| Instant::now() > e) {
+            return Ok(());
+        }
+        let mut inputs = Vec::new();
+        let mut next = sdl::next(if dirty { 0 } else if hidden { 500 } else if !pads.is_empty() { 16 } else { 250 });
         while let Some(e) = next {
+            dirty = true;
+            let mut i = Input::default();
             match e {
-                Event::Quit => return Ok(()),
-                Event::Key { code, down: true, again, .. } if !away => {
-                    device = Device::Keys;
-                    i.ok |= key::OK.contains(&code) && !again;
-                    i.back |= key::BACK.contains(&code) && !again;
-                    if !held.contains(&code) {
-                        held.push(code);
+                Event::Quit => {
+                    if app.closing() {
+                        return Ok(());
                     }
                 }
-                Event::Key { code, down: false, .. } => held.retain(|k| *k != code),
-                Event::Focus(false) => held.clear(),
-                Event::Mouse { at, .. } => (pointer, moved) = (Some(at), true),
-                Event::Button { number: 1, down } => {
-                    button = down;
-                    (i.click, device) = (i.click | down, Device::Keys);
+                Event::Key { code, down, again, .. } if catch.is_some() => {
+                    if let Some(c) = catch.as_mut().and_then(|c| c.key(code, down, again)) {
+                        app.caught(c);
+                        catch = None;
+                    }
                 }
-                Event::Button { number: 3, down: true } => i.back = true,
-                Event::Wheel { y, .. } => i.wheel += y,
+                Event::Key { code: 225 | 229, down, .. } => shift = down,
+                Event::Key { code: 224 | 228, down, .. } => ctrl = down,
+                Event::Key { code, down: true, .. } => {
+                    i.key = match code {
+                        key::ENTER | key::NUMPAD_ENTER => Some(Key::Ok),
+                        key::SPACE if !stay.writing() => Some(Key::Ok),
+                        key::ESCAPE => Some(Key::Back),
+                        key::BACKSPACE => Some(Key::Erase),
+                        key::UP => Some(Key::Up),
+                        key::DOWN => Some(Key::Down),
+                        key::LEFT => Some(Key::Left),
+                        key::RIGHT => Some(Key::Right),
+                        key::TAB if ctrl => Some(if shift { Key::PreviousTab } else { Key::NextTab }),
+                        key::TAB => Some(if shift { Key::Previous } else { Key::Next }),
+                        key::PAGE_UP => Some(Key::PreviousTab),
+                        key::PAGE_DOWN => Some(Key::NextTab),
+                        key::V if ctrl && stay.writing() => {
+                            i.text = sdl::clipboard();
+                            None
+                        }
+                        _ => None,
+                    }
+                }
+                Event::Text(t) => i.text = t,
+                Event::Mouse { at, .. } => (pointer, i.moved) = (Some((at.0 / k, at.1 / k)), true),
+                Event::Button { number, down: true } if catch.is_some() => {
+                    // (Games count the right one as the second.)
+                    let n = match number { 2 => 3, 3 => 2, b => b };
+                    if app.catching() == Some(false) && let Some(c) = catch.take() {
+                        app.caught(Some(c.with(&format!("Mouse{n}"))));
+                    }
+                }
+                Event::Button { number: 1, down } => (held, i.click) = (down, down),
+                Event::Wheel { y, .. } if catch.is_some() && y != 0.0 => {
+                    if app.catching() == Some(false) && let Some(c) = catch.take() {
+                        app.caught(Some(c.with(if y > 0.0 { "WheelUp" } else { "WheelDown" })));
+                    }
+                }
+                Event::Wheel { y, .. } => i.wheel = y,
+                Event::Displays => {
+                    let wanted = app.value("display.monitor");
+                    app.devices(devices(&wanted));
+                }
+                // (The game may have changed its settings meanwhile.)
+                Event::Focus(true) => {
+                    app.read_again();
+                    sys::light_frame(w.handle());
+                }
+                Event::Focus(false) => (shift, ctrl) = (false, false),
                 Event::PadCame(id) => pads.extend(sdl::Pad::open(id).ok()),
                 Event::PadWent(id) => pads.retain(|p| p.id != id),
                 _ => {}
             }
-            dirty = true;
+            inputs.push(i);
             next = sdl::next(0);
         }
-        // Controllers.
-        if !pads.is_empty() && !away {
+        if !pads.is_empty() && !hidden {
             sdl::read_pads();
-            let mut now = (0u32, [0i16; 2]);
-            for p in &pads {
-                let st = p.stand();
-                if st.buttons != 0 || st.axes[..2].iter().any(|a| a.unsigned_abs() > 18000) {
-                    device = Device::Pad(p.kind);
+            let stands: Vec<sdl::Stand> = pads.iter().map(sdl::Pad::stand).collect();
+            let mut now = stands.iter().fold(0, |a, s| a | bits(s));
+            if let Some(c) = catch.as_mut() {
+                if app.catching() == Some(true) && let Some(n) = c.pad(now) {
+                    app.caught(Some(n));
+                    catch = None;
+                    dirty = true;
                 }
-                now.0 |= st.buttons;
-                for (a, v) in now.1.iter_mut().zip(st.axes) {
-                    if v.unsigned_abs() > a.unsigned_abs() {
-                        *a = v;
+            } else {
+                for s in &stands {
+                    let far = 18000;
+                    for (axis, less, more) in [(0, pad::LEFT, pad::RIGHT), (1, pad::UP, pad::DOWN)] {
+                        now |= if s.axes[axis] > far { more } else if s.axes[axis] < -far { less } else { 0 };
+                    }
+                }
+                let new = now & !before;
+                let ways = [(pad::UP, Key::Up), (pad::DOWN, Key::Down), (pad::LEFT, Key::Left), (pad::RIGHT, Key::Right)];
+                let goes_on = now & ways.iter().fold(0, |m, w| m | w.0) != 0 && Instant::now() >= goes;
+                if new != 0 {
+                    goes = Instant::now() + Duration::from_millis(400);
+                } else if goes_on {
+                    goes = Instant::now() + Duration::from_millis(90);
+                }
+                for (b, key) in ways.into_iter().chain([(pad::A, Key::Ok), (pad::START, Key::Ok), (pad::B, Key::Back), (pad::LB, Key::PreviousTab), (pad::RB, Key::NextTab)]) {
+                    if new & b != 0 || goes_on && ways.iter().any(|w| w.0 == b) && now & b != 0 {
+                        inputs.push(Input { key: Some(key), ..Input::default() });
+                        dirty = true;
                     }
                 }
             }
-            let hit = |m: u32| now.0 & !before.0 & m != 0;
-            i.ok |= hit(pad::OK);
-            i.back |= hit(pad::BACK);
-            let far = 18000;
-            i.up = now.0 & pad::UP != 0 || now.1[1] < -far;
-            i.down = now.0 & pad::DOWN != 0 || now.1[1] > far;
-            i.left = now.0 & pad::LEFT != 0 || now.1[0] < -far;
-            i.right = now.0 & pad::RIGHT != 0 || now.1[0] > far;
-            dirty |= now != before;
             before = now;
         }
-        let any = |l: &[u32]| held.iter().any(|k| l.contains(k));
-        (i.up, i.down, i.left, i.right) = (i.up || any(&key::UP), i.down || any(&key::DOWN), i.left || any(&key::LEFT), i.right || any(&key::RIGHT));
-        while let Some(t) = work.next() {
+        while let Some(t) = app.work.next() {
+            app.told(t);
             dirty = true;
-            let ended = matches!(t, Told::Ended(_));
-            match s.told(t, &work) {
-                Some(Act::Quit) => return Ok(()),
-                Some(Act::Play) => {
-                    away = true;
-                    held.clear();
-                    w.hide();
-                }
-                _ => {}
-            }
-            if ended {
-                away = false;
-                w.raise();
-            }
         }
-        if away {
+        dirty |= app.busy();
+        if !dirty && !hidden {
             continue;
         }
-        if !dirty && !s.busy() && held.is_empty() && !(i.up || i.down || i.left || i.right) {
-            last = Instant::now();
-            continue;
+        // (Each input has a picture of its own: what one of them opens, the next one is for.)
+        if inputs.is_empty() {
+            inputs.push(Input::default());
         }
-        let (pw, ph) = w.size();
-        let size = (pw.max(1) as usize, ph.max(1) as usize);
-        let page = s.page();
-        let around = look::Around { buttons: buttons(device), ..s.around() };
-        let place = Place::new(size, &around, &painter.words);
-        i.time = last.elapsed().as_secs_f32().min(0.1);
-        last = Instant::now();
-        i.pointer = pointer.map(|p| place.point(p.0, p.1));
-        (i.moved, i.held) = (std::mem::take(&mut moved), button);
-        let was = s.book().clone();
-        for d in s.book().work(&page, &place.look, &i) {
-            match s.done(d, &work) {
-                Some(Act::Quit) => return Ok(()),
-                Some(Act::Play) => {
-                    away = true;
-                    held.clear();
-                    w.hide();
-                }
-                Some(Act::Open(p)) => {
-                    sdl::open(&p.to_string_lossy());
-                }
-                Some(Act::Folder(from)) => {
-                    let (to, wake) = (work.to.clone(), work.wake.clone());
-                    w.pick_folder(from.as_deref(), move |d| {
-                        let _ = to.send(Told::Folder(d));
-                        wake();
-                    });
-                }
-                None => {}
+        if !hidden {
+            let (pw, ph) = w.size();
+            for mut i in inputs {
+                (i.pointer, i.held) = (pointer, held);
+                dirty = picture(&mut app, &mut paper, &*fonts, (pw, ph), k, i, &mut stay);
             }
-        }
-        if away {
-            continue;
-        }
-        // (The page may be another one now; what glides comes to its place first.)
-        let page = s.page();
-        let around = look::Around { buttons: buttons(device), ..s.around() };
-        dirty = s.book().glides(&was);
-        if pw > 0 && ph > 0 {
-            let c = painter.paint(size, &page, s.book(), &around);
-            w.picture(&c.px, c.w, c.h);
+            if pw > 0 && ph > 0 {
+                let px: Vec<u32> = paper.pixels.as_chunks::<4>().0.iter().map(|p| 0xFF00_0000 | (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect();
+                w.picture(&px, pw as usize, ph as usize);
+            }
+            if app.catching().is_some() && catch.is_none() {
+                catch = Some(Catch::default());
+            }
+            if stay.writing() != writing {
+                writing = !writing;
+                w.typing(writing);
+            }
         }
         if !std::mem::replace(&mut shown, true) {
             w.show();
             if quiet {
                 sys::window_behind(w.handle());
             }
+            sys::light_frame(w.handle());
             // (Shown it wants its picture once more.)
             dirty = true;
+            if updated {
+                app.updated();
+            }
         }
-        // (No faster than anybody sees.)
-        std::thread::sleep(Duration::from_millis(7).saturating_sub(last.elapsed()));
+        for a in std::mem::take(&mut app.acts) {
+            match a {
+                Act::Close => return Ok(()),
+                Act::Hide => {
+                    hidden = true;
+                    w.hide();
+                }
+                Act::Show if hidden => {
+                    (hidden, dirty) = (false, true);
+                    if quiet {
+                        w.show();
+                        sys::window_behind(w.handle());
+                    } else {
+                        w.raise();
+                    }
+                }
+                Act::Show => {}
+                Act::Open(to) => {
+                    sdl::open(&to);
+                }
+                Act::Pick(what, from) => {
+                    let tell = app.work.tell.clone();
+                    w.pick_folder(from.as_deref(), move |p| tell.tell(Told::Picked(what, p)));
+                }
+            }
+        }
     }
 }
 
-/// The same without a window, by a file's lines; what it finds goes to `<file>.out`.
-fn script(paths: Paths, own: PathBuf, file: &str) {
-    use std::fmt::Write;
-    let mut work = Work::new(Arc::new(|| {}));
-    work.test = true;
-    let text = std::fs::read_to_string(file).unwrap_or_default();
-    // (`from CODE` as the first line: opened because the game ended so; `from play`: because it wants to be prepared.)
+/// One picture of the window, after one input. Whether another has to follow.
+fn picture(app: &mut App, paper: &mut Paper, fonts: &dyn Words, (w, h): (u32, u32), k: f32, i: Input, stay: &mut Stay) -> bool {
+    if (paper.width, paper.height) != (w.max(1), h.max(1)) {
+        *paper = Paper::new(w.max(1), h.max(1));
+    }
+    let again = app.draw(Ui::new(paper, fonts, k, i, stay));
+    let turned = std::mem::take(&mut app.turned);
+    if turned {
+        stay.turn();
+    }
+    again || turned
+}
+
+/// The same without a window, by a file's lines, for tests: `from play` or `from CODE` (first: why it was opened), `size W H SCALE`, `at X Y`, `click X Y`, `wheel N`,
+/// `key NAME`, `text ...`, `page NAME`, `set KEY VALUE`, `catch KEY` (an input given to the control that waits), `picked game|saves|import PATH`, `wait MS [NAME...]` (what comes
+/// until then, or until one of these came), `ended CODE`, `value KEY`, `said`, `shot FILE`. What it finds goes to FILE.out. (`ISS_HOME`: the player's things in that folder.)
+fn script(own: PathBuf, file: &Path) {
+    let text = files::read(file).ok().flatten().unwrap_or_default();
+    let recovered = update::recover(own.parent().unwrap_or(Path::new(".")));
     let opened = match text.lines().next().and_then(|l| l.strip_prefix("from ")).map(str::trim) {
         Some("play") => Opened::ToPlay,
         Some(c) => c.parse().map_or(Opened::ByThePlayer, Opened::Ended),
         None => Opened::ByThePlayer,
     };
-    let screen = Screen { names: vec!["A Screen".into()], sizes: vec![[1920, 1080], [2560, 1440]], rates: vec![60, 165], size: Some([2560, 1440]), rate: 165_000 };
-    let mut s = State::new(paths, own, screen, opened, &work);
-    let mut painter = Painter::new();
+    let here = || Here {
+        names: vec!["A Screen".into(), "Another".into()],
+        sizes: vec![[1920, 1080], [2560, 1440]],
+        rates: vec![60, 144, 165],
+        size: Some([2560, 1440]),
+        rate: 165_000,
+        sounds: vec!["Speakers".into(), "Headphones".into()],
+        ..Here::default()
+    };
+    let mut work = Work::new(Arc::new(|| {}));
+    work.test = true;
+    let (paths, taken) = config::carry::here(&own);
+    let mut app = App::new(paths, own, here(), opened, work);
+    if let Some(t) = &taken {
+        app.taken(t);
+    }
+    if recovered {
+        app.recovered();
+    }
+    let fonts = words::best();
+    let (mut paper, mut stay) = (Paper::new(1, 1), Stay::default());
+    let (mut size, mut k, mut pointer) = ((SIZE.0 as u32, SIZE.1 as u32), 1.0f32, None);
     let mut out = String::new();
-    let size = (1152usize, 720usize);
-    let mut device = Device::Keys;
-    let (mut folder, mut acts) = (None::<PathBuf>, Vec::new());
-    for l in text.lines() {
-        let (what, rest) = l.trim().split_once(' ').unwrap_or((l.trim(), ""));
-        let mut i = Input { time: 0.05, ..Input::default() };
-        let numbers: Vec<f32> = rest.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(['#']) && !l.starts_with("from ")) {
+        let (what, rest) = l.split_once(' ').unwrap_or((l, ""));
+        let n: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let mut i = Input::default();
         match what {
-            "" | "#" | "from" => continue,
-            "up" => i.up = true,
-            "down" => i.down = true,
-            "left" => i.left = true,
-            "right" => i.right = true,
-            "ok" => i.ok = true,
-            "back" => i.back = true,
-            "pad" => device = Device::Pad(sdl::Kind::Xbox),
-            "keys" => device = Device::Keys,
-            "at" | "click" if numbers.len() == 2 => (i.pointer, i.moved, i.click, i.held) = (Some([numbers[0], numbers[1]]), true, what == "click", what == "click"),
-            "folder" => folder = Some(PathBuf::from(rest)),
-            "ended" => {
-                let a = s.told(Told::Ended(rest.trim().parse().unwrap_or(1)), &work);
-                acts.extend(a);
+            "size" if n.len() == 3 => (size, k) = (((n[0] * n[2]) as u32, (n[1] * n[2]) as u32), n[2]),
+            "at" | "click" if n.len() == 2 => (pointer, i.moved, i.click) = (Some((n[0], n[1])), true, what == "click"),
+            "wheel" => i.wheel = n.first().copied().unwrap_or(1.0),
+            "key" => {
+                i.key = Some(match rest {
+                    "up" => Key::Up,
+                    "down" => Key::Down,
+                    "left" => Key::Left,
+                    "right" => Key::Right,
+                    "ok" => Key::Ok,
+                    "back" => Key::Back,
+                    "next" => Key::Next,
+                    "previous" => Key::Previous,
+                    "next-tab" => Key::NextTab,
+                    "previous-tab" => Key::PreviousTab,
+                    _ => Key::Erase,
+                })
             }
+            "text" => i.text = rest.to_string(),
+            "page" => app.turn_to(rest),
+            "set" => app.give(rest.split_once(' ').unwrap_or((rest, ""))),
+            "catch" => app.caught((rest != "none").then(|| rest.to_string())),
+            "picked" => {
+                let (w, p) = rest.split_once(' ').unwrap_or((rest, ""));
+                app.told(Told::Picked(match w { "saves" => work::For::Saves, "import" => work::For::Import, _ => work::For::Game }, Some(p.into())));
+            }
+            "ended" => app.told(Told::Ended(rest.parse().unwrap_or(1))),
             "wait" => {
-                // (Until nothing has come for a while; how far the preparation is doesn't count.)
-                let most = Duration::from_millis(rest.parse().unwrap_or(1500));
-                let mut last = Instant::now();
-                while let Some(t) = work.wait(most.saturating_sub(last.elapsed()).as_millis() as u64) {
-                    if !matches!(t, Told::Preparing(_)) {
-                        last = Instant::now();
+                let (ms, names) = rest.split_once(' ').unwrap_or((rest, "-"));
+                let end = Instant::now() + Duration::from_millis(ms.parse().unwrap_or(1000));
+                while let Some(t) = app.work.wait(end.saturating_duration_since(Instant::now()).as_millis() as u64) {
+                    let said = format!("{t:?}");
+                    if !matches!(t, Told::Far(_) | Told::DlssFar(_) | Told::Checking(_) | Told::Preparing(_)) {
+                        out += &format!("told: {}\n", said.chars().take(200).collect::<String>());
                     }
-                    acts.extend(s.told(t, &work));
-                }
-            }
-            // (Until the game has ended.)
-            "played" => {
-                while let Some(t) = work.wait(600_000) {
-                    let over = matches!(t, Told::Ended(_));
-                    acts.extend(s.told(t, &work));
-                    if over {
+                    app.told(t);
+                    if names.split(' ').any(|n| said.starts_with(n) || said.contains(&format!(", {n}"))) {
                         break;
                     }
                 }
             }
-            "rows" => {
-                let (p, a) = (s.page(), s.around());
-                let _ = writeln!(out, "== {}{}", p.title, if a.step.is_empty() { String::new() } else { format!(" ({})", a.step) });
-                if !a.note.is_empty() {
-                    let _ = writeln!(out, "   {}{}", if a.wrong { "! " } else { "" }, a.note);
-                }
-                for (k, r) in p.rows.iter().enumerate() {
-                    let v = match &r.what {
-                        pages::What::Press(t) | pages::What::Keys(t) => t.clone(),
-                        pages::What::Choice { text, .. } => format!("< {text} >"),
-                        pages::What::Bar { text, .. } => text.clone(),
-                        pages::What::Heading => "---".into(),
-                    };
-                    let _ = writeln!(out, " {} {}  [{v}]{}", if k == s.book().row { ">" } else { " " }, r.label, r.off.as_ref().map_or(String::new(), |o| format!("  (off: {o})")));
-                }
-                let _ = writeln!(out, "   ({})", p.rows.get(s.book().row).map_or(String::new(), |r| r.help.replace('\n', " / ")));
-            }
+            "value" => out += &format!("{rest} = {}\n", app.value(rest)),
+            "said" => out += &format!("said: {}\n", app.said()),
             "shot" => {
-                let mut w = rest.split_whitespace();
-                let to = w.next().unwrap_or("launcher.png");
-                let px = w.next().and_then(|v| v.split_once('x')).and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or(size);
-                let page = s.page();
-                let around = look::Around { buttons: buttons(device), ..s.around() };
-                let place = Place::new(px, &around, &painter.words);
-                s.book().settle(&page, &place.look);
-                let c = painter.paint(px, &page, s.book(), &around);
-                let _ = std::fs::write(to, canvas::encode(&c));
+                // (What came of the line before is seen.)
+                while picture(&mut app, &mut paper, &*fonts, size, k, Input { pointer, ..Input::default() }, &mut stay) {}
+                let _ = std::fs::write(rest, canvas::png(paper.width as usize, &paper.pixels));
+                continue;
             }
-            o => {
-                let _ = writeln!(out, "?? {o}");
+            o => out += &format!("?? {o}\n"),
+        }
+        i.pointer = pointer;
+        let mut again = picture(&mut app, &mut paper, &*fonts, size, k, i, &mut stay);
+        for _ in 0..3 {
+            if again {
+                again = picture(&mut app, &mut paper, &*fonts, size, k, Input { pointer, ..Input::default() }, &mut stay);
             }
         }
-        let page = s.page();
-        let place = Place::new(size, &s.around(), &painter.words);
-        for d in s.book().work(&page, &place.look, &i) {
-            let a = s.done(d, &work);
-            if let Some(f) = matches!(a, Some(Act::Folder(_))).then(|| folder.take()).flatten() {
-                let _ = work.to.send(Told::Folder(Some(f)));
-                while let Some(t) = work.wait(300) {
-                    s.told(t, &work);
-                }
-            } else {
-                acts.extend(a);
-            }
-        }
-        // (Let go again; the page may be another one now.)
-        let page = s.page();
-        let place = Place::new(size, &s.around(), &painter.words);
-        s.book().work(&page, &place.look, &Input { time: 0.05, ..Input::default() });
-        for a in acts.drain(..) {
-            let _ = writeln!(out, "-> {a:?}");
+        for a in app.acts.drain(..) {
+            out += &format!("-> {a:?}\n");
         }
     }
-    let _ = std::fs::write(format!("{file}.out"), out);
+    let mut to = file.as_os_str().to_os_string();
+    to.push(".out");
+    let _ = std::fs::write(to, out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_input_a_control_gets_has_its_name() {
+        let mut c = Catch::default();
+        assert_eq!(c.key(26, true, false), Some(Some("W".into())));
+        assert_eq!(c.key(225, true, false), None);
+        assert_eq!(c.key(26, true, false), Some(Some("Shift+W".into())));
+        assert_eq!(c.with("Mouse1"), "Shift+Mouse1");
+        assert_eq!(c.key(225, false, false), None);
+        // A key like Shift alone, once it is let go.
+        assert_eq!((c.key(224, true, false), c.key(224, false, false)), (None, Some(Some("Ctrl".into()))));
+        assert_eq!(c.key(key::ESCAPE, true, false), Some(None));
+        // A controller: what was held already doesn't count, and its triggers are buttons too.
+        let mut c = Catch::default();
+        assert_eq!((c.pad(pad::A), c.pad(pad::A), c.pad(0)), (None, None, None));
+        assert_eq!(c.pad(pad::A).as_deref(), Some("A"));
+        let s = sdl::Stand { axes: [0, 0, 0, 0, 0, 30000], ..Default::default() };
+        let mut c = Catch::default();
+        assert_eq!((c.pad(0), c.pad(bits(&s)).as_deref()), (None, Some("RT")));
+        assert_eq!((keys::PAD[0], keys::PAD[6], keys::PAD[9], keys::PAD[11], keys::PAD[14]), ("A", "Start", "LB", "Up", "Right"));
+    }
 }

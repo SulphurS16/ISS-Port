@@ -1,30 +1,75 @@
-//! The launcher's language: that of its settings. (Its words stand with those both programs share: `config::texts`.)
+//! How the launcher's words are written: by the system itself where it has a way (`sys::Words`: Windows, in its own font for dialogs and with the player's own settings
+//! for text, so that they look as in every other window), elsewhere with the font that comes along. And in which language.
+//!
+//! (After the owner's Bloodborne port, `crates/launcher/src/words.rs`.)
 
+use canvas::ttf::Face;
+use canvas::{Colour, Letters, Paper, Side};
 use config::texts;
-pub use config::texts::{fill, say};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+/// The size of the words, and of those on the button that matters most.
+const SIZE: f32 = 12.0;
+const LARGE: f32 = 13.0;
+
+pub trait Words {
+    /// How wide a text is, in pixels, `k` of them for a length of 1.
+    fn width(&self, t: &str, k: f32, bold: bool) -> f32;
+    /// Writes a line whose middle is at the height `y`, from `x` on, inside `clip` (pixels).
+    #[allow(clippy::too_many_arguments)]
+    fn write(&self, on: &mut Paper, t: &str, x: f32, y: f32, k: f32, bold: bool, c: Colour, clip: [f32; 4]);
+}
+
+struct System(sys::Words);
+impl Words for System {
+    fn width(&self, t: &str, k: f32, bold: bool) -> f32 {
+        self.0.width(t, k, bold)
+    }
+    fn write(&self, on: &mut Paper, t: &str, x: f32, y: f32, k: f32, bold: bool, c: Colour, clip: [f32; 4]) {
+        self.0.write(&mut on.pixels, [on.width, on.height], t, [x, y], k, bold, c, clip)
+    }
+}
+
+/// The font that comes along.
+struct Own {
+    plain: Face,
+    bold: Face,
+}
+impl Own {
+    fn new() -> Own {
+        const INTER: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");
+        let own = |w| Face::new(INTER, 0, w).expect("the launcher's own font");
+        Own { plain: own(400.0), bold: own(650.0) }
+    }
+}
+impl Words for Own {
+    fn width(&self, t: &str, k: f32, bold: bool) -> f32 {
+        if bold { self.bold.width(t, LARGE * k) } else { self.plain.width(t, SIZE * k) }
+    }
+    fn write(&self, on: &mut Paper, t: &str, x: f32, y: f32, k: f32, bold: bool, c: Colour, clip: [f32; 4]) {
+        let (f, size) = if bold { (&self.bold, LARGE * k) } else { (&self.plain, SIZE * k) };
+        // (Capitals are 0.73 of the size high: their middle is the line's. A line half out of a list isn't written.)
+        if y - size * 0.5 >= clip[1] - 1.0 && y + size * 0.5 <= clip[3] + 1.0 {
+            on.text(f, t, x, (y + size * 0.364).round(), size, Side::Left, c, 0.0);
+        }
+    }
+}
+
+/// The system's own words where it has some for us, else ours. (`ISS_LAUNCHER_OWN_FONT`: ours, for tests.)
+pub fn best() -> Box<dyn Words> {
+    match sys::Words::new() {
+        Some(w) if std::env::var_os("ISS_LAUNCHER_OWN_FONT").is_none() => Box::new(System(w)),
+        _ => Box::new(Own::new()),
+    }
+}
 
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 /// The language the settings choose: one by its name, or the first of the system's that there is.
 pub fn choose(setting: &str) {
     texts::read_in(|| LANGUAGE.load(Relaxed));
-    let one = |l: &str| texts::number(match l.split(['-', '_']).next().unwrap_or_default() {
-        "en" | "british" => "english",
-        "fr" => "french",
-        "es" => "spanish",
-        "pt" => "portuguese",
-        "de" => "german",
-        "it" => "italian",
-        "nl" => "dutch",
-        "pl" => "polish",
-        "ru" => "russian",
-        "da" => "danish",
-        "no" | "nb" | "nn" => "norwegian",
-        "sv" => "swedish",
-        "fi" => "finnish",
-        "tr" => "turkish",
-        l => l,
-    });
-    let systems = || sdl::languages().iter().find_map(|l| one(l));
-    LANGUAGE.store(one(setting).or_else(systems).unwrap_or(0), Relaxed);
+    let one = match setting {
+        "british" => Some(0),
+        l => texts::number(l),
+    };
+    LANGUAGE.store(one.or_else(|| sdl::languages().iter().find_map(|l| texts::of_system(l))).unwrap_or(0), Relaxed);
 }

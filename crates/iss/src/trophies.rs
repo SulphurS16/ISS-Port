@@ -139,7 +139,7 @@ fn earn(n: u32) {
         l.insert(n, now);
         let name = crate::menus::named(&texts(n as usize)[0]);
         say!("trophy {n} ({}) is earned, {} of {}", name.as_deref().unwrap_or("without a name"), l.len(), NAMES.len());
-        NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {}", &[&l.len().to_string(), &NAMES.len().to_string()])));
+        NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {} Earned", &[&l.len().to_string(), &NAMES.len().to_string()])));
     }
     let file = places::get().own.join(FILE);
     // (What a file holds that couldn't be read at the start goes along, or nothing is written over it.)

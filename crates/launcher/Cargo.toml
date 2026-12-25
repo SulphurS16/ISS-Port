@@ -1,6 +1,6 @@
 [package]
 name = "iss-launcher"
-description = "The port's launcher: the first start step by step, the game's files checked, the display, saves and their backups, help when something is wrong"
+description = "The port's launcher: the game's folder checked, every PC setting, saves and their backups, updates, and help when something is wrong"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,11 +9,17 @@ rust-version.workspace = true
 [dependencies]
 canvas = { path = "../canvas" }
 config = { path = "../config" }
-pages = { path = "../pages" }
+files = { path = "../files" }
+keys = { path = "../keys" }
 saves = { path = "../saves" }
 sdl = { path = "../sdl", default-features = false }
 settings = { path = "../settings" }
 sys = { path = "../sys" }
+serde_json = "1"
+sha2 = "0.10"
+# A release's zip is unpacked, and its signature checked (Ed25519).
+miniz_oxide = "0.8"
+ed25519-compact = { version = "2.6", default-features = false, features = ["std"] }
 
 [features]
 default = ["build-sdl"]

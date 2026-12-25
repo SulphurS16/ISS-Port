@@ -1,443 +1,315 @@
-Mappen som din kopia av spelet ligger i.
-Utan ram: över hela skärmen, och snabb att lämna.\n\nFönster: i en ram.\n\nExklusiv: skärmen är bara spelets, med den upplösning och uppdateringsfrekvens som valts här.\n\nAlt+Enter och F11 växlar mellan ett fönster och hela skärmen.
-Vilken skärm spelet är på.
-Hur ofta skärmen visar en ny bild. Bara i exklusiv helskärm; annars blir det som på skrivbordet.
-Bildens storlek. Skärmens egen är skarpast.
-Det högsta antalet bilder per sekund. Spelet behåller sin fart vid varje tal.\n\nSkärmens: så många som den kan visa. Ingen: så många som den här datorn hinner.
-På: bilden slits aldrig.\n\nSnabb: inte heller slitningar, och mindre fördröjning, om datorn gör fler bilder än skärmen kan visa.\n\nAv: minst fördröjning, men bilden kan slitas.
-Ritar upp till tre extra bilder mellan två av spelets, för jämnare rörelse.\n\nAuto: så många som grafikkortet hinner.
-Hur stor scenen ritas. Mindre är snabbare, mer är skarpare. DLSS, FSR och XeSS för en mindre scen upp till full storlek. Menyerna är alltid skarpa.
-Visar uppe till vänster hur många bilder per sekund det är.\n\nAllt: även den långsammaste hundradelen av dem, och hur upptagna grafikkortet och processorn är.
-Hur brett du ser när du spelar, i grader från sida till sida på en 16:9-skärm. En bredare skärm ser mer åt sidorna.\n\n70 är spelets eget.
-Hur långt bort kameran håller sig när du spelar. 100 är spelets eget avstånd.
-Vad som jämnar ut kanter: spelets eget sätt, NVIDIA DLSS (GeForce RTX-kort), AMD FSR eller Intel XeSS (alla kort). De tre sista för också en mindre scen upp till full storlek.
-Tar fram fina detaljer.
-Hur skarpa mark och väggar förblir där man ser dem snett (anisotropisk filtrering). Det kostar lite på de flesta grafikkort.
-Hur fina skuggor är: hälften så fina som på PS4, som där, dubbelt så fina, eller fyra gånger så fina för solens.
-Hur långt bort solens skuggor ritas. 100 är som på PS4.
-Hur långt bort saker behåller sina detaljer och över huvud taget ritas. 100 är som på PS4; mer kräver en snabbare dator.
-Hur mycket snabb rörelse blir suddig. 0 är av, 100 spelets eget.
-Hur suddigt det blir som kameran inte är inställd på: i scener, och när du siktar.
-Hur långt ljusa saker lyser in i det som är runt dem.
-Speglingar av starkt ljus i kamerans lins.
-Hur mycket mörkare bilden är mot hörnen.
-Fint brus över bilden.
-Hur långt musen vrider kameran. Dess rörelse förs vidare som den är, utan acceleration eller utjämning.
-Samma sak för att titta upp och ner.
-Musen åt höger tittar åt vänster.
-Musen framåt tittar ner.
-Vilken enhet som spelar. Systemets val följs när det ändras.
-Auto: så många som enheten har. Systemets 3D-ljud för hörlurar räknas som surround.
-Hur högt allt är. Musik, röster och effekter har egna volymer i spelets inställningar.
-Inget ljud medan ett annat program är främst.
-Var dina sparade spel ligger: hos porten, eller där ditt system har sparade spel. De som finns följer med om den nya mappen inte har några. Vilken annan mapp som helst kan skrivas in i filen med inställningar.
-Alla sparade spel kopieras av sig själva, vid varje start och medan du spelar. Så många av kopiorna behålls.
-Språket för röster och texter.\n\nAuto: det som ditt system är inställt på, om spelet har det.
-Knapparna som spelet visar.\n\nAuto: de från det du har i handen, med dina egna tangenter, och de byter med.
-Hur stort HUD:en är: hälsa, karta, uppgifter. Siktet och menyerna behåller sin storlek.
-Hur långt HUD:en håller sig från skärmens kanter.
-Hur långt ut HUD:en ligger på skärmar bredare än 16:9.\n\n0: som på en 16:9-skärm. 100: vid skärmens egna kanter.
-Skaparnas logotyp före titeln hoppas över.
-Spelet står still medan ett annat program är främst.
-På vilka av processorns kärnor spelet körs.\n\nAlla kärnor: som systemet vill.\n\nEna halvan: de som delar en cache.\n\nBåda halvorna, var för sig: spelet på den ena, portens arbete på den andra.
-För att ta reda på varför en tangent eller knapp inte gör något: loggen säger vad som trycktes och vad det gjorde.
-Tangentbord
-System
-Hur spelet använder processorn, och vad loggen berättar.
-Säkerhetskopior
-Importera
-Välj den och tryck sedan på den nya knappen.
-Välj den och tryck sedan på den nya tangenten eller musknappen.
-Det den gjorde förut förlorar den. Escape behåller det som är inställt.
-Radera sparat spel
-Spara i
-Låter alla andra sparade spel vara som de är.
-Det finns inget sparat spel än.
-Sparat av spelet självt
-Sparat av dig
-Avbryt
-Meddelande
-Fel
-Något gick fel ({}).
-Något gick fel med det här sparade spelet ({}).
-Det finns inga sparade spel.
-Vill du ladda det här sparade spelet?
-Vill du radera det här sparade spelet?
-Vill du spara spelet?
-Vill du skriva över det här sparade spelet?
-Det finns inte nog med ledigt utrymme för att spara spelet.
-Det här sparade spelet är skadat och kan inte användas.
-Spelet har laddats.
-Det sparade spelet har raderats.
-Spelet har sparats.
-Vänta.
-Processorns fördelning
-Styrning i loggen
-Alla kärnor
-Ena halvan
-Båda halvorna, var för sig
-Specialkraft
-Granaten och liknande, efter den kraft Delsin har.
-Hållen i luften glider han.
-En rusning genom luften, över marken, genom galler och staket.
-Karmahandlingar
-Övermannar eller avrättar fiender som inte kan slåss mer.
-Suger rök, neon och liknande, öppnar och lyfter: allt som spelet ber om på pekplattan.
-Karmaattack
-Vart du ska
-Visar vägen till nästa uppgift. På en handkontroll: höger spak intryckt.
-Kartan, krafterna och inställningarna.
-Vänster spak intryckt
-Fönster
-Skärm
-Uppdateringsfrekvens
-Upplösning
-Gräns för bilder per sekund
-V-Sync
-Låg fördröjning
-Bilder emellan
-Prestandamätare
-Allt
-Synfält
-Kameraavstånd
-Renderskala
-Kantutjämning
-Skärpa
-Texturfiltrering
-Skuggdetaljer
-Skuggavstånd
-Kvalitet
-Ställer in texturfiltrering, skuggor och detaljavstånd på en gång: för en enkel dator, som på PS4, eller bortom det. Var och en kan också ändras för sig.
-Som på PS4
-Egen
-Låg
-Hög
-Högst
-Detaljavstånd
-Rörelseoskärpa
-Skärpedjup
-Bloom
-Linsreflexer
-Vinjett
-Filmkorn
-Musens känslighet
-Musens känslighet, upp och ner
-Vänd musen, åt sidorna
-Vänd musen, upp och ner
-Ljudenhet
-Högtalare
-Volym
-Tyst i bakgrunden
-Språk
-Visade knappar
-HUD-storlek
-HUD:ens avstånd från kanterna
-HUD:ens bredd på breda skärmar
-Din kopia av spelet
-Hoppa över logotyperna
-Paus i bakgrunden
-Framåt
-Bakåt
-Åt vänster
-Åt höger
-Huvudattack
-Zoom
-Tung attack
-Hopp
-Rusning
-Närstrid
-Använd
-Pausmeny
-Riktningsknapp upp
-Riktningsknapp vänster
-Riktningsknapp höger
-Gå, springa och klättra.
-Skjuter på det du siktar på.
-Siktar närmare, så länge den hålls in.
-Det starka skottet.
-Slår den som är nära.
-Den starkaste kraften, när den är laddad. På en handkontroll: ner på riktningsknapparna.
-Där spelet ber om det.
-PC-inställningar
-Inställningar
-Skärm och grafik
-Skärm
-Grafik
-Effekter
-Mus
-Tangenter och musknappar
-Handkontroll
-Ljud
-Gränssnitt
-Spel
-Avsluta spelet
-Upplösning, bilder per sekund, V-Sync, bilder emellan, DLSS, FSR och XeSS.
-Hur musen vrider kameran.
-Vilken tangent som gör vad.
-Vilken av handkontrollens knappar som gör vad.
-Enheten som spelar, högtalare och volym.
-Visade knappar, och vad som händer medan ett annat program är främst.
-Avslutar spelet och går tillbaka till skrivbordet.
-Spela vidare
-Till skrivbordet
-Det som inte är sparat går förlorat. Spelet sparar själv vid varje kontrollpunkt, och du kan spara på sidan med inställningar.
-Gäller från nästa start.
-På
-Av
-Auto
-Snabb
-Ingen
-En
-Två
-Tre
-Skärmens
-Fönstrets
-Spelets eget
-Som åt sidorna
-Utan ram
-I fönster
-Exklusiv
-Huvudskärmen
-Som på skrivbordet
-Systemets val
-Stereo
-Surround
-Tangentbord och mus
-Välj
-Ändra
-Standard
-Tillbaka
-Tryck på en tangent
-Tryck på en knapp
-Mapp
-Antal kopior
-Sparade spel
-Var de ligger, kopior som görs av sig själva, och sparade spel från annat håll.
-Hämta tillbaka en kopia
-Kopior av alla dina sparade spel, gjorda vid varje start och medan du spelar.
-Importera ett sparat spel
-Sparade spel från en PS4 eller en emulator, när de är dekrypterade: lägg deras mappar i saves-import, bredvid portens inställningar.
-Det finns inga kopior än.
-Det finns inget sparat spel i mappen saves-import, bredvid portens inställningar.
-Hämta tillbaka de här sparade spelen?
-Dina nuvarande sparade spel kopieras först, sedan tar dessa deras plats:
-De här sparade spelen är tillbaka:
-Det här sparade spelet kan laddas nu:
-Det gick inte. Ingenting ändrades.
-Det är inte ett sparat spel från det här spelet, eller så är det fortfarande krypterat.
-Alla tio platser för sparade spel är upptagna.
-Portens
-Systemets mapp för sparade spel
-Spara spel
-Ladda spel
-Nytt sparat spel
-Skrivet av spelet självt vid en kontrollpunkt.
-Skrivet av dig.
-Ja
-Nej
-OK
-{} av {}
-Spelet stängdes.
-Spelet startades med ett startalternativ som det inte känner till.
-Ta bort dina egna startalternativ och starta det igen.
-Grafikkortet slutade arbeta för spelet.
-Oftast har drivrutinen startats om, eller så är en överklockning för mycket. Uppdatera grafikdrivrutinen, ta bort all överklockning och prova lägre inställningar.
-Spelet körs redan.
-Leta efter dess fönster i aktivitetsfältet. Finns det inget, avsluta det i Aktivitetshanteraren.
-Spelets filer hittades inte.
-Välj mappen för ditt spel igen.
-Spelets filer kan inte användas.
-Några kan saknas, vara skadade eller fortfarande krypterade. Kontrollera spelets filer för att se vilka.
-Det här är en annan version av spelet än den som porten är för.
-Den behöver den europeiska versionen, CUSA00004, med uppdatering 1.07.
-Inget grafikkort här klarar det som spelet behöver.
-Det behöver Vulkan 1.3. Uppdatera grafikdrivrutinen; ett kort från omkring 2016 och framåt bör räcka.
-Spelet kan inte skriva i sin egen mapp.
-Disken kan vara full, eller mappen skrivskyddad.
-Det finns ingen plats för spelet i den här datorns minne, eller så är ett annat program i vägen.
-Stäng andra program, överlägg och inspelningsprogram och starta det igen.
-Den här datorns processor är för gammal för spelet.
-Det behöver AVX, som processorer har haft sedan omkring 2011.
-Spelet kraschade.
-Starta det igen. Händer det igen på samma ställe, prova felsäkert läge; loggen säger mer.
-Spelet stannade på grund av ett fel som det självt märkte.
-Starta det igen. Händer det igen, säger loggen mer.
-Spelet startade inte.
-Loggen säger varför.
-Spelet avslutades utifrån.
-Hade det slutat svara, prova felsäkert läge; loggen säger mer.
-Spelet avslutades oväntat.
-rätt
-byte
-MB
-GB
-allt finns
-oskadat
-ofullständigt
-skadat
-hittades inte
-ett annat spel
-utan sin uppdatering
-annan version
-okänt
-kan inte användas
-Spelet
-Dess program
-Stad, människor och ljud
-Filmer
-Röster, texter och resten
-Ingen mapp är vald än.
-Det finns inget spel i den här mappen: varken i den eller i en mapp i den finns en eboot.bin.
-Den kan inte läsas ({}).
-Det här är inget PS4-program.
-Det är fortfarande krypterat. Dekryptera först din dump med dina egna verktyg.
-Det är inte helt. Kopiera det igen.
-inFAMOUS Second Son, {}, version {}: den som porten är för.
-Det här är {} ({}). Porten behöver den europeiska versionen av inFAMOUS Second Son, {}.
-Det här är version {}. Porten behöver spelet med uppdatering {}.
-Vad det här är syns inte på mappen; programmet nedan säger det.
-Dekrypterat, och den version som porten är för.
-Det är dekrypterat, men inte programmet i version {}, eller så har det ändrats (ett fusk eller en patch).
-och {} till
-Din dump är inte fullständig. {} av {} filer saknas:
-De här är inte så långa som de ska vara. Kopiera dem igen:
-De här är så långa som de ska vara, men inte desamma. Kopiera dem igen:
-{} filer, {}, lästa helt: varje byte är rätt.
-{} filer, {}, var och en så lång som den ska vara.
-ingenting
-Inställningarna kan inte skrivas: {}
-Spela
-Startar spelet.
-Spelets filer undersöks.
-Spelets filer är inte i ordning. Se Spelfiler.
-Spelfiler
-Det spelet behöver veta innan det startar. Allt annat finns i själva spelet: Inställningar, PC-inställningar.
-Gör en kopia av dem, hämta tillbaka en kopia, eller importera sparade spel från annat håll.
-inga än
-Hjälp
-När något är fel: felsäkert läge, nya inställningar, loggarna. Genvägar, och att ta bort allt från den här datorn.
-Avsluta
-Stänger det här fönstret.
-Din kopia av spelet
-Välj mappen
-Välj en annan mapp
-Mappen med din dump: den med CUSA00004 och CUSA00004-patch i, eller den med eboot.bin om du lagt in uppdateringen i spelet. Ingenting kopieras eller ändras: spelet spelas därifrån.
-Fortsätt
-Spelets filer finns och kan spelas.
-Först måste spelets filer vara i ordning.
-tryck för att stoppa
-klart
-Läs varje byte
-Jämför alla 31 GB med hur de ska vara. Det tar från några sekunder till några minuter, beroende på hur snabb disken är. Värt det när spelet stannar på samma ställe gång på gång.
-Vad som finns
-Ett ögonblick: grafikkortet undersöks.
-Allt det här kan ändras när som helst, här eller i spelet.
-Välj för den här datorn
-Tittar på grafikkortet, processorn och minnet och ställer in grafiken efter dem.
-tittar
-Genvägar
-Slutför
-Gör en kopia nu
-Kopierar alla dina sparade spel. Spelet gör också sådana kopior självt, vid varje start och medan du spelar.
-Sparade spel från en PS4 eller en emulator, när de är dekrypterade. Välj mappen de ligger i; vart och ett får en egen plats, inget skrivs över.
-Öppna mappen
-Dina sparade spel
-"Gör en kopia nu" gör en; spelet gör dem självt medan du spelar.
-Allt förblir som det är.
-Dina nuvarande sparade spel kopieras först, sedan tar dessa deras plats.
-Vart och ett får en egen plats, inget skrivs över.
-Starta i felsäkert läge
-Startar spelet en gång med inställningar som på en PS4, i ett fönster. Dina egna inställningar förblir som de är. För när en inställning hindrar spelet från att starta.
-Kontrollera spelets filer
-Om alla finns, och är oskadade.
-Återställ inställningarna
-Alla inställningar och tangenter som från början. De gamla behålls bredvid.
-Öppna loggarna
-Det spelet skrev ner varje gång det kördes, det nyaste sist. De innehåller inga namn och inga personliga mappar.
-Ta bort från den här datorn
-Tar bort det porten har lagt på den här datorn: inställningar, förberedda filer, loggar, genvägar, och de sparade spelen bara om du säger det.
-De väljs på nytt för den här datorn. De gamla inställningarna och tangenterna behålls i mappen settings-before-reset.
-stannar
-försvinner
-Det finns ingen.
-Ta bort dessa
-Frågar en gång till.
-Ingenting är valt.
-Det här kan inte ångras. Din kopia av spelet stannar där den är.
-Borttaget
-Öppna det här programmets mapp
-Radera den, och inget av porten finns kvar på den här datorn. Din kopia av spelet är där du lade den.
-Spelet stannade
-Titta på spelets filer
-Vilka som saknas eller är fel, och vad du kan göra.
-Starta det igen
-En skadad fil kan stoppa spelet på samma ställe varje gång.
-Öppna dess logg
-Mappen med det spelet skrev ner; den nyaste filen är från den här gången. Skicka med den när du rapporterar det.
-Tillbaka till början
-Leder till det här fönstret.
-inte i ordning
-Den här porten spelar din egen kopia av spelet: den europeiska versionen, CUSA00004, med uppdatering 1.07, dumpad från din PS4 och dekrypterad med dina egna verktyg. Den innehåller inget av spelet.
-Valt för den här datorn och dess {}. Ändra det du vill.
-Spelet är klart.
-Hämta tillbaka de sparade spelen från {}?
-Importera de här sparade spelen?
-Ställa tillbaka alla inställningar till början?
-Välj vad som försvinner. Din kopia av spelet rörs aldrig.
-Verkligen ta bort dessa?
-Spelets program (iss) ligger inte bredvid det här. Packa upp hela nedladdningen i en mapp.
-Steg {} av {}
-Version {}
-Genvägen kunde inte ändras: {}
-Alla dina sparade spel är kopierade.
-Det finns inga sparade spel än.
-Ingenting har ändrats sedan den senaste kopian.
-Ingenting kopierades: {}
-De här sparade spelen är tillbaka. Det de ersatte finns bland kopiorna.
-De kan laddas i spelet nu.
-{} av {} importerades. {}
-Inställningarna är som från början, valda för den här datorn.
-Det du valde är borta.
-Något kunde inte tas bort: {}
-Förberedda filer och loggar
-Det spelet gör igen när det behövs.
-Inställningar och tangenter
-På skrivbordet och i menyn med program.
-Sparade spel och deras kopior
-Allt du har spelat.
-Läsningen stoppades.
-Allt är inte som det ska vara: vad som är fel står vid varje del.
-Varje byte är som den ska vara.
-Grafikkortet svarade inte; inställningarna är som på en PS4. ({})
-Det finns inget sparat spel från det här spelet i den mappen.
-Genväg på skrivbordet
-Genväg i Start-menyn
-Post i programmenyn
-Nästan klart
-Vänta tills det är klart
-Då startar spelet av sig självt. Det som görs nu behålls: det behövs en gång, och igen efter en uppdatering av grafikdrivrutinen.
-Spela nu
-Resten görs medan du spelar. Till dess kan spelet stå still ett ögonblick där något syns för första gången.
-Allt annat finns på nästa sida. Under tiden förbereds spelet en gång för ditt grafikkort; du kan spela innan det är klart.
-Spelet startar så snart det är förberett för ditt grafikkort.
-Spelet förbereds fortfarande för ditt grafikkort.
-Spelet förbereds för ditt grafikkort: {} %
-Spelet läser din styrning så sent som möjligt: ingen bild står i kö till skärmen (V-Sync) eller grafikkortet längre än nödvändigt.
-Troféer
-De du har fått och vad de andra kräver.
-Trofé erhållen
-Texturdetaljer
-Hur fina bilderna på ytor är: som på PS4, eller de stora hälften så fina. Reducerad är för grafikkort med lite minne.
-Reducerad
-Solskuggor med strålspårning
-Omgivningsocklusion med strålspårning
-Det solen ser, beräknat med strålar: skuggor är skarpa nära det som kastar dem och mjukare längre bort. Mycket mer arbete för grafikkortet.\n\nNära: inte för det som är långt bort, för ungefär hälften av det arbetet.
-Hur mycket ljus som når hörn, springor och marken under saker, beräknat med strålar: mer exakt än spelets eget sätt, och mycket mer arbete för grafikkortet.
-Menystorlek
-Hur stora spelets menyer och de här sidorna är.
-Nära
-Överallt
-HDR-ljusstyrka
-Hur ljus bilden är på en skärm som är inställd på HDR.\n\nSom på skrivbordet: vitt är lika ljust som överallt annars på den här skärmen.\n\n100 %: som på PS4, där den var gjord för ett mörkt rum.
-Inställningar och sparade spel togs över från {}. Inget ändrades där.
-Inställningarna och de sparade spelen i {} kunde inte alla tas över: {}. De finns kvar där.
+Graphics	Grafik
+Quality, ray tracing and the camera.	Kvalitet, strålspårning och kamera.
+Image	Bild
+Anti-aliasing, upscaling, HDR, HUD and menus.	Kantutjämning, uppskalning, HDR, HUD och menyer.
+Effects	Effekter
+Blur, glow and other effects.	Oskärpa, sken och andra effekter.
+Display	Visning
+Frame rate, resolution, screen and window.	Bildfrekvens, upplösning, skärm och fönster.
+Controls	Kontroller
+Mouse, button prompts, keys and buttons.	Mus, knappsymboler, tangenter och knappar.
+General	Allmänt
+Sound, language and more.	Ljud, språk och mer.
+Saves	Sparfiler
+Save folder, backups and import.	Sparmapp, säkerhetskopior och import.
+Game	Spel
+Trophies	Troféer
+Keys and Buttons	Tangenter och knappar
+Window Mode	Fönsterläge
+Alt+Enter switches between a window and the whole screen.	Alt+Enter växlar mellan fönster och helskärm.
+Monitor	Skärm
+The screen the game is on.	Skärmen som spelet visas på.
+Resolution	Upplösning
+The size of the picture.	Bildens storlek.
+Refresh Rate	Uppdateringsfrekvens
+The screen's rate in fullscreen.	Skärmens frekvens i helskärm.
+Frame Rate Limit	Gräns för bildfrekvens
+The most frames per second.	Högsta antal bilder per sekund.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Stoppar bildrivning. Av ger minst fördröjning.
+HDR Brightness	HDR-ljusstyrka
+How bright white is in HDR.	Hur ljust vitt är i HDR.
+Low Latency	Låg latens
+Starts each frame as late as possible for faster response.	Börjar varje bild så sent som möjligt för snabbare respons.
+Frames In Between	Mellanbilder
+Draws more frames for smoother motion when the card has time.	Ritar fler bilder för mjukare rörelser när kortet hinner.
+Performance Overlay	Prestandaöverlägg
+Shows the frame rate and more in the corner.	Visar bildfrekvens med mera i hörnet.
+Render Scale	Renderingsskala
+Lower is faster. Higher is smoother.	Lägre är snabbare. Högre är mjukare.
+Field of View	Synfält
+How much you see at once.	Hur mycket du ser på en gång.
+Camera Distance	Kameraavstånd
+How far the camera stays behind Delsin.	Hur långt kameran håller sig bakom Delsin.
+Anti-Aliasing	Kantutjämning
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Jämnar kanter. DLSS, FSR och XeSS skalar även upp vid lägre renderingsskala.
+Sharpening	Skärpning
+Makes the picture crisper.	Gör bilden skarpare.
+Texture Filtering	Texturfiltrering
+Keeps textures sharp at an angle.	Håller texturer skarpa i vinkel.
+Texture Quality	Texturkvalitet
+Low needs less graphics memory.	Låg kräver mindre grafikminne.
+Shadow Quality	Skuggkvalitet
+How sharp shadows are.	Hur skarpa skuggorna är.
+Shadow Distance	Skuggavstånd
+How far shadows reach.	Hur långt skuggorna når.
+Ray-Traced Shadows	Strålspårade skuggor
+Truer shadows of the sun.	Verkligare skuggor från solen.
+Ray-Traced AO	Strålspårad AO
+Truer shading in corners.	Verkligare skuggning i hörn.
+Detail Distance	Detaljavstånd
+How far away models keep their detail.	Hur långt bort modeller behåller detaljer.
+Motion Blur	Rörelseoskärpa
+Blurs fast movement.	Gör snabba rörelser oskarpa.
+Depth of Field	Skärpedjup
+Blurs what is out of focus.	Gör det som är ur fokus oskarpt.
+Bloom	Bloom
+A glow around bright lights.	Ett sken kring starka ljus.
+Lens Flares	Linsöverstrålning
+Reflections of bright lights in the camera's lens.	Speglingar av starkt ljus i kamerans lins.
+Vignette	Vinjettering
+Darker corners of the picture.	Mörkare hörn i bilden.
+Film Grain	Filmkorn
+Fine noise over the picture.	Fint brus över bilden.
+Mouse Sensitivity	Muskänslighet
+How fast the mouse turns the camera.	Hur snabbt musen vrider kameran.
+Vertical Sensitivity	Vertikal känslighet
+How fast the mouse turns the camera up and down.	Hur snabbt musen vrider kameran upp och ner.
+Invert Mouse X	Invertera mus X
+Moving the mouse right looks left.	Musen åt höger tittar åt vänster.
+Invert Mouse Y	Invertera mus Y
+Moving the mouse forward looks down.	Musen framåt tittar neråt.
+Audio Device	Ljudenhet
+The device that plays the sound.	Enheten som spelar upp ljudet.
+Speaker Setup	Högtalaruppsättning
+Automatic follows the audio device.	Automatiskt följer ljudenheten.
+Volume	Volym
+How loud the game is.	Hur högt spelet låter.
+Mute in Background	Tyst i bakgrunden
+Mutes the game while another window is in front.	Tyst när ett annat fönster är överst.
+Game Folder	Spelmapp
+The folder with the game.	Mappen med spelet.
+Language	Språk
+The language of voices and texts.	Språket för röster och texter.
+Button Prompts	Knappsymboler
+The buttons the menus show. Automatic follows the last device used.	Knapparna i menyerna. Automatiskt följer den senast använda enheten.
+Menu Size	Menystorlek
+The size of the menus.	Menyernas storlek.
+HUD Size	HUD-storlek
+The size of the HUD.	Storleken på HUD.
+HUD Edge Distance	HUD-kantavstånd
+How far the HUD stays from the screen's edges.	Hur långt HUD hålls från skärmens kanter.
+HUD Width	HUD-bredd
+Where the HUD sits on wide screens.	Var HUD ligger på breda skärmar.
+Skip Intro Logos	Hoppa över introloggor
+Starts at the title screen.	Startar vid titelskärmen.
+Pause in Background	Pausa i bakgrunden
+Pauses the game while another window is in front.	Pausar när ett annat fönster är överst.
+Save Folder	Sparmapp
+The folder with your saves.	Mappen med sparfiler.
+Save Backups	Säkerhetskopior av sparfiler
+How many backups to keep.	Hur många säkerhetskopior som behålls.
+Processor Cores	Processorkärnor
+The cores the game runs on.	Kärnorna spelet körs på.
+Log Controls	Logga styrning
+Writes pressed keys and buttons to the log.	Skriver tryckta tangenter i loggen.
+Quality Preset	Kvalitetsförval
+Sets filtering, shadows and detail together.	Ställer in filtrering, skuggor och detaljer ihop.
+Takes effect at the next start.	Gäller från nästa start.
+On	På
+Off	Av
+Low	Låg
+High	Hög
+Max	Max
+Full	Fullständig
+Custom	Anpassad
+Automatic	Automatiskt
+Default	Standard
+Same	Samma
+Same as Desktop	Som skrivbordet
+Unlimited	Obegränsad
+Display ({})	Skärmens ({})
+Windowed	I fönster
+Borderless	Kantlöst
+Fullscreen	Helskärm
+Stereo	Stereo
+Surround	Surround
+Fast	Snabb
+Near	Nära
+Everywhere	Överallt
+All Cores	Alla kärnor
+One Half	Ena halvan
+Both Halves	Båda halvorna
+Keyboard & Mouse	Tangentbord och mus
+Controller	Handkontroll
+{} % (Ultra Performance)	{} % (ultraprestanda)
+{} % (Performance)	{} % (prestanda)
+{} % (Balanced)	{} % (balanserad)
+{} % (Quality)	{} % (kvalitet)
+{} % (Ultra Quality)	{} % (ultrakvalitet)
+{} % (Native)	{} % (inbyggd)
+Move Forward	Gå framåt
+Move Back	Gå bakåt
+Move Left	Gå åt vänster
+Move Right	Gå åt höger
+Main Attack	Huvudattack
+Zoom	Zoom
+Heavy Attack	Tung attack
+Special Power	Specialkraft
+Jump	Hopp
+Dash	Rusning
+Melee	Närstrid
+Karmic Actions	Karmahandlingar
+Interact	Använd
+Karmic Attack	Karmaattack
+Where to Go	Vart du ska
+Pause Menu	Pausmeny
+D-pad Up	Styrkors upp
+D-pad Left	Styrkors vänster
+D-pad Right	Styrkors höger
+Left Stick Press	Vänster spak intryckt
+Choose an action, then press its new key or mouse button.	Välj en handling och tryck på ny tangent eller musknapp.
+Choose an action, then press its new controller button.	Välj en handling och tryck på ny knapp på kontrollen.
+Press the new key for {}. Escape keeps {}.	Tryck på ny tangent för {}. Escape behåller {}.
+Press the new button for {}. Escape keeps {}.	Tryck på ny knapp för {}. Escape behåller {}.
+All keys and buttons are back to default.	Alla tangenter och knappar är återställda.
+Press a key	Tryck på en tangent
+Press a button	Tryck på en knapp
+Select	Välj
+Back	Tillbaka
+PC Settings	PC-inställningar
+Settings	Inställningar
+Restore	Återställ
+Puts back an older copy of your saves.	Återställer en äldre kopia av sparfilerna.
+Import PS4 Save	Importera PS4-sparfil
+Put decrypted saves in the folder {}.	Lägg dekrypterade sparfiler i mappen {}.
+There is no backup yet.	Det finns ingen säkerhetskopia än.
+There is no PS4 save in {}.	Det finns ingen PS4-sparfil i {}.
+There is no PS4 save in that folder.	Det finns ingen PS4-sparfil i den mappen.
+Restore this backup?	Återställa den här säkerhetskopian?
+Your current saves are backed up first.	Dina nuvarande sparfiler kopieras först.
+Restored the backup of {}.	Säkerhetskopian från {} återställd.
+{} is imported.	{} har importerats.
+That didn't work. Nothing was changed.	Det gick inte. Ingenting ändrades.
+It isn't a save of this game, or it is still encrypted.	Det är inte ett sparat spel från det här spelet, eller så är det fortfarande krypterat.
+All ten places for saves are taken.	Alla tio platser för sparade spel är upptagna.
+Yes	Ja
+No	Nej
+OK	OK
+Cancel	Avbryt
+{} of {} Earned	{} av {} vunna
+{} of {} trophies earned.	{} av {} troféer vunna.
+Trophy earned	Trofé erhållen
+Quit Game	Avsluta spelet
+Ends the game. The last moments may not be saved.	Avslutar spelet. De sista ögonblicken sparas kanske inte.
+Keep Playing	Fortsätt spela
+Quit to Desktop	Avsluta till skrivbordet
+Save Game	Spara spel
+Load Game	Ladda spel
+Delete Save	Radera sparat spel
+Save to	Spara i
+New save	Nytt sparat spel
+Keeps all other saves as they are.	Låter alla andra sparade spel vara som de är.
+There is no save yet.	Det finns inget sparat spel än.
+Written by the game itself at a checkpoint.	Skrivet av spelet självt vid en kontrollpunkt.
+Written by you.	Skrivet av dig.
+Message	Meddelande
+Error	Fel
+Something went wrong ({}).	Något gick fel ({}).
+Something went wrong with this save ({}).	Något gick fel med det här sparade spelet ({}).
+There are no saves.	Det finns inga sparade spel.
+Do you want to load this save?	Vill du ladda det här sparade spelet?
+Do you want to delete this save?	Vill du radera det här sparade spelet?
+Do you want to save the game?	Vill du spara spelet?
+Do you want to overwrite this save?	Vill du skriva över det här sparade spelet?
+There is not enough free space to save the game.	Det finns inte nog med ledigt utrymme för att spara spelet.
+This save is damaged and can't be used.	Det här sparade spelet är skadat och kan inte användas.
+The game was loaded.	Spelet har laddats.
+The save was deleted.	Det sparade spelet har raderats.
+The game was saved.	Spelet har sparats.
+Please wait.	Vänta.
+The game was started in a way it doesn't know.	Spelet startades på ett okänt sätt.
+The graphics card stopped answering. A current driver may help.	Grafikkortet slutade svara. En aktuell drivrutin kan hjälpa.
+The game is already running.	Spelet körs redan.
+The game's files aren't right.	Spelets filer stämmer inte.
+The game couldn't start. A current graphics driver may help.	Spelet kunde inte starta. En aktuell grafikdrivrutin kan hjälpa.
+The game can't write to its folder.	Spelet kan inte skriva i sin mapp.
+Another program is in the way of the game. Close overlays and try again.	Ett annat program är i vägen. Stäng överlägg och försök igen.
+This PC's processor is too old for the game.	Datorns processor är för gammal för spelet.
+The game stopped because of a fault.	Spelet stoppade på grund av ett fel.
+The logs show what happened.	Loggarna visar vad som hände.
+There are no logs yet.	Det finns inga loggar än.
+Close	Stäng
+Play	Spela
+Reset Settings	Återställ inställningar
+Reset	Återställ
+Open Logs	Öppna loggar
+Uninstall	Avinstallera
+Update	Uppdatera
+Undo Update	Ångra uppdatering
+Join the Discord	Gå med i Discord
+Choose...	Välj ...
+Open	Öppna
+The game's files are fine.	Spelets filer är i ordning.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Välj mappen med CUSA00004 och CUSA00004-patch.
+There is no CUSA00004 folder in it.	Det finns ingen CUSA00004-mapp där.
+{} is missing.	{} saknas.
+{} is still encrypted. The port needs decrypted files.	{} är fortfarande krypterad. Porten kräver dekrypterade filer.
+{} is damaged.	{} är skadad.
+{} is missing or damaged.	{} saknas eller är skadad.
+{} holds {}. The port needs the European release CUSA00004.	{} innehåller {}. Porten kräver den europeiska utgåvan CUSA00004.
+The update is version {}. The port needs {}.	Uppdateringen är version {}. Porten kräver {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	Uppdateringen {} saknas. Den ska ligga i en mapp CUSA00004-patch.
+And {} more files.	Och {} filer till.
+Check Files	Kontrollera filer
+Checking the files, {} %	Kontrollerar filer, {} %
+Preparing the game, {} %	Förbereder spelet, {} %
+The settings suit this PC.	Inställningarna passar den här datorn.
+Every file is undamaged.	Inga filer är skadade.
+Settings and saves came along from {}.	Inställningar och sparfiler kommer från {}.
+Not all settings and saves came along. {}	Alla inställningar och sparfiler följde inte med. {}
+The game isn't prepared yet and may stutter. Play now?	Spelet är inte förberett än och kan hacka. Spela nu?
+The game starts when it is prepared.	Spelet startar när det är förberett.
+Wait	Vänta
+{} saves are imported.	{} sparfiler är importerade.
+The shortcut can't be changed. {}	Genvägen kan inte ändras. {}
+Safe Mode	Felsäkert läge
+Starts once with default graphics.	Startar en gång med standardgrafik.
+Check for Updates	Sök efter uppdateringar
+Looks for a new version at every start.	Letar efter en ny version vid varje start.
+Desktop Shortcut	Genväg på skrivbordet
+Start Menu Shortcut	Genväg i Startmenyn
+Menu Entry	Menypost
+No Backup	Ingen säkerhetskopia
+Backup of {}	Säkerhetskopia från {}
+The save is in use. Nothing was changed. {}	Sparfilen används. Orörd. {}
+The backup can't be put back. Nothing was changed. {}	Säkerhetskopian kan inte återställas. Inget ändrades. {}
+The settings can't be read. {}	Inställningarna kan inte läsas. {}
+The settings can't be read now.	Inställningarna kan inte läsas just nu.
+The settings can't be written. {}	Inställningarna sparades inte. {}
+The game can't be started. {}	Spelet kan inte startas. {}
+The game is running.	Spelet körs.
+The game didn't end properly last time. Safe Mode may help.	Spelet avslutades inte rätt förra gången. Felsäkert läge kan hjälpa.
+Close the game first.	Stäng spelet först.
+Version {} is out.	Version {} är ute.
+Downloading version {}, {} %	Laddar ner version {}, {} %
+Installing...	Installerar ...
+Version {} is installed.	Version {} är installerad.
+The update was interrupted. The old version is back.	Uppdateringen avbröts. Den gamla versionen är tillbaka.
+The new version didn't start. The old one is back.	Den nya versionen startade inte. Den gamla är tillbaka.
+The download stopped. {}	Nedladdningen stoppades. {}
+The download isn't right. Nothing was changed.	Nedladdningen är inte rätt. Inget ändrades.
+The disk can't take the update. {}	Disken nekar uppdateringen. {}
+Put all settings back to default?	Återställa alla inställningar till standard?
+All settings are back to default.	Alla inställningar är återställda till standard.
+Remove the port from this PC? The game's files stay.	Ta bort porten från datorn? Spelets filer finns kvar.
+Delete saves too	Radera även sparfiler
+The port is removed.	Porten är borttagen.
+The port is removed. Delete what is left by hand. {}	Porten är borttagen. Radera det som är kvar för hand. {}
+Download DLSS	Ladda ner DLSS
+Download	Ladda ner
+License	Licens
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladda ner DLSS från NVIDIA? Därmed godkänner du NVIDIAs licens.
+Downloading DLSS, {} %	Laddar ner DLSS, {} %
+DLSS is ready.	DLSS är klart.
+Enter a number from 20 to 1000.	Ange ett tal från 20 till 1000.

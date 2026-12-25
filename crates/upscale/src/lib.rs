@@ -190,10 +190,16 @@ pub fn available(m: Method) -> Result<(), String> {
             if beside || has("nvngx_dlss.dll") {
                 Ok(())
             } else {
-                Err("NVIDIA's nvngx_dlss.dll is not in the upscalers folder".into())
+                Err(NO_FILE.into())
             }
         }
     }
+}
+
+const NO_FILE: &str = "NVIDIA's nvngx_dlss.dll is not in the upscalers folder";
+/// Whether DLSS could run here if only NVIDIA's file for it were there.
+pub fn lacks_only_the_file() -> bool {
+    available(Method::Dlss).is_err_and(|why| why == NO_FILE)
 }
 
 /// A vendor library from the upscalers folders, loaded (kept for the

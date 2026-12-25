@@ -54,6 +54,10 @@ functions! {
     raise = "SDL_RaiseWindow", fn(Thing) -> bool;
     restore = "SDL_RestoreWindow", fn(Thing) -> bool;
     least = "SDL_SetWindowMinimumSize", fn(Thing, i32, i32) -> bool;
+    scale = "SDL_GetWindowDisplayScale", fn(Thing) -> f32;
+    text_on = "SDL_StartTextInput", fn(Thing) -> bool;
+    text_off = "SDL_StopTextInput", fn(Thing) -> bool;
+    clipboard = "SDL_GetClipboardText", fn() -> *mut c_char;
     icon = "SDL_SetWindowIcon", fn(Thing, Thing) -> bool;
     canvas = "SDL_CreateSurfaceFrom", fn(i32, i32, u32, *const c_void, i32) -> Thing;
     canvas_gone = "SDL_DestroySurface", fn(Thing);
@@ -279,6 +283,28 @@ impl Window {
     pub fn at_least(self, width: i32, height: i32) {
         unsafe { (sdl().least)(self.0, width, height) };
     }
+    /// How many pixels the system has for a ninety-sixth of an inch where the window is.
+    pub fn scale(self) -> f32 {
+        let k = unsafe { (sdl().scale)(self.0) };
+        if k > 0.0 { k } else { 1.0 }
+    }
+    /// How large the screen it is on is (the desktop's units).
+    pub fn screen_size(self) -> Option<[i32; 2]> {
+        // SAFETY: SDL's own memory, read at once.
+        unsafe { (sdl().desktop_mode)((sdl().display)(self.0)).as_ref().map(|m| m.size) }
+    }
+    /// So large inside its frame, in the middle of its screen (the desktop's units).
+    pub fn resize(self, width: i32, height: i32) {
+        unsafe {
+            (sdl().size_is)(self.0, width, height);
+            let middle = (0x2FFF_0000 | (sdl().display)(self.0)) as i32;
+            (sdl().place_is)(self.0, middle, middle);
+        }
+    }
+    /// What is typed comes as text (`Event::Text`), until told otherwise.
+    pub fn typing(self, on: bool) {
+        unsafe { if on { (sdl().text_on)(self.0) } else { (sdl().text_off)(self.0) } };
+    }
     /// Shows a picture as large as the window's own (`size`): 0xFFRRGGBB a point, rows from the top.
     pub fn picture(self, px: &[u32], w: usize, h: usize) -> bool {
         with(px, w, h, |s| unsafe {
@@ -428,6 +454,19 @@ pub fn message(title: &str, text: &str) -> bool {
     // SAFETY: two texts, no window.
     unsafe { (sdl().message)(0x10, c(title).as_ptr(), c(text).as_ptr(), std::ptr::null_mut()) }
 }
+/// The text the player has copied somewhere.
+pub fn clipboard() -> String {
+    // SAFETY: SDL's own text, copied and given back.
+    unsafe {
+        let p = (sdl().clipboard)();
+        if p.is_null() {
+            return String::new();
+        }
+        let t = CStr::from_ptr(p).to_string_lossy().into_owned();
+        (sdl().free)(p.cast());
+        t
+    }
+}
 pub fn cursor(shows: bool) {
     // SAFETY: plain calls, by the first thread.
     unsafe { if shows { (sdl().cursor_shows)() } else { (sdl().cursor_hides)() } };
@@ -442,7 +481,7 @@ impl Raw {
         unsafe { (self.0.as_ptr().add(at) as *const T).read_unaligned() }
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// The window is closed, or the system asks for an end.
     Quit,
@@ -458,6 +497,10 @@ pub enum Event {
     /// 1 left, 2 middle, 3 right, 4 and 5 at the side.
     Button { number: u8, down: bool },
     Wheel { x: f32, y: f32 },
+    /// Letters that were typed (`Window::typing`).
+    Text(String),
+    /// Screens came, went or were set otherwise.
+    Displays,
     PadCame(u32),
     PadWent(u32),
     /// A button of a controller went down (bit `button` of its `Stand`).
@@ -482,6 +525,12 @@ pub fn next(wait: i32) -> Option<Event> {
         0x400 => Event::Mouse { at: (e.get(28), e.get(32)), by: (e.get(36), e.get(40)) },
         k @ (0x401 | 0x402) => Event::Button { number: e.get(24), down: k == 0x401 },
         0x403 => Event::Wheel { x: e.get(24), y: e.get(28) },
+        0x303 => Event::Text(match e.get::<*const c_char>(24) {
+            p if p.is_null() => String::new(),
+            // SAFETY: SDL's own text, copied before the next event.
+            p => unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned(),
+        }),
+        0x151..=0x15F => Event::Displays,
         0x651 => Event::PadButton { pad: e.get(16), button: e.get(20) },
         0x653 => Event::PadCame(e.get(16)),
         0x654 => Event::PadWent(e.get(16)),

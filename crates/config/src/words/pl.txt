@@ -1,443 +1,315 @@
-Folder, w którym leży twoja kopia gry.
-Bez ramki: na całym ekranie, i szybko z niego wyjść.\n\nOkno: w ramce.\n\nWyłączny: ekran należy tylko do gry, z wybraną tu rozdzielczością i częstotliwością odświeżania.\n\nAlt+Enter i F11 przełączają między oknem a całym ekranem.
-Na którym ekranie jest gra.
-Jak często ekran pokazuje nowy obraz. Tylko w wyłącznym pełnym ekranie; poza nim zostaje jak na pulpicie.
-Rozmiar obrazu. Rozmiar ekranu jest najostrzejszy.
-Najwięcej obrazów na sekundę. Gra zachowuje swoją prędkość przy każdej liczbie.\n\nEkranu: tyle, ile może pokazać. Brak: tyle, ile zrobi ten komputer.
-Włączona: obraz nigdy się nie rwie.\n\nSzybka: też bez rwania, i z mniejszym opóźnieniem, jeśli komputer robi więcej obrazów, niż ekran może pokazać.\n\nWyłączona: najmniejsze opóźnienie, ale obraz może się rwać.
-Rysuje do trzech dodatkowych obrazów między dwoma obrazami gry, dla płynniejszego ruchu.\n\nAuto: tyle, na ile karta graficzna ma czas.
-Jak duża jest rysowana scena. Mniej jest szybciej, więcej jest ostrzej. DLSS, FSR i XeSS przywracają mniejszej scenie pełny rozmiar. Menu są zawsze ostre.
-Pokazuje w lewym górnym rogu, ile jest obrazów na sekundę.\n\nWszystko: także najwolniejszą setną część z nich i jak zajęte są karta graficzna i procesor.
-Jak szeroko widzisz podczas gry, w stopniach od boku do boku na ekranie 16:9. Szerszy ekran widzi więcej po bokach.\n\n70 to wartość gry.
-Jak daleko trzyma się kamera podczas gry. 100 to odległość z gry.
-Co wygładza krawędzie: własny sposób gry, NVIDIA DLSS (karty GeForce RTX), AMD FSR albo Intel XeSS (wszystkie karty). Ostatnie trzy przywracają też mniejszej scenie pełny rozmiar.
-Wydobywa drobne szczegóły.
-Jak ostre pozostają ziemia i ściany widziane pod kątem (filtrowanie anizotropowe). Na większości kart graficznych kosztuje mało.
-Jak dokładne są cienie: o połowę mniej niż na PS4, jak tam, dwa razy dokładniejsze, albo cztery razy dla cieni słońca.
-Jak daleko rysowane są cienie słońca. 100 jest jak na PS4.
-Jak daleko rzeczy zachowują szczegóły i w ogóle są rysowane. 100 jest jak na PS4; więcej wymaga szybszego komputera.
-Jak mocno rozmywa się szybki ruch. 0 to wyłączone, 100 wartość gry.
-Jak mocno rozmywa się to, na co kamera nie jest nastawiona: w scenach i podczas celowania.
-Jak daleko jasne rzeczy świecą na to, co wokół nich.
-Odbicia jasnych świateł w obiektywie kamery.
-O ile obraz jest ciemniejszy ku rogom.
-Drobny szum na obrazie.
-Jak daleko mysz obraca kamerę. Jej ruch przechodzi taki, jaki jest, bez przyspieszenia i wygładzania.
-To samo dla patrzenia w górę i w dół.
-Mysz w prawo patrzy w lewo.
-Mysz do przodu patrzy w dół.
-Które urządzenie gra. Gdy zmieni się wybór systemu, gra idzie za nim.
-Auto: tyle, ile ma urządzenie. Dźwięk 3D systemu dla słuchawek liczy się jako przestrzenny.
-Jak głośne jest wszystko. Muzyka, głosy i efekty mają własną głośność w opcjach gry.
-Brak dźwięku, gdy inny program jest na wierzchu.
-Gdzie leżą twoje zapisy: przy porcie, albo tam, gdzie system trzyma zapisy. Te, które są, idą razem, jeśli nowy folder nie ma żadnych. Każdy inny folder można wpisać do pliku ustawień.
-Wszystkie zapisy kopiują się same, przy każdym uruchomieniu i podczas gry. Tyle tych kopii zostaje.
-Język głosów i tekstów.\n\nAuto: ten, na który ustawiony jest system, jeśli gra go ma.
-Przyciski, które pokazuje gra.\n\nAuto: te od tego, co masz w ręku, z twoimi własnymi klawiszami, i zmieniają się razem z tobą.
-Jak duży jest HUD: zdrowie, mapa, zadania. Celownik i menu zachowują swój rozmiar.
-Jak daleko HUD trzyma się od krawędzi ekranu.
-Jak daleko na zewnątrz leży HUD na ekranach szerszych niż 16:9.\n\n0: jak na ekranie 16:9. 100: przy krawędziach ekranu.
-Logo twórców przed tytułem jest pomijane.
-Gra stoi w miejscu, gdy inny program jest na wierzchu.
-Na których rdzeniach procesora działa gra.\n\nWszystkie rdzenie: jak chce system.\n\nJedna połowa: te, które dzielą pamięć podręczną.\n\nObie połowy, osobno: gra na jednej, praca portu na drugiej.
-Aby sprawdzić, dlaczego klawisz lub przycisk nic nie robi: dziennik mówi, co wciśnięto i co to zrobiło.
-Klawiatura
-System
-Jak gra korzysta z procesora i co mówi dziennik.
-Kopie zapasowe
-Import
-Wybierz, a potem naciśnij nowy przycisk.
-Wybierz, a potem naciśnij nowy klawisz lub przycisk myszy.
-To, co robił wcześniej, traci go. Escape zostawia to, co jest ustawione.
-Usuń zapis
-Zapisz w
-Zostawia wszystkie inne zapisy takie, jakie są.
-Nie ma jeszcze żadnego zapisu.
-Zapisane przez samą grę
-Zapisane przez ciebie
-Anuluj
-Wiadomość
-Błąd
-Coś poszło nie tak ({}).
-Coś poszło nie tak z tym zapisem ({}).
-Nie ma zapisów.
-Czy chcesz wczytać ten zapis?
-Czy chcesz usunąć ten zapis?
-Czy chcesz zapisać grę?
-Czy chcesz nadpisać ten zapis?
-Za mało wolnego miejsca, aby zapisać grę.
-Ten zapis jest uszkodzony i nie można go użyć.
-Gra została wczytana.
-Zapis został usunięty.
-Gra została zapisana.
-Proszę czekać.
-Podział procesora
-Sterowanie w dzienniku
-Wszystkie rdzenie
-Jedna połowa
-Obie połowy, osobno
-Moc specjalna
-Granat i tym podobne, zależnie od mocy Delsina.
-Przytrzymany w powietrzu, szybuje.
-Zryw w powietrzu, po ziemi, przez kratki i ogrodzenia.
-Czyny karmiczne
-Obezwładnia lub zabija wrogów, którzy nie mogą już walczyć.
-Pochłania dym, neon i tym podobne, otwiera i podnosi: wszystko, o co gra prosi na touchpadzie.
-Atak karmiczny
-Dokąd iść
-Pokazuje drogę do następnego zadania. Na kontrolerze: wciśnięta prawa gałka.
-Mapa, moce i opcje.
-Wciśnięta lewa gałka
-Okno
-Ekran
-Częstotliwość odświeżania
-Rozdzielczość
-Limit obrazów na sekundę
-V-Sync
-Małe opóźnienie
-Obrazy pośrednie
-Wskaźnik wydajności
-Wszystko
-Pole widzenia
-Odległość kamery
-Skala renderowania
-Wygładzanie krawędzi
-Wyostrzanie
-Filtrowanie tekstur
-Szczegóły cieni
-Zasięg cieni
-Jakość
-Ustawia za jednym razem filtrowanie tekstur, cienie i zasięg szczegółów: dla skromnego komputera, jak na PS4, albo ponad to. Każde można też zmienić osobno.
-Jak na PS4
-Własna
-Niska
-Wysoka
-Najwyższa
-Zasięg szczegółów
-Rozmycie ruchu
-Głębia ostrości
-Bloom
-Flary obiektywu
-Winieta
-Ziarno filmu
-Czułość myszy
-Czułość myszy, góra i dół
-Odwróć mysz, na boki
-Odwróć mysz, góra i dół
-Urządzenie dźwięku
-Głośniki
-Głośność
-Cisza w tle
-Język
-Pokazywane przyciski
-Rozmiar HUD
-Odległość HUD od krawędzi
-Szerokość HUD na szerokich ekranach
-Twoja kopia gry
-Pomiń logo
-Pauza w tle
-Do przodu
-Do tyłu
-W lewo
-W prawo
-Główny atak
-Zoom
-Ciężki atak
-Skok
-Zryw
-Walka wręcz
-Interakcja
-Menu pauzy
-Przycisk kierunkowy w górę
-Przycisk kierunkowy w lewo
-Przycisk kierunkowy w prawo
-Chodzenie, bieganie i wspinaczka.
-Strzela w to, w co celujesz.
-Celuje z bliska, dopóki jest przytrzymany.
-Silny strzał.
-Uderza tego, kto jest blisko.
-Najsilniejsza moc, gdy jest naładowana. Na kontrolerze: w dół na przyciskach kierunkowych.
-Tam, gdzie gra o to prosi.
-Ustawienia PC
-Ustawienia
-Obraz i grafika
-Obraz
-Grafika
-Efekty
-Mysz
-Klawisze i przyciski myszy
-Kontroler
-Dźwięk
-Interfejs
-Gra
-Wyjdź z gry
-Rozdzielczość, obrazy na sekundę, V-Sync, obrazy pośrednie, DLSS, FSR i XeSS.
-Jak mysz obraca kamerę.
-Który klawisz co robi.
-Który przycisk kontrolera co robi.
-Urządzenie, które gra, głośniki i głośność.
-Pokazywane przyciski i co się dzieje, gdy inny program jest na wierzchu.
-Kończy grę i wraca na pulpit.
-Graj dalej
-Wyjdź na pulpit
-To, co niezapisane, przepada. Gra zapisuje się sama w każdym punkcie kontrolnym, a zapisać możesz też na stronie opcji.
-Działa od następnego uruchomienia.
-Włączone
-Wyłączone
-Auto
-Szybka
-Brak
-Jeden
-Dwa
-Trzy
-Ekranu
-Okna
-Jak w grze
-Jak na boki
-Bez ramki
-W oknie
-Wyłączny
-Główny
-Jak na pulpicie
-Wybór systemu
-Stereo
-Przestrzenny
-Klawiatura i mysz
-Wybierz
-Zmień
-Domyślne
-Wstecz
-Naciśnij klawisz
-Naciśnij przycisk
-Folder
-Liczba kopii
-Zapisy
-Gdzie leżą, kopie robione same i zapisy skądinąd.
-Przywróć kopię
-Kopie wszystkich twoich zapisów, robione przy każdym uruchomieniu i podczas gry.
-Zaimportuj zapis
-Zapisy z PS4 lub emulatora, gdy są odszyfrowane: włóż ich foldery do saves-import, obok ustawień portu.
-Nie ma jeszcze kopii.
-W folderze saves-import obok ustawień portu nie ma żadnego zapisu.
-Przywrócić te zapisy?
-Najpierw robiona jest kopia obecnych zapisów, potem te zajmują ich miejsce:
-Te zapisy wróciły:
-Ten zapis można teraz wczytać:
-To się nie udało. Nic się nie zmieniło.
-To nie jest zapis tej gry albo jest wciąż zaszyfrowany.
-Wszystkie dziesięć miejsc na zapisy jest zajętych.
-Folder portu
-Folder systemu na zapisy
-Zapisz grę
-Wczytaj grę
-Nowy zapis
-Zapisane przez samą grę w punkcie kontrolnym.
-Zapisane przez ciebie.
-Tak
-Nie
-OK
-{} z {}
-Gra została zamknięta.
-Gra została uruchomiona z opcją, której nie zna.
-Usuń własne opcje uruchamiania i uruchom ją ponownie.
-Karta graficzna przestała działać dla gry.
-Zwykle zresetował się jej sterownik albo podkręcenie jest za duże. Zaktualizuj sterownik graficzny, cofnij podkręcenie i spróbuj niższych ustawień.
-Gra już działa.
-Poszukaj jej okna na pasku zadań. Jeśli go nie ma, zakończ ją w menedżerze zadań.
-Nie znaleziono plików gry.
-Wybierz ponownie folder swojej gry.
-Plików gry nie można użyć.
-Niektórych może brakować, mogą być uszkodzone lub wciąż zaszyfrowane. Sprawdź pliki gry, aby zobaczyć, które.
-To inna wersja gry niż ta, do której jest port.
-Potrzebna jest wersja europejska, CUSA00004, z aktualizacją 1.07.
-Żadna karta graficzna tutaj nie potrafi tego, czego potrzebuje gra.
-Potrzebny jest Vulkan 1.3. Zaktualizuj sterownik graficzny; karta mniej więcej od 2016 roku powinna wystarczyć.
-Gra nie może pisać we własnym folderze.
-Dysk może być pełny albo folder chroniony przed zapisem.
-W pamięci tego komputera nie ma miejsca na grę albo przeszkadza inny program.
-Zamknij inne programy, nakładki i programy do nagrywania i uruchom ją ponownie.
-Procesor tego komputera jest za stary dla gry.
-Potrzebuje AVX, które procesory mają mniej więcej od 2011 roku.
-Gra uległa awarii.
-Uruchom ją ponownie. Jeśli zdarzy się to znowu w tym samym miejscu, spróbuj trybu awaryjnego; dziennik mówi więcej.
-Gra zatrzymała się przez błąd, który sama zauważyła.
-Uruchom ją ponownie. Jeśli zdarzy się to znowu, dziennik mówi więcej.
-Gra się nie uruchomiła.
-Dziennik mówi, dlaczego.
-Gra została zakończona z zewnątrz.
-Jeśli przestała odpowiadać, spróbuj trybu awaryjnego; dziennik mówi więcej.
-Gra zakończyła się niespodziewanie.
-w porządku
-bajtów
-MB
-GB
-wszystko jest
-nieuszkodzone
-niekompletne
-uszkodzone
-nie znaleziono
-inna gra
-bez aktualizacji
-inna wersja
-nieznane
-nie do użycia
-Gra
-Jej program
-Miasto, ludzie i dźwięk
-Filmy
-Głosy, teksty i reszta
-Nie wybrano jeszcze folderu.
-W tym folderze nie ma gry: ani w nim, ani w folderze w nim nie ma pliku eboot.bin.
-Nie można go odczytać ({}).
-To nie jest program PS4.
-Jest wciąż zaszyfrowany. Najpierw odszyfruj swój zrzut własnymi narzędziami.
-Nie jest cały. Skopiuj go jeszcze raz.
-inFAMOUS Second Son, {}, wersja {}: ta, do której jest ten port.
-To jest {} ({}). Port potrzebuje europejskiej wersji inFAMOUS Second Son, {}.
-To jest wersja {}. Port potrzebuje gry z aktualizacją {}.
-Po folderze nie widać, co to jest; mówi o tym program poniżej.
-Odszyfrowany, i w wersji, do której jest ten port.
-Jest odszyfrowany, ale to nie program wersji {} albo został zmieniony (kod lub łatka).
-i jeszcze {}
-Twój zrzut nie jest kompletny. Brakuje {} z {} plików:
-Te nie mają takiej długości, jak powinny. Skopiuj je jeszcze raz:
-Te mają taką długość, jak powinny, ale nie są takie same. Skopiuj je jeszcze raz:
-{} plików, {}, przeczytane w całości: każdy bajt się zgadza.
-{} plików, {}, każdy tak długi, jak powinien.
-nic
-Nie można zapisać ustawień: {}
-Graj
-Uruchamia grę.
-Pliki gry są sprawdzane.
-Pliki gry nie są w porządku. Zobacz Pliki gry.
-Pliki gry
-To, co gra musi wiedzieć przed uruchomieniem. Cała reszta jest w samej grze: Opcje, Ustawienia PC.
-Zrób ich kopię, przywróć kopię albo zaimportuj zapisy skądinąd.
-jeszcze żadnych
-Pomoc
-Gdy coś jest nie tak: tryb awaryjny, nowe ustawienia, dzienniki. Skróty i usunięcie wszystkiego z tego komputera.
-Wyjdź
-Zamyka to okno.
-Twoja kopia gry
-Wybierz folder
-Wybierz inny folder
-Folder twojego zrzutu: ten z CUSA00004 i CUSA00004-patch w środku albo ten z eboot.bin, jeśli włożono aktualizację do gry. Nic nie jest kopiowane ani zmieniane: gra działa stamtąd.
-Dalej
-Pliki gry są na miejscu i można grać.
-Najpierw pliki gry muszą być w porządku.
-naciśnij, aby zatrzymać
-gotowe
-Przeczytaj każdy bajt
-Porównuje całe 31 GB z tym, jakie powinny być. Trwa od kilku sekund do kilku minut, zależnie od szybkości dysku. Warto, gdy gra ciągle zatrzymuje się w tym samym miejscu.
-Co tu jest
-Chwila: sprawdzana jest karta graficzna.
-Wszystko to można zmienić w każdej chwili, tutaj lub w grze.
-Wybierz dla tego komputera
-Sprawdza kartę graficzną, procesor i pamięć, i według nich ustawia grafikę.
-sprawdza
-Skróty
-Zakończ
-Zrób kopię teraz
-Kopiuje wszystkie twoje zapisy. Gra robi takie kopie także sama, przy każdym uruchomieniu i podczas gry.
-Zapisy z PS4 lub emulatora, gdy są odszyfrowane. Wybierz folder, w którym leżą; każdy dostaje własne miejsce, nic nie jest nadpisywane.
-Otwórz folder
-Twoje zapisy
-„Zrób kopię teraz” robi jedną; gra robi je sama podczas gry.
-Wszystko zostaje, jak jest.
-Najpierw robiona jest kopia obecnych zapisów, potem te zajmują ich miejsce.
-Każdy dostaje własne miejsce, nic nie jest nadpisywane.
-Uruchom w trybie awaryjnym
-Uruchamia grę raz z ustawieniami jak na PS4, w oknie. Twoje ustawienia zostają takie, jakie są. Na wypadek, gdy jakieś ustawienie nie pozwala grze się uruchomić.
-Sprawdź pliki gry
-Czy wszystkie są i czy są nieuszkodzone.
-Zresetuj ustawienia
-Wszystkie ustawienia i klawisze jak na początku. Stare zostają obok.
-Otwórz dzienniki
-To, co gra zapisała przy każdym uruchomieniu, najnowsze na końcu. Nie ma w nich nazwisk ani osobistych folderów.
-Usuń z tego komputera
-Usuwa to, co port umieścił na tym komputerze: ustawienia, przygotowane pliki, dzienniki, skróty, a zapisy tylko, jeśli tak powiesz.
-Wybierane są na nowo dla tego komputera. Stare ustawienia i klawisze zostają w folderze settings-before-reset.
-zostaje
-znika
-Nie ma żadnych.
-Usuń je
-Pyta jeszcze raz.
-Nic nie wybrano.
-Tego nie można cofnąć. Twoja kopia gry zostaje tam, gdzie jest.
-Usunięto
-Otwórz folder tego programu
-Usuń go, a na tym komputerze nie zostanie nic z portu. Twoja kopia gry jest tam, gdzie leżała.
-Gra się zatrzymała
-Sprawdź pliki gry
-Których brakuje lub które są złe, i co zrobić.
-Uruchom ponownie
-Uszkodzony plik może zatrzymywać grę za każdym razem w tym samym miejscu.
-Otwórz jej dziennik
-Folder z tym, co gra zapisała; najnowszy plik jest z tego razu. Wyślij go, gdy to zgłaszasz.
-Wróć na początek
-Prowadzi do tego okna.
-nie w porządku
-Ten port uruchamia twoją własną kopię gry: wersję europejską, CUSA00004, z aktualizacją 1.07, zrzuconą z twojego PS4 i odszyfrowaną twoimi narzędziami. Nie zawiera niczego z gry.
-Wybrane dla tego komputera i jego {}. Zmień, co chcesz.
-Gra jest gotowa.
-Przywrócić zapisy z {}?
-Zaimportować te zapisy?
-Przywrócić wszystkie ustawienia do początkowych?
-Wybierz, co znika. Twoja kopia gry nigdy nie jest ruszana.
-Na pewno je usunąć?
-Program gry (iss) nie leży obok tego. Rozpakuj całe pobrane archiwum do jednego folderu.
-Krok {} z {}
-Wersja {}
-Nie można zmienić skrótu: {}
-Wszystkie twoje zapisy mają kopię.
-Nie ma jeszcze zapisów.
-Nic się nie zmieniło od ostatniej kopii.
-Nic nie skopiowano: {}
-Te zapisy wróciły. To, co zastąpiły, jest wśród kopii.
-Można je teraz wczytać w grze.
-Zaimportowano {} z {}. {}
-Ustawienia są jak na początku, wybrane dla tego komputera.
-To, co wybrano, zniknęło.
-Czegoś nie można było usunąć: {}
-Przygotowane pliki i dzienniki
-To, co gra zrobi znowu, gdy będzie potrzebne.
-Ustawienia i klawisze
-Na pulpicie i w menu programów.
-Zapisy i ich kopie
-Wszystko, co udało ci się zagrać.
-Czytanie zostało zatrzymane.
-Nie wszystko jest takie, jak powinno: co jest nie tak, stoi przy każdej części.
-Każdy bajt jest taki, jak powinien.
-Karta graficzna nie odpowiedziała; ustawienia są jak na PS4. ({})
-W tym folderze nie ma zapisu tej gry.
-Skrót na pulpicie
-Skrót w menu Start
-Pozycja w menu aplikacji
-Prawie gotowe
-Poczekaj, aż się skończy
-Gra uruchomi się wtedy sama. To, co teraz powstaje, zostaje: potrzebne jest raz, i znowu po aktualizacji sterownika graficznego.
-Graj teraz
-Reszta powstaje podczas gry. Do tego czasu gra może na chwilę stanąć tam, gdzie coś widać po raz pierwszy.
-Cała reszta jest na następnej stronie. Tymczasem gra jest jednorazowo przygotowywana dla twojej karty graficznej; możesz grać, zanim to się skończy.
-Gra uruchomi się, gdy tylko będzie przygotowana dla twojej karty graficznej.
-Gra jest wciąż przygotowywana dla twojej karty graficznej.
-Przygotowywanie gry dla twojej karty graficznej: {} %
-Gra odczytuje sterowanie tak późno, jak się da: żaden obraz nie czeka na ekran (V-Sync) ani na kartę graficzną dłużej, niż musi.
-Trofea
-Te, które już masz, i czego wymagają pozostałe.
-Zdobyto trofeum
-Szczegółowość tekstur
-Jak dokładne są obrazy na powierzchniach: jak na PS4 albo te duże o połowę mniej. Zmniejszona jest dla kart graficznych z małą ilością pamięci.
-Zmniejszona
-Cienie słońca ze śledzeniem promieni
-Okluzja otoczenia ze śledzeniem promieni
-To, co widzi słońce, obliczone promieniami: cienie są ostre blisko tego, co je rzuca, i miększe dalej. O wiele więcej pracy dla karty graficznej.\n\nBlisko: nie dla tego, co daleko, za mniej więcej połowę tej pracy.
-Ile światła dociera do kątów, szczelin i podłoża pod przedmiotami, obliczone promieniami: dokładniej niż sposobem gry i ze znacznie większą pracą karty graficznej.
-Rozmiar menu
-Jak duże są menu gry i te strony.
-Blisko
-Wszędzie
-Jasność HDR
-Jak jasny jest obraz na ekranie ustawionym na HDR.\n\nJak na pulpicie: biel jest tak jasna jak wszędzie indziej na tym ekranie.\n\n100 %: jak na PS4, gdzie była przeznaczona do ciemnego pokoju.
-Ustawienia i zapisy gry przejęto z {}. Niczego tam nie zmieniono.
-Nie udało się przejąć wszystkich ustawień i zapisów gry z {}: {}. Nadal się tam znajdują.
+Graphics	Grafika
+Quality, ray tracing and the camera.	Jakość, śledzenie promieni i kamera.
+Image	Obraz
+Anti-aliasing, upscaling, HDR, HUD and menus.	Wygładzanie, skalowanie, HDR, HUD i menu.
+Effects	Efekty
+Blur, glow and other effects.	Rozmycie, blask i inne efekty.
+Display	Ekran
+Frame rate, resolution, screen and window.	Liczba klatek, rozdzielczość, ekran i okno.
+Controls	Sterowanie
+Mouse, button prompts, keys and buttons.	Mysz, podpowiedzi, klawisze i przyciski.
+General	Ogólne
+Sound, language and more.	Dźwięk, język i nie tylko.
+Saves	Zapisy
+Save folder, backups and import.	Folder zapisów, kopie i import.
+Game	Gra
+Trophies	Trofea
+Keys and Buttons	Klawisze i przyciski
+Window Mode	Tryb okna
+Alt+Enter switches between a window and the whole screen.	Alt+Enter przełącza między oknem a pełnym ekranem.
+Monitor	Monitor
+The screen the game is on.	Ekran, na którym jest gra.
+Resolution	Rozdzielczość
+The size of the picture.	Rozmiar obrazu.
+Refresh Rate	Częstotliwość odświeżania
+The screen's rate in fullscreen.	Częstotliwość ekranu na pełnym ekranie.
+Frame Rate Limit	Limit klatek na sekundę
+The most frames per second.	Najwięcej klatek na sekundę.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Zapobiega rozrywaniu. Wył. daje najmniejsze opóźnienie.
+HDR Brightness	Jasność HDR
+How bright white is in HDR.	Jak jasna jest biel w HDR.
+Low Latency	Małe opóźnienie
+Starts each frame as late as possible for faster response.	Zaczyna każdą klatkę najpóźniej, jak się da, dla szybszej reakcji.
+Frames In Between	Klatki pośrednie
+Draws more frames for smoother motion when the card has time.	Rysuje więcej klatek dla płynniejszego ruchu, gdy karta nadąża.
+Performance Overlay	Licznik wydajności
+Shows the frame rate and more in the corner.	Pokazuje liczbę klatek i więcej w rogu.
+Render Scale	Skala renderowania
+Lower is faster. Higher is smoother.	Niżej jest szybciej. Wyżej jest gładziej.
+Field of View	Pole widzenia
+How much you see at once.	Ile widzisz naraz.
+Camera Distance	Odległość kamery
+How far the camera stays behind Delsin.	Jak daleko kamera trzyma się za Delsinem.
+Anti-Aliasing	Wygładzanie krawędzi
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Wygładza krawędzie. DLSS, FSR i XeSS także skalują w górę przy niższej skali renderowania.
+Sharpening	Wyostrzanie
+Makes the picture crisper.	Wyostrza obraz.
+Texture Filtering	Filtrowanie tekstur
+Keeps textures sharp at an angle.	Zachowuje ostrość tekstur widzianych pod kątem.
+Texture Quality	Jakość tekstur
+Low needs less graphics memory.	Niska wymaga mniej pamięci graficznej.
+Shadow Quality	Jakość cieni
+How sharp shadows are.	Jak ostre są cienie.
+Shadow Distance	Zasięg cieni
+How far shadows reach.	Jak daleko sięgają cienie.
+Ray-Traced Shadows	Cienie ze śledz. promieni
+Truer shadows of the sun.	Wierniejsze cienie słońca.
+Ray-Traced AO	AO ze śledzeniem promieni
+Truer shading in corners.	Wierniejsze cienie w kątach.
+Detail Distance	Zasięg szczegółów
+How far away models keep their detail.	Jak daleko modele zachowują szczegóły.
+Motion Blur	Rozmycie ruchu
+Blurs fast movement.	Rozmywa szybki ruch.
+Depth of Field	Głębia ostrości
+Blurs what is out of focus.	Rozmywa to, co jest poza ostrością.
+Bloom	Poświata
+A glow around bright lights.	Poświata wokół jasnych świateł.
+Lens Flares	Flary obiektywu
+Reflections of bright lights in the camera's lens.	Odbicia jasnych świateł w obiektywie kamery.
+Vignette	Winietowanie
+Darker corners of the picture.	Ciemniejsze rogi obrazu.
+Film Grain	Ziarno filmu
+Fine noise over the picture.	Drobny szum na obrazie.
+Mouse Sensitivity	Czułość myszy
+How fast the mouse turns the camera.	Jak szybko mysz obraca kamerę.
+Vertical Sensitivity	Czułość w pionie
+How fast the mouse turns the camera up and down.	Jak szybko mysz obraca kamerę w górę i w dół.
+Invert Mouse X	Odwróć mysz X
+Moving the mouse right looks left.	Ruch myszy w prawo obraca widok w lewo.
+Invert Mouse Y	Odwróć mysz Y
+Moving the mouse forward looks down.	Ruch myszy w przód obraca widok w dół.
+Audio Device	Urządzenie audio
+The device that plays the sound.	Urządzenie, które odtwarza dźwięk.
+Speaker Setup	Układ głośników
+Automatic follows the audio device.	Automatycznie według urządzenia audio.
+Volume	Głośność
+How loud the game is.	Głośność gry.
+Mute in Background	Wycisz w tle
+Mutes the game while another window is in front.	Wycisza grę, gdy na wierzchu jest inne okno.
+Game Folder	Folder gry
+The folder with the game.	Folder z grą.
+Language	Język
+The language of voices and texts.	Język głosów i tekstów.
+Button Prompts	Podpowiedzi przycisków
+The buttons the menus show. Automatic follows the last device used.	Przyciski w menu. Automatycznie według ostatnio użytego urządzenia.
+Menu Size	Rozmiar menu
+The size of the menus.	Rozmiar menu.
+HUD Size	Rozmiar HUD
+The size of the HUD.	Rozmiar HUD.
+HUD Edge Distance	Odstęp HUD od krawędzi
+How far the HUD stays from the screen's edges.	Jak daleko HUD jest od krawędzi ekranu.
+HUD Width	Szerokość HUD
+Where the HUD sits on wide screens.	Gdzie leży HUD na szerokich ekranach.
+Skip Intro Logos	Pomijaj logo na starcie
+Starts at the title screen.	Zaczyna od ekranu tytułowego.
+Pause in Background	Pauza w tle
+Pauses the game while another window is in front.	Wstrzymuje grę, gdy na wierzchu jest inne okno.
+Save Folder	Folder zapisów
+The folder with your saves.	Folder z zapisami.
+Save Backups	Kopie zapisów
+How many backups to keep.	Ile kopii przechowywać.
+Processor Cores	Rdzenie procesora
+The cores the game runs on.	Rdzenie, na których działa gra.
+Log Controls	Zapisuj sterowanie
+Writes pressed keys and buttons to the log.	Zapisuje w logu naciśnięte klawisze.
+Quality Preset	Ustawienie jakości
+Sets filtering, shadows and detail together.	Ustawia razem filtrowanie, cienie i szczegóły.
+Takes effect at the next start.	Działa od następnego uruchomienia.
+On	Wł.
+Off	Wył.
+Low	Niska
+High	Wysoka
+Max	Maks.
+Full	Pełny
+Custom	Własne
+Automatic	Automatycznie
+Default	Domyślne
+Same	Jak w poziomie
+Same as Desktop	Jak pulpit
+Unlimited	Bez limitu
+Display ({})	Jak ekran ({})
+Windowed	W oknie
+Borderless	Bez ramki
+Fullscreen	Pełny ekran
+Stereo	Stereo
+Surround	Przestrzenny
+Fast	Szybka
+Near	Blisko
+Everywhere	Wszędzie
+All Cores	Wszystkie rdzenie
+One Half	Jedna połowa
+Both Halves	Obie połowy
+Keyboard & Mouse	Klawiatura i mysz
+Controller	Kontroler
+{} % (Ultra Performance)	{} % (ultrawydajność)
+{} % (Performance)	{} % (wydajność)
+{} % (Balanced)	{} % (zrównoważona)
+{} % (Quality)	{} % (jakość)
+{} % (Ultra Quality)	{} % (ultrajakość)
+{} % (Native)	{} % (natywna)
+Move Forward	Ruch do przodu
+Move Back	Ruch do tyłu
+Move Left	Ruch w lewo
+Move Right	Ruch w prawo
+Main Attack	Główny atak
+Zoom	Zoom
+Heavy Attack	Ciężki atak
+Special Power	Moc specjalna
+Jump	Skok
+Dash	Zryw
+Melee	Walka wręcz
+Karmic Actions	Czyny karmiczne
+Interact	Interakcja
+Karmic Attack	Atak karmiczny
+Where to Go	Dokąd iść
+Pause Menu	Menu pauzy
+D-pad Up	D-pad w górę
+D-pad Left	D-pad w lewo
+D-pad Right	D-pad w prawo
+Left Stick Press	Wciśnięta lewa gałka
+Choose an action, then press its new key or mouse button.	Wybierz czynność i naciśnij nowy klawisz lub przycisk myszy.
+Choose an action, then press its new controller button.	Wybierz czynność i naciśnij nowy przycisk kontrolera.
+Press the new key for {}. Escape keeps {}.	Naciśnij nowy klawisz dla {}. Escape zostawia {}.
+Press the new button for {}. Escape keeps {}.	Naciśnij nowy przycisk dla {}. Escape zostawia {}.
+All keys and buttons are back to default.	Wszystkie klawisze i przyciski są znów domyślne.
+Press a key	Naciśnij klawisz
+Press a button	Naciśnij przycisk
+Select	Wybierz
+Back	Wstecz
+PC Settings	Ustawienia PC
+Settings	Ustawienia
+Restore	Przywróć
+Puts back an older copy of your saves.	Przywraca starszą kopię zapisów.
+Import PS4 Save	Importuj zapis z PS4
+Put decrypted saves in the folder {}.	Umieść odszyfrowane zapisy w folderze {}.
+There is no backup yet.	Nie ma jeszcze kopii.
+There is no PS4 save in {}.	Nie ma zapisu z PS4 w {}.
+There is no PS4 save in that folder.	W tym folderze nie ma zapisu z PS4.
+Restore this backup?	Przywrócić tę kopię?
+Your current saves are backed up first.	Najpierw powstaje kopia obecnych zapisów.
+Restored the backup of {}.	Przywrócono kopię z {}.
+{} is imported.	Zaimportowano {}.
+That didn't work. Nothing was changed.	To się nie udało. Nic się nie zmieniło.
+It isn't a save of this game, or it is still encrypted.	To nie jest zapis tej gry albo jest wciąż zaszyfrowany.
+All ten places for saves are taken.	Wszystkie dziesięć miejsc na zapisy jest zajętych.
+Yes	Tak
+No	Nie
+OK	OK
+Cancel	Anuluj
+{} of {} Earned	Zdobyto {} z {}
+{} of {} trophies earned.	Zdobyte trofea, {} z {}.
+Trophy earned	Zdobyto trofeum
+Quit Game	Wyjdź z gry
+Ends the game. The last moments may not be saved.	Kończy grę. Ostatnie chwile mogą się nie zapisać.
+Keep Playing	Graj dalej
+Quit to Desktop	Wyjdź na pulpit
+Save Game	Zapisz grę
+Load Game	Wczytaj grę
+Delete Save	Usuń zapis
+Save to	Zapisz w
+New save	Nowy zapis
+Keeps all other saves as they are.	Zostawia wszystkie inne zapisy takie, jakie są.
+There is no save yet.	Nie ma jeszcze żadnego zapisu.
+Written by the game itself at a checkpoint.	Zapisane przez samą grę w punkcie kontrolnym.
+Written by you.	Zapisane przez ciebie.
+Message	Wiadomość
+Error	Błąd
+Something went wrong ({}).	Coś poszło nie tak ({}).
+Something went wrong with this save ({}).	Coś poszło nie tak z tym zapisem ({}).
+There are no saves.	Nie ma zapisów.
+Do you want to load this save?	Czy chcesz wczytać ten zapis?
+Do you want to delete this save?	Czy chcesz usunąć ten zapis?
+Do you want to save the game?	Czy chcesz zapisać grę?
+Do you want to overwrite this save?	Czy chcesz nadpisać ten zapis?
+There is not enough free space to save the game.	Za mało wolnego miejsca, aby zapisać grę.
+This save is damaged and can't be used.	Ten zapis jest uszkodzony i nie można go użyć.
+The game was loaded.	Gra została wczytana.
+The save was deleted.	Zapis został usunięty.
+The game was saved.	Gra została zapisana.
+Please wait.	Proszę czekać.
+The game was started in a way it doesn't know.	Gra została uruchomiona w nieznany jej sposób.
+The graphics card stopped answering. A current driver may help.	Karta graficzna przestała odpowiadać. Aktualny sterownik może pomóc.
+The game is already running.	Gra już działa.
+The game's files aren't right.	Pliki gry nie są w porządku.
+The game couldn't start. A current graphics driver may help.	Gra się nie uruchomiła. Aktualny sterownik grafiki może pomóc.
+The game can't write to its folder.	Gra nie może zapisywać w swoim folderze.
+Another program is in the way of the game. Close overlays and try again.	Inny program przeszkadza grze. Zamknij nakładki i spróbuj ponownie.
+This PC's processor is too old for the game.	Procesor tego PC jest za stary dla tej gry.
+The game stopped because of a fault.	Gra zatrzymała się z powodu błędu.
+The logs show what happened.	Logi pokazują, co się stało.
+There are no logs yet.	Nie ma jeszcze logów.
+Close	Zamknij
+Play	Graj
+Reset Settings	Resetuj ustawienia
+Reset	Resetuj
+Open Logs	Otwórz logi
+Uninstall	Odinstaluj
+Update	Aktualizuj
+Undo Update	Cofnij aktualizację
+Join the Discord	Dołącz do Discorda
+Choose...	Wybierz...
+Open	Otwórz
+The game's files are fine.	Pliki gry są w porządku.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Wybierz folder zawierający CUSA00004 i CUSA00004-patch.
+There is no CUSA00004 folder in it.	Nie ma w nim folderu CUSA00004.
+{} is missing.	Brakuje {}.
+{} is still encrypted. The port needs decrypted files.	{} jest nadal zaszyfrowany. Port wymaga odszyfrowanych plików.
+{} is damaged.	{} jest uszkodzony.
+{} is missing or damaged.	{} nie istnieje lub jest uszkodzony.
+{} holds {}. The port needs the European release CUSA00004.	{} zawiera {}. Port wymaga europejskiego wydania CUSA00004.
+The update is version {}. The port needs {}.	Aktualizacja ma wersję {}. Port wymaga {}.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	Brakuje aktualizacji {}. Umieść ją w folderze CUSA00004-patch.
+And {} more files.	I jeszcze {} plików.
+Check Files	Sprawdź pliki
+Checking the files, {} %	Sprawdzanie plików, {} %
+Preparing the game, {} %	Przygotowywanie gry, {} %
+The settings suit this PC.	Ustawienia pasują do tego PC.
+Every file is undamaged.	Żaden plik nie jest uszkodzony.
+Settings and saves came along from {}.	Ustawienia i zapisy pochodzą z {}.
+Not all settings and saves came along. {}	Nie wszystkie ustawienia i zapisy zostały przeniesione. {}
+The game isn't prepared yet and may stutter. Play now?	Gra nie jest jeszcze przygotowana i może się zacinać. Grać teraz?
+The game starts when it is prepared.	Gra uruchomi się po przygotowaniu.
+Wait	Czekaj
+{} saves are imported.	Zaimportowane zapisy ({}).
+The shortcut can't be changed. {}	Nie można zmienić skrótu. {}
+Safe Mode	Tryb awaryjny
+Starts once with default graphics.	Uruchamia raz z domyślną grafiką.
+Check for Updates	Sprawdź aktualizacje
+Looks for a new version at every start.	Szuka nowej wersji przy każdym uruchomieniu.
+Desktop Shortcut	Skrót na pulpicie
+Start Menu Shortcut	Skrót w menu Start
+Menu Entry	Wpis w menu
+No Backup	Brak kopii
+Backup of {}	Kopia z {}
+The save is in use. Nothing was changed. {}	Zapis w użyciu. Bez zmian. {}
+The backup can't be put back. Nothing was changed. {}	Nie można przywrócić kopii. Nic nie zmieniono. {}
+The settings can't be read. {}	Nie można odczytać ustawień. {}
+The settings can't be read now.	Nie można teraz odczytać ustawień.
+The settings can't be written. {}	Nie można zapisać ustawień. {}
+The game can't be started. {}	Nie można uruchomić gry. {}
+The game is running.	Gra jest uruchomiona.
+The game didn't end properly last time. Safe Mode may help.	Gra ostatnio nie zamknęła się poprawnie. Tryb awaryjny może pomóc.
+Close the game first.	Najpierw zamknij grę.
+Version {} is out.	Wyszła wersja {}.
+Downloading version {}, {} %	Pobieranie wersji {}, {} %
+Installing...	Instalowanie...
+Version {} is installed.	Zainstalowano wersję {}.
+The update was interrupted. The old version is back.	Aktualizacja została przerwana. Wróciła stara wersja.
+The new version didn't start. The old one is back.	Nowa wersja nie wystartowała. Wróciła stara.
+The download stopped. {}	Pobieranie zostało przerwane. {}
+The download isn't right. Nothing was changed.	Pobrane dane są błędne. Nic nie zmieniono.
+The disk can't take the update. {}	Dysk nie przyjmie aktualizacji. {}
+Put all settings back to default?	Przywrócić wszystkie ustawienia domyślne?
+All settings are back to default.	Przywrócono wszystkie ustawienia domyślne.
+Remove the port from this PC? The game's files stay.	Usunąć port z tego PC? Pliki gry zostaną.
+Delete saves too	Usuń też zapisy
+The port is removed.	Port został usunięty.
+The port is removed. Delete what is left by hand. {}	Port został usunięty. Resztę usuń ręcznie. {}
+Download DLSS	Pobierz DLSS
+Download	Pobierz
+License	Licencja
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Pobrać DLSS od NVIDIA? Oznacza to akceptację licencji NVIDIA.
+Downloading DLSS, {} %	Pobieranie DLSS, {} %
+DLSS is ready.	DLSS jest gotowe.
+Enter a number from 20 to 1000.	Wpisz liczbę od 20 do 1000.

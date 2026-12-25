@@ -1,443 +1,315 @@
-De map waarin je kopie van het spel staat.
-Randloos: over het hele scherm, en snel te verlaten.\n\nVenster: in een kader.\n\nExclusief: het scherm is van het spel alleen, met de resolutie en verversingssnelheid die hier gekozen zijn.\n\nAlt+Enter en F11 wisselen tussen een venster en het hele scherm.
-Op welk scherm het spel staat.
-Hoe vaak het scherm een nieuw beeld toont. Alleen in exclusief volledig scherm; anders blijft het zoals op het bureaublad.
-De grootte van het beeld. Die van het scherm is het scherpst.
-Het hoogste aantal beelden per seconde. Het spel houdt bij elk aantal zijn snelheid.\n\nVan het scherm: zoveel als het kan tonen. Geen: zoveel als deze pc kan maken.
-Aan: het beeld scheurt nooit.\n\nSnel: ook geen scheuren, en minder vertraging, als deze pc meer beelden maakt dan het scherm kan tonen.\n\nUit: de minste vertraging, maar het beeld kan scheuren.
-Tekent tot drie extra beelden tussen twee beelden van het spel, voor vloeiendere beweging.\n\nAuto: zoveel als de videokaart tijd heeft.
-Hoe groot de scène getekend wordt. Minder is sneller, meer is scherper. DLSS, FSR en XeSS brengen een kleinere scène terug naar de volle grootte. De menu's zijn altijd scherp.
-Toont linksboven hoeveel beelden per seconde er zijn.\n\nAlles: ook het traagste honderdste daarvan, en hoe druk de videokaart en de processor zijn.
-Hoe wijd je ziet tijdens het spelen, in graden van kant tot kant op een 16:9-scherm. Een breder scherm ziet aan de zijkanten meer.\n\n70 is die van het spel.
-Hoe ver de camera weg blijft tijdens het spelen. 100 is de afstand van het spel.
-Wat randen gladmaakt: de manier van het spel, NVIDIA DLSS (GeForce RTX-kaarten), AMD FSR of Intel XeSS (alle kaarten). De laatste drie brengen ook een kleinere scène terug naar de volle grootte.
-Haalt fijne details naar voren.
-Hoe scherp de grond en muren blijven waar je ze schuin ziet (anisotrope filtering). Het kost weinig op de meeste videokaarten.
-Hoe fijn schaduwen zijn: half zo fijn als op de PS4, zoals daar, twee keer zo fijn, of vier keer zo fijn voor die van de zon.
-Hoe ver weg de schaduwen van de zon getekend worden. 100 is zoals op de PS4.
-Hoe ver weg dingen hun details houden en nog getekend worden. 100 is zoals op de PS4; meer vraagt een snellere pc.
-Hoeveel snelle beweging vervaagt. 0 is uit, 100 die van het spel.
-Hoeveel vervaagt waarop de camera niet scherpgesteld is: in scènes en tijdens het richten.
-Hoe ver heldere dingen uitstralen in wat eromheen is.
-Weerspiegelingen van heldere lichten in de lens van de camera.
-Hoeveel donkerder het beeld is naar de hoeken toe.
-Fijne ruis over het beeld.
-Hoe ver de muis de camera draait. Zijn beweging wordt doorgegeven zoals ze is, zonder versnelling of afvlakking.
-Hetzelfde voor omhoog en omlaag kijken.
-De muis naar rechts kijkt naar links.
-De muis naar voren kijkt omlaag.
-Welk apparaat speelt. De keuze van het systeem wordt gevolgd als die verandert.
-Auto: zoveel als het apparaat heeft. Het 3D-geluid van het systeem voor hoofdtelefoons telt als surround.
-Hoe luid alles is. Muziek, stemmen en effecten hebben een eigen volume in de opties van het spel.
-Geen geluid terwijl een ander programma vooraan staat.
-Waar je opgeslagen spellen staan: bij de port, of waar je systeem opgeslagen spellen bewaart. Die er zijn gaan mee als de nieuwe map er geen heeft. Elke andere map kan in het instellingenbestand geschreven worden.
-Alle opgeslagen spellen worden vanzelf gekopieerd, bij elke start en terwijl je speelt. Zoveel van deze reservekopieën blijven bewaard.
-De taal van stemmen en teksten.\n\nAuto: die van je systeem, als het spel die heeft.
-De knoppen die het spel toont.\n\nAuto: die van wat je in de hand hebt, met je eigen toetsen, en ze wisselen mee.
-Hoe groot de HUD is: gezondheid, kaart, taken. Het vizier en de menu's houden hun grootte.
-Hoe ver de HUD van de randen van het scherm blijft.
-Hoe ver naar buiten de HUD staat op schermen breder dan 16:9.\n\n0: zoals op een 16:9-scherm. 100: aan de randen van het scherm.
-Het logo van de makers voor de titel wordt overgeslagen.
-Het spel staat stil terwijl een ander programma vooraan staat.
-Op welke kernen van de processor het spel draait.\n\nAlle kernen: zoals het systeem wil.\n\nEén helft: die een cache delen.\n\nBeide helften, apart: het spel op de ene, het werk van de port op de andere.
-Om uit te zoeken waarom een toets of knop niets doet: het logboek zegt wat er ingedrukt is en wat het deed.
-Toetsenbord
-Systeem
-Hoe het spel de processor gebruikt, en wat het logboek zegt.
-Reservekopieën
-Importeren
-Kies het, en druk dan op de nieuwe knop.
-Kies het, en druk dan op de nieuwe toets of muisknop.
-Wat die eerst nog meer deed, raakt hem kwijt. Escape houdt wat is ingesteld.
-Opgeslagen spel verwijderen
-Opslaan in
-Laat alle andere opgeslagen spellen zoals ze zijn.
-Er is nog geen opgeslagen spel.
-Opgeslagen door het spel zelf
-Opgeslagen door jou
-Annuleren
-Bericht
-Fout
-Er is iets misgegaan ({}).
-Er is iets misgegaan met dit opgeslagen spel ({}).
-Er zijn geen opgeslagen spellen.
-Wil je dit opgeslagen spel laden?
-Wil je dit opgeslagen spel verwijderen?
-Wil je het spel opslaan?
-Wil je dit opgeslagen spel overschrijven?
-Er is niet genoeg vrije ruimte om het spel op te slaan.
-Dit opgeslagen spel is beschadigd en kan niet gebruikt worden.
-Het spel is geladen.
-Het opgeslagen spel is verwijderd.
-Het spel is opgeslagen.
-Even geduld.
-Verdeling van de processor
-Toetsen in het logboek
-Alle kernen
-Eén helft
-Beide helften, apart
-Speciale kracht
-De granaat en dergelijke, naar de kracht die Delsin heeft.
-In de lucht vastgehouden zweeft hij.
-Een sprint door de lucht, over de grond, door roosters en hekken.
-Karma-acties
-Overmeestert of doodt vijanden die niet meer kunnen vechten.
-Zuigt rook, neon en dergelijke op, opent en tilt: wat het spel ook op het touchpad vraagt.
-Karma-aanval
-Waarheen
-Toont de weg naar de volgende taak. Op een controller: de rechterstick ingedrukt.
-De kaart, de krachten en de opties.
-Linkerstick ingedrukt
-Venster
-Scherm
-Verversingssnelheid
-Resolutie
-Limiet beelden per seconde
-V-Sync
-Lage vertraging
-Beelden ertussen
-Prestatiemeter
-Alles
-Gezichtsveld
-Camera-afstand
-Renderschaal
-Randen gladmaken
-Verscherpen
-Textuurfiltering
-Schaduwdetail
-Schaduwafstand
-Kwaliteit
-Stelt textuurfiltering, schaduwen en detailafstand in één keer in: voor een bescheiden pc, zoals op de PS4, of daarboven. Elk is ook apart te veranderen.
-Zoals op de PS4
-Eigen
-Laag
-Hoog
-Hoogst
-Detailafstand
-Bewegingsonscherpte
-Scherptediepte
-Bloom
-Lensflare
-Vignet
-Filmkorrel
-Muisgevoeligheid
-Muisgevoeligheid, omhoog en omlaag
-Muis omkeren, opzij
-Muis omkeren, omhoog en omlaag
-Geluidsapparaat
-Luidsprekers
-Volume
-Stil op de achtergrond
-Taal
-Getoonde knoppen
-Grootte van de HUD
-Afstand van de HUD tot de rand
-Breedte van de HUD op brede schermen
-Je kopie van het spel
-Logo's overslaan
-Pauze op de achtergrond
-Vooruit
-Achteruit
-Naar links
-Naar rechts
-Hoofdaanval
-Zoom
-Zware aanval
-Springen
-Sprint
-Melee
-Gebruiken
-Pauzemenu
-Richtingstoets omhoog
-Richtingstoets links
-Richtingstoets rechts
-Lopen, rennen en klimmen.
-Schiet op waar je op richt.
-Richt dichterbij, zolang het vastgehouden wordt.
-Het sterke schot.
-Slaat wie dichtbij is.
-De sterkste kracht, zodra ze geladen is. Op een controller: omlaag op de richtingstoetsen.
-Waar het spel erom vraagt.
-Pc-instellingen
-Instellingen
-Beeld en grafisch
-Beeld
-Grafisch
-Effecten
-Muis
-Toetsen en muisknoppen
-Controller
-Geluid
-Interface
-Spel
-Spel afsluiten
-Resolutie, beelden per seconde, V-Sync, beelden ertussen, DLSS, FSR en XeSS.
-Hoe de muis de camera draait.
-Welke toets wat doet.
-Welke knop van de controller wat doet.
-Het apparaat dat speelt, luidsprekers en volume.
-Getoonde knoppen, en wat er gebeurt terwijl een ander programma vooraan staat.
-Sluit het spel af en gaat terug naar het bureaublad.
-Verder spelen
-Naar het bureaublad
-Wat niet is opgeslagen gaat verloren. Het spel slaat zelf op bij elk controlepunt, en je kunt opslaan op de pagina met opties.
-Geldt vanaf de volgende start.
-Aan
-Uit
-Auto
-Snel
-Geen
-Eén
-Twee
-Drie
-Van het scherm
-Van het venster
-Van het spel
-Zoals opzij
-Randloos
-Venster
-Exclusief
-Het hoofdscherm
-Zoals op het bureaublad
-Keuze van het systeem
-Stereo
-Surround
-Toetsenbord en muis
-Kiezen
-Wijzigen
-Standaard
-Terug
-Druk op een toets
-Druk op een knop
-Map
-Aantal reservekopieën
-Opgeslagen spellen
-Waar ze staan, reservekopieën die vanzelf gemaakt worden, en opgeslagen spellen van elders.
-Een reservekopie terughalen
-Kopieën van al je opgeslagen spellen, gemaakt bij elke start en terwijl je speelt.
-Een opgeslagen spel importeren
-Opgeslagen spellen van een PS4 of een emulator, zodra ze ontsleuteld zijn: zet hun mappen in saves-import, naast de instellingen van de port.
-Er zijn nog geen reservekopieën.
-Er is geen opgeslagen spel in de map saves-import, naast de instellingen van de port.
-Deze opgeslagen spellen terughalen?
-Van je huidige opgeslagen spellen wordt eerst een kopie gemaakt, dan nemen deze hun plaats in:
-Deze opgeslagen spellen zijn terug:
-Dit opgeslagen spel kan nu geladen worden:
-Dat is niet gelukt. Er is niets veranderd.
-Dit is geen opgeslagen spel van dit spel, of het is nog versleuteld.
-Alle tien plaatsen voor opgeslagen spellen zijn bezet.
-Die van de port
-De map van het systeem voor opgeslagen spellen
-Spel opslaan
-Spel laden
-Nieuw opgeslagen spel
-Geschreven door het spel zelf bij een controlepunt.
-Geschreven door jou.
-Ja
-Nee
-OK
-{} van {}
-Het spel is afgesloten.
-Het spel is gestart met een startoptie die het niet kent.
-Haal je eigen startopties weg en start het opnieuw.
-De videokaart is gestopt met werken voor het spel.
-Meestal is het stuurprogramma opnieuw gestart, of is een overklok te veel. Werk het grafische stuurprogramma bij, maak elke overklok ongedaan en probeer lagere instellingen.
-Het spel draait al.
-Zoek het venster op de taakbalk. Is er geen, beëindig het dan in Taakbeheer.
-De bestanden van het spel zijn niet gevonden.
-Kies de map van je spel opnieuw.
-De bestanden van het spel kunnen niet gebruikt worden.
-Sommige kunnen ontbreken, beschadigd of nog versleuteld zijn. Controleer de bestanden van het spel om te zien welke.
-Dit is een andere versie van het spel dan waarvoor de port is.
-Die heeft de Europese versie nodig, CUSA00004, met update 1.07.
-Geen videokaart hier kan wat het spel nodig heeft.
-Het heeft Vulkan 1.3 nodig. Werk het grafische stuurprogramma bij; een kaart vanaf ongeveer 2016 zou moeten volstaan.
-Het spel kan niet in zijn eigen map schrijven.
-De schijf is misschien vol, of de map tegen schrijven beveiligd.
-Er is geen plaats voor het spel in het geheugen van deze pc, of een ander programma zit in de weg.
-Sluit andere programma's, overlays en opnameprogramma's en start het opnieuw.
-De processor van deze pc is te oud voor het spel.
-Het heeft AVX nodig, dat processors sinds ongeveer 2011 hebben.
-Het spel is vastgelopen.
-Start het opnieuw. Gebeurt het weer op dezelfde plek, probeer dan de veilige modus; het logboek zegt meer.
-Het spel is gestopt door een fout die het zelf merkte.
-Start het opnieuw. Gebeurt het weer, dan zegt het logboek meer.
-Het spel is niet gestart.
-Het logboek zegt waarom.
-Het spel is van buitenaf beëindigd.
-Reageerde het niet meer, probeer dan de veilige modus; het logboek zegt meer.
-Het spel is onverwacht geëindigd.
-goed
-bytes
-MB
-GB
-alles aanwezig
-onbeschadigd
-onvolledig
-beschadigd
-niet gevonden
-een ander spel
-zonder zijn update
-andere versie
-niet bekend
-onbruikbaar
-Het spel
-Zijn programma
-Stad, mensen en geluid
-Films
-Stemmen, teksten en de rest
-Er is nog geen map gekozen.
-Er staat geen spel in deze map: niet erin en ook niet in een map erin staat een eboot.bin.
-Het kan niet gelezen worden ({}).
-Dit is geen PS4-programma.
-Het is nog versleuteld. Ontsleutel je dump eerst met je eigen gereedschap.
-Het is niet heel. Kopieer het opnieuw.
-inFAMOUS Second Son, {}, versie {}: die waarvoor deze port is.
-Dit is {} ({}). De port heeft de Europese versie van inFAMOUS Second Son nodig, {}.
-Dit is versie {}. De port heeft het spel met update {} nodig.
-Wat dit is valt niet aan de map te zien; het programma hieronder zegt het.
-Ontsleuteld, en de versie waarvoor deze port is.
-Het is ontsleuteld, maar niet het programma van versie {}, of het is veranderd (een cheat of een patch).
-en nog {}
-Je dump is niet volledig. {} van {} bestanden ontbreken:
-Deze zijn niet zo lang als ze moeten zijn. Kopieer ze opnieuw:
-Deze zijn zo lang als ze moeten zijn, maar niet dezelfde. Kopieer ze opnieuw:
-{} bestanden, {}, helemaal gelezen: elke byte klopt.
-{} bestanden, {}, elk zo lang als het moet zijn.
-niets
-De instellingen kunnen niet geschreven worden: {}
-Spelen
-Start het spel.
-De bestanden van het spel worden bekeken.
-De bestanden van het spel kloppen niet. Zie Spelbestanden.
-Spelbestanden
-Wat het spel moet weten voor het start. Al het andere staat in het spel zelf: Opties, Pc-instellingen.
-Maak er een kopie van, haal een kopie terug, of importeer opgeslagen spellen van elders.
-nog geen
-Hulp
-Als er iets mis is: veilige modus, nieuwe instellingen, de logboeken. Snelkoppelingen, en alles van deze pc halen.
-Afsluiten
-Sluit dit venster.
-Je kopie van het spel
-Kies de map
-Kies een andere map
-De map van je dump: die met CUSA00004 en CUSA00004-patch erin, of die met eboot.bin als je de update in het spel hebt gezet. Er wordt niets gekopieerd of veranderd: het spel wordt van daaruit gespeeld.
-Verder
-De bestanden van het spel zijn er en kunnen gespeeld worden.
-Eerst moeten de bestanden van het spel kloppen.
-druk om te stoppen
-klaar
-Elke byte lezen
-Vergelijkt alle 31 GB met hoe ze moeten zijn. Het duurt van een paar seconden tot een paar minuten, naar hoe snel de schijf is. De moeite waard als het spel steeds op dezelfde plek stopt.
-Wat er is
-Een moment: de videokaart wordt bekeken.
-Dit alles is altijd te veranderen, hier of in het spel.
-Kiezen voor deze pc
-Kijkt naar de videokaart, de processor en het geheugen, en stelt de graphics daarnaar in.
-kijkt
-Snelkoppelingen
-Voltooien
-Nu een kopie maken
-Kopieert al je opgeslagen spellen. Het spel maakt zulke kopieën ook zelf, bij elke start en terwijl je speelt.
-Opgeslagen spellen van een PS4 of een emulator, zodra ze ontsleuteld zijn. Kies de map waarin ze staan; elk krijgt een eigen plaats, er wordt niets overschreven.
-De map openen
-Je opgeslagen spellen
-"Nu een kopie maken" maakt er een; het spel maakt ze zelf terwijl je speelt.
-Alles blijft zoals het is.
-Van je huidige opgeslagen spellen wordt eerst een kopie gemaakt, dan nemen deze hun plaats in.
-Elk krijgt een eigen plaats, er wordt niets overschreven.
-In veilige modus starten
-Start het spel één keer met instellingen zoals op een PS4, in een venster. Je eigen instellingen blijven zoals ze zijn. Voor als een instelling het starten verhindert.
-De bestanden van het spel controleren
-Of ze er allemaal zijn, en onbeschadigd.
-De instellingen terugzetten
-Alle instellingen en toetsen zoals in het begin. De oude blijven ernaast bewaard.
-De logboeken openen
-Wat het spel opschreef, elke keer dat het draaide, het nieuwste als laatste. Er staan geen namen en geen persoonlijke mappen in.
-Van deze pc halen
-Haalt weg wat de port op deze pc heeft gezet: instellingen, voorbereide bestanden, logboeken, snelkoppelingen, en de opgeslagen spellen alleen als jij het zegt.
-Ze worden opnieuw gekozen voor deze pc. De oude instellingen en toetsen blijven in de map settings-before-reset.
-blijft
-gaat weg
-Er is geen.
-Deze weghalen
-Vraagt het nog een keer.
-Er is niets gekozen.
-Dit kan niet ongedaan gemaakt worden. Je kopie van het spel blijft waar ze is.
-Weggehaald
-De map van dit programma openen
-Verwijder die, en er staat niets van de port meer op deze pc. Je kopie van het spel staat waar je haar hebt gezet.
-Het spel is gestopt
-De bestanden van het spel bekijken
-Welke ontbreken of niet kloppen, en wat je kunt doen.
-Opnieuw starten
-Een beschadigd bestand kan het spel elke keer op dezelfde plek stoppen.
-Zijn logboek openen
-De map met wat het spel opschreef; het nieuwste bestand is van deze keer. Stuur dat mee als je het meldt.
-Terug naar het begin
-Leidt naar dit venster.
-niet goed
-Deze port speelt je eigen kopie van het spel: de Europese versie, CUSA00004, met update 1.07, van je PS4 gedumpt en met je eigen gereedschap ontsleuteld. Er zit niets van het spel bij.
-Gekozen voor deze pc en zijn {}. Verander wat je wilt.
-Het spel is klaar om te spelen.
-De opgeslagen spellen van {} terughalen?
-Deze opgeslagen spellen importeren?
-Alle instellingen terugzetten naar het begin?
-Kies wat weg gaat. Je kopie van het spel wordt nooit aangeraakt.
-Deze echt weghalen?
-Het programma van het spel (iss) staat niet naast dit. Pak de hele download uit in één map.
-Stap {} van {}
-Versie {}
-De snelkoppeling kon niet veranderd worden: {}
-Van al je opgeslagen spellen is een kopie gemaakt.
-Er zijn nog geen opgeslagen spellen.
-Er is niets veranderd sinds de laatste kopie.
-Er is geen kopie gemaakt: {}
-Deze opgeslagen spellen zijn terug. Wat ze vervangen hebben staat bij de reservekopieën.
-Ze kunnen nu in het spel geladen worden.
-{} van {} zijn geïmporteerd. {}
-De instellingen zijn zoals in het begin, gekozen voor deze pc.
-Wat je koos is weg.
-Iets kon niet weggehaald worden: {}
-Voorbereide bestanden en logboeken
-Wat het spel opnieuw maakt als het nodig is.
-Instellingen en toetsen
-Op het bureaublad en in het menu met programma's.
-Opgeslagen spellen en hun reservekopieën
-Alles wat je gespeeld hebt.
-Het lezen is gestopt.
-Niet alles is zoals het moet zijn: wat niet klopt staat bij elk deel.
-Elke byte is zoals die moet zijn.
-De videokaart antwoordde niet; de instellingen zijn zoals op een PS4. ({})
-Er staat geen opgeslagen spel van dit spel in die map.
-Snelkoppeling op het bureaublad
-Snelkoppeling in het menu Start
-Item in het toepassingenmenu
-Bijna klaar
-Wachten tot het klaar is
-Het spel start dan vanzelf. Wat nu gemaakt wordt blijft bewaard: het is één keer nodig, en opnieuw na een update van het grafische stuurprogramma.
-Nu spelen
-De rest wordt gemaakt terwijl je speelt. Tot dan kan het spel even stilstaan waar iets voor het eerst te zien is.
-Al het andere staat op de volgende pagina. Het spel wordt intussen één keer voorbereid voor je videokaart; je kunt spelen voor dat klaar is.
-Het spel start zodra het voorbereid is voor je videokaart.
-Het spel wordt nog voorbereid voor je videokaart.
-Het spel wordt voorbereid voor je videokaart: {} %
-Het spel leest je besturing zo laat mogelijk: geen beeld staat langer dan nodig in de rij voor het scherm (V-Sync) of de videokaart.
-Trofeeën
-Welke je al hebt en wat de andere vragen.
-Trofee behaald
-Textuurdetail
-Hoe fijn de afbeeldingen op oppervlakken zijn: zoals op de PS4, of de grote half zo fijn. Verminderd is voor videokaarten met weinig geheugen.
-Verminderd
-Zonneschaduwen met raytracing
-Omgevingsocclusie met raytracing
-Wat de zon ziet, met stralen berekend: schaduwen zijn scherp dicht bij wat ze werpt en zachter verder weg. Veel meer werk voor de grafische kaart.\n\nDichtbij: niet voor wat ver weg is, voor ongeveer de helft van dat werk.
-Hoeveel licht hoeken, spleten en de grond onder dingen bereikt, berekend met stralen: nauwkeuriger dan de manier van het spel, en veel meer werk voor de videokaart.
-Grootte van de menu's
-Hoe groot de menu's van het spel en deze pagina's zijn.
-Dichtbij
-Overal
-HDR-helderheid
-Hoe helder het beeld is op een scherm dat op HDR staat.\n\nZoals op het bureaublad: wit is even helder als overal elders op dit scherm.\n\n100 %: zoals op de PS4, waar het voor een donkere kamer gemaakt was.
-Instellingen en opgeslagen spellen zijn overgenomen uit {}. Daar is niets veranderd.
-De instellingen en opgeslagen spellen in {} konden niet allemaal worden overgenomen: {}. Ze staan daar nog.
+Graphics	Grafisch
+Quality, ray tracing and the camera.	Kwaliteit, raytracing en camera.
+Image	Beeld
+Anti-aliasing, upscaling, HDR, HUD and menus.	Anti-aliasing, upscaling, HDR, HUD en menu's.
+Effects	Effecten
+Blur, glow and other effects.	Onscherpte, gloed en andere effecten.
+Display	Scherm
+Frame rate, resolution, screen and window.	Beeldsnelheid, resolutie, scherm en venster.
+Controls	Besturing
+Mouse, button prompts, keys and buttons.	Muis, knoppenpictogrammen, toetsen en knoppen.
+General	Algemeen
+Sound, language and more.	Geluid, taal en meer.
+Saves	Opslag
+Save folder, backups and import.	Opslagmap, back-ups en import.
+Game	Game
+Trophies	Trofeeën
+Keys and Buttons	Toetsen en knoppen
+Window Mode	Venstermodus
+Alt+Enter switches between a window and the whole screen.	Alt+Enter wisselt tussen venster en volledig scherm.
+Monitor	Monitor
+The screen the game is on.	Het scherm waarop de game staat.
+Resolution	Resolutie
+The size of the picture.	De grootte van het beeld.
+Refresh Rate	Vernieuwingsfrequentie
+The screen's rate in fullscreen.	De frequentie van het scherm in volledig scherm.
+Frame Rate Limit	Beeldsnelheidslimiet
+The most frames per second.	Maximaal aantal beelden per seconde.
+V-Sync	V-Sync
+Stops tearing. Off has the least delay.	Stopt tearing. Uit heeft de minste vertraging.
+HDR Brightness	HDR-helderheid
+How bright white is in HDR.	Hoe helder wit is in HDR.
+Low Latency	Lage latentie
+Starts each frame as late as possible for faster response.	Begint elk beeld zo laat mogelijk voor snellere reactie.
+Frames In Between	Tussenbeelden
+Draws more frames for smoother motion when the card has time.	Tekent extra beelden voor vloeiender beweging als de kaart tijd heeft.
+Performance Overlay	Prestatie-overlay
+Shows the frame rate and more in the corner.	Toont beeldsnelheid en meer in de hoek.
+Render Scale	Renderschaal
+Lower is faster. Higher is smoother.	Lager is sneller. Hoger is gladder.
+Field of View	Gezichtsveld
+How much you see at once.	Hoeveel je tegelijk ziet.
+Camera Distance	Camera-afstand
+How far the camera stays behind Delsin.	Hoe ver de camera achter Delsin blijft.
+Anti-Aliasing	Anti-aliasing
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Maakt randen glad. DLSS, FSR en XeSS schalen ook op bij een lagere renderschaal.
+Sharpening	Verscherping
+Makes the picture crisper.	Maakt het beeld scherper.
+Texture Filtering	Textuurfiltering
+Keeps textures sharp at an angle.	Houdt schuin geziene texturen scherp.
+Texture Quality	Textuurkwaliteit
+Low needs less graphics memory.	Laag heeft minder grafisch geheugen nodig.
+Shadow Quality	Schaduwkwaliteit
+How sharp shadows are.	Hoe scherp schaduwen zijn.
+Shadow Distance	Schaduwafstand
+How far shadows reach.	Hoe ver schaduwen reiken.
+Ray-Traced Shadows	Raytraced schaduwen
+Truer shadows of the sun.	Echtere schaduwen van de zon.
+Ray-Traced AO	Raytraced AO
+Truer shading in corners.	Echtere schaduw in hoeken.
+Detail Distance	Detailafstand
+How far away models keep their detail.	Hoe ver modellen hun detail houden.
+Motion Blur	Bewegingsonscherpte
+Blurs fast movement.	Vervaagt snelle bewegingen.
+Depth of Field	Scherptediepte
+Blurs what is out of focus.	Vervaagt wat buiten de focus ligt.
+Bloom	Bloom
+A glow around bright lights.	Een gloed rond felle lichten.
+Lens Flares	Lensflares
+Reflections of bright lights in the camera's lens.	Weerspiegelingen van heldere lichten in de lens van de camera.
+Vignette	Vignettering
+Darker corners of the picture.	Donkerdere hoeken van het beeld.
+Film Grain	Filmkorrel
+Fine noise over the picture.	Fijne ruis over het beeld.
+Mouse Sensitivity	Muisgevoeligheid
+How fast the mouse turns the camera.	Hoe snel de muis de camera draait.
+Vertical Sensitivity	Verticale gevoeligheid
+How fast the mouse turns the camera up and down.	Hoe snel de muis de camera omhoog en omlaag draait.
+Invert Mouse X	Muis X omkeren
+Moving the mouse right looks left.	Muis naar rechts kijkt naar links.
+Invert Mouse Y	Muis Y omkeren
+Moving the mouse forward looks down.	Muis naar voren kijkt omlaag.
+Audio Device	Audioapparaat
+The device that plays the sound.	Het apparaat dat het geluid afspeelt.
+Speaker Setup	Luidsprekers
+Automatic follows the audio device.	Automatisch volgt het audioapparaat.
+Volume	Volume
+How loud the game is.	Hoe hard het spel klinkt.
+Mute in Background	Dempen op de achtergrond
+Mutes the game while another window is in front.	Geen geluid als een ander venster vooraan staat.
+Game Folder	Gamemap
+The folder with the game.	De map van het spel.
+Language	Taal
+The language of voices and texts.	De taal van stemmen en teksten.
+Button Prompts	Knoppenpictogrammen
+The buttons the menus show. Automatic follows the last device used.	De knoppen in de menu's. Automatisch volgt het laatst gebruikte apparaat.
+Menu Size	Menugrootte
+The size of the menus.	De grootte van de menu's.
+HUD Size	HUD-grootte
+The size of the HUD.	De grootte van de HUD.
+HUD Edge Distance	HUD-randafstand
+How far the HUD stays from the screen's edges.	Hoe ver de HUD van de schermranden blijft.
+HUD Width	HUD-breedte
+Where the HUD sits on wide screens.	Waar de HUD staat op brede schermen.
+Skip Intro Logos	Intrologo's overslaan
+Starts at the title screen.	Start bij het titelscherm.
+Pause in Background	Pauze op de achtergrond
+Pauses the game while another window is in front.	Pauzeert als een ander venster vooraan staat.
+Save Folder	Opslagmap
+The folder with your saves.	De map met je opslag.
+Save Backups	Back-ups van opslag
+How many backups to keep.	Hoeveel back-ups er bewaard worden.
+Processor Cores	Processorkernen
+The cores the game runs on.	De kernen waarop het spel draait.
+Log Controls	Invoer loggen
+Writes pressed keys and buttons to the log.	Schrijft ingedrukte toetsen in het logboek.
+Quality Preset	Kwaliteitsvoorinstelling
+Sets filtering, shadows and detail together.	Stelt filtering, schaduwen en detail samen in.
+Takes effect at the next start.	Geldt vanaf de volgende start.
+On	Aan
+Off	Uit
+Low	Laag
+High	Hoog
+Max	Maximaal
+Full	Volledig
+Custom	Aangepast
+Automatic	Automatisch
+Default	Standaard
+Same	Gelijk
+Same as Desktop	Als het bureaublad
+Unlimited	Onbeperkt
+Display ({})	Scherm ({})
+Windowed	In venster
+Borderless	Randloos
+Fullscreen	Volledig scherm
+Stereo	Stereo
+Surround	Surround
+Fast	Snel
+Near	Dichtbij
+Everywhere	Overal
+All Cores	Alle kernen
+One Half	Eén helft
+Both Halves	Beide helften
+Keyboard & Mouse	Toetsenbord en muis
+Controller	Controller
+{} % (Ultra Performance)	{} % (ultraprestaties)
+{} % (Performance)	{} % (prestaties)
+{} % (Balanced)	{} % (gebalanceerd)
+{} % (Quality)	{} % (kwaliteit)
+{} % (Ultra Quality)	{} % (ultrakwaliteit)
+{} % (Native)	{} % (native)
+Move Forward	Vooruit
+Move Back	Achteruit
+Move Left	Naar links
+Move Right	Naar rechts
+Main Attack	Hoofdaanval
+Zoom	Zoom
+Heavy Attack	Zware aanval
+Special Power	Speciale kracht
+Jump	Springen
+Dash	Sprint
+Melee	Melee
+Karmic Actions	Karma-acties
+Interact	Gebruiken
+Karmic Attack	Karma-aanval
+Where to Go	Waarheen
+Pause Menu	Pauzemenu
+D-pad Up	D-pad omhoog
+D-pad Left	D-pad links
+D-pad Right	D-pad rechts
+Left Stick Press	Linkerstick ingedrukt
+Choose an action, then press its new key or mouse button.	Kies een actie en druk op de nieuwe toets of muisknop.
+Choose an action, then press its new controller button.	Kies een actie en druk op de nieuwe controllerknop.
+Press the new key for {}. Escape keeps {}.	Druk op de nieuwe toets voor {}. Escape houdt {}.
+Press the new button for {}. Escape keeps {}.	Druk op de nieuwe knop voor {}. Escape houdt {}.
+All keys and buttons are back to default.	Alle toetsen en knoppen staan weer op standaard.
+Press a key	Druk op een toets
+Press a button	Druk op een knop
+Select	Kiezen
+Back	Terug
+PC Settings	Pc-instellingen
+Settings	Instellingen
+Restore	Terugzetten
+Puts back an older copy of your saves.	Zet een oudere kopie van je opslag terug.
+Import PS4 Save	PS4-opslag importeren
+Put decrypted saves in the folder {}.	Zet ontsleutelde opslag in de map {}.
+There is no backup yet.	Er is nog geen back-up.
+There is no PS4 save in {}.	Er is geen PS4-opslag in {}.
+There is no PS4 save in that folder.	Er staat geen PS4-opslag in die map.
+Restore this backup?	Deze back-up terugzetten?
+Your current saves are backed up first.	Van je huidige opslag komt eerst een back-up.
+Restored the backup of {}.	Back-up van {} teruggezet.
+{} is imported.	{} is geïmporteerd.
+That didn't work. Nothing was changed.	Dat is niet gelukt. Er is niets veranderd.
+It isn't a save of this game, or it is still encrypted.	Dit is geen opgeslagen spel van dit spel, of het is nog versleuteld.
+All ten places for saves are taken.	Alle tien plaatsen voor opgeslagen spellen zijn bezet.
+Yes	Ja
+No	Nee
+OK	OK
+Cancel	Annuleren
+{} of {} Earned	{} van {} verdiend
+{} of {} trophies earned.	{} van {} trofeeën verdiend.
+Trophy earned	Trofee behaald
+Quit Game	Game afsluiten
+Ends the game. The last moments may not be saved.	Sluit de game. De laatste momenten worden misschien niet opgeslagen.
+Keep Playing	Verder spelen
+Quit to Desktop	Afsluiten naar bureaublad
+Save Game	Spel opslaan
+Load Game	Spel laden
+Delete Save	Opgeslagen spel verwijderen
+Save to	Opslaan in
+New save	Nieuw opgeslagen spel
+Keeps all other saves as they are.	Laat alle andere opgeslagen spellen zoals ze zijn.
+There is no save yet.	Er is nog geen opgeslagen spel.
+Written by the game itself at a checkpoint.	Geschreven door het spel zelf bij een controlepunt.
+Written by you.	Geschreven door jou.
+Message	Bericht
+Error	Fout
+Something went wrong ({}).	Er is iets misgegaan ({}).
+Something went wrong with this save ({}).	Er is iets misgegaan met dit opgeslagen spel ({}).
+There are no saves.	Er zijn geen opgeslagen spellen.
+Do you want to load this save?	Wil je dit opgeslagen spel laden?
+Do you want to delete this save?	Wil je dit opgeslagen spel verwijderen?
+Do you want to save the game?	Wil je het spel opslaan?
+Do you want to overwrite this save?	Wil je dit opgeslagen spel overschrijven?
+There is not enough free space to save the game.	Er is niet genoeg vrije ruimte om het spel op te slaan.
+This save is damaged and can't be used.	Dit opgeslagen spel is beschadigd en kan niet gebruikt worden.
+The game was loaded.	Het spel is geladen.
+The save was deleted.	Het opgeslagen spel is verwijderd.
+The game was saved.	Het spel is opgeslagen.
+Please wait.	Even geduld.
+The game was started in a way it doesn't know.	De game is op een onbekende manier gestart.
+The graphics card stopped answering. A current driver may help.	De videokaart reageert niet meer. Een nieuw stuurprogramma kan helpen.
+The game is already running.	De game draait al.
+The game's files aren't right.	De gamebestanden kloppen niet.
+The game couldn't start. A current graphics driver may help.	De game kon niet starten. Een nieuw grafisch stuurprogramma kan helpen.
+The game can't write to its folder.	Het spel kan niet in zijn map schrijven.
+Another program is in the way of the game. Close overlays and try again.	Een ander programma zit de game in de weg. Sluit overlays en probeer opnieuw.
+This PC's processor is too old for the game.	De processor van deze pc is te oud voor de game.
+The game stopped because of a fault.	De game is gestopt door een fout.
+The logs show what happened.	De logboeken tonen wat er is gebeurd.
+There are no logs yet.	Er zijn nog geen logboeken.
+Close	Sluiten
+Play	Spelen
+Reset Settings	Instellingen herstellen
+Reset	Herstellen
+Open Logs	Logboeken openen
+Uninstall	Verwijderen
+Update	Bijwerken
+Undo Update	Update terugdraaien
+Join the Discord	Naar de Discord
+Choose...	Kiezen ...
+Open	Openen
+The game's files are fine.	De gamebestanden zijn in orde.
+Choose the folder that holds CUSA00004 and CUSA00004-patch.	Kies de map met CUSA00004 en CUSA00004-patch.
+There is no CUSA00004 folder in it.	Er staat geen map CUSA00004 in.
+{} is missing.	{} ontbreekt.
+{} is still encrypted. The port needs decrypted files.	{} is nog versleuteld. De port heeft ontsleutelde bestanden nodig.
+{} is damaged.	{} is beschadigd.
+{} is missing or damaged.	{} ontbreekt of is beschadigd.
+{} holds {}. The port needs the European release CUSA00004.	{} bevat {}. De port heeft de Europese versie CUSA00004 nodig.
+The update is version {}. The port needs {}.	De update is versie {}. De port heeft {} nodig.
+The update {} is missing. It goes in a folder named CUSA00004-patch.	De update {} ontbreekt. Die hoort in een map CUSA00004-patch.
+And {} more files.	En nog {} bestanden.
+Check Files	Bestanden controleren
+Checking the files, {} %	Bestanden controleren, {} %
+Preparing the game, {} %	Spel voorbereiden, {} %
+The settings suit this PC.	De instellingen passen bij deze pc.
+Every file is undamaged.	Geen enkel bestand is beschadigd.
+Settings and saves came along from {}.	Instellingen en opslag komen uit {}.
+Not all settings and saves came along. {}	Niet alle instellingen en opslag kwamen mee. {}
+The game isn't prepared yet and may stutter. Play now?	Het spel is nog niet voorbereid en kan haperen. Nu spelen?
+The game starts when it is prepared.	Het spel start zodra het is voorbereid.
+Wait	Wachten
+{} saves are imported.	{} opslagbestanden zijn geïmporteerd.
+The shortcut can't be changed. {}	De snelkoppeling kan niet worden gewijzigd. {}
+Safe Mode	Veilige modus
+Starts once with default graphics.	Start eenmalig met standaardbeeld.
+Check for Updates	Controleren op updates
+Looks for a new version at every start.	Zoekt bij elke start naar een nieuwe versie.
+Desktop Shortcut	Snelkoppeling bureaublad
+Start Menu Shortcut	Snelkoppeling Startmenu
+Menu Entry	Menu-item
+No Backup	Geen back-up
+Backup of {}	Back-up van {}
+The save is in use. Nothing was changed. {}	Opslag bezet. Niet gewijzigd. {}
+The backup can't be put back. Nothing was changed. {}	De back-up kan niet worden teruggezet. Niets is gewijzigd. {}
+The settings can't be read. {}	Instellingen niet leesbaar. {}
+The settings can't be read now.	De instellingen zijn nu niet te lezen.
+The settings can't be written. {}	Instellingen niet op te slaan. {}
+The game can't be started. {}	De game kan niet starten. {}
+The game is running.	De game draait.
+The game didn't end properly last time. Safe Mode may help.	De game sloot de vorige keer niet goed af. Veilige modus kan helpen.
+Close the game first.	Sluit eerst de game.
+Version {} is out.	Versie {} is uit.
+Downloading version {}, {} %	Versie {} downloaden, {} %
+Installing...	Installeren ...
+Version {} is installed.	Versie {} is geïnstalleerd.
+The update was interrupted. The old version is back.	De update is onderbroken. De oude versie is terug.
+The new version didn't start. The old one is back.	De nieuwe versie startte niet. De oude is terug.
+The download stopped. {}	Het downloaden is gestopt. {}
+The download isn't right. Nothing was changed.	De download klopt niet. Er is niets gewijzigd.
+The disk can't take the update. {}	De schijf weigert de update. {}
+Put all settings back to default?	Alle instellingen terug naar standaard?
+All settings are back to default.	Alle instellingen staan weer op standaard.
+Remove the port from this PC? The game's files stay.	De port van deze pc verwijderen? De gamebestanden blijven.
+Delete saves too	Ook opslag wissen
+The port is removed.	De port is verwijderd.
+The port is removed. Delete what is left by hand. {}	De port is verwijderd. Wis de rest met de hand. {}
+Download DLSS	DLSS downloaden
+Download	Downloaden
+License	Licentie
+Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	DLSS van NVIDIA downloaden? Daarmee accepteer je de licentie van NVIDIA.
+Downloading DLSS, {} %	DLSS downloaden, {} %
+DLSS is ready.	DLSS is klaar.
+Enter a number from 20 to 1000.	Voer een getal van 20 tot 1000 in.

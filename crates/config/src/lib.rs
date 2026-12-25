@@ -3,6 +3,7 @@
 
 pub mod carry;
 pub mod controls;
+pub mod device;
 pub mod exit;
 pub mod first;
 pub mod game;

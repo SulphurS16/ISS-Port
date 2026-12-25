@@ -1,14 +1,15 @@
-//! The port's own words on its pages and in its launcher, in the languages the game's texts come in.
+//! The port's own words in its menus, its messages and its launcher, in the languages the game's texts come in.
 //!
-//! Whoever writes something writes it in English and passes it through `say`; what has no entry stays English. (The settings' file has its own notes, in English.)
-//! `words/en.txt` has every text, a line each (`\n`: a new line in it); the other files have the same lines in their languages.
+//! Whoever writes something writes it in English and passes it through `say`; what has no entry stays English. All of it is short, and none of it has a colon or a
+//! semicolon, in any language (the owner, 2026-12-24). `words/en.txt` has every text, a line each; the other files have the English one, a tab, and theirs. `{}`
+//! stands for what changes in it. (Most of the words are those of the owner's Bloodborne port, `crates/config/src/words`, so that both say the same.)
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The languages, by the engine's names for them, and their texts. (Spanish is that of Latin America, Portuguese that of Brazil.)
 pub const LANGUAGES: [(&str, &str); 14] = [
-    ("english", include_str!("words/en.txt")),
+    ("english", ""),
     ("french", include_str!("words/fr.txt")),
     ("spanish", include_str!("words/es.txt")),
     ("portuguese", include_str!("words/pt.txt")),
@@ -27,15 +28,31 @@ pub const LANGUAGES: [(&str, &str); 14] = [
 pub fn number(name: &str) -> Option<usize> {
     LANGUAGES.iter().position(|l| l.0 == name)
 }
-/// A language's lines.
-fn lines(of: usize) -> &'static [String] {
-    static ALL: [OnceLock<Vec<String>>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
-    ALL[of].get_or_init(|| LANGUAGES[of].1.lines().map(|l| l.replace("\\n", "\n")).collect())
+/// Which of them a system's language is (`de`, and the country where there is one), if one.
+pub fn of_system(language: &str) -> Option<usize> {
+    let l = language.get(..2)?.to_ascii_lowercase();
+    number(match l.as_str() {
+        "en" => "english",
+        "fr" => "french",
+        "es" => "spanish",
+        "pt" => "portuguese",
+        "de" => "german",
+        "it" => "italian",
+        "nl" => "dutch",
+        "pl" => "polish",
+        "ru" => "russian",
+        "da" => "danish",
+        "no" | "nb" | "nn" => "norwegian",
+        "sv" => "swedish",
+        "fi" => "finnish",
+        "tr" => "turkish",
+        _ => return None,
+    })
 }
-/// Which line an English text is.
-fn line(english: &str) -> Option<usize> {
-    static AT: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
-    AT.get_or_init(|| lines(0).iter().enumerate().map(|(i, l)| (l.as_str(), i)).collect()).get(english).copied()
+/// A language's words by the English ones.
+fn words(of: usize) -> &'static HashMap<&'static str, &'static str> {
+    static ALL: [OnceLock<HashMap<&'static str, &'static str>>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
+    ALL[of].get_or_init(|| LANGUAGES[of].1.lines().filter_map(|l| l.split_once('\t')).collect())
 }
 
 /// Which language the player reads: whoever knows says so.
@@ -51,7 +68,7 @@ pub fn read_in(which: fn() -> usize) {
 pub fn say(english: &str) -> &str {
     match language() {
         0 => english,
-        l => line(english).and_then(|n| lines(l).get(n)).map_or(english, |t| t),
+        l => words(l).get(english).copied().unwrap_or(english),
     }
 }
 /// The same with something put in for each `{}`, one after the other.
@@ -68,89 +85,78 @@ pub fn fill(english: &str, with: &[&str]) -> String {
 pub fn upper(text: &str) -> String {
     if LANGUAGES[language()].0 == "turkish" { text.replace('i', "\u{130}").to_uppercase() } else { text.to_uppercase() }
 }
-/// What a setting does, for beside the list.
-pub fn help(key: &str) -> Option<&'static str> {
-    HELP.iter().find(|h| h.0 == key).map(|h| say(h.1))
-}
-
-const HELP: [(&str, &str); 49] = [
-    ("display.hdr_brightness", "How bright the picture is on a screen set to HDR.\n\nAs on the desktop: white is as bright as everywhere else on this screen.\n\n100 %: as on the PS4, where it was made for a dark room."),
-    ("display.low_latency", "The game reads your controls as late as it can: no picture stands in line for the screen (V-Sync) or for the graphics card longer than it has to."),
-    ("game.folder", "The folder your copy of the game lies in."),
-    ("display.window", "Borderless: over the whole screen, and quick to leave.\n\nWindowed: in a frame.\n\nExclusive: the screen is the game's alone, with the resolution and refresh rate chosen here.\n\nAlt+Enter and F11 change between a window and the whole screen."),
-    ("display.monitor", "Which screen the game is on."),
-    ("display.refresh_rate", "How often the screen shows a new picture. Only in exclusive fullscreen; otherwise it stays as on the desktop."),
-    ("display.resolution", "The size of the picture. The screen's own is the sharpest."),
-    ("display.frame_limit", "The most pictures a second. The game keeps its speed at any number.\n\nThe screen's: as many as it can show. None: as many as this PC can make."),
-    ("display.v_sync", "On: the picture never tears.\n\nFast: no tearing either, and less delay, if this PC makes more pictures than the screen can show.\n\nOff: the least delay, but the picture can tear."),
-    ("display.pictures_between", "Draws up to three more pictures between two of the game's frames, for smoother movement.\n\nAuto: as many as the graphics card has time for."),
-    ("graphics.render_scale", "How large the scene is drawn. Less is faster, more is sharper. DLSS, FSR and XeSS bring a smaller scene back to the full size. The menus are always sharp."),
-    ("display.overlay", "Shows in the upper left corner how many pictures a second there are.\n\nEverything: also the slowest hundredth of them, and how busy the graphics card and the processor are."),
-    ("graphics.field_of_view", "How wide you see while playing, in degrees from side to side on a 16:9 screen. A wider screen sees more at its sides.\n\n70 is the game's own."),
-    ("graphics.camera_distance", "How far the camera stays away while playing. 100 is the game's own distance."),
-    ("graphics.smoothing", "What smooths edges: the game's own way, NVIDIA DLSS (GeForce RTX cards), AMD FSR or Intel XeSS (all cards). The last three also bring a smaller scene back to the full size."),
-    ("graphics.sharpening", "Brings out fine detail."),
-    ("graphics.texture_filtering", "How sharp the ground and walls stay where you see them at a slant (anisotropic filtering). It costs little on most graphics cards."),
-    ("graphics.texture_detail", "How fine the pictures on surfaces are: as on the PS4, or the large ones half as fine. Reduced is for graphics cards with little memory."),
-    ("graphics.shadows", "How fine shadows are: half as fine as on the PS4, as there, twice as fine, or four times as fine for the sun's."),
-    ("graphics.shadow_distance", "How far off the sun's shadows are drawn. 100 is as on the PS4."),
-    ("graphics.ray_traced_shadows", "What the sun sees, worked out with rays: shadows are sharp close to what throws them and softer farther off. Much more work for the graphics card.\n\nNear: not for what is far away, for about half of that work."),
-    ("graphics.ray_traced_occlusion", "How much light reaches corners, cracks and the ground under things, worked out with rays: more exact than the game's own way, and much more work for the graphics card."),
-    ("graphics.detail_distance", "How far off things keep their detail, and are drawn at all. 100 is as on the PS4; more needs a faster PC."),
-    ("graphics.motion_blur", "How much fast movement is blurred. 0 is off, 100 the game's own."),
-    ("graphics.depth_of_field", "How much is blurred that the camera isn't focused on: in scenes, and while aiming."),
-    ("graphics.bloom", "How far bright things glow into what is round them."),
-    ("graphics.lens_flares", "Reflections of bright lights in the camera's lens."),
-    ("graphics.vignette", "How much darker the picture is towards its corners."),
-    ("graphics.film_grain", "Fine noise over the picture."),
-    ("controls.mouse_sensitivity", "How far the mouse turns the camera. Its movement is passed on as it is, without acceleration or smoothing."),
-    ("controls.mouse_sensitivity_up_down", "The same for looking up and down."),
-    ("controls.mouse_invert_sideways", "The mouse to the right looks to the left."),
-    ("controls.mouse_invert_up_down", "The mouse forward looks down."),
-    ("sound.device", "Which device plays. The system's choice is followed when it changes."),
-    ("sound.speakers", "Auto: as many as the device has. The system's 3D sound for headphones counts as surround."),
-    ("sound.volume", "How loud everything is. Music, voices and effects have volumes of their own in the game's options."),
-    ("sound.mute_behind", "No sound while another program is in front."),
-    ("saves.folder", "Where your saves lie: with the port, or where your system keeps saves. Those there are go along if the new folder has none. Any other folder can be written into the settings' file."),
-    ("saves.backups", "All saves are copied by themselves, at each start and while you play. So many of these backups are kept."),
-    ("game.language", "The language of voices and texts.\n\nAuto: the one your system is set to, if the game has it."),
-    ("game.prompts", "The buttons the game shows.\n\nAuto: those of what you have in hand, with your own keys, changing as you change it."),
-    ("game.menu_size", "How large the game's menus and these pages are."),
-    ("game.hud_size", "How large the HUD is: health, map, tasks. The reticle and the menus keep their size."),
-    ("game.hud_edges", "How far the HUD stays away from the screen's edges."),
-    ("game.hud_width", "On screens wider than 16:9, how far out the HUD lies.\n\n0: as on a 16:9 screen. 100: at the screen's own edges."),
-    ("game.skip_logos", "The makers' logo before the title is left out."),
-    ("game.hold_behind", "The game stands still while another program is in front."),
-    ("system.processor", "On which of the processor's cores the game runs.\n\nAll cores: as the system likes.\n\nOne half: those that share one cache.\n\nBoth halves, apart: the game on one, the port's own work on the other."),
-    ("system.log_keys", "For finding out why a key or button does nothing: the log says what was pressed and what it did."),
-];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
+    fn known() -> HashSet<&'static str> {
+        include_str!("words/en.txt").lines().filter(|l| !l.is_empty()).collect()
+    }
     #[test]
-    fn everything_is_there_in_every_language() {
-        let all = lines(0);
-        let ends = |t: &str| t.ends_with(['.', '?', '!', ':']);
-        for (n, (name, _)) in LANGUAGES.iter().enumerate() {
-            assert_eq!(lines(n).len(), all.len(), "{name}");
-            for (i, (e, t)) in all.iter().zip(lines(n)).enumerate() {
-                // (A sentence is one in every language, and has as many gaps and lines.)
-                let same = |f: &dyn Fn(&str) -> usize| f(e) == f(t);
-                assert!(!t.is_empty() && ends(e) == ends(t) && same(&|t| t.matches("{}").count()) && same(&|t| t.matches('\n').count()), "{name}, line {}: {e} / {t}", i + 1);
+    fn every_language_has_every_text_and_none_has_a_colon() {
+        let (known, mut bad) = (known(), Vec::new());
+        let ends = |t: &str| t.ends_with(['.', '?', '!']);
+        for (name, file) in &LANGUAGES[1..] {
+            let mut seen = HashSet::new();
+            for l in file.lines() {
+                let Some((from, to)) = l.split_once('\t') else { bad.push(format!("{name}, no tab, {l}")); continue };
+                let gaps = |t: &str| t.matches("{}").count();
+                // (A sentence is one in every language, and as many things are put into it. A word cut short ends with a dot in some.)
+                if !known.contains(from) || !seen.insert(from) || to.is_empty() || gaps(from) != gaps(to) || ends(from) != ends(to) && to.chars().count() > 6 {
+                    bad.push(format!("{name}, {from} / {to}"));
+                }
+                if [from, to].iter().any(|t| t.contains([':', ';', '\u{ff1a}', '\u{ff1b}'])) {
+                    bad.push(format!("{name}, a colon or a semicolon in {to}"));
+                }
+                if to.chars().count() > if ends(from) || from.contains("{}") { 130 } else { 40 } {
+                    bad.push(format!("{name}, too long, {to}"));
+                }
+            }
+            bad.extend(known.iter().filter(|k| !seen.contains(**k)).map(|k| format!("{name}, missing, {k}")));
+        }
+        assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    }
+    /// What the settings, the pages, the controls and the ends of a run say, and what the two programs pass through `say`, `fill` and the like, is on the list.
+    #[test]
+    fn everything_that_is_said_is_on_the_list() {
+        let (known, mut bad) = (known(), Vec::new());
+        let settings = crate::list::all().iter().flat_map(|s| [s.label, s.help]);
+        let pages = crate::list::PAGES.iter().flat_map(|p| [p.name, p.help]);
+        for t in settings.chain(pages).chain((0..=u8::MAX).filter_map(|c| crate::exit::said(c as u32))).filter(|t| !t.is_empty()) {
+            if !known.contains(t) {
+                bad.push(t.to_string());
             }
         }
-        for (i, e) in all.iter().enumerate() {
-            assert_eq!(line(e), Some(i), "{e}: twice");
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for dir in ["config/src", "iss/src", "launcher/src"] {
+            for f in std::fs::read_dir(crates.join(dir)).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "rs")) {
+                let text = std::fs::read_to_string(f.path()).unwrap();
+                let text = text.split("#[cfg(test)]").next().unwrap();
+                for call in ["say(\"", "fill(\"", "words(\"", ".t(\"", "heading(\"", "note(\"", "wrong(\""] {
+                    for (at, _) in text.match_indices(call) {
+                        // (Not a longer name that ends so.)
+                        if !call.starts_with('.') && text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                            continue;
+                        }
+                        let t = text[at + call.len()..].split('"').next().unwrap();
+                        if !t.is_empty() && !known.contains(t) {
+                            bad.push(format!("{} says {t}", f.file_name().to_string_lossy()));
+                        }
+                    }
+                }
+            }
         }
-        for s in crate::list::all() {
-            assert!(line(s.label).is_some(), "{}", s.label);
-            let control = s.key.starts_with("keys.") || s.key.starts_with("controller.");
-            assert!(if control { line(s.help).is_some() } else { HELP.iter().any(|h| h.0 == s.key && line(h.1).is_some()) }, "{}: {}", s.key, s.help);
+        // (The launcher's pages hand names on from one to the other: whatever is written there with a capital is for the player.)
+        let app = std::fs::read_to_string(crates.join("launcher/src/app.rs")).unwrap();
+        for l in app.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            for t in l.split('"').skip(1).step_by(2).filter(|t| t.starts_with(char::is_uppercase) && !known.contains(t)) {
+                bad.push(format!("app.rs has {t}"));
+            }
         }
-        for c in crate::exit::ALL {
-            let (what, todo) = crate::exit::says(c as u32);
-            assert!(line(what).is_some() && (todo.is_empty() || line(todo).is_some()), "{what} {todo}");
-        }
+        bad.sort();
+        bad.dedup();
+        assert!(bad.is_empty(), "{} not on the list\n{}", bad.len(), bad.join("\n"));
     }
 }

@@ -36,6 +36,10 @@ pub fn set_access(at: usize, size: usize, access: Access) -> bool {
     // SAFETY: the caller's own address space.
     unsafe { libc::mprotect(at as *mut c_void, size, protection(access)) == 0 }
 }
+pub fn forget(at: usize, size: usize) {
+    // SAFETY: the caller's own memory, whose contents don't matter any more.
+    unsafe { libc::madvise(at as *mut c_void, size, if cfg!(target_os = "linux") { libc::MADV_DONTNEED } else { libc::MADV_FREE }) };
+}
 pub fn empty(at: usize, size: usize) -> bool {
     // SAFETY: as above; a fresh mapping in its place, so that what was there is gone on every system.
     unsafe { libc::mmap(at as *mut c_void, size, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED | NOTHING_IN_IT, -1, 0) != libc::MAP_FAILED }
@@ -318,4 +322,17 @@ pub fn per_second() -> u64 {
 }
 pub fn clock() -> crate::time::Clock {
     crate::time::Clock::MonotonicRaw
+}
+
+/// (No words of the system's own that a program could have without a toolkit: whoever writes brings a font.)
+pub struct Words;
+impl Words {
+    pub fn new() -> Option<Words> {
+        None
+    }
+    pub fn width(&self, _: &str, _: f32, _: bool) -> f32 {
+        0.0
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn write(&self, _: &mut [u8], _: [u32; 2], _: &str, _: [f32; 2], _: f32, _: bool, _: [f32; 4], _: [f32; 4]) {}
 }

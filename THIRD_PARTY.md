@@ -11,10 +11,12 @@ What, whose, version, license, where. No code from other people's GPL projects. 
 | parking_lot, with parking_lot_core, lock_api, scopeguard, smallvec, cfg-if | 0.12.5 | MIT or Apache-2.0 | `crates/sync`, `crates/gpu`, `crates/gnm` |
 | iced-x86, with lazy_static | 1.22.0 | MIT; MIT or Apache-2.0 | `crates/host` |
 | rspirv, with spirv and rustc-hash | 0.13.0 | Apache-2.0; rustc-hash Apache-2.0 or MIT | `crates/shaders` |
-| sha2, with digest, block-buffer, crypto-common, generic-array, typenum, cpufeatures | 0.10.9 | MIT or Apache-2.0; generic-array MIT | `crates/host`, `crates/sce-elf`, `crates/config` |
+| sha2, with digest, block-buffer, crypto-common, generic-array, typenum, cpufeatures | 0.10.9 | MIT or Apache-2.0; generic-array MIT | `crates/host`, `crates/sce-elf`, `crates/config`, `crates/launcher` |
 | miniz_oxide, with adler2 | 0.8.9 | MIT, Zlib or Apache-2.0; adler2 also 0BSD | `crates/iss`, `crates/gpu`, `crates/canvas` |
 | Inter, the launcher's font | 4.1 | SIL Open Font License 1.1; `assets/fonts/Inter-LICENSE.txt` goes with the download | `assets/fonts`, `crates/launcher` |
-| fontdue (draws letters), with ttf-parser | 0.9.5; 0.25.1 | MIT, Apache-2.0 or Zlib; ttf-parser MIT or Apache-2.0 | `crates/canvas` |
+| ttf-parser (reads the shapes of letters) | 0.25.1 | MIT or Apache-2.0 | `crates/canvas` |
+| ed25519-compact (whether an update is signed by the owner) | 2.8.0 | MIT | `crates/launcher` |
+| serde_json, with serde_core, itoa, memchr, zmij (reads what GitHub says of a release) | 1.0.157 | MIT or Apache-2.0; memchr Unlicense or MIT; zmij MIT | `crates/launcher` |
 | ruzstd (unpacks what NVIDIA's driver hands over) | 0.8.3 | MIT | `crates/gpu` |
 | windows-sys, with windows-link (Windows); libc, with bitflags (Linux, macOS) | 0.61.2; 0.2.192 | MIT or Apache-2.0 | `crates/sys` |
 

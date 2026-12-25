@@ -40,6 +40,10 @@ pub mod memory {
     pub fn set_access(at: usize, size: usize, access: Access) -> bool {
         own::set_access(at, pages(size), access)
     }
+    /// What stands there isn't needed any more: whole pages give their memory back to the PC, but stay, and can be read (whatever then) and written.
+    pub fn forget(at: usize, size: usize) {
+        own::forget(at, size)
+    }
     /// Gives the memory back; the address space stays taken.
     pub fn empty(at: usize, size: usize) -> bool {
         own::empty(at, pages(size))
@@ -381,6 +385,45 @@ pub fn window_behind(handle: usize) {
     own::window_behind(handle);
     #[cfg(unix)]
     let _ = handle;
+}
+
+/// A window's frame as light as what is in it, whatever the player's own colours for windows are. (Windows; elsewhere the frame is the system's.)
+pub fn light_frame(handle: usize) {
+    #[cfg(windows)]
+    own::light_frame(handle);
+    #[cfg(unix)]
+    let _ = handle;
+}
+
+/// A program of ours that is to run without a console window of its own.
+pub fn quiet(c: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    let _ = c;
+}
+
+/// Words as the system itself writes them in its dialogs: its font, with the player's own settings for text. Only Windows has a way that needs no window's toolkit.
+pub struct Words(own::Words);
+impl Words {
+    pub fn new() -> Option<Words> {
+        own::Words::new().map(Words)
+    }
+    /// How wide a line is in pixels, `k` of them for a ninety-sixth of an inch. `bold`: the words that matter most, a little larger.
+    pub fn width(&self, text: &str, k: f32, bold: bool) -> f32 {
+        self.0.width(text, k, bold)
+    }
+    /// Writes a line into a picture (red, green, blue, alpha a pixel, `size` its width and height) from `x` on, its middle at the height `y`, inside `clip`
+    /// (left, top, right, bottom).
+    #[allow(clippy::too_many_arguments)]
+    pub fn write(&self, pixels: &mut [u8], size: [u32; 2], text: &str, [x, y]: [f32; 2], k: f32, bold: bool, colour: [f32; 4], clip: [f32; 4]) {
+        assert!(pixels.len() >= size[0] as usize * size[1] as usize * 4);
+        self.0.write(pixels, size, text, [x, y], k, bold, colour, clip)
+    }
 }
 
 /// How many times a second the processor's own counter counts, measured against the system's clock.

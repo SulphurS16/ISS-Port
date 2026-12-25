@@ -40,15 +40,12 @@ pub enum State {
     /// It can't be played like this.
     Wrong,
 }
-/// One part of the game: what it is, how it stands, and what that means to the player.
+/// One part of the game: what it is, how it stands, and what is wrong with it, a short sentence each.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub id: &'static str,
-    pub name: String,
     pub state: State,
-    /// In a word or two, for a list.
-    pub word: String,
-    pub says: String,
+    pub says: Vec<String>,
 }
 /// How the whole stands: the worst of its parts.
 pub fn state(l: &[Part]) -> State {
@@ -64,12 +61,14 @@ pub fn code(l: &[Part]) -> u8 {
         State::Wrong => exit::GAME_UNUSABLE,
     }
 }
-/// The whole in one plain line: the first thing that is wrong, or that nothing is.
+/// What is wrong, for the player, the first thing first. Nothing: the game can be played. (Of another game or version nothing more is said: the rest follows from that.)
+pub fn problems(l: &[Part]) -> Vec<String> {
+    let bad: Vec<&Part> = l.iter().filter(|p| p.state == State::Wrong).collect();
+    bad.iter().take(if bad.first().is_some_and(|p| p.id == "game") { 1 } else { bad.len() }).flat_map(|p| p.says.clone()).collect()
+}
+/// The whole in one line.
 pub fn line(l: &[Part]) -> String {
-    match l.iter().find(|p| p.state == State::Wrong) {
-        Some(p) => format!("{}: {}. {}", p.name, p.word, p.says.replace('\n', " ")),
-        None => l.first().map_or(String::new(), |p| p.says.clone()),
-    }
+    problems(l).into_iter().next().unwrap_or_else(|| say("The game's files are fine.").into())
 }
 
 /// What a folder says it is: the game's number, its name, its version, and whether it is an update ("gp" with the console's makers, the game itself is "gd").
@@ -131,24 +130,18 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     update.into_iter().chain(game).map(|x| x.0).collect()
 }
 
-fn size(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} {}", say("bytes")),
-        1024..1_048_576 => format!("{} KB", bytes >> 10),
-        1_048_576..1_073_741_824 => format!("{} {}", bytes >> 20, say("MB")),
-        _ => format!("{:.1} {}", bytes as f64 / 1_073_741_824.0, say("GB")),
-    }
-}
-/// How the game's program stands: its identity, or why it can't be used.
+/// How the game's program stands: its identity, or what is wrong with it.
 fn program(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| fill("It can't be read ({}).", &[&e.to_string()]))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let gone = || fill("{} is missing or damaged.", &[&name]);
+    let bytes = std::fs::read(path).map_err(|_| gone())?;
     let magic = bytes.get(..4).unwrap_or_default().to_vec();
     if magic != sce_elf::SELF_MAGIC.to_le_bytes() && magic != sce_elf::ELF_MAGIC {
-        return Err(say("This isn't a PS4 program.").into());
+        return Err(gone());
     }
     // (Told apart by the words of the reader: a sealed one, or one that isn't whole.)
-    let m = sce_elf::Module::parse(bytes).map_err(|e| if e.0.contains("encrypted") { say("It is still encrypted. Decrypt your dump with your own tools first.") } else { say("It isn't whole. Copy it again.") }.to_string())?;
-    m.identity().ok_or_else(|| say("It isn't whole. Copy it again.").into())
+    let m = sce_elf::Module::parse(bytes).map_err(|e| if e.0.contains("encrypted") { fill("{} is still encrypted. The port needs decrypted files.", &[&name]) } else { gone() })?;
+    m.identity().ok_or_else(gone)
 }
 
 /// Every file under a folder's `art`, by its path in small letters: where it is and how long.
@@ -178,32 +171,38 @@ fn there(folders: &[PathBuf]) -> HashMap<String, (PathBuf, u64)> {
 /// How far `check` is: bytes read of so many; false ends it.
 pub type Told<'a> = &'a (dyn Fn(u64, u64) -> bool + Sync);
 
-/// What the files are to the game, by how their names end.
-const KINDS: [(&str, &str, &str); 3] = [("world", "City, people and sound", "xpps"), ("movies", "Movies", "bsf"), ("rest", "Voices, texts and the rest", "psarc")];
+/// What the files are to the game, by how their names end: city, people and sound; movies; voices, texts and the rest.
+const KINDS: [(&str, &str); 3] = [("world", "xpps"), ("movies", "bsf"), ("rest", "psarc")];
 
 /// Looks at the game in the folder the player chose. Quick: which it is, whether its program is the right one, whether every file is there and as long as it
 /// should be. With `whole` every file is read and compared; None then: that was ended before it was through.
 pub fn check(dir: &Path, whole: Option<Told>) -> Option<Vec<Part>> {
     let folders = find(dir);
-    let part = |id, name: &str, state, word: &str, says: String| Part { id, name: say(name).into(), state, word: say(word).into(), says };
+    let part = |id, state, says: Option<String>| Part { id, state, says: says.into_iter().collect() };
     let Some(first) = folders.first() else {
-        let says = if dir.as_os_str().is_empty() { say("No folder is chosen yet.").to_string() } else { say("There is no game in this folder: neither in it nor in a folder in it is an eboot.bin.").into() };
-        return Some(vec![part("game", "The game", State::Wrong, "not found", says)]);
+        let says = if dir.as_os_str().is_empty() { "Choose the folder that holds CUSA00004 and CUSA00004-patch." } else { "There is no CUSA00004 folder in it." };
+        return Some(vec![part("game", State::Wrong, Some(say(says).into()))]);
     };
     let t = title(first);
     let program = program(&first.join("eboot.bin"));
     let mut l = Vec::new();
     // (Its program tells for sure which it is; what the folder says of itself may be missing.)
     l.push(match &program {
-        Ok(p) if p == PROGRAM => part("game", "The game", State::Right, "right", fill("inFAMOUS Second Son, {}, version {}: the one this port is for.", &[TITLE_ID, VERSION])),
-        _ if !t.id.is_empty() && t.id != TITLE_ID => part("game", "The game", State::Wrong, "another game", fill("This is {} ({}). The port needs the European version of inFAMOUS Second Son, {}.", &[&t.name, &t.id, TITLE_ID])),
-        _ if !t.version.is_empty() && t.version != VERSION => part("game", "The game", State::Wrong, "other version", fill("This is version {}. The port needs the game with its update {}.", &[&t.version, VERSION])),
-        _ => part("game", "The game", State::Odd, "not known", say("What this is can't be told by its folder; the program below tells.").into()),
+        Ok(p) if p == PROGRAM => part("game", State::Right, None),
+        _ if !t.id.is_empty() && t.id != TITLE_ID => {
+            let name = first.file_name().unwrap_or_default().to_string_lossy();
+            part("game", State::Wrong, Some(fill("{} holds {}. The port needs the European release CUSA00004.", &[&name, &t.id])))
+        }
+        _ if !t.version.is_empty() && t.version != VERSION && !folders.iter().any(|f| is_update(f, &title(f))) => {
+            part("game", State::Wrong, Some(fill("The update {} is missing. It goes in a folder named CUSA00004-patch.", &[VERSION])))
+        }
+        _ if !t.version.is_empty() && t.version != VERSION => part("game", State::Wrong, Some(fill("The update is version {}. The port needs {}.", &[&t.version, VERSION]))),
+        _ => part("game", State::Odd, None),
     });
     l.push(match program {
-        Ok(p) if p == PROGRAM => part("program", "Its program", State::Right, "right", say("Decrypted, and the version this port is for.").into()),
-        Ok(_) => part("program", "Its program", State::Wrong, "other version", fill("It is decrypted, but not the program of version {}, or it was changed (a cheat or a patch).", &[VERSION])),
-        Err(e) => part("program", "Its program", State::Wrong, "can't be used", e),
+        Ok(p) if p == PROGRAM => part("program", State::Right, None),
+        Ok(_) => part("program", State::Wrong, Some(fill("{} is damaged.", &["eboot.bin"]))),
+        Err(e) => part("program", State::Wrong, Some(e)),
     });
     let there = there(&folders);
     let all: Vec<(File, Option<(PathBuf, u64)>)> = files().map(|f| { let t = there.get(f.path).or_else(|| there.get(&f.path.to_lowercase())).cloned(); (f, t) }).collect();
@@ -211,33 +210,18 @@ pub fn check(dir: &Path, whole: Option<Told>) -> Option<Vec<Part>> {
         Some(told) => read(&all, told)?,
         None => Vec::new(),
     };
-    for (id, name, end) in KINDS {
+    for (id, end) in KINDS {
         let mine = || all.iter().filter(|x| x.0.path.ends_with(end));
-        let names = |l: Vec<&(File, Option<(PathBuf, u64)>)>| {
-            const SHOWN: usize = 6;
-            let mut t: Vec<String> = l.iter().take(SHOWN).map(|x| x.0.path.trim_start_matches("art/").to_string()).collect();
-            if l.len() > SHOWN {
-                t.push(fill("and {} more", &[&(l.len() - SHOWN).to_string()]));
-            }
-            t.join("\n")
-        };
-        let missing: Vec<_> = mine().filter(|x| x.1.is_none()).collect();
-        let long: Vec<_> = mine().filter(|x| x.1.as_ref().is_some_and(|t| t.1 != x.0.bytes)).collect();
-        let bad: Vec<_> = mine().filter(|x| damaged.contains(&x.0.path)).collect();
-        let bytes = size(mine().map(|x| x.0.bytes).sum());
-        let count = mine().count().to_string();
-        l.push(if !missing.is_empty() {
-            let says = fill("Your dump isn't complete. {} of {} files are missing:", &[&missing.len().to_string(), &count]);
-            part(id, name, State::Wrong, "incomplete", format!("{says}\n{}", names(missing)))
-        } else if !long.is_empty() {
-            part(id, name, State::Wrong, "damaged", format!("{}\n{}", say("These aren't as long as they should be. Copy them again:"), names(long)))
-        } else if !bad.is_empty() {
-            part(id, name, State::Wrong, "damaged", format!("{}\n{}", say("These are as long as they should be, but not the same. Copy them again:"), names(bad)))
-        } else if whole.is_some() {
-            part(id, name, State::Right, "undamaged", fill("{} files, {}, read whole: every byte is right.", &[&count, &bytes]))
-        } else {
-            part(id, name, State::Right, "all there", fill("{} files, {}, each as long as it should be.", &[&count, &bytes]))
-        });
+        let missing = |x: &&(File, Option<(PathBuf, u64)>)| x.1.is_none();
+        let bad = |x: &&(File, Option<(PathBuf, u64)>)| x.1.as_ref().is_some_and(|t| t.1 != x.0.bytes) || damaged.contains(&x.0.path);
+        const SHOWN: usize = 3;
+        let mut says: Vec<String> = mine().filter(missing).map(|x| fill("{} is missing.", &[x.0.path])).chain(mine().filter(bad).map(|x| fill("{} is damaged.", &[x.0.path]))).collect();
+        if says.len() > SHOWN {
+            let more = says.len() - (SHOWN - 1);
+            says.truncate(SHOWN - 1);
+            says.push(fill("And {} more files.", &[&more.to_string()]));
+        }
+        l.push(Part { id, state: if says.is_empty() { State::Right } else { State::Wrong }, says });
     }
     Some(l)
 }
@@ -314,7 +298,7 @@ mod tests {
     fn the_list_is_whole() {
         let l: Vec<File> = files().collect();
         assert_eq!(l.len(), FILES.lines().count());
-        assert!(l.len() > 1800 && l.iter().all(|f| f.bytes > 0 && f.sum.len() == 32 && f.path.starts_with("art/") && KINDS.iter().any(|k| f.path.ends_with(k.2))));
+        assert!(l.len() > 1800 && l.iter().all(|f| f.bytes > 0 && f.sum.len() == 32 && f.path.starts_with("art/") && KINDS.iter().any(|k| f.path.ends_with(k.1))));
     }
     #[test]
     fn the_game_is_found_from_every_side_the_update_first() {
@@ -341,22 +325,27 @@ mod tests {
     #[test]
     fn what_is_wrong_is_said() {
         let d = folder("says");
-        let of = |l: &[Part]| (code(l), l.iter().map(|p| p.word.clone()).collect::<Vec<_>>().join(", "));
-        assert_eq!(of(&check(&d, None).unwrap()), (exit::NO_GAME, "not found".into()));
+        let of = |l: &[Part]| (code(l), problems(l).join(" "));
+        assert_eq!(of(&check(&d, None).unwrap()), (exit::NO_GAME, "There is no CUSA00004 folder in it.".into()));
+        assert_eq!(line(&check(Path::new(""), None).unwrap()), "Choose the folder that holds CUSA00004 and CUSA00004-patch.");
         dump(&d.join("a"), "CUSA00001", "01.00", "gd");
-        let l = check(&d, None).unwrap();
-        assert_eq!(of(&l), (exit::GAME_VERSION, "another game, can't be used, incomplete, incomplete, incomplete".into()));
-        assert!(line(&l).contains("A Game (CUSA00001)"), "{}", line(&l));
+        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "a holds CUSA00001. The port needs the European release CUSA00004.".into()));
         std::fs::remove_dir_all(d.join("a")).unwrap();
-        // This one, without its update; a file too short, one missing.
+        // This one, without its update, then with an older one.
         dump(&d.join("b"), TITLE_ID, "01.00", "gd");
+        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "The update 1.07 is missing. It goes in a folder named CUSA00004-patch.".into()));
+        dump(&d.join("b-patch"), TITLE_ID, "01.04", "gp");
+        assert_eq!(line(&check(&d, None).unwrap()), "The update is version 1.04. The port needs 1.07.");
+        // The right one by its word, with a program that is none, a file too short, the others missing.
+        dump(&d.join("b-patch"), TITLE_ID, "01.07", "gp");
         let f = files().next().unwrap();
         let p = d.join("b").join(f.path);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, "short").unwrap();
         let l = check(&d, None).unwrap();
-        assert_eq!((code(&l), l[0].word.as_str()), (exit::GAME_VERSION, "other version"));
-        assert!(l[2].says.contains("and ") && l[2].says.contains("missing") && !l[2].says.contains(f.path.trim_start_matches("art/")), "{}", l[2].says);
+        assert_eq!((code(&l), line(&l)), (exit::GAME_UNUSABLE, "eboot.bin is missing or damaged.".into()));
+        let more = problems(&l);
+        assert!(more.len() == 10 && more[1].ends_with(" is missing.") && more[3].starts_with("And ") && more[3].ends_with(" more files."), "{more:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
     /// (`cargo test -p config -- --ignored owners`, with ISS_GAME: the whole check of a real copy.)
@@ -367,7 +356,7 @@ mod tests {
         for whole in [false, true] {
             let t = std::time::Instant::now();
             let l = check(&d, whole.then_some(&|_, _| true)).unwrap();
-            l.iter().for_each(|p| println!("{:?} {}: {} - {}", p.state, p.name, p.word, p.says));
+            l.iter().for_each(|p| println!("{:?} {} {:?}", p.state, p.id, p.says));
             println!("{} in {:.0} ms", code(&l), t.elapsed().as_secs_f64() * 1e3);
             assert_eq!(state(&l), State::Right);
         }
