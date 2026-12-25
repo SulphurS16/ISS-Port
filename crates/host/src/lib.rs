@@ -8,7 +8,7 @@ mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
-pub use table::{Call, Number, Replace, Swap};
+pub use table::{Call, Frames, Number, Replace, Since, Swap, Watched};
 
 use sce_elf::{Module, reloc};
 use sha2::{Digest, Sha256};
@@ -101,9 +101,9 @@ fn broken<T>(e: impl Into<String>) -> Result<T> {
 const NEAR: usize = 1 << 20;
 
 /// Loads the program: checks it, places it at the first of `places` that is free, gives it `imports` and puts `table` in.
-/// `calls`: single calls that go to ours; `swaps`: instructions that become calls of ours; `numbers`: numbers that become others. `missing` is called with the name of a
+/// `calls`: single calls that go to ours; `swaps`: instructions that become calls of ours; `sinces`: ticks that become the time as it was; `numbers`: numbers that become others. `missing` is called with the name of a
 /// function nobody has, should the program call it.
-pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
+pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], sinces: &[Since], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
     if sum != known.identity {
@@ -194,6 +194,9 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     }
     for s in swaps {
         x.swap(s)?;
+    }
+    for s in sinces {
+        x.since(s)?;
     }
 
     for p in &m.phdrs {
@@ -293,6 +296,9 @@ impl<'a> Writer<'a> {
         Ok(())
     }
     fn swap(&mut self, _: &Swap) -> Result<()> {
+        Ok(())
+    }
+    fn since(&mut self, _: &Since) -> Result<()> {
         Ok(())
     }
 }

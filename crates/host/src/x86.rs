@@ -1,6 +1,7 @@
 //! All that writes x86 code: jumps to our functions, the way to the program's own where ours go on with it, the place of the thread's
 //! data, and AMD's SSE4a for processors that don't have it.
 
+use crate::table::{Frames, Since, TICKS, Watched};
 use crate::{Call, Error, Replace, Result, Swap, broken};
 use iced_x86::code_asm::*;
 use iced_x86::{BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction, InstructionBlock, Mnemonic, OpKind};
@@ -72,6 +73,87 @@ impl<'a> Writer<'a> {
         self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
         self.image[at + 5..at + len].fill(0x90);
         Ok(())
+    }
+    /// Has a place that turns ticks into a number go by the time as it was (`Since`): a jump to a piece of code near the program, which does the same, adds what is missing
+    /// and goes on behind the instructions the jump took the place of.
+    pub fn since(&mut self, s: &Since) -> Result<()> {
+        const LEFT: i32 = 16;
+        const { assert!(size_of::<Frames>() == LEFT as usize + 16 * TICKS) };
+        let at = s.at as usize;
+        let wrong = || broken(format!("no ticks become a number at {at:#x}"));
+        let Some(code) = self.image.get(at..at + 32) else { return wrong() };
+        let mut d = Decoder::with_ip(64, code, (self.base + at) as u64, DecoderOptions::NONE);
+        let first = d.decode();
+        if first.code() != Code::VEX_Vcvtsi2sd_xmm_xmm_rm32 || first.op2_kind() != OpKind::Register {
+            return wrong();
+        }
+        let (Some(to), Some(ticks)) = (registers::xmm::get_xmm(first.op0_register()), registers::gpr32::get_gpr32(first.op2_register())) else { return wrong() };
+        let (mut behind, mut len) = (vec![], first.len());
+        while len < 5 {
+            let i = d.decode();
+            if i.is_invalid() || i.flow_control() != FlowControl::Next {
+                return wrong();
+            }
+            len += i.len();
+            behind.push(i);
+        }
+        // Three registers of its own to work with, none of them the ticks'.
+        let mut free = [r8d, r9d, r10d, r11d].into_iter().filter(|r| *r != ticks);
+        let mut one = || free.next().unwrap_or(r8d);
+        let (start, clock, place) = (one(), one(), one());
+        let wide = |r: AsmRegister32| registers::gpr64::get_gpr64(iced_x86::Register::from(r).full_register()).unwrap_or(r8);
+        let mut c = CodeAssembler::new(64).map_err(no)?;
+        let mut end = c.create_label();
+        c.add_instruction(first).map_err(no)?;
+        // (A function that calls nothing may keep things below the top of the stack.)
+        c.lea(rsp, rsp - 128).map_err(no)?;
+        c.pushfq().map_err(no)?;
+        for r in [start, clock, place] {
+            c.push(wide(r)).map_err(no)?;
+        }
+        if let Some(w) = s.watched {
+            c.mov(wide(clock), w as *const Watched as u64).map_err(no)?;
+            c.inc(qword_ptr(wide(clock) + 8)).map_err(no)?;
+            c.cmp(dword_ptr(wide(clock)), 0).map_err(no)?;
+            c.je(end).map_err(no)?;
+        }
+        let Some(likelier) = s.clocks.first() else { return broken("ticks of no clock") };
+        let mut now = c.create_label();
+        for f in s.clocks {
+            // The tick it began at, and what was left over then.
+            let mut next = c.create_label();
+            c.mov(wide(clock), *f as *const Frames as u64).map_err(no)?;
+            c.mov(start, dword_ptr(wide(clock))).map_err(no)?;
+            c.sub(start, ticks).map_err(no)?;
+            c.mov(place, start).map_err(no)?;
+            c.and(place, TICKS as i32 - 1).map_err(no)?;
+            c.shl(place, 4).map_err(no)?;
+            c.cmp(dword_ptr(wide(clock) + wide(place) + LEFT), start).map_err(no)?;
+            c.jne(next).map_err(no)?;
+            c.vsubsd(to, to, qword_ptr(wide(clock) + wide(place) + LEFT + 8)).map_err(no)?;
+            c.jmp(now).map_err(no)?;
+            c.set_label(&mut next).map_err(no)?;
+        }
+        // (At no frame's time, or too long ago.)
+        c.mov(wide(clock), *likelier as *const Frames as u64).map_err(no)?;
+        c.set_label(&mut now).map_err(no)?;
+        c.mov(place, dword_ptr(wide(clock))).map_err(no)?;
+        c.and(place, TICKS as i32 - 1).map_err(no)?;
+        c.shl(place, 4).map_err(no)?;
+        c.vaddsd(to, to, qword_ptr(wide(clock) + wide(place) + LEFT + 8)).map_err(no)?;
+        c.set_label(&mut end).map_err(no)?;
+        for r in [place, clock, start] {
+            c.pop(wide(r)).map_err(no)?;
+        }
+        c.popfq().map_err(no)?;
+        c.lea(rsp, rsp + 128).map_err(no)?;
+        for i in behind {
+            c.add_instruction(i).map_err(no)?;
+        }
+        c.jmp((self.base + at + len) as u64).map_err(no)?;
+        let code = c.assemble(self.next() as u64).map_err(no)?;
+        let there = self.put(&code)?;
+        self.jump(at, len, there)
     }
     pub fn replace(&mut self, r: &Replace) -> Result<()> {
         let why = |e: Error| Error::Broken(format!("{} (+{:#x}) can't be replaced: {e}", r.name, r.at));
@@ -471,6 +553,90 @@ mod tests {
         // SAFETY: the code at the start, with the call of ours in it.
         let f: extern "sysv64" fn() -> u32 = unsafe { std::mem::transmute(at) };
         assert_eq!(f(), 42);
+        memory::give_back(at, size);
+    }
+
+    #[test]
+    fn ticks_become_the_time_as_it_was() {
+        static GAME: Frames = Frames::new();
+        static OTHER: Frames = Frames::new();
+        static WATCHED: Watched = Watched::new(true);
+        static CLOCKS: [&Frames; 2] = [&GAME, &OTHER];
+        let size = 2 * memory::PAGE;
+        let at = memory::take(0, size).unwrap();
+        assert!(memory::fill(at, size, Access::Write));
+        // SAFETY: taken just now.
+        let (image, near) = unsafe { std::slice::from_raw_parts_mut(at as *mut u8, size) }.split_at_mut(memory::PAGE);
+        // For each register the ticks between may stand in: what is around the two instructions leaves its caller's registers alone and hands the flags on.
+        let mut places = vec![];
+        for (k, r) in [edx, ecx, eax, edi, r8d, r11d].into_iter().enumerate() {
+            let from = k * 64;
+            let mut c = CodeAssembler::new(64).unwrap();
+            let mut tick = c.create_label();
+            // (Below the top of the stack: a function that calls nothing keeps things there.)
+            c.mov(qword_ptr(rsp - 8), 77).unwrap();
+            c.mov(r, edi).unwrap();
+            c.stc().unwrap();
+            let here = c.instructions().len();
+            c.vcvtsi2sd(xmm3, xmm0, r).unwrap();
+            c.vmulsd(xmm3, xmm3, qword_ptr(tick)).unwrap();
+            c.vmovapd(xmm0, xmm3).unwrap();
+            c.setc(al).unwrap();
+            c.add(eax, dword_ptr(rsp - 8)).unwrap();
+            c.and(eax, 0xff).unwrap();
+            c.mov(dword_ptr(rsi), eax).unwrap();
+            c.ret().unwrap();
+            c.set_label(&mut tick).unwrap();
+            c.dq(&[(1.0f64 / 1440.0).to_bits()]).unwrap();
+            let code = c.assemble((at + from) as u64).unwrap();
+            image[from..from + code.len()].copy_from_slice(&code);
+            let mut d = Decoder::with_ip(64, &code, from as u64, DecoderOptions::NONE);
+            (0..here).for_each(|_| _ = d.decode());
+            places.push((from, d.ip() as u32));
+        }
+        let mut w = Writer::new(at, image, near);
+        assert!(w.since(&Since { at: 0, clocks: &CLOCKS, watched: None }).is_err());
+        for (k, p) in places.iter().enumerate() {
+            let clocks = if k % 2 == 0 { &CLOCKS[..] } else { &CLOCKS[..1] };
+            w.since(&Since { at: p.1, clocks, watched: (k == 0).then_some(&WATCHED) }).unwrap();
+        }
+        assert!(memory::set_access(at, size, Access::Run));
+        // (The ticks between; out: what the flag was, plus what was kept below the stack's top.)
+        let since = |k: usize, ticks: i32| {
+            // SAFETY: the code made above.
+            let f: extern "sysv64" fn(i32, *mut i32) -> f64 = unsafe { std::mem::transmute(at + places[k].0) };
+            let mut kept = 0;
+            let r = f(ticks, &mut kept);
+            assert_eq!(kept, 78, "{k}");
+            r
+        };
+        // At 450 frames a second: the clock's ticks as the game counts them, something begun anew every frame, something begun at the start, something that began at no frame.
+        let (step, mut over, mut tick) = (1.0f32 / 450.0, 0.0f32, 1000);
+        let (first, mut before, mut gone) = (tick, tick, 0.0f64);
+        GAME.now(tick, 0.0);
+        for frame in 1..=1200 {
+            let t = over + step;
+            let whole = (t * 1440.0 + 0.5) as i32;
+            over = t - whole as f32 * (1.0 / 1440.0);
+            tick += whole;
+            GAME.now(tick, over as f64 * 1440.0);
+            let k = frame % places.len();
+            assert!((since(k, tick - before) - step as f64).abs() < 1e-6, "frame {frame}: {}", since(k, tick - before));
+            gone += step as f64;
+            assert!((since(k, tick - first) - gone).abs() < 1e-5);
+            assert!((since(k, tick - first + 7) - gone - 7.0 / 1440.0).abs() < 1e-5);
+            before = tick;
+        }
+        // The other clock, where only that has a frame then; and a frame shorter than a tick: what began at that tick began with the first.
+        OTHER.now(500_000, 0.0001 * 1440.0);
+        OTHER.now(505_001, -0.0002 * 1440.0);
+        assert!((since(0, 5001) - (5001.0 / 1440.0 - 0.0003)).abs() < 1e-9);
+        OTHER.now(505_001, 0.0003 * 1440.0);
+        assert!((since(2, 5001) - (5001.0 / 1440.0 - 0.0003)).abs() < 1e-9);
+        // Switched off it is the program's own; and it was counted.
+        let n = WATCHED.seen.load(SeqCst);
+        WATCHED.on.store(0, SeqCst);
+        assert!((since(0, 5001) - 5001.0 / 1440.0).abs() < 1e-12 && n > 400 && WATCHED.seen.load(SeqCst) == n + 1);
         memory::give_back(at, size);
     }
 

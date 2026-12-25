@@ -1,0 +1,43 @@
+#version 460
+// How far each point moved, for the blur: the camera's part over the time the blur spans, as it went, and what a thing did on top of that since the frame before.
+//
+// The game's motion (parts of the picture, now less before) is that since the frame before, and its blur takes so many times that (the time it spans over the
+// frame's). So the camera's part is handed over as so much less, and what a thing did by itself as it is. (After `resolve.comp`.)
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words {
+    // From a point of the picture and its depth to where it was: in the frame before, and as long ago as the blur spans.
+    vec4 frame[3], span[3];
+    uvec2 size;
+    uint depth, from, to;
+    // The frame's time over the blur's (0: the motion is only copied); how much of what a thing did by itself counts.
+    float part, own;
+};
+
+// Whether all of it are numbers. (By the bits: a compiler may take it for granted that they are.)
+bool number(vec2 v) { return all(notEqual(floatBitsToUint(v) & 0x7F800000u, uvec2(0x7F800000u))); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    vec2 m = texelFetch(images[from], p, 0).rg;
+    if (part > 0.0 && number(m) && all(lessThanEqual(abs(m), vec2(1.0)))) {
+        vec4 at = vec4((vec2(p) + 0.5) / vec2(size), texelFetch(images[depth], p, 0).r, 1.0);
+        vec3 a = vec3(dot(frame[0], at), dot(frame[1], at), dot(frame[2], at));
+        vec3 b = vec3(dot(span[0], at), dot(span[1], at), dot(span[2], at));
+        // (What lay behind the camera then stays as the game has it.)
+        if (a.z > 0.0 && b.z > 0.0) {
+            vec2 o = m - (at.xy - a.xy / a.z);
+            // (Less than a sixteenth of a point is the numbers' ends.)
+            if (all(lessThan(abs(o) * vec2(size), vec2(0.0625)))) o = vec2(0.0);
+            vec2 n = clamp((at.xy - b.xy / b.z) * part + o * own, vec2(-1.0), vec2(1.0));
+            if (number(n)) m = n;
+        }
+    }
+    imageStore(stores[to], p, vec4(m, 0.0, 0.0));
+}

@@ -4,6 +4,8 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Clothes and hair move as on the PS4 at every frame rate, everyone's: at high ones they were too stiff and nearly without weight, and where the frame rate jumped they flew about three times too fast.
+- The camera moves evenly while Delsin dashes, jumps, hovers or flies through a vent, at 165 frames a second and every other rate that isn't a part of the PS4's clock: it went a few millimetres to centimetres too far or too short every few frames.
+- Motion blur follows the camera's real way of the last sixtieth of a second: no single smeared picture any more when Delsin dashes against a wall, and an even blur while turning with the mouse.
 - Broken pieces and whatever else rolls, slides or tips over no longer stops on its way at very high frame rates.
 - Scenes go evenly at high frame rates. They followed their sound in uneven little steps.
 - Places load faster: the frame rate limit waits until they are there.

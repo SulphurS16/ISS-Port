@@ -203,6 +203,30 @@ impl Driver {
                 self.show();
                 say!("walk: {} after {:.1} s", if left == 0.0 { "there".into() } else { format!("still {:.1} m away", left / 100.0) }, began.elapsed().as_secs_f32());
             }
+            "eases" => crate::ticks::set_whole(rest != "off"),
+            "since" => crate::ticks::since(&w),
+            "dice" => crate::dice::step(w.first().unwrap_or(&"on"))?,
+            "about" => crate::often::TOLD.store(rest != "off", Relaxed),
+            "often" => crate::often::set(rest != "off"),
+            "shutter" => crate::graphics::shutter::set(rest != "off"),
+            // The camera turned by the right stick until it looks that way round the axis up (`heading <degrees> [<seconds at most>]`).
+            "heading" => {
+                let (to, most, began) = (number(0, None)? as f64, number(1, Some(15.0))?, Instant::now());
+                let left = loop {
+                    let Some([round, _]) = crate::graphics::between::faces() else { break f64::NAN };
+                    let left = (to - round + 180.0).rem_euclid(360.0) - 180.0;
+                    if left.abs() < 1.0 || began.elapsed().as_secs_f32() > most {
+                        break left;
+                    }
+                    // (To the right is less.)
+                    self.sticks[2] = -(left.signum() * (left.abs() / 60.0).clamp(0.22, 1.0)) as f32;
+                    self.show();
+                    wait(0.02);
+                };
+                self.sticks[2] = 0.0;
+                self.show();
+                say!("heading: {left:.1} degrees off");
+            }
             "limit" => display::LIMIT.store(number(0, None)? as u32, Relaxed),
             // (Keys and the mouse, as the window would tell them.)
             "key" | "keydown" | "keyup" => {
@@ -413,6 +437,7 @@ impl Driver {
             "fetch" => crate::graphics::placement::FETCHED.store(rest != "off", Relaxed),
             "lap" => crate::display::lap(rest),
             "formats" => gnm::sets::FORMATS.store(rest != "off", Relaxed),
+            "fed" if w.first() == Some(&"tell") => crate::graphics::resolve::STRONG.store(number(1, None)? as u32, Relaxed),
             "fed" => crate::graphics::resolve::INSTEAD.store(match rest { "mask" => 1, "picture" => 2, _ => 0 }, Relaxed),
             "fight" => {
                 crate::fighter::fight(number(0, Some(30.0))?, w.get(1) == Some(&"alive"));

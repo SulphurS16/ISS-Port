@@ -1,6 +1,6 @@
 //! The table of the program's functions that ours stand in for, and a way to call those that stay.
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 /// One of the program's functions and ours.
 pub struct Replace {
@@ -33,6 +33,70 @@ pub struct Swap {
     /// The SHA-256 of those bytes as the program has them, so that nothing else is written over.
     pub sha256: &'static str,
     pub ours: usize,
+}
+
+/// A place in the program's code that turns whole ticks of one of its clocks since something began into a number (`vcvtsi2sd` of a register), for seconds or for a share. There
+/// the time as it really was comes out, in ticks too: with what the clock had left over in this frame, less what it had left over in the frame that thing began in (nothing,
+/// if that was no frame's time). Every other register and the flags stay. Nothing in the program may jump to one of the instructions right behind it (within five bytes).
+pub struct Since {
+    /// Offset of the instruction.
+    pub at: u32,
+    /// The clock (or the one of two, the likelier first: the one that has a frame at that tick).
+    pub clocks: &'static [&'static Frames],
+    /// Counted and switched, for tests.
+    pub watched: Option<&'static Watched>,
+}
+/// How many ticks back what a clock had left over is known: at least 2.8 s.
+pub const TICKS: usize = 4096;
+/// When a clock's last frames really were. A tick's place is its number's end.
+#[repr(C)]
+pub struct Frames {
+    latest: AtomicI32,
+    _none: [i32; 3],
+    left: [Left; TICKS],
+}
+#[repr(C)]
+struct Left {
+    tick: AtomicI32,
+    _none: i32,
+    /// In ticks (an f64's bits).
+    over: AtomicU64,
+}
+impl Frames {
+    pub const fn new() -> Frames {
+        Frames { latest: AtomicI32::new(0), _none: [0; 3], left: [const { Left { tick: AtomicI32::new(-1), _none: 0, over: AtomicU64::new(0) } }; TICKS] }
+    }
+    /// The clock stands at that tick now, with so much left over (in parts of a tick). Where it stood there the frame before already (a frame shorter than a tick), what was left over then
+    /// holds: what began then hasn't moved since.
+    pub fn now(&self, tick: i32, over: f64) {
+        let l = &self.left[tick as usize % TICKS];
+        if l.tick.load(Relaxed) != tick {
+            l.over.store(over.to_bits(), Relaxed);
+            l.tick.store(tick, Relaxed);
+        }
+        self.latest.store(tick, Relaxed);
+    }
+    /// What it has left over now, in parts of a tick.
+    pub fn over(&self) -> f64 {
+        f64::from_bits(self.left[self.latest.load(Relaxed) as usize % TICKS].over.load(Relaxed))
+    }
+}
+impl Default for Frames {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+/// Of one such place: whether it goes by the whole time, and how often it was come by.
+#[repr(C)]
+pub struct Watched {
+    pub on: AtomicU32,
+    _none: u32,
+    pub seen: AtomicU64,
+}
+impl Watched {
+    pub const fn new(on: bool) -> Watched {
+        Watched { on: AtomicU32::new(on as u32), _none: 0, seen: AtomicU64::new(0) }
+    }
 }
 
 /// A number in the program's code that is to be another one: how large a table is, where a part of it begins.

@@ -58,6 +58,9 @@ pub fn choose(m: Method) {
 }
 /// (`ISS_UPSCALE=dlss`, `fsr` or `xess`, for tests: from the start.)
 pub fn start() {
+    if let Some(n) = std::env::var("ISS_MASK").ok().and_then(|v| v.parse().ok()) {
+        STRONG.store(n, Relaxed);
+    }
     if let Some(m) = std::env::var("ISS_UPSCALE").ok().and_then(|v| Method::parse(&v)) {
         choose(m);
     }
@@ -110,8 +113,11 @@ struct Made {
     lamps: [Ours; 2],
     turn: usize,
     held: Ours,
-    /// The lit picture before rain, smoke and other flat particles were drawn into it; where and how much they changed it.
+    /// The lit picture before rain, smoke and other flat particles were drawn into it; how much they changed each point of it, in this picture and in the one before, in turns
+    /// (`step`); where the upscaler is to go by the present picture.
     kept: Ours,
+    shares: [Ours; 2],
+    step: usize,
     mask: Ours,
     /// The images are as they were made; nothing went through the upscaler yet, nor through the memory.
     new: bool,
@@ -212,12 +218,13 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     };
     let ours = || {
         let four = |size| Ours::new(Format::RGBA16F, size);
-        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?], four(size)?, Ours::new(R8, size)?))
+        let one = || Ours::new(R8, size);
+        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?], four(size)?, [one()?, one()?], one()?))
     };
     match ours() {
-        Ok((depth, motion, output, held, lamps, kept, mask)) => {
+        Ok((depth, motion, output, held, lamps, kept, shares, mask)) => {
             say!("{} is ready: {}x{} from {}x{}", m.name_for(size, key.output), key.output.0, key.output.1, size.0, size.1);
-            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, kept, mask, new: true, fresh: true, empty: true });
+            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, kept, shares, step: 0, mask, new: true, fresh: true, empty: true });
             true
         }
         Err(e) => fails(m, &e),
@@ -401,7 +408,7 @@ impl Made {
     /// Their first use: into the layout every image here keeps.
     fn ready(&mut self, c: &mut gnm::gpu::Commands) {
         if std::mem::take(&mut self.new) {
-            for x in [&self.depth, &self.motion, &self.output, &self.held, &self.kept, &self.mask].into_iter().chain(&self.lamps) {
+            for x in [&self.depth, &self.motion, &self.output, &self.held, &self.kept, &self.mask].into_iter().chain(&self.lamps).chain(&self.shares) {
                 c.image(&x.image, Access::Nothing, Access::Storage);
             }
         }
@@ -461,10 +468,11 @@ pub fn keep(i: &Inputs) -> Result<Option<Submission>, String> {
 /// For tests: `fed mask`, `fed picture`: what is shown in place of what an upscaler that enlarges makes, point for point: the mask, or the lit picture as it is
 /// before the flat particles.
 pub static INSTEAD: AtomicU32 = AtomicU32::new(0);
-/// How much of a change those particles make counts for the upscalers. (`ISS_MASK`: in percent, 0: they aren't told, as before 2026-12-24.)
+/// How much of a change those particles make from picture to picture counts for the upscalers, in percent. (`fed tell <percent>` in a list of steps, `ISS_MASK` from the start. 0: they aren't
+/// told, as before 2026-12-24; 100000: of everything, everywhere.)
+pub static STRONG: AtomicU32 = AtomicU32::new(400);
 fn strong() -> f32 {
-    static STRONG: std::sync::LazyLock<f32> = std::sync::LazyLock::new(|| std::env::var("ISS_MASK").ok().and_then(|v| v.parse().ok()).unwrap_or(400.0) / 100.0);
-    *STRONG
+    STRONG.load(Relaxed) as f32 / 100.0
 }
 /// One number a point, from 0 to 1.
 const R8: Format = Format(61);
@@ -499,8 +507,13 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let same = p.game == p.before && p.part == 1.0;
     words[24..].copy_from_slice(&[size.0, size.1, i.depth.slots.first, i.motion.slots.first, m.depth.slots.first, m.motion.slots.first, (p.part as f32).to_bits(), same as u32]);
     c.compute(inputs, &words, groups[0], groups[1], 1);
+    c.buffers(Access::Storage, Access::All);
+    c.barriers();
     let strong = if i.flat { strong() } else { 0.0 };
-    c.compute(mask, &[size.0, size.1, m.kept.slots.first, i.lit.slots.first, m.mask.slots.first, strong.to_bits()], groups[0], groups[1], 1);
+    m.step ^= 1;
+    let [now, last] = [m.step, m.step ^ 1].map(|k| m.shares[k].slots.first);
+    let known = !(p.cut || m.fresh) as u32;
+    c.compute(mask, &[size.0, size.1, m.kept.slots.first, i.lit.slots.first, last, m.motion.slots.first, now, m.mask.slots.first, strong.to_bits(), known], groups[0], groups[1], 1);
     c.buffers(Access::Storage, Access::All);
     c.barriers();
     let (depth, motion, output, mask) = (m.depth.img(), m.motion.img(), m.output.img(), m.mask.img());

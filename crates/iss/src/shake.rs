@@ -33,9 +33,10 @@ fn on(since: i32, now: i32) -> (i32, bool) {
         _ => (0, true),
     }
 }
-/// Where it is between two places: slow at both, as the engine's own curve (0x5bb280) has it without a speed at its ends.
-fn part(t: i32) -> f32 {
-    let s = t as f32 / LASTS as f32;
+/// Where it is between two places, so many ticks and what the clock has left over (in parts of one) after it set out: slow at both, as the engine's own curve (0x5bb280) has it
+/// without a speed at its ends.
+fn part(t: i32, over: f64) -> f32 {
+    let s = ((t as f32 + over as f32) / LASTS as f32).clamp(0.0, 1.0);
     s * s * (3.0 - 2.0 * s)
 }
 
@@ -59,7 +60,7 @@ for_game! {
                 *to = std::array::from_fn(|_| [any(), any(), any(), 0.0]);
                 *since = now.wrapping_sub(t);
             }
-            let (from, to, strong, s) = (*from, *to, *((shake + STRONG) as *const Both), part(t));
+            let (from, to, strong, s) = (*from, *to, *((shake + STRONG) as *const Both), part(t, crate::ticks::over()));
             let is = |w: usize| std::array::from_fn(|k| if k < 3 { (from[w][k] + (to[w][k] - from[w][k]) * s) * strong[w][k] } else { 0.0 });
             *place = is(0);
             *turn = is(1);
@@ -95,6 +96,6 @@ mod tests {
         }
         // (Slower than that: one a frame, as the game has it.)
         assert_eq!(places(20.0), (200, true));
-        assert_eq!((part(0), part(LASTS / 2), part(LASTS)), (0.0, 0.5, 1.0));
+        assert_eq!((part(0, -0.4), part(LASTS / 2, 0.0), part(LASTS - 1, 0.5) < 1.0, part(LASTS, 0.0)), (0.0, 0.5, true, 1.0));
     }
 }

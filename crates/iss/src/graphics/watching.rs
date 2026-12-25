@@ -120,6 +120,7 @@ fn taken(g: &mut Option<Eye>, image: &Image, between: Option<f64>) -> Result<(),
     let e = g.as_mut().unwrap();
     e.read(gpu.finished());
     let number = e.next;
+    LATEST.store(number, Relaxed);
     e.next += 1;
     e.made.push_back((number, between.map(|b| format!("{b:.2} of the way")), super::between::step_of_a_picture()));
     if e.made.len() > 64 {
@@ -182,6 +183,12 @@ impl Eye {
         let of = |n: u64| self.made.iter().find(|m| m.0 == n).and_then(|m| m.1.as_deref()).unwrap_or("the game's");
         format!("picture {number}: {}; before it {}, after it {}", of(number), of(number - 1), of(number + 1))
     }
+}
+
+/// The number of the picture that came last (for a test's list, so that what the check finds can be looked up in it).
+static LATEST: AtomicU64 = AtomicU64::new(0);
+pub fn latest() -> u64 {
+    LATEST.load(Relaxed)
 }
 
 /// Four bytes a point as they lie in the card's formats, as red, green, blue.
