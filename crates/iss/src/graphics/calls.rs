@@ -21,7 +21,7 @@ pub struct CommandBuffer {
     end: u64,
     at: u64,
 }
-type Commands = *mut CommandBuffer;
+pub type Commands = *mut CommandBuffer;
 /// Pixel programs of the engine's, by the hashes of their code: its plain copy, its smoothing of edges in a single picture (FXAA).
 const COPIES: u64 = 0x7e8a_4295_de44_46b8;
 const SMOOTHS: u64 = 0x422e_5dba_7827_a488;
@@ -273,6 +273,14 @@ unsafe fn begin(r: &mut Recording, rc: usize) {
             r.targets(set, rd(rc + context::RECTANGLE));
         }
     }
+}
+
+/// For those who stand in single calls of the engine's (`looks`): a description is given its address (`look`: and what lies there is looked at anew); slices of a texture are copied into another.
+pub fn based(t: *mut [u32; 8], address: u32, look: bool) {
+    if look { placed(t, address) } else { own::placed()(t, address) }
+}
+pub fn copies(c: Commands, to: u64, from: u64, bytes: u32) {
+    copy_data(c, to, from, bytes)
 }
 
 /// How many contexts may be in use for passes to be cut into small pieces, and for them to be cut at all, of all there are (`contexts::ALL`). (As many cuts as there are threads can be

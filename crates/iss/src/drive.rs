@@ -455,6 +455,7 @@ impl Driver {
             "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
             "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),
             "places" => crate::sounds::BY_BLOCKS.store(rest != "each", Relaxed),
+            "looks" => crate::graphics::looks::KEEP.store(rest != "anew", Relaxed),
             "leave" => gnm::programs::LEAVE.store(rest.trim().parse().unwrap_or(2), Relaxed),
             "join" => gnm::tape::JOIN.store(rest != "off", Relaxed),
             "strands" => gnm::context::OWN_STRANDS.store(rest != "off", Relaxed),
@@ -608,6 +609,8 @@ pub fn driven() -> bool {
 pub static DRIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn start(file: PathBuf) {
     crate::log::keep();
+    // (It learns how fast the processor's ticks go, for a twentieth of a second: not within the first frame that is timed.)
+    std::thread::spawn(sys::time::of_this_thread);
     crate::files::KEEP.store(std::env::var("ISS_CENSUS").is_ok_and(|v| v == "1"), Relaxed);
     let run = move || {
         let (mut at, mut d) = (0, Driver::default());

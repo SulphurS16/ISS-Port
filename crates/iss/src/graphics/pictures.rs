@@ -99,6 +99,10 @@ struct Described {
 struct All {
     /// By address; the latest of a place last.
     known: BTreeMap<u64, Vec<Known>>,
+    /// Where pictures begin, by how large they are (up to 2, 4, 8... bytes): whoever asks what reaches a place only looks as far back as each size can reach. (All of them had to go through
+    /// what lies as far back as the largest is long, thousands of textures, several times for each new one: 40 ms of the main thread's for one part of the city, 2026-12-25.) One that is no
+    /// more stays until somebody comes by.
+    starts: Vec<BTreeSet<u64>>,
     described: BTreeMap<u64, Vec<Described>>,
     /// No picture is larger than this (bytes), which bounds how far back one can begin: in the game's memory, and among the targets' names.
     largest: [u64; 2],
@@ -135,7 +139,8 @@ enum Job {
     Other(Box<dyn FnOnce() + Send>),
 }
 static UNPACKING: Mutex<Unpacking> = Mutex::new(Unpacking { jobs: VecDeque::new(), open: 0 });
-/// Wakes the helpers for new work, and those waiting for all of it to be done.
+/// Wakes a helper for new work (one for each piece, and only if one sleeps: a part of the city brings a thousand textures), and those waiting for all of it to be done.
+static MORE: Condvar = Condvar::new();
 static UNPACKED: Condvar = Condvar::new();
 const HELPERS: usize = 4;
 /// Textures the helpers unpacked, and microseconds others waited for them, since this was last asked.
@@ -170,7 +175,8 @@ fn hand_over(j: Job) {
     let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
     u.jobs.push_back(j);
     u.open += 1;
-    UNPACKED.notify_all();
+    drop(u);
+    MORE.notify_one();
 }
 /// Has a helper do something with a package's memory; no list goes to the card before it is done, and the memory stays until then (as for textures).
 pub fn later(f: Box<dyn FnOnce() + Send>) {
@@ -190,7 +196,7 @@ fn unpacking() {
                 if let Some(j) = u.jobs.pop_front() {
                     break j;
                 }
-                u = UNPACKED.wait(u).unwrap_or_else(|e| e.into_inner());
+                u = MORE.wait(u).unwrap_or_else(|e| e.into_inner());
             }
         };
         match job {
@@ -307,6 +313,23 @@ impl All {
     fn least(&self, address: u64) -> u64 {
         address.saturating_sub(self.largest[size::is_name(address) as usize])
     }
+    /// Where pictures begin that may reach into a part of the memory, from the last to the first.
+    fn reaching(&mut self, from: u64, to: u64) -> Vec<u64> {
+        let mut l = Vec::new();
+        for (power, s) in self.starts.iter_mut().enumerate() {
+            let first = from.saturating_sub((1 << power) - 1);
+            let had = l.len();
+            l.extend(s.range(first..to));
+            for i in (had..l.len()).rev() {
+                if !self.known.contains_key(&l[i]) {
+                    s.remove(&l.swap_remove(i));
+                }
+            }
+        }
+        l.sort_unstable_by(|a, b| b.cmp(a));
+        l.dedup();
+        l
+    }
     fn as_large_as(&mut self, k: &Known) {
         let l = &mut self.largest[size::is_name(k.t.address) as usize];
         *l = (*l).max(k.size);
@@ -346,21 +369,27 @@ impl All {
     }
     /// What lies at an address: the latest there that fits, and which of its levels and layers begins there.
     fn at(&mut self, address: u64, fits: impl Fn(&Known, u32, u32) -> bool) -> Option<(&mut Known, u32, u32)> {
-        let least = self.least(address);
-        for (base, l) in self.known.range_mut(least..=address).rev() {
-            for k in l.iter_mut().rev() {
-                let off = address - base;
-                if off < k.size
-                    && let Some((mip, layer)) = k.place(off).filter(|p| fits(k, p.0, p.1))
-                {
-                    return Some((k, mip, layer));
+        let of = |all: &Self, base: u64| {
+            let off = address - base;
+            all.known.get(&base)?.iter().enumerate().rev().find_map(|(i, k)| {
+                if off >= k.size {
+                    return None;
                 }
-            }
-        }
-        None
+                let (mip, layer) = k.place(off).filter(|p| fits(k, p.0, p.1))?;
+                Some((base, i, mip, layer))
+            })
+        };
+        // (Nearly always it begins there: a target of a pass, a texture as it is.)
+        let found = of(self, address).or_else(|| self.reaching(address, address + 1).into_iter().find_map(|base| of(self, base)));
+        let (base, i, mip, layer) = found?;
+        Some((&mut self.known.get_mut(&base)?[i], mip, layer))
     }
     fn keep(&mut self, k: Known) {
-        self.as_large_as(&k);
+        let power = k.size.max(1).next_power_of_two().trailing_zeros() as usize;
+        if self.starts.len() <= power {
+            self.starts.resize_with(power + 1, BTreeSet::new);
+        }
+        self.starts[power].insert(k.t.address);
         self.forget_seen(k.t.address, k.size);
         let l = self.known.entry(k.t.address).or_default();
         // (Another of the same kind at the same place takes the place of the one before.)
@@ -380,20 +409,7 @@ impl All {
     }
     /// What was made while running and lay in a part of the memory is no more: it has another description now.
     fn forget_placed(&mut self, from: u64, bytes: u64, but: &sharp::Texture) {
-        let (mut empty, least) = (Vec::new(), self.least(from));
-        for (a, l) in self.known.range_mut(least..from + bytes) {
-            l.retain(|k| {
-                let gone = !k.target && a + k.size > from && k.t != *but;
-                if gone {
-                    drop_picture(k);
-                }
-                !gone
-            });
-            if l.is_empty() {
-                empty.push(*a);
-            }
-        }
-        empty.iter().for_each(|a| drop(self.known.remove(a)));
+        self.forget_where(from, bytes, |a, k| !k.target && a + k.size > from && k.t != *but);
         let gone: Vec<u64> = self.placed.range(from..from + bytes).filter(|x| x.1 != but).map(|x| *x.0).collect();
         for a in gone {
             self.placed.remove(&a);
@@ -402,21 +418,24 @@ impl All {
     }
     /// Pictures of files' textures that began there are no more.
     fn forget_files(&mut self, from: u64, bytes: u64) {
-        let (mut empty, least) = (Vec::new(), self.least(from));
-        for (a, l) in self.known.range_mut(least..from + bytes) {
+        self.forget_where(from, bytes, |a, k| !k.native() && a + k.size > from);
+        self.forget_seen(from, bytes);
+    }
+    /// Those that may reach into a part of the memory are no more, where `gone` says so of the place they begin at and them.
+    fn forget_where(&mut self, from: u64, bytes: u64, gone: impl Fn(u64, &Known) -> bool) {
+        for a in self.reaching(from, from + bytes) {
+            let Some(l) = self.known.get_mut(&a) else { continue };
             l.retain(|k| {
-                let gone = !k.native() && a + k.size > from;
+                let gone = gone(a, k);
                 if gone {
                     drop_picture(k);
                 }
                 !gone
             });
             if l.is_empty() {
-                empty.push(*a);
+                self.known.remove(&a);
             }
         }
-        empty.iter().for_each(|a| drop(self.known.remove(a)));
-        self.forget_seen(from, bytes);
     }
 
     /// Makes a picture of a description; `whole`: others are copied into it, or it is drawn.
@@ -700,8 +719,8 @@ pub fn copied(c: &mut Context, to: u64, from: u64, bytes: u32) -> bool {
         }
         return true;
     }
-    let least = a.least(to);
-    let known = a.known.range(least..=to).rev().flat_map(|(at, l)| l.iter().rev().map(move |k| (*at, k))).find(|(at, k)| !k.target && to - at < k.size);
+    let bases = a.reaching(to, to + 1);
+    let known = bases.iter().filter_map(|at| Some((*at, a.known.get(at)?))).flat_map(|(at, l)| l.iter().rev().map(move |k| (at, k))).find(|(at, k)| !k.target && to - at < k.size);
     match known {
         Some((at, k)) => {
             a.touched.entry(k.id).or_default().extend(k.slices(to - at, to - at + bytes as u64));

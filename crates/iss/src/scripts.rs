@@ -443,9 +443,12 @@ fn moved(f: &sys::fault::Fault) -> bool {
 }
 /// Into the log, with the game's functions that led there: the hero is what every scene waits for.
 fn tell_hero(o: u64, what: &str) {
-    // SAFETY: an object of the game.
-    let s = unsafe { object(o) };
-    if o != 0 && s.starts_with("CHero ") {
+    // (Every thing in the world comes by here, hundreds in the frame in which a part of the city comes: a look at its class first, and words only for him.)
+    // SAFETY: an object of the game, whose class table tells its class's number, as in `object`.
+    let hero = o != 0 && unsafe { own(word(o)) && class_of(o) == "CHero" };
+    if hero {
+        // SAFETY: as above.
+        let s = unsafe { object(o) };
         let here = 0u64;
         let e = EVENT.load(Relaxed);
         if e != 0 {

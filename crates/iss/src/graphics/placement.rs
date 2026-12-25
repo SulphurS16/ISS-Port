@@ -446,6 +446,50 @@ fn together<T>(most: u64, f: impl FnOnce() -> T) -> T {
     r
 }
 
+/// A place of a package's that nobody has.
+struct Rest {
+    from: usize,
+    to: usize,
+    /// How far its memory has gone back.
+    at: usize,
+    since: std::time::Instant,
+}
+/// All of them. The system gets their memory after a second, bit by bit, by a thread of its own: one of several MB took the main thread up to 3 ms,
+/// and a part of the city that goes gives a handful of them back in one frame. Who gets a place takes it out of here first; what was forgotten of it by then doesn't matter.
+static RESTING: Mutex<Vec<Rest>> = Mutex::new(Vec::new());
+fn rests(from: usize, to: usize) {
+    const BIT: usize = 512 << 10;
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let _ = std::thread::Builder::new().name("empties".into()).spawn(|| {
+            sys::cores::mine(sys::cores::Side::Away);
+            loop {
+                let more = {
+                    let mut l = RESTING.lock().unwrap();
+                    let i = l.iter().position(|r| r.since.elapsed().as_secs() >= 1);
+                    if let Some(i) = i {
+                        let r = &mut l[i];
+                        let n = (r.to - r.at).min(BIT);
+                        // (With the list held: nobody gets the place meanwhile.)
+                        sys::memory::forget(r.at, n);
+                        r.at += n;
+                        if r.at >= r.to {
+                            l.swap_remove(i);
+                        }
+                    }
+                    i.is_some()
+                };
+                std::thread::sleep(std::time::Duration::from_millis(if more { 1 } else { 250 }));
+            }
+        });
+    });
+    RESTING.lock().unwrap().push(Rest { from, to, at: from, since: std::time::Instant::now() });
+}
+fn taken_again(at: usize) {
+    // (A segment begins where its place does, up to a page before the first whole one of it.)
+    RESTING.lock().unwrap().retain(|r| at >= r.to || at + sys::memory::PAGE <= r.from);
+}
+
 for_game! {
     fn take_piece(pool: usize, size: u64, align: u64) -> u64 {
         if let Some(at) = super::shadows::place(size, align) {
@@ -487,7 +531,10 @@ for_game! {
         let r = behind::names(|| own::find_place()(a, package, s, first));
         if r as u32 == 1 {
             // SAFETY: the engine's segment, which has its place now.
-            unsafe { behind::segment(s) };
+            unsafe {
+                taken_again(*(s.add(0x10) as *const usize));
+                behind::segment(s);
+            }
         }
         r
     }
@@ -500,6 +547,7 @@ for_game! {
         let before = state();
         own::register()(package);
         if before != REGISTERED && state() == REGISTERED {
+            let _s = sys::spans::span("a package told to the card's side", 0);
             // SAFETY: as above.
             unsafe { behind::registered(package) };
         }
@@ -511,11 +559,11 @@ for_game! {
         behind::gone(at);
         // (One in the PC's own memory waits there for another part, some time: until then it needs none. The first of the kinds are those, in three sizes.)
         if at != 0 && kind >> 4 == 0 && kind & 15 < 3 {
-            use sys::memory::{PAGE, forget};
+            use sys::memory::PAGE;
             let at = at as usize;
             let (from, to) = (at.next_multiple_of(PAGE), (at + theirs::place_size()(kind as u32 & 15).max(0) as usize) & !(PAGE - 1));
             if to > from {
-                forget(from, to - from);
+                rests(from, to);
             }
         }
         own::slot_back()(a, what)
@@ -617,7 +665,7 @@ for_game! {
     /// picture lies), made anew by two jobs whenever materials come or go (0x3ea440 takes a piece for it, 0x3ea6b0 fills it, this one adds the pictures). It goes to the
     /// card once it is whole. (Until 2026-12-24 nobody sent it: the card read zeroes, and no flat particle was to be seen, neither rain nor smoke, steam or dust.)
     fn looks_of_effects(e: usize, c: usize) {
-        own::looks_of_effects()(e, c);
+        super::looks::run(e, || own::looks_of_effects()(e, c));
         const TABLE: usize = 0x190;
         const MATERIALS: usize = 0x188;
         const LOOK: u64 = 0x34;

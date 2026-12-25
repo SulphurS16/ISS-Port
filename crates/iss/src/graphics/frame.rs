@@ -1609,6 +1609,10 @@ fn tell() {
     if let Some(l) = crate::sounds::told() {
         say!("{l}");
     }
+    let looks = super::looks::FILLED.each_ref().map(|n| n.swap(0, Relaxed));
+    if looks[1] > 0 {
+        say!("  the particles' pictures: {} of {} layers filled, laid out anew {} times", looks[0], looks[1], looks[2]);
+    }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {
         say!("  pipelines a frame made itself: {compute} compute, {drawing} drawing");

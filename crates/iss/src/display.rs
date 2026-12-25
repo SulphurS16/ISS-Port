@@ -64,6 +64,9 @@ pub fn lap(name: &str) {
     let Some((_, mut l)) = was.filter(|w| w.1.len() > 2) else { return };
     let n = l.len();
     let mean = l.iter().sum::<f32>() / n as f32;
+    // (When the long ones came, for those who look for what they were.)
+    let mut at = 0.0;
+    let long: Vec<String> = l.iter().filter_map(|t| { at += t; (*t > 10.0).then(|| format!("{:.1} at {:.2} s", t, (at - t) * 1e-3)) }).take(24).collect();
     l.sort_by(f32::total_cmp);
     let own = used.map_or(String::new(), |(a, b)| format!("; the main thread at work {:.2} ms a frame", (b - a) * 1e3 / (n - 1) as f64));
     say!("lap {name}: {n} frames, {mean:.2} ms each, the middle one {:.2}, a tenth under {:.2}, a hundredth over {:.2}{own}{}", l[n / 2], l[n / 10], l[n - 1 - n / 100], even.map_or(String::new(), |e| format!("; {e}")) + &rested.map_or(String::new(), |r| format!("; the card rested {r:.2} ms before each")));
@@ -82,6 +85,9 @@ pub fn lap(name: &str) {
         card >> 20,
         crate::graphics::frame::draws()
     );
+    if !long.is_empty() {
+        say!("  frames over 10 ms: {}", long.join(", "));
+    }
 }
 /// Whether laps are being taken: then every frame is timed on the card, too.
 pub fn lapped() -> bool {

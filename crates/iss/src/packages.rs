@@ -70,6 +70,8 @@ mod under_way {
     pub const BEGAN: usize = 0x68;
     pub const WAITS: usize = 0x70;
     pub const NEXT: usize = 0x28;
+    /// Of a package.
+    pub const STEP: usize = 0xc4;
 }
 /// A load that holds the game: since when, how long the main thread worked on it and waited in it, how many frames, until when anything was under way.
 #[derive(Clone, Copy)]
@@ -186,6 +188,8 @@ host::for_game! {
                 put(mine + 8, get(walkers));
                 put(walkers, mine);
                 while package != 0 {
+                    // SAFETY: the engine's package; which step it is at.
+                    let _s = sys::spans::span("a package's step", unsafe { *((package + under_way::STEP) as *const u32) } as u64);
                     theirs::step()(package);
                     if sys::counter() >= until {
                         break;

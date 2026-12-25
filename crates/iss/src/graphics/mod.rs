@@ -15,6 +15,7 @@ pub mod crisp;
 pub mod frame;
 pub mod hdr;
 pub mod line;
+pub mod looks;
 pub mod marks;
 pub mod particles;
 pub mod pictures;

@@ -3,6 +3,10 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- About half as fast again nearly everywhere at 2560x1440, in busy streets more: the graphics card does the game's side work on a queue of its own, passes stay in one piece, and the processor's threads no longer wait for one long job at the end of a frame.
+- No more uneven frames in places with many sounds. At high frame rates every fifth one could take five times as long.
+- Fewer and shorter long frames while you dash through the city: the pictures of smoke, rain and sparks stay where they are when a new part comes in.
+- About a fifth less of the PC's memory: prepared shader programs stay on the disk until something is drawn with them.
 - Clothes and hair move as on the PS4 at every frame rate, everyone's: at high ones they were too stiff and nearly without weight, and where the frame rate jumped they flew about three times too fast.
 - The camera moves evenly while Delsin dashes, jumps, hovers or flies through a vent, at 165 frames a second and every other rate that isn't a part of the PS4's clock: it went a few millimetres to centimetres too far or too short every few frames.
 - The camera gives way to walls and cars behind it in the same way at every frame rate. It could judder while Delsin ran towards it, most of all when the frame rate jumped.
