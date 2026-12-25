@@ -556,6 +556,7 @@ impl App {
         if let Some(k) = &self.catching {
             let name = k.split_once('.').and_then(|k| controls::CONTROLS.iter().find(|c| c.name == k.1)).map_or("", |c| c.label);
             let now = Some(self.settings.get(k)).filter(|n| !n.is_empty()).unwrap_or("-".into());
+            let now = config::caps::of(k, &now);
             let ask = if k.starts_with("controller.") { "Press the new button for {}. Escape keeps {}." } else { "Press the new key for {}. Escape keeps {}." };
             return (fill(ask, &[say(name), &now]), TEXT);
         }
@@ -930,7 +931,7 @@ impl App {
     fn keys_page(&mut self, ui: &mut Ui) {
         let l: Vec<(&str, &str)> = controls::CONTROLS.iter().map(|c| (c.name, c.label)).collect();
         let key = |c: &str, column: usize| Some(format!("{}.{c}", if column == 2 { "controller" } else { "keys" })).filter(|k| self.settings.about(k).is_some());
-        let of = |c: &str, column: usize| key(c, column).map_or(String::new(), |k| self.settings.get(&k));
+        let of = |c: &str, column: usize| key(c, column).map_or(String::new(), |k| config::caps::of(&k, &self.settings.get(&k)));
         let rows: Vec<Vec<String>> = l.iter().map(|(c, label)| vec![say(label).to_string(), of(c, 1), of(c, 2)]).collect();
         let heads = [(String::new(), 220.0), (say("Keyboard & Mouse").to_string(), 290.0), (say("Controller").to_string(), 200.0)];
         let table = ui.table(id("keys"), (LEFT, 58.0, WIDE, 402.0), &heads, &rows, None);

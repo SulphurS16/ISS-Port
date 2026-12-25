@@ -313,3 +313,45 @@ Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	DLSS von NVI
 Downloading DLSS, {} %	DLSS wird geladen, {} %
 DLSS is ready.	DLSS ist bereit.
 Enter a number from 20 to 1000.	Gib eine Zahl von 20 bis 1000 ein.
+Left Mouse Button	Linke Maustaste
+Right Mouse Button	Rechte Maustaste
+Middle Mouse Button	Mittlere Maustaste
+Mouse Button 4	Maustaste 4
+Mouse Button 5	Maustaste 5
+Wheel Up	Mausrad hoch
+Wheel Down	Mausrad runter
+Left Shift	Umschalt links
+Right Shift	Umschalt rechts
+Left Ctrl	Strg links
+Right Ctrl	Strg rechts
+Left Alt	Alt links
+Right Alt	Alt rechts
+Up Arrow	Pfeil hoch
+Down Arrow	Pfeil runter
+Left Arrow	Pfeil links
+Right Arrow	Pfeil rechts
+Space	Leertaste
+Enter	Eingabe
+Backspace	Rücktaste
+Insert	Einfg
+Delete	Entf
+Home	Pos1
+End	Ende
+Page Up	Bild auf
+Page Down	Bild ab
+Caps Lock	Feststelltaste
+Num Lock	Num
+Print Screen	Druck
+Numpad {}	Ziffernblock {}
+Shift	Umschalt
+Ctrl	Strg
+Alt	Alt
+Esc	Esc
+Scroll Lock	Rollen
+Menu Key	Menütaste
+LMB	LMT
+RMB	RMT
+MMB	MMT
+Move	Bewegen
+Change	Ändern
+D-pad Down	Steuerkreuz unten

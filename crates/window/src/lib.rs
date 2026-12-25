@@ -49,6 +49,14 @@ fn error(what: &str) -> String {
 }
 
 pub use sdl::{How, Mode, Screen, languages, message};
+/// What stands on each key of the player's keyboard, by its place: asked by the window's thread when the window comes and whenever another keyboard is chosen, for whoever wants to know.
+static SIGNS: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
+fn learn_signs() {
+    *SIGNS.lock().unwrap() = (0..256).map(sdl::sign).collect();
+}
+pub fn sign(place: u16) -> Option<String> {
+    SIGNS.lock().unwrap().get(place as usize)?.clone()
+}
 /// The screens there are, each with what it can be set to, the system's main one first. (Before the first window too.)
 pub fn screens() -> Vec<(Screen, Vec<Mode>)> {
     // SAFETY: the video part is counted, and let go again.
@@ -125,6 +133,7 @@ impl Window {
             if w.behind {
                 behind::put(raw);
             }
+            learn_signs();
             Ok(win)
         }
     }
@@ -165,6 +174,7 @@ impl Window {
                     SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => tell(Event::Size(e.window.data1.max(0) as u32, e.window.data2.max(0) as u32)),
                     SDL_EVENT_WINDOW_FOCUS_GAINED if !self.behind => tell(Event::Front(true)),
                     SDL_EVENT_WINDOW_FOCUS_LOST if !self.behind => tell(Event::Front(false)),
+                    SDL_EVENT_KEYMAP_CHANGED => learn_signs(),
                     _ if self.behind => {}
                     SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => tell(Event::Key { place: e.key.scancode.0 as u32, mods: e.key.r#mod.0, down: e.key.down, again: e.key.repeat }),
                     SDL_EVENT_MOUSE_MOTION => tell(Event::Mouse { at: (e.motion.x, e.motion.y), by: (e.motion.xrel, e.motion.yrel) }),

@@ -9,7 +9,9 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - Places load faster: the frame rate limit waits until they are there.
 - The launcher has a new look, the same as the owner's other ports: Play, settings, keys, saves, updates and help on pages of their own. It can fetch new versions by itself and take them back.
 - All of the port's texts are shorter.
+- Keys and mouse buttons have their names in your language, and letters are those on your own keyboard: on a French one the keys for walking say Z, Q, S and D.
 - Fewer stutters the first time something is seen: half as many programs again are made ready beforehand.
+- An update no longer leaves what the one before it prepared for the graphics card on the disk, some 500 MB each time.
 - Fine patterns on edges of glass, decals and foliage are right: programs that ask their neighbouring pixels got wrong answers at the rim of a branch.
 - Rain falls, splashes, and smoke, steam and dust are there: none of the game's flat particles were drawn before, only their solid sparks and shards.
 - Rain, smoke, fire and dust stay in the picture with DLSS, FSR and XeSS, which took them for noise.

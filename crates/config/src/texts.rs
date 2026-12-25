@@ -148,6 +148,14 @@ mod tests {
                 }
             }
         }
+        // (The hints below the game's pages stand beside their button.)
+        let pages = std::fs::read_to_string(crates.join("iss/src/pages.rs")).unwrap();
+        for (at, _) in pages.match_indices("(button::") {
+            let t = pages[at..].split(')').next().unwrap().split('"').nth(1).unwrap_or_default();
+            if !t.is_empty() && !known.contains(t) {
+                bad.push(format!("pages.rs has {t}"));
+            }
+        }
         // (The launcher's pages hand names on from one to the other: whatever is written there with a capital is for the player.)
         let app = std::fs::read_to_string(crates.join("launcher/src/app.rs")).unwrap();
         for l in app.lines().filter(|l| !l.trim_start().starts_with("//")) {

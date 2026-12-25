@@ -313,3 +313,45 @@ Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladataanko D
 Downloading DLSS, {} %	Ladataan DLSS, {} %
 DLSS is ready.	DLSS on valmis.
 Enter a number from 20 to 1000.	Anna luku väliltä 20-1000.
+Left Mouse Button	Hiiren vasen painike
+Right Mouse Button	Hiiren oikea painike
+Middle Mouse Button	Hiiren keskipainike
+Mouse Button 4	Hiiren painike 4
+Mouse Button 5	Hiiren painike 5
+Wheel Up	Hiiren rulla ylös
+Wheel Down	Hiiren rulla alas
+Left Shift	Vasen Shift
+Right Shift	Oikea Shift
+Left Ctrl	Vasen Ctrl
+Right Ctrl	Oikea Ctrl
+Left Alt	Vasen Alt
+Right Alt	Oikea Alt
+Up Arrow	Nuoli ylös
+Down Arrow	Nuoli alas
+Left Arrow	Nuoli vasemmalle
+Right Arrow	Nuoli oikealle
+Space	Välilyönti
+Enter	Enter
+Backspace	Askelpalautin
+Insert	Insert
+Delete	Delete
+Home	Home
+End	End
+Page Up	Page Up
+Page Down	Page Down
+Caps Lock	Caps Lock
+Num Lock	Num Lock
+Print Screen	Print Screen
+Numpad {}	Numeronäppäin {}
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
+Esc	Esc
+Scroll Lock	Scroll Lock
+Menu Key	Valikkonäppäin
+LMB	Vasen klikkaus
+RMB	Oikea klikkaus
+MMB	Keskiklikkaus
+Move	Liiku
+Change	Vaihda
+D-pad Down	Suuntapainike alas

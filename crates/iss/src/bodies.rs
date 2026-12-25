@@ -90,6 +90,30 @@ unsafe fn class(b: usize) -> (u32, String) {
         (n, if name == 0 { "unnamed".into() } else { clib::string(name as *const u8) })
     }
 }
+/// Delsin's way (`hero film <name> <seconds>` of the game's time): a line a frame into `<name>.way`: how much time had gone, his place, the speed the game keeps for him, where the camera looks.
+static WAY: Mutex<Option<(String, f32, f32, String)>> = Mutex::new(None);
+pub fn way(name: &str, long: f32) {
+    *WAY.lock().unwrap() = Some((name.into(), long, 0.0, String::new()));
+}
+fn walked() {
+    let mut l = WAY.lock().unwrap();
+    let Some((name, long, gone, text)) = l.as_mut() else { return };
+    let hero = crate::scripts::hero() as usize;
+    if hero == 0 {
+        return;
+    }
+    // SAFETY: the game's hero and its clock, on its main thread.
+    let (step, speed) = unsafe { (rd::<f32>(host::at(STEP)), rd::<[f32; 3]>(hero + 0x210)) };
+    *gone += step.max(0.0);
+    let p = crate::probe::in_world(hero).unwrap_or_default();
+    let [round, up] = crate::graphics::between::faces().unwrap_or_default();
+    *text += &format!("{gone:.5} {:.3} {:.3} {:.3} {:.2} {:.2} {:.2} {round:.4} {up:.4}\n", p[0], p[1], p[2], speed[0], speed[1], speed[2]);
+    if *gone > *long {
+        let file = crate::places::get().own.join(format!("{name}.way"));
+        say!("the way {name}: {}", std::fs::write(&file, text).map_or_else(|e| e.to_string(), |_| "kept".into()));
+        *l = None;
+    }
+}
 static LIST: Mutex<bool> = Mutex::new(false);
 /// How many bodies of which class move by the physics, how many of them are awake, and the nearest one (asked for by a script).
 pub fn list() {
@@ -157,6 +181,7 @@ unsafe fn pushed(world: usize, [up, away, within]: [f32; 3]) {
 /// The end of a frame, on the game's main thread, with the physics' step behind it. A record: how much of the game's time the frame was, how many bodies; of each its number, what it is,
 /// its place, its speed, how fast it turns (three numbers each), how it is turned (four). (In the upper half of what it is: its class.)
 pub fn frame() {
+    walked();
     if std::mem::take(&mut *LIST.lock().unwrap()) {
         // SAFETY: the main thread's, between two steps.
         unsafe {

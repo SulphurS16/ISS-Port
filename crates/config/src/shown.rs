@@ -176,7 +176,7 @@ pub fn row(s: &Setting, now: String, here: &dyn Here) -> Row {
     // (Beside a bar there is room for the number alone: what the makers call a step stands with the help.)
     let name = if is_bar(s) { called(s, &now, here) } else { String::new() };
     let what = match s.kind {
-        Kind::Checked(_) => What::Keys(if now.is_empty() { "-".into() } else { now }),
+        Kind::Checked(_) => What::Keys(if now.is_empty() { "-".into() } else { crate::caps::of(s.key, &now) }),
         Kind::Number(_, from, to) if is_bar(s) => {
             let full = now.parse::<i32>().map_or(0.0, |n| (n - from) as f32 / (to - from) as f32);
             What::Bar { full, text: name.split(" (").next().unwrap_or_default().into() }

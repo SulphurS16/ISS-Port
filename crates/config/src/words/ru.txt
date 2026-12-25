@@ -313,3 +313,45 @@ Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Скачат
 Downloading DLSS, {} %	Загрузка DLSS, {} %
 DLSS is ready.	DLSS готов.
 Enter a number from 20 to 1000.	Введите число от 20 до 1000.
+Left Mouse Button	Левая кнопка мыши
+Right Mouse Button	Правая кнопка мыши
+Middle Mouse Button	Средняя кнопка мыши
+Mouse Button 4	Кнопка мыши 4
+Mouse Button 5	Кнопка мыши 5
+Wheel Up	Колесико вверх
+Wheel Down	Колесико вниз
+Left Shift	Левый Shift
+Right Shift	Правый Shift
+Left Ctrl	Левый Ctrl
+Right Ctrl	Правый Ctrl
+Left Alt	Левый Alt
+Right Alt	Правый Alt
+Up Arrow	Стрелка вверх
+Down Arrow	Стрелка вниз
+Left Arrow	Стрелка влево
+Right Arrow	Стрелка вправо
+Space	Пробел
+Enter	Enter
+Backspace	Backspace
+Insert	Insert
+Delete	Delete
+Home	Home
+End	End
+Page Up	Page Up
+Page Down	Page Down
+Caps Lock	Caps Lock
+Num Lock	Num Lock
+Print Screen	Print Screen
+Numpad {}	Num {}
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
+Esc	Esc
+Scroll Lock	Scroll Lock
+Menu Key	Клавиша меню
+LMB	ЛКМ
+RMB	ПКМ
+MMB	СКМ
+Move	Движение
+Change	Изменить
+D-pad Down	Крестовина вниз

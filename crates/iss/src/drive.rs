@@ -397,6 +397,8 @@ impl Driver {
             "rests" => crate::physics::set(rest)?,
             "scenes" => crate::scenes::set(rest)?,
             "loads" => crate::packages::set(rest)?,
+            // (`until 90 the way <name>` waits for its end.)
+            "hero" if w.first() == Some(&"film") => crate::bodies::way(w.get(1).unwrap_or(&"hero"), number(2, Some(5.0))? as f32),
             "bodies" if rest == "list" => crate::bodies::list(),
             "bodies" if w.first() == Some(&"break") => crate::bodies::break_all(number(1, Some(30.0))? as f32),
             "bodies" if w.first() == Some(&"push") => crate::bodies::push(number(1, Some(6.0))? as f32, number(2, Some(1.0))? as f32, number(3, Some(40.0))? as f32),

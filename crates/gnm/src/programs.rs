@@ -592,6 +592,9 @@ impl Programs {
         let c = &self.g.caps;
         let mark = format!("{} {:?} {:?}", shaders::VERSION, self.options, (c.parts, c.lanes)).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
         self.store_made.open(file, mark, writes);
+        if writes {
+            self.g.version(mark);
+        }
         let (programs, forms) = self.store_made.count();
         gpu::say(0, &format!("programs made by earlier runs: {programs}, {forms} finished forms"));
     }

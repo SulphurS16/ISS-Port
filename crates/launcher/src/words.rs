@@ -67,6 +67,7 @@ static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 /// The language the settings choose: one by its name, or the first of the system's that there is.
 pub fn choose(setting: &str) {
     texts::read_in(|| LANGUAGE.load(Relaxed));
+    let _ = config::caps::SIGN.set(sdl::sign);
     let one = match setting {
         "british" => Some(0),
         l => texts::number(l),

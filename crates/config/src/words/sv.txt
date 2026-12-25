@@ -313,3 +313,45 @@ Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladda ner DL
 Downloading DLSS, {} %	Laddar ner DLSS, {} %
 DLSS is ready.	DLSS är klart.
 Enter a number from 20 to 1000.	Ange ett tal från 20 till 1000.
+Left Mouse Button	Vänster musknapp
+Right Mouse Button	Höger musknapp
+Middle Mouse Button	Mittre musknapp
+Mouse Button 4	Musknapp 4
+Mouse Button 5	Musknapp 5
+Wheel Up	Mushjul upp
+Wheel Down	Mushjul ner
+Left Shift	Vänster Shift
+Right Shift	Höger Shift
+Left Ctrl	Vänster Ctrl
+Right Ctrl	Höger Ctrl
+Left Alt	Vänster Alt
+Right Alt	Höger Alt
+Up Arrow	Pil upp
+Down Arrow	Pil ner
+Left Arrow	Pil vänster
+Right Arrow	Pil höger
+Space	Blanksteg
+Enter	Enter
+Backspace	Backsteg
+Insert	Insert
+Delete	Delete
+Home	Home
+End	End
+Page Up	Page Up
+Page Down	Page Down
+Caps Lock	Caps Lock
+Num Lock	Num Lock
+Print Screen	Print Screen
+Numpad {}	Numerisk {}
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
+Esc	Esc
+Scroll Lock	Scroll Lock
+Menu Key	Menytangent
+LMB	Vänsterklick
+RMB	Högerklick
+MMB	Mittenklick
+Move	Rörelse
+Change	Ändra
+D-pad Down	Styrkors ner

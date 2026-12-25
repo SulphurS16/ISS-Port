@@ -282,6 +282,7 @@ fn main() {
         sys::leave(code as i32);
     }
     config::texts::read_in(language);
+    let _ = config::caps::SIGN.set(window::sign);
     let w = wishes().unwrap_or_else(|e| cant_start(exit::ARGUMENTS, &e));
     let test = w.behind || w.drive.is_some();
     settings::TEST.store(test, Relaxed);

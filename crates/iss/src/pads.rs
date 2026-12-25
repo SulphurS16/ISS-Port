@@ -4,6 +4,7 @@
 
 use crate::say;
 use host::for_game;
+use config::caps::cap;
 use keys::{Bound, Look};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Arc, Mutex, RwLock};
@@ -130,41 +131,22 @@ pub fn shown() -> Hand {
         _ => hand(),
     }
 }
-/// What is written on a key's cap.
-fn written(name: &str) -> String {
-    let (with, last) = name.rsplit_once('+').map_or(("", name), |(w, l)| (w, l));
-    let last = match last {
-        "Mouse1" => "LMB",
-        "Mouse2" => "RMB",
-        "Mouse3" => "MMB",
-        "WheelUp" => "Wheel up",
-        "WheelDown" => "Wheel down",
-        "Escape" => "Esc",
-        "Backspace" => "Back",
-        "LeftShift" | "RightShift" => "Shift",
-        "LeftCtrl" | "RightCtrl" => "Ctrl",
-        "LeftAlt" | "RightAlt" => "Alt",
-        n => n,
-    };
-    if with.is_empty() { last.into() } else { format!("{with}+{last}") }
-}
 /// The key that presses one of the console's buttons, as it is written on its cap: in menus theirs, else the first of the player's own.
 pub fn key_for(b: u32, menu: bool) -> Option<String> {
-    let name = |i: keys::Input| written(&keys::Bound { with: 0, input: i }.to_string());
     if menu && let Some(m) = IN_MENUS.iter().find(|m| m.1 == b) {
-        return Some(name(keys::Input::Key(m.0)));
+        return Some(cap(&keys::Bound { with: 0, input: keys::Input::Key(m.0) }));
     }
     let l = layout();
     let n = CONTROLS.iter().position(|c| c.does == Does::Button(b))?;
-    Some(l.keys[n].first().map_or("-".into(), |k| written(&k.to_string())))
+    Some(l.keys[n].first().map_or("-".into(), cap))
 }
 /// The four keys for moving, on one cap.
 pub fn moving() -> String {
     let l = layout();
-    let one = |n: usize| l.keys[n].first().map(|k| k.to_string()).unwrap_or_default();
+    let one = |n: usize| l.keys[n].first().map(cap).unwrap_or_default();
     // (Forward, left, back, right: as they lie under the hand.)
     let four = [0, 2, 1, 3].map(one);
-    if four.iter().all(|k| k.chars().count() == 1) { four.concat() } else { "Move".into() }
+    if four.iter().all(|k| k.chars().count() == 1) { four.concat() } else { config::texts::say("Move").into() }
 }
 /// A page of the settings waits for a key, or for a controller's button: the next one is its, and nobody else hears it.
 #[derive(Clone, PartialEq, Debug)]

@@ -147,6 +147,13 @@ impl Work {
     fn end(&self, how: &str) {
         let (made, there, bad) = (self.made.load(Relaxed), self.there.load(Relaxed), self.failed.load(Relaxed));
         say!("all programs{} are there{how}: {made} made in {:.0} s, {there} were, {bad} can't be made; {} packages", if self.which == Which::All { "" } else { " in use" }, self.begin.elapsed().as_secs_f64(), self.files.len());
+        // (Each was asked for: what is left of older versions of the port goes.)
+        if self.which == Which::All && bad == 0 {
+            let n = crate::graphics::core().g.settled();
+            if n > 0 {
+                say!("{n} pipelines older versions of the port made are let go; the room they take is given back at the next start");
+            }
+        }
         // (With all of them those in use are there too.)
         for w in [Which::InUse, Which::All].into_iter().filter(|w| *w == self.which || self.which == Which::All) {
             if let Err(e) = std::fs::write(mark(w), holds_for()) {
@@ -191,7 +198,8 @@ pub fn run() -> Result<(), String> {
 /// What isn't there yet, while the game runs: by threads behind all others, few of them in play, and only while nothing the game has loaded itself waits to
 /// be made.
 pub fn behind() {
-    if done(Which::All) || !store().1 || std::env::var("ISS_AHEAD").is_ok_and(|v| v == "0") {
+    let g = crate::graphics::core().g;
+    if done(Which::All) && !g.unsettled() || !store().1 || std::env::var("ISS_AHEAD").is_ok_and(|v| v == "0") {
         return;
     }
     let w: &'static Work = match Work::new(Which::All) {

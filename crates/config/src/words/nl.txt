@@ -313,3 +313,45 @@ Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	DLSS van NVI
 Downloading DLSS, {} %	DLSS downloaden, {} %
 DLSS is ready.	DLSS is klaar.
 Enter a number from 20 to 1000.	Voer een getal van 20 tot 1000 in.
+Left Mouse Button	Linkermuisknop
+Right Mouse Button	Rechtermuisknop
+Middle Mouse Button	Middelste muisknop
+Mouse Button 4	Muisknop 4
+Mouse Button 5	Muisknop 5
+Wheel Up	Muiswiel omhoog
+Wheel Down	Muiswiel omlaag
+Left Shift	Linker Shift
+Right Shift	Rechter Shift
+Left Ctrl	Linker Ctrl
+Right Ctrl	Rechter Ctrl
+Left Alt	Linker Alt
+Right Alt	Rechter Alt
+Up Arrow	Pijl omhoog
+Down Arrow	Pijl omlaag
+Left Arrow	Pijl links
+Right Arrow	Pijl rechts
+Space	Spatie
+Enter	Enter
+Backspace	Backspace
+Insert	Insert
+Delete	Delete
+Home	Home
+End	End
+Page Up	Page Up
+Page Down	Page Down
+Caps Lock	Caps Lock
+Num Lock	Num Lock
+Print Screen	Print Screen
+Numpad {}	Numeriek {}
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
+Esc	Esc
+Scroll Lock	Scroll Lock
+Menu Key	Menutoets
+LMB	LMK
+RMB	RMK
+MMB	MMK
+Move	Bewegen
+Change	Wijzigen
+D-pad Down	D-pad omlaag

@@ -58,6 +58,8 @@ functions! {
     text_on = "SDL_StartTextInput", fn(Thing) -> bool;
     text_off = "SDL_StopTextInput", fn(Thing) -> bool;
     clipboard = "SDL_GetClipboardText", fn() -> *mut c_char;
+    key_there = "SDL_GetKeyFromScancode", fn(i32, u16, bool) -> u32;
+    key_called = "SDL_GetKeyName", fn(u32) -> *const c_char;
     icon = "SDL_SetWindowIcon", fn(Thing, Thing) -> bool;
     canvas = "SDL_CreateSurfaceFrom", fn(i32, i32, u32, *const c_void, i32) -> Thing;
     canvas_gone = "SDL_DestroySurface", fn(Thing);
@@ -453,6 +455,15 @@ pub fn open(what: &str) -> bool {
 pub fn message(title: &str, text: &str) -> bool {
     // SAFETY: two texts, no window.
     unsafe { (sdl().message)(0x10, c(title).as_ptr(), c(text).as_ptr(), std::ptr::null_mut()) }
+}
+/// What stands on a key of the player's keyboard, by its place (USB's number; on the thread that has the window).
+pub fn sign(place: u16) -> Option<String> {
+    // SAFETY: plain questions; SDL's own text, copied at once.
+    unsafe {
+        let key = (sdl().key_there)(place as i32, 0, false);
+        let name = (sdl().key_called)(key);
+        (key != 0 && !name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+    }
 }
 /// The text the player has copied somewhere.
 pub fn clipboard() -> String {

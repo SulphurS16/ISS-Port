@@ -786,6 +786,25 @@ impl Gpu {
         self.binaries.as_ref().map_or([0; 4], |b| b.times.each_ref().map(|c| c.load(Relaxed) / 1000))
     }
 
+    /// The port makes programs its way number `v` from now on; what the store has of other versions goes once this one has asked for all it wants (`settled`).
+    pub fn version(&self, v: u64) {
+        if let Some(b) = &self.binaries {
+            b.version(v);
+        }
+    }
+    /// Whether the store may still hold what older versions made and nobody asks for any more.
+    pub fn unsettled(&self) -> bool {
+        self.binaries.as_ref().is_some_and(|b| b.unsettled())
+    }
+    /// All this version wants ready has been asked for in this run: what older ones left goes. How many pipelines that were.
+    pub fn settled(&self) -> usize {
+        self.binaries.as_ref().map_or(0, |b| b.settled())
+    }
+    /// Kept pipelines the driver refused for good, and those it took when it was asked again.
+    pub fn refusals(&self) -> [u32; 2] {
+        self.binaries.as_ref().map_or([0; 2], |b| b.refusals())
+    }
+
     /// Whether the store has the finished form of that name (`Pipeline::name`).
     pub fn is_kept(&self, name: &[u8]) -> bool {
         self.binaries.as_ref().is_some_and(|b| b.has(name))
