@@ -92,6 +92,12 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
     }
+    // (Cards of 8 GB and less leave little memory lying empty between pictures. Larger ones take it in large pieces, which the driver is asked for less often. `ISS_SPARING=0|1`.)
+    let sparing = std::env::var("ISS_SPARING").map_or(g.memory_of_the_card() <= 9 << 30, |v| v != "0");
+    gnm::gpu::SPARING.store(sparing, std::sync::atomic::Ordering::Relaxed);
+    if sparing {
+        say!("  sparing with its memory");
+    }
     let window = |a: u64| (a >> 32) as usize % gnm::shaders::WINDOWS as usize;
     let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
     // (`ISS_TEXTURES`: another choice, for tests.)

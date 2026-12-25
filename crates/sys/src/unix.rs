@@ -213,6 +213,21 @@ pub fn watch_faults() {
         }
     }
 }
+pub fn module(at: usize) -> Option<(String, usize)> {
+    // SAFETY: plain numbers; the system fills them for an address it knows, and its name stays.
+    unsafe {
+        let mut i: libc::Dl_info = std::mem::zeroed();
+        if libc::dladdr(at as *const c_void, &mut i) == 0 || i.dli_fname.is_null() {
+            return None;
+        }
+        let whole = std::ffi::CStr::from_ptr(i.dli_fname).to_string_lossy().into_owned();
+        Some((whole.rsplit('/').next().unwrap_or("").to_string(), at - i.dli_fbase as usize))
+    }
+}
+/// (A signal comes to `told` wherever the fault was.)
+pub fn follow_through(_from: usize, _to: usize) -> bool {
+    false
+}
 extern "C" fn told(signal: i32, info: *mut libc::siginfo_t, context: *mut c_void) {
     // SAFETY: as the system gives it.
     let address = unsafe { (*info).si_addr() } as u64;

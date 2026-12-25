@@ -17,6 +17,8 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - Controller buttons have the names of the controller in your hand, for DualSense and DUALSHOCK 4 too.
 - Keys and mouse buttons have their names in your language, and letters are those on your own keyboard: on a French one the keys for walking say Z, Q, S and D.
 - A graphics driver that crashes while it prepares one of the game's programs no longer ends the game or its next start. That one program is left out.
+- A crash inside a graphics driver or another library no longer ends the game without a word: the launcher says what happened, and it stands in the log.
+- Less of the graphics card's memory: shadow maps take half as much, and on cards with 8 GB or less hardly any lies unused between pictures.
 - Fewer stutters the first time something is seen: half as many programs again are made ready beforehand.
 - An update no longer leaves what the one before it prepared for the graphics card on the disk, some 500 MB each time.
 - Fine patterns on edges of glass, decals and foliage are right: programs that ask their neighbouring pixels got wrong answers at the rim of a branch.

@@ -81,6 +81,40 @@ pub fn list_tasks(file: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The map (0x7f8e900): its layers from +0x20 on, the next at +0x198, each with the signs it is given (+0x130, how many +0x138, 0x60 bytes each: where twice, what it stands for +0x18, its colour
+/// +0x34, its number +0x38, its name +0x48, its text +0x50, its kind the byte +0x59) and how the kinds look (+0x160, +0x168, 0x30 bytes each). All of it as numbers, for `tools/re/signs.py`.
+const MAP: u32 = 0x7f8e900;
+pub fn list_map(file: &std::path::Path) -> Result<(), String> {
+    fn signs() -> Result<String, String> {
+        let mut out = String::new();
+        let (mut layer, mut k) = (word(host::at(MAP) + 0x20)? as usize, 0);
+        while layer != 0 && k < 64 {
+            for (which, size) in [(0x130, 0x60), (0x160, 0x30)] {
+                let (list, n) = (word(layer + which)? as usize, word(layer + which + 8)? as i32);
+                for s in (0..n.clamp(0, 5000) as usize).map(|i| list + i * size) {
+                    let words = (0..size).step_by(4).map(|d| word(s + d).map(|w| format!("{:x}", w as u32))).collect::<Result<Vec<_>, _>>()?;
+                    let of = if which == 0x130 { word(s + 0x18)? as usize } else { 0 };
+                    // (What an object is made from stands at +0x28 of it, its name's number at +0x18 of that.)
+                    let name = if of == 0 { 0 } else { word(of + 0x28).and_then(|p| word(p as usize + 0x18)).unwrap_or(0) };
+                    let place = if of == 0 { String::new() } else { in_world(of).map_or(String::new(), |p| format!(" {:.0} {:.0} {:.0}", p[0], p[1], p[2])) };
+                    let mut b = [0u8; 48];
+                    let there = which == 0x130 && word(s + 0x50).is_ok_and(|t| sys::memory::peek((t as usize).wrapping_add(2), &mut b));
+                    let text: String = b.iter().take_while(|c| there && **c != 0).map(|c| *c as char).collect();
+                    // (What a kind's looks point at: numbers of names stand among it.)
+                    let looks: Vec<String> = if which == 0x160 { [8, 16, 24].iter().flat_map(|d| (0..12).map(move |i| (*d, i))).filter_map(|(d, i)| word(word(s + d).ok()? as usize + i * 8).ok()).map(|w| format!("{w:x}")).collect() } else { vec![] };
+                    out += &format!("{k} {which:x} {} | {name:016x}{place} | {text}{}\n", words.join(" "), looks.join(" "));
+                }
+            }
+            (layer, k) = (word(layer + 0x198)? as usize, k + 1);
+        }
+        Ok(out)
+    }
+    let l = there(signs)??;
+    std::fs::write(file, &l).map_err(|e| e.to_string())?;
+    say!("{} signs on the map", l.lines().count());
+    Ok(())
+}
+
 fn word(at: usize) -> Result<u64, String> {
     let mut b = [0; 8];
     if sys::memory::peek(at, &mut b) { Ok(u64::from_le_bytes(b)) } else { Err(format!("nothing lies at {at:#x}")) }

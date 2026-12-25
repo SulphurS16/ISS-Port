@@ -19,7 +19,11 @@ pub fn place(a: u64) -> String {
     if (lo..hi).contains(&a) {
         return format!("port{:+#x}", a as i64 - own_code as *const () as i64);
     }
-    format!("{a:#x}")
+    // (A library's: the graphics driver, say.)
+    match sys::module(a as usize) {
+        Some((name, at)) if !name.is_empty() => format!("{name}+{at:#x}"),
+        _ => format!("{a:#x}"),
+    }
 }
 /// The calls a stack holds, innermost first: words that point behind a call in the game's code. (Some may be left from earlier.)
 pub fn callers(sp: u64, most: usize) -> Vec<u64> {

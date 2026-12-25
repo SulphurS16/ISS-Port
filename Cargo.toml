@@ -22,3 +22,9 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
+
+# (For test builds: as `release`, but only what changed is compiled again.)
+[profile.quick]
+inherits = "release"
+incremental = true
+codegen-units = 256

@@ -10,6 +10,11 @@ use parking_lot::Mutex;
 const BLOCK: u64 = 128 << 20;
 /// The same in the processor's memory, where little is kept for long: what is on its way to the card, and what comes back from there.
 const SMALL: u64 = 32 << 20;
+/// The same on cards with little memory (`SPARING`), and from how many bytes on a piece lies alone, for images and for plain data.
+const SPARED: [(u64, u64); 2] = [(16 << 20, 2 << 20), (32 << 20, 8 << 20)];
+/// The card has little memory: small pieces lie in small blocks, large ones alone, so that what goes leaves no holes. (More calls into the driver, which larger cards needn't pay. After the
+/// owner's Shadow of the Colossus port, f081983.)
+pub static SPARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// How long a block with nothing in it rests before the system gets it back, in the processor's memory, on the card, and on the card where the processor writes it directly. A call into
 /// the driver for one takes milliseconds, whoever needs memory waits meanwhile, and while it lasts the driver holds up everything else that is asked of it. (From the owner's First Light port,
 /// 2b3b3b9. Until 2026-12-24 empty blocks went back at once.)
@@ -52,6 +57,16 @@ unsafe impl Sync for Memory {}
 pub struct MappedRange {
     pub ptr: *mut u8,
     pub size: u64,
+}
+
+/// `GPU_MEMORY_TRACE=file`: every piece taken and given back, a line each, into `file.PROCESS`, to try other ways of placing them on (`tools/places_sim.py`).
+fn trace(line: std::fmt::Arguments) {
+    use std::io::Write;
+    static TO: std::sync::OnceLock<Option<Mutex<std::io::BufWriter<std::fs::File>>>> = std::sync::OnceLock::new();
+    let to = TO.get_or_init(|| std::env::var("GPU_MEMORY_TRACE").ok().and_then(|p| std::fs::File::create(format!("{p}.{}", std::process::id())).ok()).map(|f| Mutex::new(std::io::BufWriter::new(f))));
+    if let Some(f) = to {
+        let _ = writeln!(f.lock(), "{line}");
+    }
 }
 
 struct Block {
@@ -130,6 +145,40 @@ impl Allocator {
         let i = (0..heaps.len()).filter(|&i| heaps[i].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).max_by_key(|&i| heaps[i].size)?;
         self.heap_budget(i as u32)
     }
+    /// What the system counts of the card's largest heap for this program beyond our own blocks there, asked at once: what the driver takes for itself. (From the owner's Shadow of the
+    /// Colossus port, c6497ee.)
+    pub fn beside(&self) -> Option<i64> {
+        let (instance, pdev) = self.budget.as_ref()?;
+        let mut b = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut p = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut b);
+        let heaps = &self.props.memory_heaps[..self.props.memory_heap_count as usize];
+        let i = (0..heaps.len()).filter(|&i| heaps[i].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).max_by_key(|&i| heaps[i].size)?;
+        let ours: u64 = self.blocks.lock().iter().flatten().filter(|x| self.props.memory_types[x.ty as usize].heap_index as usize == i).map(|x| x.size).sum();
+        // SAFETY: a plain question about the device the extension was asked for on.
+        unsafe { instance.get_physical_device_memory_properties2(*pdev, &mut p) };
+        Some(b.heap_usage[i] as i64 - ours as i64)
+    }
+    /// The blocks by their kind: whether on the card, whether the processor writes them directly, plain data or images, whether each holds one piece alone; how many, MB, MB of them empty, MB
+    /// that rest whole.
+    pub fn told(&self) -> Vec<String> {
+        let mut by = std::collections::BTreeMap::<(bool, bool, bool, bool), [u64; 4]>::new();
+        for b in self.blocks.lock().iter().flatten() {
+            let seen = self.props.memory_types[b.ty as usize].property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+            let e = by.entry((!self.on_card(b.ty), seen, b.linear, b.whole)).or_default();
+            let free: u64 = b.holes.iter().map(|h| h.1).sum();
+            (e[0], e[1], e[2], e[3]) = (e[0] + 1, e[1] + b.size, e[2] + free, e[3] + if b.empty.is_some() { b.size } else { 0 });
+        }
+        let word = |(pc, seen, linear, alone): &(bool, bool, bool, bool)| {
+            format!("{}{}, {}{}", if *pc { "the PC's memory" } else { "the card's" }, if *seen && !*pc { ", written directly" } else { "" }, if *linear { "plain data" } else { "images" }, if *alone { ", alone" } else { "" })
+        };
+        by.iter().map(|(k, v)| format!("{} blocks, {} MB, {} of them empty ({} rest whole): {}", v[0], v[1] >> 20, v[2] >> 20, v[3] >> 20, word(k))).collect()
+    }
+    /// How much memory the card has: its largest heap, or what a test says it has.
+    pub fn card(&self) -> u64 {
+        let l = self.props.memory_heaps[..self.props.memory_heap_count as usize].iter();
+        let all = l.filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).map(|h| h.size).max().unwrap_or(0);
+        if self.limits[0] != 0 { all.min(self.limits[0]) } else { all }
+    }
     /// Whether a memory type lies in the card's own memory.
     fn on_card(&self, ty: u32) -> bool {
         self.props.memory_heaps[self.props.memory_types[ty as usize].heap_index as usize].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
@@ -203,6 +252,7 @@ impl Allocator {
         let types = self.types(kind, req.memory_type_bits);
         for &ty in &types {
             if let Some(m) = self.alloc_from(dev, req, ty, linear, spill)? {
+                trace(format_args!("+ {} {} {} {} {} {ty}", m.block, m.offset, m.size, req.alignment, if linear { "Linear" } else { "Images" }));
                 self.used.fetch_add(m.size, std::sync::atomic::Ordering::Relaxed);
                 return Ok(m);
             }
@@ -213,8 +263,9 @@ impl Allocator {
     fn alloc_from(&self, dev: &ash::Device, req: vk::MemoryRequirements, ty: u32, linear: bool, spill: bool) -> Result<Option<Memory>, String> {
         let align = req.alignment.max(1);
         let size = req.size.next_multiple_of(align.min(4096));
-        let block = if self.on_card(ty) { BLOCK } else { SMALL };
-        let big = size > block / 4;
+        let sparing = self.on_card(ty) && SPARING.load(std::sync::atomic::Ordering::Relaxed);
+        let (block, alone) = if !self.on_card(ty) { (SMALL, SMALL / 4 + 1) } else if sparing { SPARED[linear as usize] } else { (BLOCK, BLOCK / 4 + 1) };
+        let big = size >= alone;
         let mut blocks = self.blocks.lock();
         if big {
             // One of about that size that rests: the smallest.
@@ -227,17 +278,18 @@ impl Allocator {
                 return Ok(Some(Memory { raw: x.raw, offset: 0, size, ptr: x.ptr, block: i as u32 }));
             }
         } else {
-            // The smallest hole that fits.
-            let mut best: Option<(u64, usize, usize, u64)> = None;
+            // The smallest hole that fits; where holes count, one in the fullest block, so that the others empty.
+            let mut best: Option<((u64, u64), usize, usize, u64)> = None;
             for (b, x) in blocks.iter().enumerate() {
                 let Some(x) = x else { continue };
                 if x.ty != ty || x.linear != linear || x.whole {
                     continue;
                 }
+                let free = if sparing { x.holes.iter().map(|h| h.1).sum() } else { 0 };
                 for (h, &(o, n)) in x.holes.iter().enumerate() {
                     let at = o.next_multiple_of(align);
-                    if at + size <= o + n && best.is_none_or(|y| n < y.0) {
-                        best = Some((n, b, h, at));
+                    if at + size <= o + n && best.is_none_or(|y| (free, n) < y.0) {
+                        best = Some(((free, n), b, h, at));
                     }
                 }
             }
@@ -327,6 +379,7 @@ impl Allocator {
             return;
         }
         self.used.fetch_sub(m.size, std::sync::atomic::Ordering::Relaxed);
+        trace(format_args!("- {} {} {}", m.block, m.offset, m.size));
         let mut blocks = self.blocks.lock();
         let b = blocks[m.block as usize].as_mut().unwrap();
         let i = b.holes.partition_point(|h| h.0 < m.offset);

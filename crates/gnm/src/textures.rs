@@ -240,9 +240,9 @@ impl Textures {
     }
 
     /// A texture as its T# describes it, `layers` (faces counted) deep in memory; `whole`: with its largest level whatever the player chose. Returns its number;
-    /// what belongs into the T#'s last word is `number_for`.
-    pub fn make(&self, name: &str, t: sharp::Texture, layers: u32, use_: Use, beside: bool, whole: bool) -> Result<u32, String> {
-        let format = if use_ == Use::Depth { Format(20) } else { t.format().ok_or_else(|| format!("{name}: no format for {}/{}", t.data, t.number))? };
+    /// what belongs into the T#'s last word is `number_for`. `stencil`: a depth image with one beside its depths. (On the card it takes twice the room.)
+    pub fn make(&self, name: &str, t: sharp::Texture, layers: u32, use_: Use, stencil: bool, beside: bool, whole: bool) -> Result<u32, String> {
+        let format = if use_ == Use::Depth { if stencil { Format(20) } else { Format::D32F } } else { t.format().ok_or_else(|| format!("{name}: no format for {}/{}", t.data, t.number))? };
         let block = format.is_block();
         // (Targets and what programs write are looked at in other formats of the same family too.)
         let made = if use_ == Use::File || format.srgb_pair().is_none() && format.family() == format { format } else { format.family() };

@@ -1123,7 +1123,7 @@ impl Context {
         raster.bias = if self.offset_on { self.offset } else { [0.0; 3] };
         self.stencil_values(&mut raster);
         raster.depth_test &= has_depth;
-        raster.stencil &= has_depth;
+        raster.stencil &= self.key.depth.class() == gpu::FormatClass::DepthStencil;
         self.raster.own = self.reads_own();
         raster.own = self.raster.own;
         self.place(pipeline, &raster);
@@ -1401,7 +1401,7 @@ impl Context {
         raster.bias = if self.offset_on { self.offset } else { [0.0; 3] };
         self.stencil_values(&mut raster);
         raster.depth_test &= has_depth;
-        raster.stencil &= has_depth;
+        raster.stencil &= self.key.depth.class() == gpu::FormatClass::DepthStencil;
         let count = |s: usize| self.stages[s].program.map_or(0, |p| (p.registers as usize).max(1));
         let settled = [VERTEX, PIXEL].iter().all(|s| self.stages[*s].program.is_none_or(|p| p.settled()));
         Some((Prepared { pipeline: self.pipeline?, raster, indices: (self.index, self.wide), record, cut: self.key.cut, registers: [count(VERTEX), count(PIXEL)], user: [self.stages[VERTEX].user, self.stages[PIXEL].user] }, settled))
@@ -1622,7 +1622,8 @@ impl Context {
     /// Clears what is bound: all colour targets, depth, stencil.
     pub fn clear_bound(&mut self, color: Option<[f32; 4]>, depth: Option<f32>, stencil: Option<u8>) {
         let has_depth = self.depth.is_some();
-        let (depth, stencil) = (depth.filter(|_| has_depth), stencil.filter(|_| has_depth));
+        let has_stencil = self.depth.as_ref().is_some_and(|t| t.texture.format.class() == gpu::FormatClass::DepthStencil);
+        let (depth, stencil) = (depth.filter(|_| has_depth), stencil.filter(|_| has_stencil));
         if self.in_pass && !self.targets_changed && !self.wait {
             let l: Vec<_> = (0..8).filter_map(|i| Some((i as u32, clear_value(color?, self.colors[i].as_ref()?.format)?))).collect();
             if !l.is_empty() || depth.is_some() || stencil.is_some() {

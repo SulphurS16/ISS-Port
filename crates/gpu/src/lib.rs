@@ -10,7 +10,7 @@ mod format;
 mod vk;
 
 pub use format::{Format, FormatClass};
-pub use vk::BINARIES;
+pub use vk::{BINARIES, SPARING};
 pub use vk::{
     Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, SAMPLER_TWINS, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };

@@ -251,15 +251,23 @@ pub mod fault {
     pub fn watch_access(at: usize, tell: fn(&Fault) -> bool) -> bool {
         own::watch_access(at, tell)
     }
-    /// The game's code, from where to where: faults in it are told at once. (Elsewhere a library may have its own way with them.)
+    /// The game's code, from where to where: faults in it are told at once. (Elsewhere a library may have its own way with them.) The system also learns how to follow the stack through it, so
+    /// that a fault nobody handles in a library it called is told as well.
     pub fn code(from: u64, to: u64) {
-        let _ = CODE.set((from, to));
+        if CODE.set((from, to)).is_ok() {
+            own::follow_through(from as usize, to as usize);
+        }
     }
 }
 
 /// A moment (seconds since 1970) as clocks here show it: year, month, day, hour, minute.
 pub fn local_time(seconds: i64) -> [i32; 5] {
     own::local_time(seconds)
+}
+
+/// The library or program a place in memory belongs to, by its file's name alone, and how far behind its beginning the place is.
+pub fn module(at: usize) -> Option<(String, usize)> {
+    own::module(at)
 }
 
 /// How long the processor's cores have worked for this program, all together. None: the system doesn't say.
@@ -542,6 +550,52 @@ mod tests {
         thread::word()
     }
 
+    /// The system follows the stack through code of the game's kind once it knows how its frames chain. (Else a fault in a library that code called ends the program without a word.)
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_stack_goes_on_through_the_games_code() {
+        use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, RtlCaptureContext, RtlLookupFunctionEntry, RtlVirtualUnwind};
+        // (Step by step, as the system goes when something faults.)
+        extern "system" fn depth() -> usize {
+            #[repr(align(16))]
+            struct Aligned(CONTEXT);
+            // SAFETY: plain numbers, filled by the system; it follows its own tables up this thread's stack.
+            unsafe {
+                let mut c: Aligned = std::mem::zeroed();
+                RtlCaptureContext(&mut c.0);
+                for n in 0..60 {
+                    let (mut base, mut data, mut frame) = (0, std::ptr::null_mut(), 0);
+                    let e = RtlLookupFunctionEntry(c.0.Rip, &mut base, std::ptr::null_mut());
+                    if e.is_null() || c.0.Rip == 0 {
+                        return n;
+                    }
+                    RtlVirtualUnwind(0, base, c.0.Rip, e, &mut c.0, &mut data, &mut frame, std::ptr::null_mut());
+                }
+                60
+            }
+        }
+        // `push rbp`, `mov rbp, rsp`, `push rbx`, `sub rsp, 0x38`, `mov rax, rcx`, `call rax`, `add rsp, 0x38`, `pop rbx`, `pop rbp`, `ret`.
+        const CODE: [u8; 21] = [0x55, 0x48, 0x89, 0xe5, 0x53, 0x48, 0x83, 0xec, 0x38, 0x48, 0x89, 0xc8, 0xff, 0xd0, 0x48, 0x83, 0xc4, 0x38, 0x5b, 0x5d, 0xc3];
+        let at = memory::take(0, memory::PAGE).unwrap();
+        assert!(memory::fill(at, memory::PAGE, Access::Write));
+        // SAFETY: the page just taken; then a function that calls the one it is given.
+        let through: extern "system" fn(extern "system" fn() -> usize) -> usize = unsafe {
+            (at as *mut [u8; 21]).write(CODE);
+            assert!(memory::fill(at, memory::PAGE, Access::Run));
+            std::mem::transmute(at)
+        };
+        let before = through(depth);
+        assert!(own::follow_through(at, at + memory::PAGE));
+        let after = through(depth);
+        assert!(after > before + 2, "{before} steps back before, {after} after");
+    }
+
+    #[test]
+    fn a_place_belongs_to_its_library() {
+        let (name, at) = module(a_place_belongs_to_its_library as *const () as usize).unwrap();
+        assert!(name.starts_with("sys") && !name.contains(['/', '\\']) && at > 0, "{name}+{at:#x}");
+        assert_eq!(module(16), None);
+    }
     #[test]
     fn the_counter_runs_evenly() {
         let f = counter_frequency();

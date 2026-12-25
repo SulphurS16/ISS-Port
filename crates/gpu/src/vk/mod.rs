@@ -15,7 +15,7 @@ mod swapchain;
 
 pub use commands::{Commands, Pass, Submission};
 pub use fault::TELL_MORE;
-pub use memory::{MappedRange, Memory};
+pub use memory::{MappedRange, Memory, SPARING};
 pub use pipeline::{Module, Part, Pipeline};
 pub use query::{Query, Work};
 pub use rays::{Tree, TreeSize, Triangles, place};
@@ -1006,6 +1006,18 @@ impl Gpu {
     /// What the system leaves this program of the card's memory, and how much it uses.
     pub fn memory_budget(&self) -> Option<(u64, u64)> {
         self.memory.card_budget()
+    }
+    /// The blocks of memory by their kind, for test runs.
+    pub fn memory_told(&self) -> Vec<String> {
+        self.memory.told()
+    }
+    /// How much memory the card has.
+    pub fn memory_of_the_card(&self) -> u64 {
+        self.memory.card()
+    }
+    /// Bytes the system counts of the card's memory for this program beyond our own blocks: what the driver takes for itself.
+    pub fn beside(&self) -> Option<i64> {
+        self.memory.beside()
     }
     /// Blocks of the card's memory not taken, for the system's budget or a test's limit.
     pub fn memory_refused(&self) -> u64 {

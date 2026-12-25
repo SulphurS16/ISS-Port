@@ -292,6 +292,8 @@ impl Driver {
             }
             "notch" => crate::pads::wheel(number(0, Some(1.0))?),
             // (A fault in the port's own code, on this thread or on the game's main one, to see what is said of it.)
+            // (In a library of the system's, called through the game's code: as a graphics driver may.)
+            "fault" if rest == "library" => crate::probe::soon(|| say!("{}", unsafe { clib::string(16 as *const u8) })),
             "fault" => crate::pages::fault(rest == "main"),
             "asks" => crate::scripts::TELL.store(number(0, Some(100.0))? as u32, Relaxed),
             "chart" => say!("the chart: {:?}; {}", [0xc16f_5c13_b8d4_43ca, 0x7507_68b6_cad8_115f].map(|n| crate::menus::thing_on(crate::menus::top(), n).map(crate::menus::place_of)), crate::pointer::chart()),
@@ -478,6 +480,27 @@ impl Driver {
                 let (x, y) = (number(1, None)? as u32, number(2, None)? as u32);
                 done(&format!("looked at for {}", w.first().unwrap_or(&"")), 60, || frame::pick(w.first().unwrap_or(&"pick"), x, y));
             }
+            // (What the card holds in pictures: by kind, then the largest.)
+            "held" => {
+                // (An image with several looks at it counts once.)
+                let (mut l, mut seen) = (vec![], std::collections::HashSet::new());
+                crate::graphics::core().textures.each(|_, t| if seen.insert(std::sync::Arc::as_ptr(&t.image)) { l.push(t.clone()) });
+                let size = |t: &gnm::textures::Texture| t.image.bytes() + t.beside.as_ref().map_or(0, |b| b.bytes());
+                let mut by: std::collections::BTreeMap<String, (usize, u64)> = Default::default();
+                for t in &l {
+                    let e = by.entry(format!("{:?}{}", t.use_, if t.is_depth() && t.format.0 == 20 { " with a stencil" } else { "" })).or_default();
+                    *e = (e.0 + 1, e.1 + size(t));
+                }
+                by.iter().for_each(|(k, v)| say!("held: {} MB in {} pictures: {k}", v.1 >> 20, v.0));
+                let c = crate::graphics::core();
+                c.g.memory_told().iter().for_each(|l| say!("held: {l}"));
+                say!("held: {} of {} MB in use, all told; {} MB beside our own blocks", c.g.memory_used().0 >> 20, c.g.memory_used().1 >> 20, c.g.beside().unwrap_or(0) >> 20);
+                let mut l: Vec<_> = l.iter().map(|t| (size(t), format!("{} {}x{}x{} format {}", t.name, t.image.desc.width, t.image.desc.height, t.image.desc.layers.max(t.image.desc.depth), t.format.0))).collect();
+                l.sort_by(|a, b| b.cmp(a));
+                let text: String = l.iter().map(|(n, w)| format!("{:9.2} MB {w}\n", *n as f64 / 1048576.0)).collect();
+                std::fs::write(crate::places::get().own.join(format!("{}.txt", w.first().unwrap_or(&"held"))), text).map_err(|e| e.to_string())?;
+            }
+            "mapped" => crate::probe::list_map(&crate::places::get().own.join(format!("{}.txt", w.first().unwrap_or(&"mapped"))))?,
             "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
             "bullets" => crate::scripts::BULLETS.store(rest == "on", Relaxed),

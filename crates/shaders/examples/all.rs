@@ -2,7 +2,8 @@
 //!   all <pack> [--write <folder>] [--only <text in the name>] [--slow] [--threads <n>] [--cut] [--corners]
 //! `--write` leaves each module as <hash>.spv (`tools/shaders.sh` then validates them) and an index; `--exact` tells each message
 //! with its numbers instead of by kind, `--list <text>` names every program with a message that holds the text. `--cut`: the vertex programs alone, as they are where a
-//! plane cuts what they draw (`Variant::cut`); `--corners`: as compute programs that leave their corners (`Variant::corners`).
+//! plane cuts what they draw (`Variant::cut`); `--corners`: as compute programs that leave their corners (`Variant::corners`). `--arrays <file>`: each program and the bytes of arrays every
+//! lane of it has for itself (the driver may set memory of the card aside for them), written ones and tables, a line each.
 use shaders::{Options, Stage, Variant};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -21,6 +22,32 @@ fn asks(w: &[u32]) -> bool {
         i += (w[i] >> 16).max(1) as usize;
     }
     false
+}
+
+/// Bytes of arrays each lane has for itself: those that are written, and tables. (From the owner's Shadow of the Colossus port.)
+fn arrays(w: &[u32]) -> [u32; 2] {
+    let (mut size, mut value, mut points) = (HashMap::<u32, u32>::new(), HashMap::new(), HashMap::new());
+    let (mut out, mut i) = ([0; 2], 5);
+    while i < w.len() {
+        let (op, n) = (w[i] & 0xffff, (w[i] >> 16).max(1) as usize);
+        let o = &w[i..(i + n).min(w.len())];
+        match op {
+            21 | 22 => drop(size.insert(o[1], o[2] / 8)),
+            23 => drop(size.insert(o[1], size.get(&o[2]).unwrap_or(&4) * o[3])),
+            43 => drop(value.insert(o[2], o[3])),
+            28 => drop(size.insert(o[1], 1 << 31 | (size.get(&o[2]).unwrap_or(&4) & !(1 << 31)) * value.get(&o[3]).unwrap_or(&1))),
+            32 => drop(points.insert(o[1], o[3])),
+            59 if matches!(o[3], 6 | 7) => {
+                let b = points.get(&o[1]).and_then(|t| size.get(t)).copied().unwrap_or(0);
+                if b >> 31 != 0 {
+                    out[(o.len() > 4) as usize] += b & !(1 << 31);
+                }
+            }
+            _ => {}
+        }
+        i += n;
+    }
+    out
 }
 
 fn kind(s: &str) -> String {
@@ -61,6 +88,7 @@ fn main() {
     let errors: Mutex<BTreeMap<String, (usize, String)>> = Mutex::default();
     let warnings: Mutex<BTreeMap<String, (usize, String)>> = Mutex::default();
     let counts: Mutex<HashMap<&'static str, usize>> = Mutex::default();
+    let own: Mutex<Vec<String>> = Mutex::default();
     // (`--slow`: each translation's time, the slowest told.)
     let times: Mutex<Vec<(f32, u64, usize)>> = Mutex::default();
     let t0 = std::time::Instant::now();
@@ -77,6 +105,8 @@ fn main() {
                     Ok(x) => {
                         good.fetch_add(1, Ordering::Relaxed);
                         words.fetch_add(x.spirv.len(), Ordering::Relaxed);
+                        let b = arrays(&x.spirv);
+                        own.lock().unwrap().push(format!("{:6} {:6} {:?} {hash:016x} {name}", b[0], b[1], p.stage));
                         let mut c = counts.lock().unwrap();
                         for (n, on) in [("as a wave", x.wave), ("right only where 64 lanes run together", x.wave64), ("asking the other three pixels of their block on the way", asks(&x.spirv)), ("with subgroup operations", x.subgroups), ("without structured control flow", !x.structured), ("that write memory", x.writes_memory), ("pixel programs that write memory", x.writes_memory && x.stage == Stage::Pixel)] {
                             if on { *c.entry(n).or_default() += 1; }
@@ -108,6 +138,11 @@ fn main() {
     });
     println!("{} translated in {:.1} s, {:.1} MiB of SPIR-V", good.load(Ordering::Relaxed), t0.elapsed().as_secs_f32(), words.load(Ordering::Relaxed) as f32 * 4.0 / 1048576.0);
     for (n, c) in counts.lock().unwrap().iter() { println!("  {c:6} {n}"); }
+    if let Some(f) = opt("--arrays") {
+        let mut l = own.lock().unwrap().clone();
+        l.sort_by(|a, b| b.cmp(a));
+        std::fs::write(f, l.join("\n") + "\n").unwrap();
+    }
     if a.iter().any(|x| x == "--slow") {
         let mut t = times.lock().unwrap().clone();
         t.sort_by(|a, b| b.0.total_cmp(&a.0));

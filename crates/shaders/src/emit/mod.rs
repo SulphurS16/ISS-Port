@@ -216,6 +216,9 @@ pub(crate) struct T<'a> {
     pub in_write_mask: bool,
     /// Per-invocation stand-in for the group memory of graphics stages (the compiler's register spills).
     pub lane_lds: Option<Word>,
+    /// A graphics program that only puts registers aside there (`lanes::aside`): a variable for each place, by its row.
+    pub aside: bool,
+    pub slots: HashMap<u32, Word>,
     pub lane_id: Option<Word>,
     pub sg_lane_var: Option<Word>,
     /// (vgpr, lane) slots written by v_writelane with constant lanes (SGPR spills).
@@ -485,6 +488,18 @@ impl<'a> T<'a> {
         let v = self.global_var(pt, StorageClass::Private);
         self.lane_lds = Some(v);
         v
+    }
+    /// The variable for a register put aside in a row of the group's memory (`aside`), zero at first.
+    pub fn slot(&mut self, row: u32) -> Word {
+        if let Some(v) = self.slots.get(&row) {
+            return *v;
+        }
+        let (pt, zero) = (self.b.type_pointer(None, StorageClass::Private, self.t.u32), self.u(0));
+        let id = self.b.id();
+        let inst = rspirv::dr::Instruction::new(spirv::Op::Variable, Some(pt), Some(id), vec![Operand::StorageClass(StorageClass::Private), Operand::IdRef(zero)]);
+        self.b.module_mut().types_global_values.push(inst);
+        self.slots.insert(row, id);
+        id
     }
     pub fn global_var(&mut self, ptr_ty: Word, sc: StorageClass) -> Word {
         let id = self.b.id();
@@ -1436,6 +1451,8 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         ballot_valid: BTreeSet::new(),
         in_write_mask: false,
         lane_lds: None,
+        aside: spec.stage != Stage::Compute && lanes::aside(code),
+        slots: HashMap::default(),
         lane_id: None,
         sg_lane_var: None,
         lane_slots: HashMap::default(),

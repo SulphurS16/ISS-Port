@@ -492,6 +492,38 @@ unsafe extern "system" fn at_once(p: *mut EXCEPTION_POINTERS) -> i32 {
     }
     EXCEPTION_CONTINUE_SEARCH
 }
+/// Tells the system how the stack goes on through code it knows nothing of: every function there keeps its caller's frame in rbp, as the console's compiler makes them. When something faults in
+/// a library that code called (the graphics driver, the C library), the system looks for whoever handles it up the stack. It found no way past the game's code, and ended the program before it
+/// asked `nobody_else`: without a word in the log, and none for the player.
+#[cfg(target_arch = "x86_64")]
+pub fn follow_through(from: usize, to: usize) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::{IMAGE_RUNTIME_FUNCTION_ENTRY, RtlAddFunctionTable};
+    // (Its description has to lie less than 4 GB from the code, both behind one address: a page of its own in front of it.)
+    // SAFETY: free memory of ours, or none.
+    let Some(page) = (1..0x4000).filter_map(|k| from.checked_sub(k << 16)).find_map(|at| {
+        let p = unsafe { VirtualAlloc((at & !0xffff) as *const c_void, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
+        (p != 0).then_some(p)
+    }) else {
+        return false;
+    };
+    if to - page >= 1 << 32 {
+        return false;
+    }
+    // `push rbp`, `mov rbp, rsp`: version 1, four bytes of prologue, two notes, rbp as the frame, then the notes, the last first.
+    const HOW: [u8; 8] = [1, 4, 2, 5, 4, 3, 1, 5 << 4];
+    // SAFETY: the page just taken, which stays; the entry names the code and the note beside it.
+    unsafe {
+        let mut e: IMAGE_RUNTIME_FUNCTION_ENTRY = std::mem::zeroed();
+        (e.BeginAddress, e.EndAddress, e.Anonymous.UnwindInfoAddress) = ((from - page) as u32, (to - page) as u32, 64);
+        ((page + 64) as *mut [u8; 8]).write(HOW);
+        (page as *mut IMAGE_RUNTIME_FUNCTION_ENTRY).write(e);
+        RtlAddFunctionTable(page as *const IMAGE_RUNTIME_FUNCTION_ENTRY, 1, page as u64)
+    }
+}
+#[cfg(not(target_arch = "x86_64"))]
+pub fn follow_through(_from: usize, _to: usize) -> bool {
+    false
+}
 /// Where this program's own code lies, and that of the library with its functions for copying and filling memory, which handle no fault themselves.
 fn own_programs() -> &'static [std::ops::Range<u64>; 2] {
     static AT: OnceLock<[std::ops::Range<u64>; 2]> = OnceLock::new();
@@ -553,6 +585,19 @@ fn told(p: *const EXCEPTION_POINTERS) {
     }
 }
 
+pub fn module(at: usize) -> Option<(String, usize)> {
+    use windows_sys::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
+    let (mut h, mut name) = (std::ptr::null_mut(), [0u16; 600]);
+    // SAFETY: asked by an address, which is only compared; room for the name.
+    let n = unsafe {
+        if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, at as *const u16, &mut h) == 0 {
+            return None;
+        }
+        GetModuleFileNameW(h, name.as_mut_ptr(), name.len() as u32) as usize
+    };
+    let whole = String::from_utf16_lossy(&name[..n.min(name.len())]);
+    Some((whole.rsplit(['\\', '/']).next().unwrap_or("").to_string(), at - h as usize))
+}
 pub fn memory_of_this_program() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     // SAFETY: plain numbers.
