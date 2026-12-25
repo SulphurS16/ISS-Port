@@ -31,9 +31,10 @@ unsafe impl Send for Begun {}
 unsafe impl Sync for Begun {}
 
 impl Begun {
-    /// `again`: the pass goes on where another list of commands left off.
-    fn begin(&self, c: &mut Commands, again: bool) {
-        let load = |l: Load| if again { Load::Keep } else { l };
+    /// `again`: the pass goes on where another list of commands left off, once that has ended it. `resumed`: it was only put aside there; `aside`: it will be put aside at this one's end (see "One
+    /// pass over several lists").
+    fn begin(&self, c: &mut Commands, again: bool, resumed: bool, aside: bool) {
+        let load = |l: Load| if again && !resumed { Load::Keep } else { l };
         // SAFETY: see above.
         let v = |p: *const View| unsafe { &*p };
         let pass = Pass {
@@ -43,7 +44,22 @@ impl Begun {
             height: self.size.1,
             layers: self.size.2,
         };
-        c.begin(&pass);
+        c.begin_part(&pass, resumed, aside);
+    }
+    /// Whether a pass draws to the very same as this one and keeps what is there: then this one can go on in its place.
+    fn goes_on_in(&self, next: &Begun) -> bool {
+        let keeps = |l: Load| matches!(l, Load::Keep);
+        let colors = self.colors.iter().zip(&next.colors).all(|x| match x {
+            (None, None) => true,
+            (Some((a, _)), Some((b, l))) => std::ptr::eq(*a, *b) && keeps(*l),
+            _ => false,
+        });
+        let depth = match (&self.depth, &next.depth) {
+            (None, None) => true,
+            (Some((a, _, _, r)), Some((b, d, s, q))) => std::ptr::eq(*a, *b) && keeps(*d) && keeps(*s) && r == q,
+            _ => false,
+        };
+        self.size == next.size && colors && depth
     }
 }
 
@@ -218,6 +234,8 @@ pub struct Tape {
     pub pictures: Vec<Pictures>,
     /// Which of the frame's passes it is, by the game's numbers, if the port's part says so; else -1.
     pub part: i32,
+    /// Its first pass goes on in the one the list before it ends with ("One pass over several lists").
+    joined: bool,
 }
 /// A pass or a compute step: whether a frame drawn again does it again, the pictures it writes and reads.
 #[derive(Default)]
@@ -271,6 +289,7 @@ impl Tape {
         self.marks.clear();
         self.pictures.clear();
         self.rays.clear();
+        self.joined = false;
     }
     /// From here on it is work that a frame drawn again does `again`, or that is done once a frame. A list for draws says right after it how
     /// things stand (`state`): there it can be cut.
@@ -388,6 +407,12 @@ impl Tape {
         self.ops.push(Op::Step(self.steps.len() as u32));
         self.steps.push(s);
     }
+    /// One more thing for a step that is there already: its words, and what the `n`th of them touches.
+    pub(crate) fn amend(&mut self, step: u32, words: [u32; 16], n: usize, touch: Touch) {
+        let s = &mut self.steps[step as usize];
+        s.words = words;
+        self.touches[s.own.0 as usize + n] = touch;
+    }
     #[inline]
     pub fn buffers(&mut self, from: Access, to: Access) {
         self.ops.push(Op::Order(from, to));
@@ -411,6 +436,31 @@ impl Tape {
         self.drawing > 0
     }
 
+    /// The pass it begins with, where nothing comes before that but what may be told within a pass: its place among the entries, its number.
+    fn opens_with(&self) -> Option<(usize, u32)> {
+        for (i, o) in self.ops.iter().enumerate() {
+            match o {
+                Op::Begin(p) => return Some((i, *p)),
+                o if o.within_a_pass() => {}
+                _ => return None,
+            }
+        }
+        None
+    }
+    /// The pass it ends with, where nothing comes behind it but that: the place of its end, its number.
+    fn closes_with(&self) -> Option<(usize, u32)> {
+        let i = self.ops.iter().rposition(|o| !o.within_a_pass())?;
+        if !matches!(self.ops[i], Op::End) {
+            return None;
+        }
+        let p = self.ops[..i].iter().rev().find_map(|o| match o {
+            Op::Begin(p) => Some(Some(*p)),
+            Op::BeginRays { .. } => Some(None),
+            _ => None,
+        })??;
+        Some((i, p))
+    }
+
     /// Whether it is time to say how things stand.
     #[inline]
     pub fn due(&self) -> bool {
@@ -423,17 +473,20 @@ impl Tape {
         self.states.push(s);
     }
 
-    /// Makes commands of a part of the list, from where `state` stands (none: its beginning).
-    fn play(&self, part: Range<usize>, state: Option<u32>, c: &mut Commands, times: &mut Times, core: &Core) {
+    /// Makes commands of a part of a list (`t`), from where `state` stands (none: its beginning).
+    #[allow(clippy::too_many_arguments)]
+    fn play(lists: &[Tape], t: usize, part: Range<usize>, state: Option<u32>, w: &Within, pen: &mut Pen, c: &mut Commands, times: &mut Times, core: &Core) {
+        let list = &lists[t];
+        // (The entries that begin and end a pass which goes on over lists.)
+        let opens = if list.joined { list.opens_with().map(|x| x.0) } else { None };
+        let closes = if lists.get(t + 1).is_some_and(|l| l.joined) { list.closes_with().map(|x| x.0) } else { None };
         let mut raster: Option<RasterState> = None;
-        let (mut inside, mut work) = (None, None);
         // (Whether the pipeline in place could be made: draws without one are left out.)
         let mut drawable = true;
         c.blend_constants([0.0; 4]);
-        if let Some(s) = state.map(|i| &self.states[i as usize]) {
-            if let Some(p) = s.pass {
-                self.passes[p as usize].begin(c, true);
-                (inside, work) = (Some(p), crate::trail::begin_work(c));
+        if let Some(s) = state.map(|i| &list.states[i as usize]) {
+            if let (Some(p), None) = (s.pass, pen.open) {
+                pen.begin(lists, (t, p), true, false, false, c);
             }
             if let Some(p) = s.pipeline {
                 match p.get(core.programs) {
@@ -462,23 +515,20 @@ impl Tape {
             }
         }
         let bare = BARE.load(std::sync::atomic::Ordering::Relaxed);
-        for op in &self.ops[part] {
+        for (i, op) in part.clone().zip(&list.ops[part]) {
             match op {
-                Op::Begin(p) => {
-                    self.passes[*p as usize].begin(c, false);
-                    (inside, work) = (Some(*p), crate::trail::begin_work(c));
-                }
+                // (It goes on in the one under way.)
+                Op::Begin(_) if opens == Some(i) && pen.open.is_some() => {}
+                Op::Begin(p) => pen.begin(lists, (t, *p), false, false, w.aside && w.last == Some((t, i)), c),
                 Op::BeginRays { pass, n } => {
-                    self.rays[*n as usize].work(core, c);
+                    list.rays[*n as usize].work(core, c);
                     times.note(c, || "rays: triangles sorted".to_string());
-                    self.passes[*pass as usize].begin(c, false);
-                    (inside, work) = (Some(*pass), crate::trail::begin_work(c));
+                    pen.begin(lists, (t, *pass), false, false, false, c);
                 }
+                Op::End if closes == Some(i) => {}
                 Op::End => {
-                    crate::trail::end_work(c, work.take(), || self.title(inside));
-                    c.end();
-                    times.note(c, || self.title(inside));
-                    inside = None;
+                    let title = pen.end(lists, c);
+                    times.note(c, || title);
                 }
                 Op::Pipeline(p) => match p.get(core.programs) {
                     Some(p) => {
@@ -488,49 +538,49 @@ impl Tape {
                     None => drawable = false,
                 },
                 Op::Raster(r) => {
-                    let r = &self.rasters[*r as usize];
+                    let r = &list.rasters[*r as usize];
                     c.raster(r, raster.as_ref());
                     raster = Some(*r);
                 }
                 Op::View(v) => {
-                    let (v, r) = self.views[*v as usize];
+                    let (v, r) = list.views[*v as usize];
                     c.viewports(&[v], &[r]);
                 }
                 Op::Topology(t) => c.topology(*t),
-                Op::Words { at, n, from } => c.words(*at as u32, &self.words[*from as usize..*from as usize + *n as usize]),
+                Op::Words { at, n, from } => c.words(*at as u32, &list.words[*from as usize..*from as usize + *n as usize]),
                 Op::Index(b, at, wide) => c.index_buffer(b, *at, *wide),
                 Op::Draw { .. } | Op::DrawIndexed { .. } | Op::Indirect { .. } | Op::Counted(_) if !drawable => {}
-                Op::DrawRays(n) => self.rays[*n as usize].draw(core, c),
+                Op::DrawRays(n) => list.rays[*n as usize].draw(core, c),
                 Op::Draw { count, instances, first, first_instance } => c.draw(*count, if bare { 0 } else { *instances }, *first, *first_instance),
                 Op::DrawIndexed { count, instances, first, first_instance } => c.draw_indexed(*count, if bare { 0 } else { *instances }, *first, 0, *first_instance),
                 Op::Indirect { b, at, indexed } => c.draw_indirect(b, *at, *indexed, 1, 0),
                 Op::Counted(i) => {
-                    let d = &self.counted[*i as usize];
+                    let d = &list.counted[*i as usize];
                     c.draw_counted(d.b, d.at, d.n, d.n_at, d.most, 20);
                 }
                 Op::Step(i) => {
-                    self.steps[*i as usize].play(c, &mut 0, core);
-                    times.note(c, || self.steps[*i as usize].title());
+                    let step = &list.steps[*i as usize];
+                    trail::name(c, || step.title());
+                    step.play(c, &mut 0, core);
+                    trail::named(c);
+                    times.note(c, || step.title());
                 }
+                // (Between two lists that share a pass there is nothing to wait for.)
+                Op::Order(..) | Op::Carry if pen.open.is_some() => {}
                 Op::Order(a, b) => c.buffers(*a, *b),
                 Op::Carry => c.barriers(),
                 Op::Other(i) => {
-                    (self.others[*i as usize])(c);
-                    if inside.is_none() {
+                    (list.others[*i as usize])(c);
+                    if pen.open.is_none() {
                         raster = None;
                     }
                 }
                 Op::State | Op::Kind => {}
             }
         }
-        // The pass goes on in the next list of commands.
-        if inside.is_some() {
-            crate::trail::end_work(c, work.take(), || self.title(inside));
-            c.end();
-            times.note(c, || format!("{}, its first part", self.title(inside)));
-            c.buffers(Access::Color, Access::Color);
-            c.buffers(Access::Depth, Access::Depth);
-        }
+    }
+    fn names(&self, c: &mut Commands, pass: u32) {
+        trail::name(c, || self.title(Some(pass)));
     }
     fn title(&self, pass: Option<u32>) -> String {
         let l: Vec<&str> = pass.map(|p| self.passes[p as usize].keep.iter().map(|t| t.name.as_str()).collect()).unwrap_or_default();
@@ -539,12 +589,118 @@ impl Tape {
     }
 }
 
+impl Op {
+    /// What may be told the card within a pass, and the waits of a pass for the one before that draws to the same.
+    fn within_a_pass(&self) -> bool {
+        matches!(self, Op::State | Op::Kind | Op::Raster(_) | Op::View(_) | Op::Topology(_) | Op::Words { .. } | Op::Index(..) | Op::Pipeline(_) | Op::Order(Access::Color, Access::Color) | Op::Order(Access::Depth, Access::Depth))
+    }
+}
+
+// --- One pass over several lists --------------------------------------------------------------------------------------------------------
+//
+// The engine cuts a pass's draws into pieces that several threads write down, each in a list with a pass of its own on the same targets: 30 for the surfaces of a street, 70 for its lamps' shadows.
+// On the card each of them waited until the one before was through with everything, a hundred full stops a frame. So lists that follow each other with nothing in between but such a wait share one
+// pass (`Tape::joined`). Where one of them goes on in another recording, that one takes the pass up as it was left ("suspended" and "resumed" in Vulkan's words). (`PORT_JOIN=0`, or
+// `join off` in a script: as before, to compare.)
+
+pub static JOIN: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("PORT_JOIN").as_deref() != Ok("0")));
+/// Lists that shared a pass with the one before since this was last asked, and those with a pass of their own.
+pub static JOINED: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
+
+/// The pass under way in a recording: by the list and the number it was begun with first; what counts its work (`trail::WORK`).
+#[derive(Default)]
+struct Pen {
+    open: Option<(usize, u32)>,
+    work: Option<u32>,
+}
+impl Pen {
+    fn begin(&mut self, lists: &[Tape], (t, p): (usize, u32), again: bool, resumed: bool, aside: bool, c: &mut Commands) {
+        lists[t].names(c, p);
+        lists[t].passes[p as usize].begin(c, again, resumed, aside);
+        (self.open, self.work) = (Some((t, p)), crate::trail::begin_work(c));
+    }
+    /// It ends; its name.
+    fn end(&mut self, lists: &[Tape], c: &mut Commands) -> String {
+        let named = trail::naming() || trail::times().wanted();
+        let title = self.open.take().filter(|_| named).map_or(String::new(), |(t, p)| lists[t].title(Some(p)));
+        crate::trail::end_work(c, self.work.take(), || title.clone());
+        c.end();
+        trail::named(c);
+        title
+    }
+}
+
+/// Where a recording begins and ends within a pass.
+#[derive(Clone, Copy, Default)]
+struct Within {
+    /// The pass that is under way as it begins, by the list and the number it was begun with first; whether it was only put aside.
+    from: Option<(usize, u32)>,
+    resumed: bool,
+    /// The recording behind it takes up the pass it leaves; where the last one begins that it leaves (list, entry; none: the one it began in).
+    aside: bool,
+    last: Option<(usize, usize)>,
+}
+
 /// What one thread makes commands of: entries of a list from a state on, or steps of a run in their new order.
 enum Part {
     Entries(usize, Range<usize>, Option<u32>),
     Steps(usize, Range<usize>),
     /// What is done in front of one of a list's stretches: by its place among those, in the frame itself (0) or when it is drawn again (1).
     Front(usize, usize, usize),
+}
+
+/// Where each of these shares begins and ends within a pass.
+fn within(lists: &[Tape], shares: &[(Vec<Part>, When)], kept: bool) -> Vec<Within> {
+    // The pass a list's own one goes on in: the list and the number it was begun with first.
+    let first_of = |mut t: usize, mut p: u32| {
+        while t > 0 && lists[t].joined && lists[t].opens_with().is_some_and(|x| x.1 == p) {
+            let Some((_, q)) = lists[t - 1].closes_with() else { break };
+            (t, p) = (t - 1, q);
+        }
+        (t, p)
+    };
+    let under_way = |parts: &[Part]| match parts.first()? {
+        Part::Entries(t, r, state) => match state.and_then(|s| lists[*t].states[s as usize].pass) {
+            Some(p) => Some(first_of(*t, p)),
+            None => {
+                let (at, p) = lists[*t].opens_with().filter(|_| lists[*t].joined)?;
+                (r.start <= at).then(|| first_of(*t, p))
+            }
+        },
+        _ => None,
+    };
+    let mut l: Vec<Within> = shares.iter().map(|s| Within { from: under_way(&s.0), ..Default::default() }).collect();
+    let on = JOIN.load(std::sync::atomic::Ordering::Relaxed) && !kept;
+    for i in 1..l.len() {
+        if !on || l[i].from.is_none() || shares[i - 1].1 != shares[i].1 {
+            continue;
+        }
+        // Where the share before begins the pass it leaves. (One with rays for its step isn't put aside: such a pass is one draw.)
+        let mut begun = None;
+        'look: for p in shares[i - 1].0.iter().rev() {
+            let Part::Entries(t, r, _) = p else { break };
+            let joined = if lists[*t].joined { lists[*t].opens_with().map(|x| x.0) } else { None };
+            for k in r.clone().rev() {
+                match lists[*t].ops[k] {
+                    Op::Begin(_) if joined != Some(k) => {
+                        begun = Some(Some((*t, k)));
+                        break 'look;
+                    }
+                    Op::BeginRays { .. } => {
+                        begun = Some(None);
+                        break 'look;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if begun == Some(None) || begun.is_none() && l[i - 1].from.is_none() {
+            continue;
+        }
+        (l[i - 1].aside, l[i - 1].last) = (true, begun.flatten());
+        l[i].resumed = true;
+    }
+    l
 }
 
 /// Compute work in its new order.
@@ -573,7 +729,10 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
             (level, first) = (on, i);
             c.buffers(Access::Compute, Access::Compute);
         }
-        lists[t as usize].steps[s as usize].play(c, &mut last, core);
+        let step = &lists[t as usize].steps[s as usize];
+        trail::name(c, || step.title());
+        step.play(c, &mut last, core);
+        trail::named(c);
     }
     times.note(c, || format!("level {level}: {}", title(first..part.end)));
     if part.end == l.len() {
@@ -647,8 +806,18 @@ impl Frame {
         }
     }
 
-    fn scan(&mut self, l: Tape) {
+    fn scan(&mut self, mut l: Tape) {
         let t = self.lists.len();
+        // (Not where a frame is kept to be drawn again, in other parts. Nor where the next list looks at the targets it draws to: that needs all before it to be there. Nor behind lists whose
+        // commands are made.)
+        if JOIN.load(std::sync::atomic::Ordering::Relaxed) && !self.kept && !self.beside {
+            let can = |a: &Tape| {
+                let (Some((_, one)), Some((_, two))) = (a.closes_with(), l.opens_with()) else { return false };
+                a.passes[one as usize].goes_on_in(&l.passes[two as usize]) && l.rasters.iter().all(|r| r.own == 0)
+            };
+            l.joined = self.made_parts < self.parts.len() && self.lists.last().is_some_and(can);
+            JOINED[!l.joined as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let wait = |o: &Op| matches!(o, Op::Order(..));
         let mut from = 0;
         for (k, &at) in l.at.iter().enumerate().filter(|_| ordering()) {
@@ -741,6 +910,7 @@ impl Frame {
         }
         self.made_parts = end;
         let first = self.made.is_empty();
+        let within = within(lists, &shares, self.kept);
         let made: Vec<parking_lot::Mutex<Option<(Submission, Times)>>> = shares.iter().map(|_| Default::default()).collect();
         core.crew.run(shares.len(), &|i| match if shares[i].1 != When::Once { core.g.commands_again() } else { self.commands(core) } {
             Ok(mut c) => {
@@ -749,14 +919,28 @@ impl Frame {
                 if i == 0 && first {
                     times.edge(&mut c, || "what came before".to_string());
                 }
+                let w = &within[i];
+                let mut pen = Pen::default();
+                if let Some(from) = w.from {
+                    pen.begin(lists, from, true, w.resumed, w.aside && w.last.is_none(), &mut c);
+                }
                 for p in &shares[i].0 {
                     match p {
-                        Part::Entries(t, r, state) => lists[*t].play(r.clone(), *state, &mut c, &mut times, core),
+                        Part::Entries(t, r, state) => Tape::play(lists, *t, r.clone(), *state, w, &mut pen, &mut c, &mut times, core),
                         Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core),
                         Part::Front(t, i, which) => {
                             (lists[*t].front[*i].1[*which])(&mut c);
                             times.note(&mut c, || "a picture kept as it is".to_string());
                         }
+                    }
+                }
+                // The pass goes on in the next recording.
+                if pen.open.is_some() {
+                    let title = pen.end(lists, &mut c);
+                    if !w.aside {
+                        times.note(&mut c, || format!("{title}, its first part"));
+                        c.buffers(Access::Color, Access::Color);
+                        c.buffers(Access::Depth, Access::Depth);
                     }
                 }
                 *made[i].lock() = Some((c.finish(), times));

@@ -12,7 +12,7 @@ use gnm::programs::Program;
 use gnm::{Context, Place};
 use host::{Replace, for_game, ours, theirs};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::*};
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 
 /// Sony's command buffer: the game takes memory for labels and constants from it, and takes one that holds nothing for empty.
 #[repr(C)]
@@ -101,6 +101,8 @@ pub struct Recording {
     c: Context,
     /// Something was recorded since it was emptied.
     used: bool,
+    /// It is to be emptied before that: by whoever uses it next, not by the main thread for all of them in front of a frame (a quarter of a millisecond where 250 are in use).
+    full: bool,
     screen: [i32; 4],
     window: [i32; 4],
     generic: [i32; 4],
@@ -125,11 +127,11 @@ impl Recording {
         self.c.light(stage, *l != 0);
     }
     fn new() -> Recording {
-        Recording { c: Context::new(core()), used: false, screen: EVERYWHERE, window: EVERYWHERE, generic: EVERYWHERE, depth_control: 0, color_mode: 1, clear: (0.0, 0), arguments: 0, vertices: None, fetch: 0, light: [0; 3] }
+        Recording { c: Context::new(core()), used: false, full: false, screen: EVERYWHERE, window: EVERYWHERE, generic: EVERYWHERE, depth_control: 0, color_mode: 1, clear: (0.0, 0), arguments: 0, vertices: None, fetch: 0, light: [0; 3] }
     }
     fn empty(&mut self) {
         self.c.reset((0, 0));
-        (self.used, self.screen, self.window, self.generic) = (false, EVERYWHERE, EVERYWHERE, EVERYWHERE);
+        (self.used, self.full, self.screen, self.window, self.generic) = (false, false, EVERYWHERE, EVERYWHERE, EVERYWHERE);
         (self.depth_control, self.color_mode, self.clear, self.arguments) = (0, 1, (0.0, 0), 0);
         (self.vertices, self.fetch, self.light) = (None, 0, [0; 3]);
     }
@@ -209,7 +211,7 @@ fn of(c: Commands) -> Option<&'static mut Recording> {
     let rc = c as usize - context::COMMANDS;
     // (All of them are objects of the program's own: the frame's and those of the compute jobs.)
     let at = rc.wrapping_sub(host::base());
-    if !((0xf1bcd0..0x1d0d000).contains(&at) || (0xe18350..0xe5e700).contains(&at)) {
+    if !((0xf1bcd0..0x1d0d000).contains(&at) || (0xe18350..0xe5e700).contains(&at) || super::contexts::ours_at(rc).is_some()) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
             say!("commands for a context nobody knows ({at:#x})");
@@ -226,6 +228,9 @@ fn of(c: Commands) -> Option<&'static mut Recording> {
         }
         let r = &mut *p;
         if !r.used {
+            if r.full {
+                r.empty();
+            }
             r.used = true;
             if gnm::trail::naming() {
                 r.c.label(&format!("pass {}", rd::<i32>(rc + context::PASS)));
@@ -270,21 +275,38 @@ unsafe fn begin(r: &mut Recording, rc: usize) {
     }
 }
 
-/// How many contexts may be in use for passes to be cut into small pieces, and for them to be cut at all, of the engine's 254. (As many cuts as there are threads can be
+/// How many contexts may be in use for passes to be cut into small pieces, and for them to be cut at all, of all there are (`contexts::ALL`). (As many cuts as there are threads can be
 /// under way at that moment; what isn't cut from a pass takes a few more.)
-const SPLIT_UNTIL: i32 = 160;
-const CUT_UNTIL: i32 = 190;
+const SPLIT_UNTIL: i32 = 400;
+const CUT_UNTIL: i32 = 460;
+/// A context's list goes to the frame.
+pub fn goes_over(rc: usize) {
+    // SAFETY: one of the renderer's contexts, whose jobs are through.
+    unsafe {
+        if let Some(r) = rd::<*mut Recording>(rc + context::OURS).as_mut()
+            && r.used
+        {
+            frame::add(&mut r.c, rd(rc + context::PASS));
+            r.c.let_go();
+        }
+    }
+}
+/// For the notes of who does what: how many draws one of the engine's contexts holds.
+pub fn draws_of(context: usize) -> u32 {
+    // SAFETY: one of the engine's contexts, whose list the calling thread has just written; ours stands in it.
+    unsafe { rd::<*const Recording>(context + context::OURS).as_ref() }.map_or(0, |r| r.c.counts.draws as u32)
+}
+
+/// Whether runs of one material are cut, too (`cuts on|off` in a script, to compare).
+pub static CUTS_RUNS: AtomicBool = AtomicBool::new(true);
 /// How many of them this frame has used so far.
 pub fn contexts_used() -> i32 {
-    // SAFETY: the renderer's own count.
-    unsafe { rd(host::at(0xf1bcd0) + 0xdf0ef0) }
+    super::contexts::used()
 }
 
 /// Whether one of the renderer's contexts begins at a place: the one for a frame's beginning, the one for its end, those for the passes' pieces.
 fn is_context(renderer: usize, at: usize) -> bool {
-    const OTHERS: (usize, usize, usize) = (0x1dcc0, 0xdef0, 254);
-    let n = at.wrapping_sub(renderer.wrapping_add(OTHERS.0));
-    n < OTHERS.1 * OTHERS.2 && n.is_multiple_of(OTHERS.1) || [0x1f80, 0xfe10].iter().any(|o| at == renderer.wrapping_add(*o))
+    super::contexts::is_one(renderer, at) || [0x1f80, 0xfe10].iter().any(|o| at == renderer.wrapping_add(*o))
 }
 
 /// Our side of the compute queue.
@@ -317,7 +339,32 @@ pub(super) fn beside(f: impl FnOnce(&mut Context)) {
 // ---------------------------------------------------------------------------
 // Programs
 
-static PROGRAMS: RwLock<Vec<&'static Known>> = RwLock::new(Vec::new());
+/// The programs met so far, by the numbers their headers get. (Only ever more of them, found without a lock: ten threads ask several times for each draw.)
+struct Numbered {
+    pieces: [AtomicPtr<[AtomicPtr<Known>; Numbered::PIECE]>; 1024],
+    many: Mutex<usize>,
+}
+impl Numbered {
+    const PIECE: usize = 4096;
+    fn get(&self, i: usize) -> Option<&'static Known> {
+        // SAFETY: pieces and programs are kept for good.
+        unsafe { self.pieces.get(i / Self::PIECE)?.load(Acquire).as_ref()?[i % Self::PIECE].load(Acquire).as_ref() }
+    }
+    /// One more; how many there are now.
+    fn add(&self, k: &'static Known) -> usize {
+        let mut n = self.many.lock().unwrap_or_else(|e| e.into_inner());
+        let piece = &self.pieces[*n / Self::PIECE];
+        if piece.load(Acquire).is_null() {
+            piece.store(Box::into_raw(Box::new([const { AtomicPtr::new(std::ptr::null_mut()) }; Self::PIECE])), Release);
+        }
+        // SAFETY: as above.
+        let piece = unsafe { &*piece.load(Acquire) };
+        piece[*n % Self::PIECE].store(std::ptr::from_ref(k).cast_mut(), Release);
+        *n += 1;
+        *n
+    }
+}
+static PROGRAMS: Numbered = Numbered { pieces: [const { AtomicPtr::new(std::ptr::null_mut()) }; 1024], many: Mutex::new(0) };
 /// A program of the game's as far as its header tells.
 enum Known {
     Whole(&'static Program),
@@ -376,7 +423,7 @@ fn known(registers: usize, stage: gnm::shaders::Stage) -> Option<&'static Known>
     unsafe {
         let n: u32 = rd(head + 0xc);
         if n != 0 {
-            return PROGRAMS.read().unwrap_or_else(|e| e.into_inner()).get(n as usize - 1).copied();
+            return PROGRAMS.get(n as usize - 1);
         }
         let (w0, w1): (u32, u32) = (rd(head), rd(head + 4));
         let (slots, size) = ((w0 >> 24) as usize, (w0 & 0x7f_ffff) as usize + (w1 & 0xffff) as usize * 16);
@@ -398,9 +445,7 @@ fn known(registers: usize, stage: gnm::shaders::Stage) -> Option<&'static Known>
         match k {
             Ok(k) => {
                 let k: &'static Known = Box::leak(Box::new(k));
-                let mut l = PROGRAMS.write().unwrap_or_else(|e| e.into_inner());
-                l.push(k);
-                wr(head + 0xc, l.len() as u32);
+                wr(head + 0xc, PROGRAMS.add(k) as u32);
                 Some(k)
             }
             Err(e) => {
@@ -428,8 +473,7 @@ fn program(registers: usize, stage: gnm::shaders::Stage) -> Option<&'static Prog
 /// The name of a compute program by its header, for the log: one that has been used before (its number is kept there, `known`).
 pub fn name_of_compute(head: usize) -> Option<String> {
     let mut n = [0; 4];
-    let l = PROGRAMS.read().unwrap_or_else(|e| e.into_inner());
-    match l.get((sys::memory::peek(head + 0xc, &mut n) && u32::from_le_bytes(n) != 0).then(|| u32::from_le_bytes(n) as usize - 1)?)? {
+    match PROGRAMS.get((sys::memory::peek(head + 0xc, &mut n) && u32::from_le_bytes(n) != 0).then(|| u32::from_le_bytes(n) as usize - 1)?)? {
         Known::Whole(p) => Some(p.name.clone()),
         Known::Fetching(_) => None,
     }
@@ -524,19 +568,14 @@ for_game! {
             if let Some(r) = p.as_mut()
                 && r.used
             {
-                r.empty();
+                (r.used, r.full) = (false, true);
             }
         }
     }
     /// The parts a context consists of, as the frame is handed over, in order: ours are no memory but a list.
     fn parts(rc: usize, _most: u64, _lists: usize, _sizes: usize) -> u64 {
-        unsafe {
-            if let Some(r) = rd::<*mut Recording>(rc + context::OURS).as_mut()
-                && r.used
-            {
-                frame::add(&mut r.c, rd(rc + context::PASS));
-            }
-        }
+        super::contexts::parts_of(host::at(0xf1bcd0), rc);
+        goes_over(rc);
         0
     }
 
@@ -812,7 +851,7 @@ for_game! {
     /// `state` is the engine's note of how things stand: where it lies in another context than `from`, which then only gives the order, that one is meant. (The mirror
     /// image does so for each view after the first, 0x3bfb90. From First Light's 1a49186.)
     fn another(pool: usize, from: usize, state: usize) -> usize {
-        let new = own::another()(pool, from, state);
+        let new = super::contexts::goes_on(pool, from, state);
         let from = if is_context(pool, state.wrapping_sub(context::RASTER)) { state.wrapping_sub(context::RASTER) } else { from };
         // SAFETY: two of the engine's contexts; the places in them are ours, and the old one's list is being written by the thread that asks for the new one.
         unsafe {
@@ -836,12 +875,24 @@ for_game! {
     }
     /// Where a piece of a pass (its first and last draw at +0x18) is cut, between two materials. The engine doesn't look whether it has a context left for the next piece,
     /// and past the 254th it writes over other memory: once few are left the cut comes at the very end, as the engine has it where all that is left is of one material.
+    ///
+    /// In some passes (the depth of what is solid, the pictures' own for motion) nearly all is of one, and all of it stayed one job, which everybody waited for: such a run is cut in the
+    /// middle. Each piece sets its material up anew before it draws, so nothing is lost but that. (Not in the seventh pass, which puts what is of one material in order by how near it is.
+    /// From the owner's First Light port, `display.rs`, 1b0bcb1.)
     fn cut_at(piece: usize, pass: u32, most: i32, at: *mut i32) {
-        if contexts_used() < CUT_UNTIL {
-            return own::cut_at()(piece, pass, most, at);
-        }
         // SAFETY: the engine's piece, and its place for the answer.
-        unsafe { *at = rd::<[i32; 2]>(piece + 0x18)[1] }
+        unsafe {
+            let [from, to] = rd::<[i32; 2]>(piece + 0x18);
+            if contexts_used() >= CUT_UNTIL {
+                *at = to;
+                return;
+            }
+            own::cut_at()(piece, pass, most, at);
+            let its = *at - from;
+            if pass != 7 && most < own::draws_a_job()(pass) && its > most + most / 2 && CUTS_RUNS.load(Relaxed) {
+                *at = from + most;
+            }
+        }
     }
     fn bias(slope: f32, constant: f32, c: Commands) {
         if let Some(r) = of(c) {
@@ -1086,7 +1137,7 @@ ours! {
     depth_clear: 0x622da0, fn(f32, Commands), depth_clear;
     stencil_clear: 0x622e00, fn(Commands, u32), stencil_clear;
     raster: 0x6270e0, fn(Commands, u32), raster;
-    another(also): 0x1f2d00, fn(usize, usize, usize) -> usize, another;
+    another: 0x1f2d00, fn(usize, usize, usize) -> usize, another;
     draws_a_job(also): 0x197050, fn(u32) -> i32, draws_a_job;
     cut_at(also): 0x197070, fn(usize, u32, i32, *mut i32), cut_at;
     count_control: 0x626d90, fn(Commands, u32, u32), count_control;

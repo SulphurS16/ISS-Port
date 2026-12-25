@@ -15,7 +15,7 @@ use gnm::gpu::{Access as To, Parts};
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering::*};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 /// The card's block, where it is the card's: from, to.
 static ON_CARD: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
@@ -51,7 +51,11 @@ fn back(l: &[(u64, u64)], at_once: bool) -> Result<(), String> {
     // (Another thread's piece may share a page with this one: the page's zeroes have to be asked for before anything is sent there.)
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap();
-    let new = p.back(l)?;
+    // (Where the card has no more, what is on its way back may be enough.)
+    let new = match p.back(l) {
+        Err(_) if all_given_back() => p.back(l)?,
+        x => x?,
+    };
     if !at_once {
         new.iter().for_each(|r| core().arena.zero(base + r.0, r.1 - r.0));
     } else if !new.is_empty() {
@@ -69,13 +73,63 @@ fn back(l: &[(u64, u64)], at_once: bool) -> Result<(), String> {
 fn kilobytes(l: &[(u64, u64)]) -> u64 {
     l.iter().map(|r| r.1 - r.0).sum::<u64>() >> 10
 }
-/// Nobody claims these any more; the card may still be at what it was given so far.
+/// Nobody claims these any more; the card may still be at what it was given so far. So a thread of its own waits for that, then gives their memory back. (Until 2026-12-25 whoever gave something
+/// back waited for the card itself: in play that was the main thread, for a frame or two each time.) Whoever claims one of them again meanwhile finds its memory still there: how many claim a page
+/// is counted, and only this takes one off.
 fn let_go(l: &[(u64, u64)]) {
-    let Some((p, _)) = behind().filter(|_| !l.is_empty()) else { return };
-    super::frame::done_so_far();
-    if let Err(e) = p.let_go(l) {
-        say!("{} KB of the card's memory can't be given back: {e}", kilobytes(l));
+    if behind().is_none() || l.is_empty() {
+        return;
     }
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let _ = std::thread::Builder::new().name("gives back".into()).spawn(|| {
+            sys::cores::mine(sys::cores::Side::Away);
+            loop {
+                let (frame, l) = {
+                    let mut q = GIVES.lock().unwrap();
+                    loop {
+                        match q.0.pop_front() {
+                            Some(x) => {
+                                q.1 = true;
+                                break x;
+                            }
+                            None => q = GIVES_COME.wait(q).unwrap(),
+                        }
+                    }
+                };
+                // (The frame under way when they were let go of may still name them.)
+                super::frame::done_with(frame);
+                if let Some((p, _)) = behind()
+                    && let Err(e) = p.let_go(&l)
+                {
+                    say!("{} KB of the card's memory can't be given back: {e}", kilobytes(&l));
+                }
+                GIVES.lock().unwrap().1 = false;
+                GIVES_DONE.notify_all();
+            }
+        });
+    });
+    GIVES.lock().unwrap().0.push_back((super::frame::handed_over() + 1, l.to_vec()));
+    GIVES_COME.notify_one();
+}
+/// What that thread has to do, each with the frame the card has to be done with; whether it is at it.
+#[allow(clippy::type_complexity)]
+static GIVES: Mutex<(VecDeque<(u64, Vec<(u64, u64)>)>, bool)> = Mutex::new((VecDeque::new(), false));
+static GIVES_COME: Condvar = Condvar::new();
+static GIVES_DONE: Condvar = Condvar::new();
+/// Waits, for a while at most, until all of that is given back. True: there was something.
+fn all_given_back() -> bool {
+    let mut q = GIVES.lock().unwrap();
+    let any = q.1 || !q.0.is_empty();
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(200);
+    while q.1 || !q.0.is_empty() {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        q = GIVES_DONE.wait_timeout(q, left).unwrap().0;
+    }
+    any
 }
 
 // --- Pieces the game takes ----------------------------------------------------------------------------------------------------------------

@@ -284,7 +284,7 @@ impl Driver {
                 crate::menus::things(w.first().unwrap_or(&"things"), hex(1, 0x2a), hex(2, 0x3c))
             }
             "faces" => say!("the camera faces {:?}", crate::graphics::between::faces().map(|a| a.map(|v| (v * 100.0).round() / 100.0))),
-            "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home or split")?)),
+            "cores" => say!("{}", sys::cores::settle(sys::cores::Plan::parse(rest).ok_or("all, home, split or near")?)),
             "page" => {
                 if let Err(e) = crate::pages::show(Some(rest).filter(|n| *n != "off")) {
                     say!("page {rest}: {e}");
@@ -453,6 +453,16 @@ impl Driver {
             }
             "words" => crate::fighter::tell_words(rest != "off"),
             "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
+            "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),
+            "places" => crate::sounds::BY_BLOCKS.store(rest != "each", Relaxed),
+            "leave" => gnm::programs::LEAVE.store(rest.trim().parse().unwrap_or(2), Relaxed),
+            "join" => gnm::tape::JOIN.store(rest != "off", Relaxed),
+            "strands" => gnm::context::OWN_STRANDS.store(rest != "off", Relaxed),
+            "rooms" => crate::graphics::placement::rooms(number(0, Some(1.0))? as f32),
+            "cuts" => crate::graphics::calls::CUTS_RUNS.store(rest != "off", Relaxed),
+            "early" => crate::begins::EARLY.store(rest != "off", Relaxed),
+            "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),
+            "spans" => crate::stages::note(w.first().unwrap_or(&"frames"), number(1, Some(8.0))? as u64),
             "even" => crate::even::ON.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
@@ -591,6 +601,11 @@ pub fn now() -> String {
     AT.lock().unwrap().as_ref().map_or("no script".into(), |(n, since, l)| format!("step {n}, {:.1} s into `{l}`", crate::log::seconds() - since))
 }
 
+/// Whether a script drives this run: a test.
+pub fn driven() -> bool {
+    DRIVEN.load(Relaxed)
+}
+pub static DRIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn start(file: PathBuf) {
     crate::log::keep();
     crate::files::KEEP.store(std::env::var("ISS_CENSUS").is_ok_and(|v| v == "1"), Relaxed);

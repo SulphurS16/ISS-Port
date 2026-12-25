@@ -4,6 +4,7 @@ use crate::names;
 use host::{for_game, game_fn};
 use std::cell::Cell;
 use std::sync::{Condvar, Mutex};
+use sys::cores::Side;
 use sys::thread::Rank;
 
 /// One of them. Never given back: there are few, and the program may ask after one that has ended.
@@ -51,6 +52,7 @@ pub fn start(name: &str, stack: usize, rank: Rank, run: usize, with: usize) -> s
         if rank != Rank::Same {
             sys::thread::set_rank(rank);
         }
+        sys::cores::mine(if t.name == "Main" { Side::First } else { Side::Home });
         // SAFETY: the program's own function for this.
         let run = unsafe { std::mem::transmute::<usize, Run>(run) };
         run(with);

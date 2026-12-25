@@ -32,3 +32,5 @@ pub static WAYS: Own = Own::new("ways", include_bytes!("../programs/ways.spv"));
 pub static GATHER: Own = Own::new("gather", include_bytes!("../programs/gather.spv"));
 /// A frame's lamps, made anew for another camera.
 pub static LAMPS: Own = Own::new("lamps", include_bytes!("../programs/lamps.spv"));
+/// Particles that hang together as strands, put in order: in the place of one of the game's programs (`Context::strands`).
+pub static STRANDS: Own = Own::new("strands", include_bytes!("../programs/strands.spv"));

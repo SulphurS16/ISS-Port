@@ -248,7 +248,7 @@ fn lost(what: &str, t: &sharp::Texture, why: &str) {
 /// # Safety
 /// They lie in the game's memory where its description says.
 unsafe fn send(id: u32, t: &sharp::Texture, why: &str) {
-    crate::movies::taken(t.address);
+    crate::movies::taken(t.address, id);
     // (A second picture of a package's texture, made later: its pixels may have gone back.)
     let again = super::behind::again(t.address, t.address + end(t, &levels_of(t)));
     // SAFETY: the caller's word.
@@ -581,12 +581,18 @@ pub unsafe fn sampler(s: *mut [u32; 4]) {
     let mut w = unsafe { s.read_unaligned() };
     let old = w[3] >> SAMPLER_SHIFT & SAMPLER_MASK;
     w[3] &= !(SAMPLER_MASK << SAMPLER_SHIFT);
-    let mut g = all();
-    let a = g.as_mut().expect("made above");
-    let n = *a.samplers.entry(w).or_insert_with(|| {
-        core().g.sampler(&sharp::sampler(&w)).unwrap_or_else(|e| {
-            say!("a sampler can't be had: {e}");
-            0
+    // (Each thread remembers what it asked for: a sampler keeps its number for good.)
+    thread_local!(static SEEN: std::cell::RefCell<gnm::quick::Map<[u32; 4], u32>> = std::cell::RefCell::default());
+    let n = SEEN.with_borrow_mut(|m| {
+        *m.entry(w).or_insert_with(|| {
+            let mut g = all();
+            let a = g.as_mut().expect("made above");
+            *a.samplers.entry(w).or_insert_with(|| {
+                core().g.sampler(&sharp::sampler(&w)).unwrap_or_else(|e| {
+                    say!("a sampler can't be had: {e}");
+                    0
+                })
+            })
         })
     });
     if n != old {
@@ -624,6 +630,10 @@ pub unsafe fn placed(t: *mut [u32; 8]) {
         let a = g.as_mut().expect("made above");
         let known = a.known.get(&d.address).is_some_and(|l| l.iter().any(|k| k.target && k.t == d));
         if known || a.described.get(&d.address).is_some_and(|l| l.iter().any(|x| x.k.t == d)) {
+            return;
+        }
+        // (A film's picture that is on the card already: nothing there is new.)
+        if a.known.get(&d.address).is_some_and(|l| l.iter().any(|k| !k.stale && k.t == d && crate::movies::has_got(d.address, k.id))) {
             return;
         }
         a.forget_placed(d.address, end(&d, &levels_of(&d)).max(1), &d);

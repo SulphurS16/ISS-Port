@@ -78,11 +78,28 @@ struct About {
 
 /// Where movies' pictures lie: whose, from where to where, which of its pictures lies there now. (Ten for each movie.)
 static ROOMS: Mutex<Vec<(usize, std::ops::Range<u64>, i64)>> = Mutex::new(Vec::new());
-/// A movie's pixels are taken there for the card. Says so when an earlier picture comes after a later one.
-pub fn taken(at: u64) {
+/// Which of a movie's pictures each texture of the card got from a place: the place, the texture, whose picture, its number.
+static GOT: Mutex<Vec<(u64, u32, usize, i64)>> = Mutex::new(Vec::new());
+/// Whether a texture has the very picture already that lies there. (The engine names the picture on show anew in every frame: at 230 frames a second each of a TV's thirty pictures a second went to
+/// the card seven or eight times, 80 MB a second for one screen, until 2026-12-25.)
+pub fn has_got(at: u64, id: u32) -> bool {
+    let r = ROOMS.lock().unwrap();
+    let Some(now) = r.iter().find(|r| r.1.start == at).map(|r| (r.0, r.2)) else { return false };
+    GOT.lock().unwrap().iter().any(|g| (g.0, g.1) == (at, id) && (g.2, g.3) == now)
+}
+/// A movie's pixels are taken there for a texture of the card. Says so when an earlier picture comes after a later one.
+pub fn taken(at: u64, id: u32) {
     static LAST: Mutex<Vec<(usize, i64)>> = Mutex::new(Vec::new());
     static BACK: AtomicU32 = AtomicU32::new(0);
     let Some((movie, number, long)) = ROOMS.lock().unwrap().iter().find(|r| r.1.start == at).map(|r| (r.0, r.2, r.1.end - at)) else { return };
+    {
+        let mut g = GOT.lock().unwrap();
+        g.retain(|g| (g.0, g.1) != (at, id));
+        if g.len() >= 256 {
+            g.remove(0);
+        }
+        g.push((at, id, movie, number));
+    }
     // (Black is 16 there: nothing but zeroes is no picture, and is shown green.)
     // SAFETY: the engine's room for it, whole.
     if (0..64).all(|i| unsafe { *((at + long / 65 * i) as *const u8) } == 0) {

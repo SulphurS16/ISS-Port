@@ -159,6 +159,7 @@ dependencies = [
  "gpu",
  "parking_lot",
  "shaders",
+ "sys",
 ]
 
 [[package]]
@@ -207,6 +208,7 @@ dependencies = [
  "pages",
  "saves",
  "settings",
+ "sync",
  "sys",
  "upscale",
  "video",

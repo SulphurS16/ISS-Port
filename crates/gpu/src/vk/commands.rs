@@ -584,6 +584,11 @@ impl Commands {
     // --- Passes and state ---------------------------------------------------------------------------------------------
 
     pub fn begin(&mut self, p: &Pass) {
+        self.begin_part(p, false, false)
+    }
+    /// A pass that several recordings share, submitted one behind the other with nothing in between: `resumed`, it goes on where the one before put it aside, told the very same; `aside`: it will be
+    /// put aside at this one's end.
+    pub fn begin_part(&mut self, p: &Pass, resumed: bool, aside: bool) {
         self.barriers();
         let load = |l: Load| match l {
             Load::Keep => vk::AttachmentLoadOp::LOAD,
@@ -623,6 +628,11 @@ impl Commands {
             info = info.depth_attachment(&d);
             if v.desc.format.depth().class() == crate::FormatClass::DepthStencil {
                 info = info.stencil_attachment(&s);
+            }
+        }
+        for (on, flag) in [(resumed, vk::RenderingFlags::RESUMING), (aside, vk::RenderingFlags::SUSPENDING)] {
+            if on {
+                info.flags |= flag;
             }
         }
         // SAFETY: recording.
@@ -837,6 +847,15 @@ impl Commands {
         let r = [vk::BufferCopy { src_offset: at, dst_offset: offset, size }];
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_copy_buffer(self.cmd, from.raw, to.raw, &r) };
+    }
+
+    /// Several parts at once (from where, to where, how much): one step for the card.
+    pub fn copy_parts(&mut self, from: &Buffer, to: &Buffer, l: &[(u64, u64, u64)]) {
+        let r: Vec<_> = l.iter().map(|x| vk::BufferCopy { src_offset: x.0, dst_offset: x.1, size: x.2 }).collect();
+        if !r.is_empty() {
+            // SAFETY: recording.
+            unsafe { self.gpu.dev.cmd_copy_buffer(self.cmd, from.raw, to.raw, &r) };
+        }
     }
 
     /// From a buffer whose rows are `row` texels (0: tight) to an image.

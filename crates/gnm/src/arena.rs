@@ -84,6 +84,12 @@ pub struct Arena {
     kept: RwLock<Kept>,
 }
 
+/// What was sent to the card since this was last asked, by the window it went to (4 GiB of the game's addresses each): how many pieces, how many bytes.
+static SENT: Mutex<BTreeMap<u32, (u32, u64)>> = Mutex::new(BTreeMap::new());
+pub fn sent() -> Vec<(u32, (u32, u64))> {
+    std::mem::take(&mut *SENT.lock()).into_iter().collect()
+}
+
 impl Arena {
     pub fn new(g: &'static Gpu) -> Arena {
         Arena {
@@ -222,7 +228,15 @@ impl Arena {
     }
 
     pub(crate) fn take_work(&self) -> Vec<Work> {
-        std::mem::take(&mut *self.waiting.lock())
+        let l = std::mem::take(&mut *self.waiting.lock());
+        let mut s = SENT.lock();
+        for w in &l {
+            if let Work::Copy { to, n, .. } = w {
+                let e = s.entry((to >> 32) as u32).or_default();
+                *e = (e.0 + 1, e.1 + n);
+            }
+        }
+        l
     }
     /// Records it.
     pub(crate) fn work(&self, space: &Space, c: &mut Commands, l: &[Work]) {
@@ -232,17 +246,33 @@ impl Arena {
         c.buffers(Access::All, Access::CopyTo);
         c.barriers();
         let mut written = Written::default();
+        // (Parts from one buffer to another go as one step.)
+        let mut parts: Vec<(u64, u64, u64)> = vec![];
+        let mut both: Option<(&Buffer, &'static Buffer)> = None;
         for w in l {
             let (Work::Copy { to, n, .. } | Work::Zero { to, n }) = w;
-            if written.again(*to, *n) {
+            let again = written.again(*to, *n);
+            let next = match w {
+                Work::Copy { from, to, .. } => space.find(*to).map(|(b, _)| (&**from, b)),
+                Work::Zero { .. } => None,
+            };
+            let same = matches!((both, next), (Some(a), Some(b)) if std::ptr::eq(a.0, b.0) && std::ptr::eq(a.1, b.1));
+            if (again || !same)
+                && let Some((from, to)) = both.take()
+            {
+                c.copy_parts(from, to, &parts);
+                parts.clear();
+            }
+            if again {
                 // (Copies and fills of one batch go on side by side: zeroes for fresh memory could come after what was put there.)
                 c.buffers(Access::CopyTo, Access::CopyTo);
                 c.barriers();
             }
             match w {
-                Work::Copy { from, at, to, n } => {
-                    if let Some((b, o)) = space.find(*to) {
-                        c.copy_buffer(from, *at, b, o, *n);
+                Work::Copy { at, to, n, .. } => {
+                    if let (Some(x), Some((_, o))) = (next, space.find(*to)) {
+                        both = Some(x);
+                        parts.push((*at, o, *n));
                     }
                 }
                 Work::Zero { to, n } => {
@@ -251,6 +281,9 @@ impl Arena {
                     }
                 }
             }
+        }
+        if let Some((from, to)) = both {
+            c.copy_parts(from, to, &parts);
         }
         c.buffers(Access::CopyTo, Access::All);
         // (The piece begun goes on being filled: what is copied now lies before what comes next.)

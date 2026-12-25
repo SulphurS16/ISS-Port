@@ -42,15 +42,21 @@ pub enum Place {
 const SCRATCH: usize = 0x600;
 /// Stands among the addresses of indices for `Core::quads`.
 const OF_QUADS: u64 = 1;
+/// How many draws of quads one step turns (`programs/quads.comp`).
+const TURNS: u32 = 12;
 /// With this bit they are places in `Core::turned_lists`.
 const TURNED: u64 = 1 << 62;
+
+/// Whether the port's own program puts ribbons' particles in order (`strands off` in a script: the game's, to compare); how often it ran since this was last asked, and for how many at most.
+pub static OWN_STRANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static STRANDS: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
 
 struct Bound {
     program: Option<&'static Program>,
     user: [u32; 16],
     /// Sony's table of the program's slots; 0: none.
     slots: u64,
-    scratch: Box<[u32; SCRATCH]>,
+    scratch: Box<[u32]>,
     dirty: bool,
 }
 
@@ -181,9 +187,10 @@ pub struct Context {
     told: Told,
     pub counts: Counts,
     labels: u32,
-    /// Arguments of draws of quads that are made into ones of triangles before the list begins: where they are, in words of the
-    /// program that does it, and as an address of the game's.
-    turned: Vec<([u32; 5], u64)>,
+    /// Arguments of draws of quads that are made into ones of triangles before the list begins: words of the program that does it, and what it reads.
+    turned: Vec<([u32; 16], [Touch; TURNS as usize])>,
+    /// Which step the next ones may go with, as long as nothing was worked out since: its number in the list (none: the last of those before it begins), and its words.
+    turning: Option<(Option<u32>, [u32; 16])>,
     /// Compute work or copies came before: the list may make such arguments itself.
     worked: bool,
     /// By stage: a sampler is bound that turns display values into light.
@@ -223,11 +230,15 @@ unsafe fn rd<T: Copy>(a: u64) -> T {
 
 impl Context {
     pub fn new(core: &'static Core) -> Context {
+        Context::with(core, std::array::from_fn(|_| vec![0; SCRATCH].into_boxed_slice()))
+    }
+    /// The same with tables that are there already.
+    fn with(core: &'static Core, tables: [Box<[u32]>; 3]) -> Context {
         let face = StencilFace { ops: [0; 3], compare: 7 };
         Context {
             core,
             tape: Tape::default(),
-            stages: std::array::from_fn(|_| Bound { program: None, user: [0; 16], slots: 0, scratch: Box::new([0; SCRATCH]), dirty: false }),
+            stages: tables.map(|scratch| Bound { program: None, user: [0; 16], slots: 0, scratch, dirty: false }),
             tables: (0, 0),
             colors: [const { None }; 8],
             depth: None,
@@ -284,6 +295,7 @@ impl Context {
             counts: Counts::default(),
             labels: 0,
             turned: Vec::new(),
+            turning: None,
             worked: false,
             light: [false; 3],
             looks: 0,
@@ -304,14 +316,15 @@ impl Context {
     /// Ready for the game's next list. (Its programs' scratch tables may keep what they hold: nobody reads it unset.)
     pub fn reset(&mut self, tables: (u64, u64)) {
         let core = self.core;
-        let stages = std::mem::replace(&mut self.stages, std::array::from_fn(|_| Bound { program: None, user: [0; 16], slots: 0, scratch: Box::new([0; SCRATCH]), dirty: false }));
-        *self = Context::new(core);
+        let kept = self.stages.each_mut().map(|s| std::mem::take(&mut s.scratch));
+        *self = Context::with(core, kept);
         self.tape = core.tape();
-        for (a, b) in self.stages.iter_mut().zip(stages) {
-            a.scratch = b.scratch;
-        }
         self.tables = tables;
         self.time();
+    }
+    /// Its list is handed over: it holds on to no textures until it is used again.
+    pub fn let_go(&mut self) {
+        (self.colors, self.depth) = Default::default();
     }
 
     /// Goes on with what another list was told so far of how things are drawn, but for programs and what those are given: a card that takes one list after the other
@@ -777,8 +790,9 @@ impl Context {
         self.tape.other(move |c| c.count_samples(q, true));
         Some(q)
     }
-    fn count_to(&mut self, q: Option<u32>, what: &str) {
+    fn count_to(&mut self, q: Option<u32>, what: impl FnOnce(&Self) -> String) {
         let Some(q) = q else { return };
+        let what = what(self);
         self.tape.other(move |c| c.count_samples(q, false));
         let programs = [VERTEX, PIXEL].iter().filter_map(|s| self.stages[*s].program.map(|p| (p.name.clone(), self.stages[*s].user))).collect();
         crate::trail::pick(crate::trail::Picked { question: q, what: format!("{} | {what} {}", self.part.join(" / "), self.drawn_with()), programs });
@@ -952,13 +966,13 @@ impl Context {
     }
     /// Something the tape has no entry for, after which the card knows nothing of what it was told.
     fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
-        self.worked = true;
+        (self.worked, self.turning) = (true, None);
         self.outside().other(f);
         self.told = Told::default();
     }
     /// The same, reading and writing buffers only.
     fn other_anywhere(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
-        self.worked = true;
+        (self.worked, self.turning) = (true, None);
         self.outside().other_anywhere(f);
         self.told = Told::default();
     }
@@ -1146,22 +1160,28 @@ impl Context {
     /// what it is handed may differ from pass to pass. (`ISS_OWN=1`: also where the card needn't know, to tell of targets that weren't made for it.)
     fn reads_own(&self) -> u8 {
         static LOOK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_OWN").is_ok_and(|v| v == "1"));
-        let Some(p) = self.stages[PIXEL].program.filter(|_| self.core.g.caps.loops_told || *LOOK) else { return 0 };
+        let Some(p) = self.stages[PIXEL].program.filter(|_| self.core.g.caps.loops_told || *LOOK || crate::tape::JOIN.load(Relaxed)) else { return 0 };
         let n = p.own.fetch_add(4, Relaxed);
         let mut own = n & 3;
-        if n >> 2 < 8 || (n >> 2) % 512 == 0 {
-            let (_, read) = self.looked_at(PIXEL);
-            let mine = |t: &Target| {
-                let yes = read.iter().any(|r| Arc::ptr_eq(&r.image, &t.texture.image));
-                if yes && t.texture.image.desc.usage & gpu::usage::OWN == 0 {
-                    self.core.textures.found_looped(&t.texture, &p.name);
-                }
-                yes
-            };
-            own |= self.colors.iter().flatten().filter(|t| mine(t)).count().min(1) as u32 | (self.depth.as_ref().is_some_and(|t| mine(t)) as u32) << 1;
+        if n >> 2 < 8 || (n >> 2) % 4096 == 0 {
+            own |= self.looks_at_own(p) as u32;
             p.own.fetch_or(own, Relaxed);
         }
         own as u8
+    }
+    fn looks_at_own(&self, p: &Program) -> u8 {
+        let Some(x) = self.core.programs.shader(p) else { return 0 };
+        let mut touches = Vec::new();
+        x.reach.look(&self.stages[PIXEL].user[..(p.registers as usize).clamp(1, 16)], &|a| self.core.space.read(a), &mut touches);
+        let read: Vec<u32> = touches.iter().filter_map(|t| if let Touch::Image { number, how: How::Read } = t { Some(*number) } else { None }).collect();
+        let mine = |t: &Target| {
+            let yes = self.core.textures.shows(&t.texture, &read);
+            if yes && t.texture.image.desc.usage & gpu::usage::OWN == 0 {
+                self.core.textures.found_looped(&t.texture, &p.name);
+            }
+            yes
+        };
+        self.colors.iter().flatten().filter(|t| mine(t)).count().min(1) as u8 | (self.depth.as_ref().is_some_and(mine) as u8) << 1
     }
     /// Tells the card a draw's pipeline and state, as far as it doesn't know them.
     #[inline]
@@ -1287,7 +1307,7 @@ impl Context {
         let (q, asked) = (self.count_from(), self.ask());
         self.tape.draw(count, self.instances, 0, first);
         self.asked(asked);
-        self.count_to(q, &format!("draw {count}"));
+        self.count_to(q, |_| format!("draw {count}"));
         self.stand();
     }
 
@@ -1356,7 +1376,7 @@ impl Context {
         let (q, asked) = (self.count_from(), self.ask());
         self.tape.draw_indexed(count, self.instances, first, instance);
         self.asked(asked);
-        self.count_to(q, &format!("draw indexed {count} from {first} at {:#x} x {}", self.index, self.instances));
+        self.count_to(q, |s| format!("draw indexed {count} from {first} at {:#x} x {}", s.index, s.instances));
         self.stand();
     }
 
@@ -1450,20 +1470,51 @@ impl Context {
         self.stand();
     }
 
-    /// The same for quads: arguments made by the card are first made into ones for triangles.
+    /// The same for quads: arguments made by the card are first made into ones for triangles. Those of draws that follow each other go in one step, in front of the first of them. (Each had
+    /// its own until 2026-12-25, with a full stop before and after it: 24 a frame, a tenth of the card's time.)
     fn draw_quads(&mut self, offset: u32, indexed: bool) {
         let (core, address) = (self.core, self.arguments + offset as u64);
         let (Some((b, at)), Some(p)) = (core.space.find(address), crate::own::QUADS.pipeline(core.g)) else { return self.lose("a draw of quads") };
-        let to = (core.turned.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % crate::TURNED) as u64 * 20;
-        let (f, t) = (b.address + at, core.turned.0.address + to);
-        let words = [f as u32, (f >> 32) as u32, t as u32, (t >> 32) as u32, indexed as u32];
-        if self.worked {
-            self.barrier();
-            self.run("quads", p, &words, [1; 3], &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
-            self.barrier();
-        } else {
-            self.turned.push((words, address));
-        }
+        let f = b.address + at;
+        let read = Touch::Memory { from: address, to: address + 20, how: How::Read };
+        // (Words: where the first goes, how many and which have indices, where they come from.)
+        let with = self.turning.filter(|(_, w)| w[2] & 255 < TURNS && w[3] == (f >> 32) as u32);
+        let (step, mut w) = with.unwrap_or_else(|| {
+            let mut first = 0;
+            while first % crate::TURNED + TURNS > crate::TURNED || first == 0 {
+                first = core.turned.1.fetch_add(TURNS, std::sync::atomic::Ordering::Relaxed) + TURNS;
+            }
+            let t = core.turned.0.address + (first % crate::TURNED) as u64 * 20;
+            let mut w = [0; 16];
+            (w[0], w[1], w[3]) = (t as u32, (t >> 32) as u32, (f >> 32) as u32);
+            (None, w)
+        });
+        let n = (w[2] & 255) as usize;
+        w[2] = (w[2] + 1) | (indexed as u32) << (8 + n);
+        w[4 + n] = f as u32;
+        let to = (w[0] as u64 | (w[1] as u64) << 32) - core.turned.0.address + 20 * n as u64;
+        let step = match (with, step) {
+            (Some(_), Some(step)) => {
+                self.tape.amend(step, w, n, read);
+                Some(step)
+            }
+            (Some(_), None) => {
+                let l = self.turned.last_mut().unwrap();
+                (l.0, l.1[n]) = (w, read);
+                None
+            }
+            (None, _) if self.worked => {
+                self.barrier();
+                self.run("quads", p, &w, [1; 3], &[read; TURNS as usize]);
+                self.barrier();
+                self.tape.steps.len().checked_sub(1).map(|n| n as u32)
+            }
+            (None, _) => {
+                self.turned.push((w, [read; TURNS as usize]));
+                None
+            }
+        };
+        self.turning = Some((step, w));
         let before = (self.index, self.wide);
         if indexed {
             if self.turn_indices(self.index_count).is_none() {
@@ -1490,15 +1541,52 @@ impl Context {
         }
         let mut t = self.core.tape();
         t.buffers(Access::All, Access::All);
-        for (w, address) in self.turned.drain(..) {
-            let mut words = [0; 16];
-            words[..5].copy_from_slice(&w);
-            t.step(Step { pipeline: Some(p), program: None, what: What::Groups([1; 3]), words, count: 5, own: (0, 0), name: None, apart: Vec::new() }, &[Touch::Memory { from: address, to: address + 20, how: How::Read }]);
+        for (words, touches) in self.turned.drain(..) {
+            t.step(Step { pipeline: Some(p), program: None, what: What::Groups([1; 3]), words, count: 16, own: (0, 0), name: None, apart: Vec::new() }, &touches);
         }
+        self.turning = None;
         t.buffers(Access::All, Access::All);
         Some(t)
     }
 
+    /// The game's program that puts the particles of ribbons in order reads all others for each of them, one after the other. Thousands of them kept a few warps of the card at work for up to
+    /// 0.7 ms, and every full stop of the frame drawn beside it waited for those: a third of a frame's time in some places (2026-12-25, `times`, `tools/cardline.py`). The port's own does the same
+    /// in a few hundredths of a millisecond (`programs/strands.comp`). True: it is the one that runs.
+    fn strands(&mut self, what: What) -> bool {
+        const THEIRS: u64 = 0x7331_59e3_d588_d591;
+        /// Bytes of a particle and of a pair, as both programs take them.
+        const EACH: (u32, u32) = (96, 8);
+        let core = self.core;
+        let Some(p) = self.stages[COMPUTE].program.filter(|p| p.code == THEIRS && OWN_STRANDS.load(Relaxed)) else { return false };
+        let Some(own) = crate::own::STRANDS.pipeline(core.g) else { return false };
+        self.hand_over(COMPUTE);
+        // (Its registers: the particles, the pairs, a setting; a table with two more sets of constants; which counter.)
+        let u = self.stages[COMPUTE].user;
+        let place = |lo: u32, hi: u32| lo as u64 | (hi as u64 & 0xFFF) << 32;
+        let table = place(u[12], u[13]);
+        let of_table = |o: u64| Some(place(core.space.read(table + o)?, core.space.read(table + o + 4)?));
+        let (Some(range), Some(view)) = (of_table(0), of_table(0x10)) else { return false };
+        let card = |a: u64| core.space.find(a).map(|(b, o)| b.address + o);
+        let list = place(u[0], u[1]);
+        let [Some(particles), Some(pairs), Some(range_at), Some(setting), Some(view)] = [list, place(u[4], u[5]), range, place(u[8], u[9]), view].map(card) else { return false };
+        let mut touches = Vec::new();
+        let known = core.programs.shader(p).is_some_and(|x| x.reach.look(&u[..(p.registers as usize).clamp(1, 16)], &|a| core.space.read(a), &mut touches));
+        if !known || (u[1] >> 16 & 0x3FFF, u[5] >> 16 & 0x3FFF) != EACH {
+            return false;
+        }
+        let counter = core.counters.address + ((u[14] >> 16) + 12) as u64 % (shaders::COUNTERS as u64 * 4);
+        let notes = core.space.ways_of(core.space.is_second(list));
+        let two = |a: u64| [a as u32, (a >> 32) as u32];
+        let mut words = [0; 16];
+        words.copy_from_slice([two(particles), two(pairs), two(counter), two(range_at), two(setting), two(view), two(notes), [u[2], u[6]]].as_flattened());
+        self.add(Step { pipeline: Some(own), program: None, what, words, count: 16, own: (0, 0), name: None, apart: Vec::new() }, &touches);
+        self.did(|s| format!("{} strands", s.part.join(" / ")));
+        self.mark(|_| "strands put in order".to_string());
+        self.step(None, |_| format!("strands put in order: {:?} of them", core.space.read(range + 12)));
+        STRANDS[0].fetch_add(1, Relaxed);
+        STRANDS[1].fetch_max(core.space.read(range + 12).unwrap_or(0), Relaxed);
+        true
+    }
     /// Compute work with the program and registers set. False: something is missing.
     fn compute(&mut self, what: What) -> bool {
         let Some(p) = self.stages[COMPUTE].program else { return false };
@@ -1554,7 +1642,7 @@ impl Context {
         out
     }
     fn add(&mut self, mut s: Step, touches: &[Touch]) {
-        self.worked = true;
+        (self.worked, self.turning) = (true, None);
         self.ordered();
         if self.core.keeping.load(std::sync::atomic::Ordering::Relaxed) {
             // (Labels tell the processor of the frame's end: once. The port's own small steps go with what they are among.)
@@ -1581,6 +1669,9 @@ impl Context {
         self.told = Told::default();
     }
     pub fn dispatch(&mut self, x: u32, y: u32, z: u32) {
+        if self.strands(What::Groups([x, y, z])) {
+            return;
+        }
         if self.compute(What::Groups([x, y, z])) {
             self.did(|s| s.dispatched());
             self.mark(|s| format!("{x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
@@ -1598,6 +1689,9 @@ impl Context {
     }
     pub fn dispatch_indirect(&mut self, address: u64) {
         let a = self.core.space.find(address);
+        if a.is_some_and(|(b, at)| self.strands(What::Indirect { b, at, address })) {
+            return;
+        }
         if a.is_some_and(|(b, at)| self.compute(What::Indirect { b, at, address })) {
             self.did(|s| s.dispatched());
             self.mark(|s| format!("as many as {address:#x} says of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));

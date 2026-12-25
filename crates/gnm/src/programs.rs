@@ -40,6 +40,8 @@ pub struct Program {
     looks: AtomicU32,
     /// It was read from a package ahead of its first use, and hasn't been used yet.
     ahead: std::sync::atomic::AtomicBool,
+    /// It stayed on the disk then (`LEAVE`).
+    left: std::sync::atomic::AtomicBool,
     /// Helpers were asked for the compute pipeline it needs at once: as it is, again, with light (a bit each).
     wanted: std::sync::atomic::AtomicU8,
     /// The last visit that used it (`Uses`).
@@ -196,7 +198,7 @@ pub struct Programs {
     g: &'static Gpu,
     options: Options,
     by_hash: Mutex<HashMap<u64, &'static Program>>,
-    pipelines: RwLock<HashMap<Key, &'static Planned>>,
+    pipelines: RwLock<crate::quick::Map<Key, &'static Planned>>,
     /// Pipelines planned for the helpers to make, before any program.
     slots: Mutex<VecDeque<&'static Planned>>,
     store: Mutex<Store>,
@@ -258,6 +260,12 @@ thread_local! {
 pub static BEHIND: OnceLock<fn(bool)> = OnceLock::new();
 /// How many helpers take programs read ahead out of the store at once.
 const TAKING: usize = 5;
+/// Which of the programs that the store has stay on the disk until they are asked for: 0 those nobody has seen used, 1 also those used only here and there, 2 all. (What the driver has of a program
+/// it keeps, a third of a megabyte of the PC's memory each and some of the card's: more than a gigabyte in the city, where a third of it is drawn with. From the disk one is there in half a
+/// millisecond. After the owner's First Light port. `PORT_LEAVE=<n>`, or `leave <n>` in a script, to compare.)
+pub static LEAVE: std::sync::LazyLock<AtomicUsize> = std::sync::LazyLock::new(|| AtomicUsize::new(std::env::var("PORT_LEAVE").ok().and_then(|v| v.parse().ok()).unwrap_or(2)));
+/// Programs left there since the start; those of them that a draw asked for.
+pub static LEFT: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 fn now() -> u64 {
     static BEGIN: OnceLock<std::time::Instant> = OnceLock::new();
     // (Never 0: that is "not yet".)
@@ -377,6 +385,10 @@ impl Programs {
         if let Some(p) = l.get(&h) {
             if !later && p.ahead.swap(false, Relaxed) {
                 self.first_used.0.fetch_add(1, Relaxed);
+                // (Left on the disk so far: the game binds it now, the draw comes in a moment.)
+                if p.left.swap(false, Relaxed) {
+                    LEFT[1].fetch_add(1, Relaxed);
+                }
             }
             if !later {
                 self.uses.used(h, &p.visit);
@@ -404,6 +416,7 @@ impl Programs {
             light: Default::default(),
             looks: AtomicU32::new(LOOKS),
             ahead: std::sync::atomic::AtomicBool::new(later),
+            left: Default::default(),
             wanted: Default::default(),
             visit: AtomicU32::new(0),
             own: AtomicU32::new(0),
@@ -421,13 +434,18 @@ impl Programs {
         let kept = self.kept_with(h, &l);
         drop(l);
         if later {
-            // (One in the store that nobody has seen used: there in a millisecond should it be needed, and a third of a megabyte of the driver's until then.)
+            // (One in the store: there in half a millisecond should it be needed, and a third of a megabyte of the driver's until then: `LEAVE`. What is said of it is looked up now: the
+            // first draw picks its pipeline by that.)
             let rarity = self.uses.rarity(h);
-            if rarity < 2 || !self.is_made(p) {
+            if rarity + LEAVE.load(Relaxed) < 2 || !self.is_made(p) {
                 self.later.lock()[rarity].push_back(p);
                 // (Under the queue's lock, so that no helper misses it on its way to sleep.)
                 let _q = self.queue.lock();
                 self.more.notify_one();
+            } else {
+                LEFT[0].fetch_add(1, Relaxed);
+                p.left.store(true, Relaxed);
+                self.shader(p);
             }
         } else {
             self.uses.used(h, &p.visit);
@@ -1068,7 +1086,9 @@ impl Programs {
 
     /// The slot of a draw's pipeline; a helper begins making it if it is new.
     pub fn graphics(&self, k: &Key) -> &'static Planned {
-        self.plan(k, true)
+        // (Each thread remembers those it has asked for: they are never taken back, and ten threads that ask all at once hold each other up at the lock they share.)
+        thread_local!(static SEEN: std::cell::RefCell<crate::quick::Map<Key, &'static Planned>> = std::cell::RefCell::default());
+        SEEN.with_borrow_mut(|m| *m.entry(*k).or_insert_with(|| self.plan(k, true)))
     }
     /// `begin`: whether a helper is to begin with it if it is new.
     fn plan(&self, k: &Key, begin: bool) -> &'static Planned {

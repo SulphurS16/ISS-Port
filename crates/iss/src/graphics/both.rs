@@ -89,7 +89,7 @@ const HALF: u64 = 0x1e0_0000;
 const COLLIDED: (usize, u64) = (0x30, 0x60 * 0x2_0000);
 
 /// What was taken of the ring since the last time. (Whoever takes room there fills it in at once; but the collisions' table, the first
-/// piece of every frame, which `collided` sends.)
+/// piece of every frame, which `collided` sends, and what only the card fills: `cards_own`.)
 pub fn ring() {
     static UP_TO: AtomicU64 = AtomicU64::new(0);
     static TOLD: AtomicU64 = AtomicU64::new(0);
@@ -105,13 +105,39 @@ pub fn ring() {
     }
     let (first, now) = (end - HALF, now.min(end));
     let last = UP_TO.swap(now, Relaxed);
-    let from = if last < first || last > now { first } else { last };
-    if table >= from && table + COLLIDED.1 <= now {
-        send(from, table - from);
-        send(table + COLLIDED.1, now - table - COLLIDED.1);
-    } else {
-        send(from, now - from);
+    let mut from = if last < first || last > now { first } else { last };
+    if from < now {
+        for (a, b) in cards_own((table, table + COLLIDED.1), from, now) {
+            send(from, a.saturating_sub(from));
+            from = from.max(b);
+        }
+        send(from, now.saturating_sub(from));
     }
+}
+/// The effects started in this frame.
+static STARTED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Room taken in a part of the ring that the game never writes to: an effect's particles as they are after this frame, where they were before, its lights' two arrays, the lists the particles are
+/// put in order by. The card's programs fill all of that. (Until 2026-12-25 it was sent along: 13 of the 18 MB that went over the bus in each frame on a rainy street.)
+fn cards_own(table: (u64, u64), from: u64, to: u64) -> Vec<(u64, u64)> {
+    let mut l = vec![table];
+    // SAFETY: the engine's effects of this frame and its list of what is put in order (0x38 bytes each: how many particles at +4, the description of their list at +0x24), on its thread.
+    unsafe {
+        for &e in STARTED.lock().unwrap().iter() {
+            let n = rd::<i32>(rd::<usize>(e + CONSTANTS) + 4).max(0) as u64;
+            let each = [(PARTICLES, rd::<u32>(rd::<usize>(e + DEFINITION) + BYTES) as u64), (BEFORE, 0x10), (LIGHTS[0], 0xb0), (LIGHTS[1], 0x50)];
+            l.extend(each.map(|(at, bytes)| (rd::<u64>(e + at), bytes)).into_iter().filter(|x| x.0 != 0).map(|(at, bytes)| (at, at + n * bytes)));
+        }
+        let (lists, n) = (rd::<usize>(host::at(EFFECTS) + ORDERS), rd::<i32>(host::at(EFFECTS) + ORDERS + 8).clamp(0, 64) as usize);
+        for i in 0..if lists == 0 { 0 } else { n } {
+            let one = lists + i * 0x38;
+            let w = rd::<[u32; 2]>(one + 0x24);
+            let at = w[0] as u64 | (w[1] as u64 & 0xFFF) << 32;
+            l.push((at, at + rd::<i32>(one + 4).max(0) as u64 * 8));
+        }
+    }
+    l.retain(|x| x.1 > from && x.0 < to);
+    l.sort_unstable();
+    l
 }
 
 /// The frame's records its particles are drawn from: where they lie, whether that is the second of the two halves, how many there can be, bytes of
@@ -137,12 +163,17 @@ const DEFINITION: usize = 0x28;
 const CONSTANTS: usize = 0xe8;
 const RECORD: usize = 0xf0;
 const PARTICLES: usize = 0xf8;
+/// Where they were in the frame before (16 bytes each), its lights' two arrays; of the engine's object of effects: the lists particles are put in order by, and behind it how many.
+const BEFORE: usize = 0x120;
+const LIGHTS: [usize; 2] = [0x110, 0x118];
+const ORDERS: usize = 0x70;
 /// Of a definition: bytes of a particle; how its particles collide by the game's own hand (-1: they don't).
 const BYTES: usize = 0x88;
 const COLLIDES: usize = 0x12c;
 
 /// An effect's work has been recorded.
 unsafe fn started(effect: usize) {
+    STARTED.lock().unwrap().push(effect);
     // SAFETY: the engine's effect.
     let (record, definition) = unsafe { (rd::<u64>(effect + RECORD), rd::<usize>(effect + DEFINITION)) };
     if !holds(record) {
@@ -332,4 +363,5 @@ pub fn frame() {
         late();
     }
     ring();
+    STARTED.lock().unwrap().clear();
 }

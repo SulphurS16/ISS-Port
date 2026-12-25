@@ -185,6 +185,58 @@ impl Lock {
 }
 
 // ---------------------------------------------------------------------------
+// Those with nothing to do
+
+/// Threads that have nothing to do until somebody says so. They stay awake for a moment, where that pays, then sleep. No lock is held meanwhile: what they look for they look for
+/// themselves, and whoever brings it wakes as many as there is work for.
+pub struct Idle {
+    asleep: AtomicU32,
+    /// All of them, awake or not.
+    all: AtomicU32,
+    patience: Patience,
+}
+impl Default for Idle {
+    fn default() -> Idle {
+        Idle::new()
+    }
+}
+impl Idle {
+    pub const fn new() -> Idle {
+        Idle { asleep: AtomicU32::new(0), all: AtomicU32::new(0), patience: Patience::new() }
+    }
+    fn key(&self) -> usize {
+        self as *const _ as usize
+    }
+    /// Until `there` is so, somebody wakes this thread or `longest` is over. `there` neither panics nor waits.
+    pub fn wait(&self, longest: Duration, there: impl Fn() -> bool) {
+        if there() {
+            return;
+        }
+        let t = Instant::now();
+        self.all.fetch_add(1, SeqCst);
+        if !self.patience.awake(&there) {
+            self.asleep.fetch_add(1, SeqCst);
+            // SAFETY: the closures neither panic nor park.
+            unsafe { park(self.key(), || !there(), || {}, |_, _| {}, DEFAULT_PARK_TOKEN, Some(t + longest)) };
+            self.asleep.fetch_sub(1, SeqCst);
+        }
+        self.all.fetch_sub(1, SeqCst);
+        self.patience.took(t.elapsed());
+    }
+    /// How many have nothing to do now.
+    pub fn many(&self) -> u32 {
+        self.all.load(SeqCst)
+    }
+    /// Wakes at most `n` of those asleep. (What they look for is there already.)
+    pub fn wake(&self, n: u32) {
+        for _ in 0..n.min(self.asleep.load(SeqCst)) {
+            // SAFETY: as in `wait`.
+            unsafe { unpark_one(self.key(), |_| DEFAULT_UNPARK_TOKEN) };
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Condition
 
 /// Waited for with a lock held, which is given up meanwhile.
@@ -715,5 +767,51 @@ mod tests {
         }
         println!("to and fro: {:.2} us", s.elapsed().as_secs_f64() * 1e6 / 20_000.0);
         t.join().unwrap();
+    }
+
+    /// Work brought in small lots, as a game's main thread does: all of it is done, each piece once, and nobody sleeps while there is some.
+    #[test]
+    fn nobody_sleeps_while_there_is_work() {
+        use std::sync::atomic::AtomicBool;
+        static IDLE: Idle = Idle::new();
+        static LEFT: AtomicU32 = AtomicU32::new(0);
+        static DONE: AtomicU32 = AtomicU32::new(0);
+        static END: AtomicBool = AtomicBool::new(false);
+        let take = || LEFT.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(move || {
+                    while !END.load(SeqCst) {
+                        if take() {
+                            if LEFT.load(SeqCst) != 0 {
+                                IDLE.wake(1);
+                            }
+                            DONE.fetch_add(1, SeqCst);
+                        } else {
+                            IDLE.wait(Duration::from_secs(20), || LEFT.load(SeqCst) != 0 || END.load(SeqCst));
+                        }
+                    }
+                });
+            }
+            let mut brought = 0;
+            let t = Instant::now();
+            for i in 0..3000u32 {
+                let n = 1 + i % 7;
+                LEFT.fetch_add(n, SeqCst);
+                IDLE.wake(1);
+                brought += n;
+                // (A lost call would leave them asleep for twenty seconds.)
+                while DONE.load(SeqCst) != brought {
+                    assert!(t.elapsed() < Duration::from_secs(15), "asleep with {} left", LEFT.load(SeqCst));
+                    std::thread::yield_now();
+                }
+                if i % 500 == 0 {
+                    std::thread::sleep(Duration::from_millis(3));
+                }
+            }
+            END.store(true, SeqCst);
+            IDLE.wake(4);
+        });
+        assert_eq!(IDLE.many(), 0);
     }
 }

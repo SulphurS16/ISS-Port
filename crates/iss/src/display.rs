@@ -52,18 +52,36 @@ pub fn watched() {
 /// and now. (That one says what a way costs even while other programs take most of the PC.)
 static LAP: Mutex<Option<(Instant, Vec<f32>)>> = Mutex::new(None);
 static USED: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+/// What all of the port's threads had worked when the lap began, and when that was.
+static TOOK: Mutex<Option<(Duration, Instant)>> = Mutex::new(None);
 /// Says how the frames were since the last one of these (`lap <what they were>` in a script).
 pub fn lap(name: &str) {
     let was = LAP.lock().unwrap().replace((Instant::now(), Vec::with_capacity(4096)));
     let used = USED.lock().unwrap().take();
     let even = crate::even::told();
     let rested = crate::begins::rested();
+    let took = sys::worked().and_then(|w| TOOK.lock().unwrap().replace((w, Instant::now())).map(|(before, at)| (w.saturating_sub(before).as_secs_f64(), at.elapsed().as_secs_f64())));
     let Some((_, mut l)) = was.filter(|w| w.1.len() > 2) else { return };
     let n = l.len();
     let mean = l.iter().sum::<f32>() / n as f32;
     l.sort_by(f32::total_cmp);
     let own = used.map_or(String::new(), |(a, b)| format!("; the main thread at work {:.2} ms a frame", (b - a) * 1e3 / (n - 1) as f64));
     say!("lap {name}: {n} frames, {mean:.2} ms each, the middle one {:.2}, a tenth under {:.2}, a hundredth over {:.2}{own}{}", l[n / 2], l[n / 10], l[n - 1 - n / 100], even.map_or(String::new(), |e| format!("; {e}")) + &rested.map_or(String::new(), |r| format!("; the card rested {r:.2} ms before each")));
+    // (What it takes of the PC, for `tools/everywhere.py`.)
+    let late = |ms: f32| l.iter().filter(|t| **t > ms).count();
+    let (promised, there) = sys::memory::of_this_program().unwrap_or_default();
+    let card = crate::graphics::core().g.memory_budget().map_or(0, |b| b.1);
+    say!(
+        "lap's cost: the longest {:.1} ms, {} over 10, {} over 16.7; {:.2} threads of the processor; {} MB there, {} promised, {} of the card's; {} draws",
+        l[n - 1],
+        late(10.0),
+        late(16.7),
+        took.map_or(0.0, |(work, time)| work / time.max(1e-3)),
+        there >> 20,
+        promised >> 20,
+        card >> 20,
+        crate::graphics::frame::draws()
+    );
 }
 /// Whether laps are being taken: then every frame is timed on the card, too.
 pub fn lapped() -> bool {
@@ -115,7 +133,9 @@ pub fn shown() {
         p.next = if p.next + step < now { now } else { p.next + step };
         sys::time::sleep_until(p.next);
     }
-    crate::graphics::particles::settle();
+    if !crate::begins::goes_through() {
+        crate::graphics::particles::settle(false);
+    }
     // (From here on the game is at its next frame.)
     crate::begins::begin(crate::graphics::frame::handed_over() + 1);
 }

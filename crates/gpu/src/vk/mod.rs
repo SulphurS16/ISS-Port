@@ -239,8 +239,10 @@ impl Gpu {
             // (`GPU_ADDRESSES=1`, for looking for faults: where everything lies on the card, so that a lost device can say what it
             // reached for.)
             let addresses = std::env::var("GPU_ADDRESSES").is_ok_and(|v| v == "1");
+            // (For development: labels in the commands, which profilers show, with `GPU_LABELS=1`.)
+            let labels = has(ash::ext::debug_utils::NAME) && std::env::var_os("GPU_LABELS").is_some();
             let debug = has(ash::ext::debug_utils::NAME) && (validate || addresses);
-            if debug {
+            if debug || labels {
                 exts.push(ash::ext::debug_utils::NAME.as_ptr());
             }
             let more: Vec<CString> = extras.map(|e| e.instance()).unwrap_or_default();
@@ -563,17 +565,17 @@ impl Gpu {
                     _ => {}
                 }
             }
-            // (A second queue for the work the game hands its compute queue, beside drawing: a second one of drawing's family,
-            // which takes turns with it. One of a family for compute alone runs at the same time as drawing, but on this PC, with
-            // other programs drawing too, its work took two to eight times as long there and the game waited longer for it in
-            // two of three tries (2026-12-22): to be weighed on a card nobody else uses. `ISS_SIDE`: 0 none, `alone` that one.)
+            // (A second queue for the work the game hands its compute queue, beside drawing: one of a family for compute alone, where there is any. It runs at the same time as drawing. A second one
+            // of drawing's own family doesn't: on NVIDIA's cards the two take turns, in slices of up to 0.7 ms, and each frame lost up to 1.5 of its 4.3 ms to standing still. With the other a
+            // street ran at 344 frames a second instead of 230, another at 239 instead of 178; with everything on one queue at 268 and 200 (2026-12-25, the PC free, 2560x1440,
+            // `local/run/sd-*`). Chosen the other way round until then, by numbers taken beside other programs that drew. `ISS_SIDE`: `0` none, `same` the second of drawing's family.)
             let families = families_of(pdev);
             let alone = families.iter().position(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE) && !q.queue_flags.contains(vk::QueueFlags::GRAPHICS) && q.queue_count > 0).map(|i| i as u32);
             let second = (families[family as usize].queue_count >= 2).then_some(family);
             let side_family = match std::env::var("ISS_SIDE").unwrap_or_default().as_str() {
                 "0" => None,
-                "alone" => alone.or(second),
-                _ => second,
+                "same" => second,
+                _ => alone.or(second),
             };
             let two = side_family == Some(family);
             // (`ISS_DRAW_PRIORITY`: drawing's queue against the second's 1, for trying.)
@@ -740,7 +742,7 @@ impl Gpu {
                 trees: khr::acceleration_structure::Device::new(&instance, &dev),
                 surface: khr::surface::Instance::new(&entry, &instance),
                 marks: marks.then(|| ash::nv::device_diagnostic_checkpoints::Device::new(&instance, &dev)),
-                debug_dev: debug.as_ref().map(|_| ash::ext::debug_utils::Device::new(&instance, &dev)),
+                debug_dev: (debug.is_some() || labels).then(|| ash::ext::debug_utils::Device::new(&instance, &dev)),
                 debug,
                 memory: memory::Allocator::new(mem_props, true, caps.direct_memory, budget.then(|| (instance.clone(), pdev))),
                 _entry: entry,

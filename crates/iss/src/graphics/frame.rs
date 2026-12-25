@@ -8,7 +8,7 @@ use gnm::{Context, Counts};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
-use std::sync::atomic::{AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::time::Instant;
 
 static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
@@ -566,6 +566,22 @@ fn part_of(what: &str) -> String {
         _ => "levels of several programs".into(),
     }
 }
+/// The card's own line of three frames in the middle of those timed: each recording's parts, when they began and how long they took, in microseconds: `<name>-line.txt`, `tools/cardline.py`.
+fn line_of(name: &str, all: &[Vec<(u64, String)>], ends: &[usize]) {
+    let k = ends.len() / 2;
+    let (Some(from), Some(to)) = (ends.get(k.saturating_sub(1)), ends.get((k + 2).min(ends.len() - 1))) else { return };
+    let us = core().g.caps.timestamps_ns as f64 / 1e3;
+    let some = all.get(*from..*to).unwrap_or_default();
+    let Some(first) = some.iter().flatten().map(|x| x.0).min() else { return };
+    let mut out = String::new();
+    for (i, l) in some.iter().enumerate() {
+        let frame = ends.partition_point(|e| *e <= from + i);
+        for (a, b) in l.iter().zip(l.iter().skip(1)) {
+            out += &format!("{frame}\t{i}\t{:.1}\t{:.1}\t{}\n", (a.0 - first) as f64 * us, b.0.saturating_sub(a.0) as f64 * us, b.1);
+        }
+    }
+    let _ = std::fs::write(places::get().own.join(format!("{name}-line.txt")), out);
+}
 fn timed(submission: u64) {
     let mut t = TIMED.lock().unwrap();
     let Some((name, frames, ends)) = t.as_mut() else { return };
@@ -576,7 +592,14 @@ fn timed(submission: u64) {
     }
     gnm::trail::WHOLE.store(0, Relaxed);
     core().g.wait(submission);
-    let all = gnm::trail::take_whole(core().g);
+    let moments = gnm::trail::take_moments(core().g);
+    line_of(name, &moments, ends);
+    let ns = core().g.caps.timestamps_ns as f64;
+    let since = |l: &Vec<(u64, String)>| -> Vec<(f64, String)> {
+        let mut before = None;
+        l.iter().map(|(t, what)| (before.replace(*t).map_or(0.0, |b| t.saturating_sub(b) as f64 * ns), what.clone())).collect()
+    };
+    let all: Vec<_> = moments.iter().map(since).collect();
     // By part: what it took in each frame, and how many pieces it had in all. (The best of many frames is what the card needs for it: other
     // programs' turns on the card fall into some part of every frame, seldom into the same one.)
     let mut parts: std::collections::HashMap<String, (Vec<f64>, u32)> = Default::default();
@@ -758,6 +781,7 @@ fn sender() {
         let t = Instant::now();
         match task {
             Task::Beside(l, numbers, u) => {
+                let _s = sys::spans::span("commands beside", numbers.first().map_or(0, |n| *n as u64));
                 record_beside(l, &numbers, u);
                 SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 SENDING[1].fetch_add(1, Relaxed);
@@ -775,14 +799,26 @@ fn sender() {
 /// Microseconds the sender took for whole frames, and how many.
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
-fn whole_frame(lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64) {
+fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64) {
+    let _s = sys::spans::span("a frame's commands", number);
     let c = core();
+    // (What the processor wrote for this frame lies in halves of rings of which the frame the card is at has the other: the second queue copies it meanwhile, and drawing waits for it only if it
+    // isn't through by then. In front of the frame's own steps it took 0.1 to 0.7 ms in which nothing else was done.)
+    if COPIED_BESIDE.load(Relaxed) && c.g.beside_compute_only()
+        && let Some(u) = uploads.beside(|to| super::placement::in_rings(to) || super::both::holds(to))
+    {
+        let mut f = Frame::default();
+        f.beside = true;
+        c.submit_beside(c.build(u, f, None));
+    }
     let mut f = Frame::default();
     lists.into_iter().for_each(|t| f.add(c, t));
     let mut l = c.build(uploads, f, None);
     let timing = if timed { super::between::timed(&mut l) } else { None };
     let submitted = sys::time::ticks();
+    let s = sys::spans::span("submits", number);
     let n = c.submit(l, &[], None);
+    drop(s);
     went(number, n);
     screen::show_frame(picture.as_deref());
     passed(n, submitted, timing);
@@ -805,6 +841,8 @@ fn passed(n: u64, submitted: u64, timing: super::between::Took) {
         }
     }
 }
+/// (`beside on|off` in a script, to compare.)
+pub static COPIED_BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// The end of a frame can be left to the sender: nothing is made of it besides its own picture (an upscaler, pictures between and the like take parts of it apart and
 /// need the game as it stands), and no test wants to know more of it. (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
 pub static FRAMES_APART: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_FRAMES_APART").as_deref() != Ok("0")));
@@ -904,6 +942,7 @@ pub fn done(number: u32) -> bool {
     SENT_UP_TO.load(Acquire) >= number && core().g.is_done(n)
 }
 pub fn wait_for(number: u32) {
+    let _s = sys::spans::span("waits for the effects", number as u64);
     send_held();
     sent(number);
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
@@ -1009,11 +1048,17 @@ fn went(frame: u64, submission: u64) {
     w.0 = w.0.max(frame);
     WENT_ON.notify_all();
 }
+/// Whether the card is done with one of the last frames.
+pub fn is_done_with(frame: u64) -> bool {
+    let w = WENT.lock().unwrap();
+    frame == 0 || w.0 >= frame && core().g.is_done(w.1[frame as usize % 8])
+}
 /// Until the card is done with one of the last frames.
-fn done_with(frame: u64) {
+pub fn done_with(frame: u64) {
     if frame == 0 {
         return;
     }
+    let _s = sys::spans::span("waits for the card", frame);
     let n = {
         let mut w = WENT.lock().unwrap();
         while w.0 < frame {
@@ -1025,9 +1070,9 @@ fn done_with(frame: u64) {
         core().g.wait(n);
     }
 }
-/// A frame was handed over: the engine goes on once the card is done with the one before.
+/// A frame was handed over: the engine goes on once the card is done with the one before, or at once, where the next one waits for that on its way (`begins`).
 fn before_the_next(frame: u64) {
-    if AHEAD.load(Relaxed) {
+    if AHEAD.load(Relaxed) && !crate::begins::handed(frame) {
         done_with(frame - 1);
     }
 }
@@ -1051,6 +1096,7 @@ pub fn handed_over() -> u64 {
 /// The same as `submit`, but for what can wait until the game is at its next frame. What the frame reads of the game's memory stays as it is until the card has marked it as
 /// done, so its last commands can be made later; what goes onto the card before it is settled here.
 fn hand_over_apart(i: u32) {
+    let s = sys::spans::span("hands over", 0);
     pictures::flush();
     super::placement::send_rings();
     super::both::frame();
@@ -1058,9 +1104,10 @@ fn hand_over_apart(i: u32) {
     super::between::passed_by();
     super::size::handed_over();
     super::behind::tidy();
-    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped();
+    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped() || sys::spans::on();
     let number = handed_over();
     for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed, number });
+    drop(s);
     before_the_next(number);
     tell();
     display::shown();
@@ -1068,7 +1115,7 @@ fn hand_over_apart(i: u32) {
 }
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
-    CONTEXTS.fetch_max(super::calls::contexts_used(), Relaxed);
+    CONTEXTS.fetch_max(super::contexts::took(), Relaxed);
     send_held();
     if let Some(i) = shown {
         HANDED_OVER.fetch_add(1, Relaxed);
@@ -1458,16 +1505,23 @@ pub fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The draws of the frame before (for a lap's line).
+pub fn draws() -> u32 {
+    DRAWS.load(Relaxed)
+}
+static DRAWS: AtomicU32 = AtomicU32::new(0);
 /// A line of figures every five seconds.
 fn tell() {
     static LAST: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
     let k = std::mem::take(&mut *COUNTS.lock().unwrap());
+    DRAWS.store(k.draws as u32, Relaxed);
     let mut l = LAST.lock().unwrap();
     let (since, frames) = l.get_or_insert((Instant::now(), 0));
     *frames += 1;
     if since.elapsed().as_secs() < 5 {
         return;
     }
+    let of = (*frames).max(1) as f64;
     (*since, *frames) = (Instant::now(), 0);
     let c = core();
     let (used, has) = c.g.memory_used();
@@ -1506,15 +1560,25 @@ fn tell() {
         say!("  the compute queue: {} lists, {} steps; {} touch images, {} have passes or other work; {} handed over on drawing's queue", k.0, k.1, k.2, k.3, k.4);
     }
     say!("{}", crate::heap::report());
+    let sent: Vec<String> = gnm::arena::sent().into_iter().map(|(w, (n, b))| format!("{w:x}: {:.0} KB in {:.0}", b as f64 / 1024.0 / of, n as f64 / of)).collect();
+    say!("  sent to the card a frame, by where it lies (4 GiB each): {}; {:.0} KB back", sent.join(", "), super::both::BACK.swap(0, Relaxed) as f64 / 1024.0 / of);
     if let Some(l) = super::between::report() {
         say!("{l}");
     }
     if let Some(l) = compute_times() {
         say!("{l}");
     }
-    say!("  at most {} of the engine's 254 contexts in use", CONTEXTS.swap(0, Relaxed));
+    say!("  at most {} of {} drawing contexts in use", CONTEXTS.swap(0, Relaxed), super::contexts::ALL);
+    let most = super::placement::MOST.each_ref().map(|n| n.swap(0, Relaxed) >> 10);
+    say!("  at most in the rings: the processor's {} KB, commands {}, tables {}; {} pieces found no room in theirs", most[0], most[3], most[4], super::placement::ELSEWHERE.swap(0, Relaxed));
     if let Some(l) = super::particles::told() {
         say!("{l}");
+    }
+    let shared = gnm::tape::JOINED.each_ref().map(|n| n.swap(0, Relaxed) as f64 / of);
+    say!("  lists that go on in the pass before them: {:.0} a frame, with their own {:.0}", shared[0], shared[1]);
+    let strands = gnm::context::STRANDS.each_ref().map(|n| n.swap(0, Relaxed));
+    if strands[0] > 0 {
+        say!("  ribbons put in order: {:.1} a frame, at most {} particles", strands[0] as f64 / of, strands[1]);
     }
     let built: Vec<u32> = gnm::tape::BUILT.iter().map(|b| b.swap(0, Relaxed) / 1000).collect();
     if built.iter().any(|&b| b > 0) {
@@ -1542,10 +1606,15 @@ fn tell() {
     if let Some(l) = crate::scripts::unswept_report() {
         say!("{l}");
     }
+    if let Some(l) = crate::sounds::told() {
+        say!("{l}");
+    }
     let (compute, drawing) = (p.in_frame.0.swap(0, Relaxed), p.in_frame.1.swap(0, Relaxed));
     if compute + drawing > 0 {
         say!("  pipelines a frame made itself: {compute} compute, {drawing} drawing");
     }
+    let left = gnm::programs::LEFT.each_ref().map(|n| n.load(Relaxed));
+    say!("  programs left on the disk until asked for: {}, {} of them asked for", left[0], left[1]);
     let (ahead, not) = (p.first_used.0.swap(0, Relaxed), p.first_used.1.swap(0, Relaxed));
     if ahead + not > 0 {
         say!("  programs used for the first time: {ahead} read from their package ahead, {not} not");

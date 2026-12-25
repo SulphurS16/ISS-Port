@@ -70,7 +70,7 @@ for_game! {
                 say!("{}", if shall { "the picture is in HDR from now on" } else { "the picture is no longer in HDR" });
             }
         }
-        own::begins()(renderer, frame);
+        super::contexts::made_ready(renderer, || own::begins()(renderer, frame));
         size::begins();
     }
 }

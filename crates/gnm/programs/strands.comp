@@ -1,0 +1,113 @@
+// Particles that hang together as strands, put in order: by strand and, within one, by their number. The engine has a program for this (0x733159e3d588d591) in which each particle reads all
+// others from memory, one after the other, and waits for each: thousands of them took up to 700 us, a few warps of the card at work and every full stop of the frame beside it waiting for them.
+// Here a group reads all keys once, beside each other, into memory of its own, and compares from there. (From the owner's First Light port, `crates/draw/src/own/strands.comp`; this game's own
+// program does the same.)
+//
+// A particle has 96 bytes. Its key stands at 28: the strand's number in the upper 12 bits, its own in the lower 20, which count round. The particles from `first` on, `count` of them, are
+// written once more behind these, those of a strand of two or more: with noughts from 32 on, their own place less one at 28, and how far along the strand they are at 80. For each that has one
+// before it, a pair goes to the second list: how far the middle between the two is from the eye (or, if the setting says so, less the particle's depth), and its place. The note of how far a
+// particle went in this frame, for pictures between two frames, goes along (`shaders::Moves`).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint w[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers { float f[]; };
+// Where the particles, the pairs and the pairs' counter are; the program's three sets of constants; the notes. How many particles and pairs there is room for.
+layout(push_constant) uniform Where { uvec2 particles, pairs, counter, range, setting, view, notes; uint room, pair_room; };
+const uint STEP = 24;
+const uint MOST = 4096;
+const uint NOTES = 1u << 17;
+shared uvec4 keys[MOST / 4];
+
+void main() {
+    uint first = Words(range).w[2], count = Words(range).w[3];
+    Words p = Words(particles);
+    uint me = gl_GlobalInvocationID.x;
+    bool here = count <= MOST;
+    if (here)
+        for (uint j = gl_LocalInvocationIndex; j < count; j += 64u) keys[j >> 2][j & 3u] = p.w[(first + j) * STEP + 7u];
+    barrier();
+    if (me >= count) return;
+    uint i = first + me;
+    uint key = p.w[i * STEP + 7u];
+    int strand = int(key) >> 20;
+    uint number = key & 0xFFFFFu;
+    uint before = 0u, along = 0u, members = 0u;
+    int previous = -1;
+    bool next = false;
+    if (here) {
+        // Four at a time. The nearest of those before it is the one with the least distance; of two alike the later.
+        uvec4 counted = uvec4(0u), those = uvec4(0u), ours = uvec4(0u), after = uvec4(0u), nearest = uvec4(~0u);
+        for (uint j = 0u; j < count; j += 4u) {
+            uvec4 k = keys[j >> 2], at = j + uvec4(0u, 1u, 2u, 3u);
+            uvec4 there = uvec4(lessThan(at, uvec4(count))), same = uvec4(equal(ivec4(k) >> 20, ivec4(strand))) & there;
+            uvec4 apart = (uint(strand) - uvec4(ivec4(k) >> 20)) >> 19 & 1u, far = (number - k) & 0xFFFFFu;
+            counted += there & ~same & (apart ^ 1u);
+            ours += same;
+            uvec4 behind = far >> 19 & same, ahead = same & ~behind & uvec4(notEqual(far, uvec4(0u)));
+            after |= behind;
+            those += ahead;
+            nearest = min(nearest, far << 12 | (0xFFFu - at) | (ahead - 1u));
+        }
+        before = counted.x + counted.y + counted.z + counted.w;
+        members = ours.x + ours.y + ours.z + ours.w;
+        along = those.x + those.y + those.z + those.w;
+        next = any(notEqual(after, uvec4(0u)));
+        uint least = min(min(nearest.x, nearest.y), min(nearest.z, nearest.w));
+        if (along > 0u) previous = int(first + 0xFFFu - (least & 0xFFFu));
+    } else {
+        uint last = 0u;
+        for (uint j = 0u; j < count; j++) {
+            uint k = p.w[(first + j) * STEP + 7u];
+            int other = int(k) >> 20;
+            if (other != strand) {
+                before += (uint(strand - other) & 0x80000u) == 0u ? 1u : 0u;
+                continue;
+            }
+            members++;
+            uint n = k & 0xFFFFFu;
+            if (n == number) continue;
+            if (((number - n) & 0x80000u) != 0u) {
+                next = true;
+            } else {
+                along++;
+                if (previous < 0 || ((n - last) & 0x80000u) == 0u) {
+                    last = n;
+                    previous = int(first + j);
+                }
+            }
+        }
+    }
+    if (previous < 0 && !next) return;
+    uint to = first + count + before + along;
+    uint w[STEP];
+    for (uint j = 0u; j < STEP; j++) w[j] = p.w[i * STEP + j];
+    w[7] = to - 1u;
+    w[8] = w[9] = w[10] = 0u;
+    w[20] = floatBitsToUint(float(along) * (1.0 / float(members)));
+    if (to < room) {
+        for (uint j = 0u; j < STEP; j++) p.w[to * STEP + j] = w[j];
+        Words n = Words(notes);
+        for (uint j = 0u; j < 4u; j++) n.w[(to & (NOTES - 1u)) * 4u + j] = n.w[(i & (NOTES - 1u)) * 4u + j];
+    }
+    if (previous < 0) return;
+    vec3 at = vec3(uintBitsToFloat(w[0]), uintBitsToFloat(w[1]), uintBitsToFloat(w[2]));
+    float far;
+    if (Numbers(setting).f[0] != 0.0) {
+        far = -at.z;
+    } else {
+        uint o = uint(previous) * STEP;
+        vec3 there = vec3(uintBitsToFloat(p.w[o]), uintBitsToFloat(p.w[o + 1u]), uintBitsToFloat(p.w[o + 2u]));
+        Numbers v = Numbers(view);
+        vec3 d = 0.5 * (at + there) - vec3(v.f[12], v.f[13], v.f[14]);
+        far = dot(d, d);
+    }
+    if (isnan(far) || isinf(far)) return;
+    uint n = atomicAdd(Words(counter).w[0], 1u);
+    if (n < pair_room) {
+        Words q = Words(pairs);
+        q.w[n * 2u] = floatBitsToUint(far);
+        q.w[n * 2u + 1u] = to;
+    }
+}

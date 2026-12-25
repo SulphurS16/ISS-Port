@@ -2,7 +2,7 @@
 //! the globals (see `shaders`), the recording asks here.
 
 use gpu::{Buffer, Gpu};
-use std::sync::atomic::{AtomicPtr, Ordering::*};
+use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::*};
 
 /// A stretch of the game's addresses and the buffer that holds it.
 pub struct Region {
@@ -37,6 +37,8 @@ pub struct Space {
     /// Windows the game's own addresses will need.
     kept: std::ops::RangeInclusive<usize>,
     _nothing: Option<Buffer>,
+    /// Where the second list of records begins (`second_records`).
+    second: AtomicU64,
 }
 
 impl Space {
@@ -51,7 +53,7 @@ impl Space {
         let nothing = g.nothing((4 << 30) + (64 << 20));
         let probes = g.readback_buffer(64 << 10)?;
         let ways = g.buffer(shaders::WAYS as u64 * 32)?;
-        let s = Space { globals, probes, ways, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, _nothing: nothing };
+        let s = Space { globals, probes, ways, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, _nothing: nothing, second: AtomicU64::new(u64::MAX) };
         for w in 0..shaders::WINDOWS {
             match &s._nothing {
                 Some(b) => s.row(w, b.address, b.address + b.size),
@@ -85,6 +87,11 @@ impl Space {
     /// Where the second of the two lists of records begins that programs that move things append to.
     pub fn second_records(&self, address: u64) {
         self.word(shaders::ROW_WAYS, 2, address as u32);
+        self.second.store(address, Release);
+    }
+    /// Whether a list of records is that one.
+    pub fn is_second(&self, address: u64) -> bool {
+        self.second.load(Acquire) == address
     }
     /// The card's address of the notes beside a list of records.
     pub fn ways_of(&self, second: bool) -> u64 {

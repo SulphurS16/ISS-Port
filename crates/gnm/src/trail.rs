@@ -81,6 +81,24 @@ pub fn take_times(g: &Gpu) -> Vec<(f64, u32, String)> {
     l
 }
 
+/// Whether passes and compute steps have their names in the commands, for profilers (`GPU_LABELS=1`).
+pub fn labels() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("GPU_LABELS").is_some())
+}
+#[inline]
+pub(crate) fn name(c: &mut Commands, what: impl FnOnce() -> String) {
+    if labels() {
+        c.label(what().trim());
+    }
+}
+#[inline]
+pub(crate) fn named(c: &mut Commands) {
+    if labels() {
+        c.label_end();
+    }
+}
+
 /// Times of one frame as it really ran, whatever order its work was put in: entry by entry where a pass or a level ended.
 /// Frames built while this isn't zero take them, and count it down.
 pub static WHOLE: AtomicU32 = AtomicU32::new(0);
@@ -132,16 +150,23 @@ pub fn whole_so_far() -> usize {
 }
 /// The frames whose times were taken: what each part took (nanoseconds) and what it was. The card must have done them.
 pub fn take_whole(g: &Gpu) -> Vec<Vec<(f64, String)>> {
+    let ns = g.caps.timestamps_ns as f64;
+    let since = |l: Vec<(u64, String)>| {
+        let mut before = None;
+        l.into_iter().map(|(t, name)| (before.replace(t).map_or(0.0, |b| t.saturating_sub(b) as f64 * ns), name)).collect()
+    };
+    take_moments(g).into_iter().map(since).collect()
+}
+/// The same as moments on the card's clock (one for both its queues): when each part was over.
+pub fn take_moments(g: &Gpu) -> Vec<Vec<(u64, String)>> {
     let mut out = vec![];
     for l in std::mem::take(&mut *FRAMES.lock()) {
-        let (mut before, mut f) = (None, vec![]);
+        let mut f = vec![];
         for (q, name) in l {
-            let Some(t) = g.answer(gpu::Query::Time, q) else {
-                g.forget(gpu::Query::Time, q);
-                continue;
-            };
-            f.push((before.map_or(0.0, |b| t.saturating_sub(b) as f64 * g.caps.timestamps_ns as f64), name));
-            before = Some(t);
+            match g.answer(gpu::Query::Time, q) {
+                Some(t) => f.push((t, name)),
+                None => g.forget(gpu::Query::Time, q),
+            }
         }
         out.push(f);
     }

@@ -223,7 +223,7 @@ fn over(effects: usize) {
         return theirs::effects_over()(effects);
     }
     if how() == How::Never {
-        settle();
+        settle(true);
         {
             let mut t = TAKING.lock().unwrap();
             t.lots.clear();
@@ -251,8 +251,23 @@ fn over(effects: usize) {
     frame::send_held();
     without_waits(|| theirs::effects_over()(effects));
 }
-/// A frame was handed over, and the next one is about to begin: what the card found out is taken in.
-pub fn settle() {
+/// The engine's jobs that go through what an effect's particles hit are done, and their list is gone.
+fn looked_through(effects: usize) {
+    const HITS: usize = 0x2f8;
+    // SAFETY: the engine's object of effects and its list of jobs, as 0x3ee470 leaves them.
+    unsafe {
+        let list = rd::<usize>(effects + HITS);
+        if list != 0 {
+            theirs::wait_for_jobs()(host::at(0x1d1bfe0), list);
+            *(list as *mut u64) = 0;
+            *((effects + HITS) as *mut usize) = 0;
+        }
+    }
+}
+/// A frame was handed over: what the card found out about its particles is taken in, once the next one comes to its own lists (`late`, `begins::lists_begin`: these lists reach the card with
+/// the frame, so whoever waits for them right behind it waits for the card), or before the next one begins. The next frame's work for the effects' looks has begun by `late` (0x3ea440), so only
+/// what belongs to the frame before is ended there. What the next frame's own work sees of it, whether an effect still has particles, is a frame older then than on the console.
+pub fn settle(late: bool) {
     let (effects, until) = {
         let mut t = TAKING.lock().unwrap();
         (std::mem::take(&mut t.left), t.until)
@@ -260,6 +275,7 @@ pub fn settle() {
     if effects == 0 {
         return;
     }
+    let _s = sys::spans::span("takes in the particles", 0);
     let from = Instant::now();
     let check = TAKING.lock().unwrap().check.take();
     frame::wait_for(until);
@@ -269,7 +285,11 @@ pub fn settle() {
     without_waits(|| {
         own::counted()(effects);
         // (Its jobs that let particles collide are waited for there.)
-        theirs::effects_over()(effects);
+        if late {
+            looked_through(effects);
+        } else {
+            theirs::effects_over()(effects);
+        }
     });
     HANDED_OVER.store(false, Relaxed);
     let mut t = TAKING.lock().unwrap();
@@ -337,11 +357,13 @@ theirs! {
     /// So many places in both tables of lamps: where they are, how many there were.
     keep_lamps: 0x16dd50, fn(usize, i32, *mut u64, *mut u64) -> i32;
     hand_over: 0x1691e0, fn(usize) -> u32;
+    wait_for_jobs: 0x243c50, fn(usize, usize);
 }
 for_game! {
     /// The frame's particles begin. (What they hand over effect by effect goes to the card when this is through.)
     fn begin(effects: usize, x: usize) {
-        settle();
+        let _s = sys::spans::span("the particles' lists", 0);
+        settle(true);
         own::begin()(effects, x);
         frame::send_held();
     }

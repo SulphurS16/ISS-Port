@@ -38,6 +38,7 @@ mod graphics;
 mod hand;
 mod heap;
 mod hud;
+mod jobs;
 mod keeping;
 mod inhand;
 mod lens;
@@ -70,7 +71,9 @@ mod scripts;
 mod shake;
 mod signs;
 mod sound;
+mod sorts;
 mod sounds;
+mod stages;
 mod stalls;
 mod steps;
 mod system;
@@ -401,7 +404,17 @@ fn main() {
 
     // (The port's threads that make a frame's commands stay near the game's, those that compile what comes later out of their way.)
     let _ = gnm::crew::STARTED.set(|_, waits| sys::cores::mine(if waits { sys::cores::Side::Away } else { sys::cores::Side::Beside }));
-    let plan = std::env::var("ISS_CORES").ok().and_then(|w| sys::cores::Plan::parse(&w)).or(sys::cores::Plan::parse(&settings::get().get("system.processor")));
+    // (`ISS_HELD=6`, `4x1`, `4+4`: as if the processor had no more cores than that.)
+    if let Some(t) = std::env::var("ISS_HELD").ok().and_then(|w| sys::cores::held(&w)) {
+        say!("{t}");
+    }
+    let _ = sys::spans::NAME.set(clib::threads::name);
+    // (The setting's "home", one half of the processor, has the main thread on a core of its own there: in Eugene's mission a frame took 4.6 ms instead of 5.0, `local/run/sn1`, 2026-12-25.)
+    let set = || match settings::get().get("system.processor").as_str() {
+        "home" => Some(sys::cores::Plan::Near),
+        w => sys::cores::Plan::parse(w),
+    };
+    let plan = std::env::var("ISS_CORES").ok().and_then(|w| sys::cores::Plan::parse(&w)).or_else(set);
     let plan = plan.unwrap_or(sys::cores::Plan::All);
     say!("{}", sys::cores::settle(plan));
     if let Err(e) = graphics::start(&places::get().made, &places::get().notes, w.safe) {
@@ -421,8 +434,9 @@ fn main() {
 
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
-    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
-    let table: Vec<_> = [boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
+    drive::DRIVEN.store(w.drive.is_some(), Relaxed);
+    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
+    let table: Vec<_> = [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,

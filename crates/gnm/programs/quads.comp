@@ -1,21 +1,29 @@
 #version 460
-// The card draws no quads: the arguments of a draw of them, made by the card itself, become those of an indexed draw of
-// triangles. Its indices are always the same (`Core::quads`), or made of the quads' own (`quads::Turned`).
+// The card draws no quads: the arguments of draws of them, made by the card itself, become those of indexed draws of
+// triangles. Their indices are always the same (`Core::quads`), or made of the quads' own (`quads::Turned`). Up to twelve draws at once
+// (`context::TURNS`), each by an invocation of its own.
 #extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 
-layout(local_size_x = 1) in;
+layout(local_size_x = 12) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Plain { uint vertices, instances, first_vertex, first_instance; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Indexed { uint indices, instances, first_index; int base; uint first_instance; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Listed { uint indices, instances, first_index; int base; uint first_instance; };
-layout(push_constant) uniform Words { uvec2 from, to; uint listed; };
+// Where the first one's goes, the others' behind it; how many there are (the lowest eight bits) and which of them have indices of their own (a bit each above that); where each comes from: its
+// lower half, the upper one is the same for all.
+layout(push_constant) uniform Words { uvec2 to; uint which, high, low[12]; };
 
 // As many quads as there are indices for (`QUADS`).
 const uint MOST = 1u << 17;
 
 void main() {
-    Indexed o = Indexed(to);
-    if (listed != 0) {
+    uint i = gl_LocalInvocationIndex;
+    if (i >= (which & 255u))
+        return;
+    uvec2 from = uvec2(low[i], high);
+    Indexed o = Indexed(to) + i;
+    if ((which >> (8 + i) & 1u) != 0) {
         Listed l = Listed(from);
         o.indices = l.indices / 4 * 6;
         o.instances = l.instances;

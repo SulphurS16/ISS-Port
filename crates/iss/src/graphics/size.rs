@@ -423,7 +423,7 @@ host::for_game! {
             }
         }
         std::mem::take(&mut *EARLY.lock().unwrap()).into_iter().for_each(|(group, jobs)| theirs::behind()(group, jobs));
-        own::fill()(renderer, jobs);
+        super::contexts::passes_begin(renderer, jobs);
     }
     /// Behind the finished picture (pass 33, the map's): a scene of another size that no upscaler brought over goes over here.
     fn finished(context: usize) {
@@ -463,7 +463,7 @@ host::ours! {
     measures(also): 0x172320, fn(usize), measures;
     brightness(also): 0x171610, fn(usize, usize, usize, *mut f32) -> u8, brightness;
     passes(also): 0x198a70, fn(usize, usize), passes;
-    fill(also): 0x1f2d70, fn(usize, usize), fill;
+    fill: 0x1f2d70, fn(usize, usize), fill;
     finished(also): 0x195840, fn(usize), finished;
 }
 

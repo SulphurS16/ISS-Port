@@ -220,6 +220,67 @@ pub fn send_of_rings(from: u64, n: u64) {
         _ => behind::send(from, unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) }),
     }
 }
+// Two of the rings hold what the console's card would be told, the lists' commands and the tables the engine's layer binds by. Each of a frame's 50 to 150 drawing contexts takes them in large
+// pieces (32 KB for its first, 128 and 512 for the next; tables always 32) and writes a few KB: constants among the commands, tables where a program has more to look at than fits into
+// registers. What of a piece was written its context knows itself, and nobody reads the rest. (Until 2026-12-25 all of the pieces were sent: 8 to 15 MB a frame, most of what went over the bus.)
+
+/// The rings of commands and of tables.
+const COMMANDS: usize = 3;
+const TABLES: usize = 4;
+/// Of a context: the piece it writes commands to (where that begins, where it goes on), the pieces before it (where each begins, how many words) and how many; of its binding layer: the piece it
+/// writes tables to.
+const NOW: (usize, usize) = (8, 0x18);
+const GONE: (usize, usize) = (0xcc70, 0xd070);
+const TABLE: (usize, usize) = (0x128 + 0x28, 0x128 + 0x20);
+/// Contexts that took a piece of either for this frame; pieces of tables that are full: what was written.
+static TAKERS: Mutex<std::collections::BTreeSet<usize>> = Mutex::new(std::collections::BTreeSet::new());
+static BEFORE: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+/// (`ISS_WHOLE_RINGS=1`, to compare: all of them is sent.)
+static ALL_OF_IT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_WHOLE_RINGS").is_ok_and(|v| v == "1"));
+/// What this frame's contexts wrote into one of the two, in order; within the ring's half in use.
+fn written_of(tables: bool, half: u64, end: u64) -> Vec<(u64, u64)> {
+    let mut l = Vec::new();
+    // SAFETY: the engine's contexts, whose lists are whole: this is the hand-over.
+    unsafe {
+        let rd = |a: usize| (a as *const u64).read_unaligned();
+        for &c in TAKERS.lock().unwrap().iter() {
+            if tables {
+                l.push((rd(c + TABLE.0), rd(c + TABLE.1)));
+            } else {
+                l.push((rd(c + NOW.0), rd(c + NOW.1)));
+                for i in 0..(rd(c + GONE.1) as u32).min(64) as usize {
+                    let from = rd(c + GONE.0 + 16 * i);
+                    l.push((from, from + (rd(c + GONE.0 + 16 * i + 8) as u32) as u64 * 4));
+                }
+            }
+        }
+    }
+    if tables {
+        l.extend(BEFORE.lock().unwrap().iter());
+    }
+    l.retain(|x| x.1 > x.0 && x.0 >= half && x.1 <= end);
+    l.sort_unstable();
+    l.dedup();
+    l
+}
+/// The light for each object that is drawn: the engine takes room for the most there can be of its two lists of inputs (32 and 4 bytes for each), and tells how many there are. Nobody reads the
+/// rest of that room.
+fn light_unused() -> Vec<(u64, u64)> {
+    const LIGHT: u32 = 0x7dff738;
+    const LISTS: [(usize, u64, u64); 2] = [(0x50, 0x20, 0xf_ffe0), (0x58, 4, 0x1_fffc)];
+    const MANY: usize = 0x68;
+    if *ALL_OF_IT {
+        return Vec::new();
+    }
+    // SAFETY: the engine's object, whose lists are whole: this is the hand-over.
+    unsafe {
+        let o = host::at(LIGHT);
+        let n = (*((o + MANY) as *const i32)).max(0) as u64;
+        let mut l: Vec<(u64, u64)> = LISTS.iter().map(|(at, bytes, all)| (*((o + at) as *const u64), (n * bytes).min(*all), *all)).filter(|x| x.0 != 0).map(|(at, used, all)| (at + used, at + all)).collect();
+        l.sort_unstable();
+        l
+    }
+}
 /// What the processor wrote into the rings for this frame. (All of it, once the engine hands the frame over: whoever took room earlier
 /// may have written until then.)
 pub fn send_rings() -> u64 {
@@ -234,6 +295,9 @@ pub fn send_rings() -> u64 {
     }
     let mut sent_now = vec![];
     let mut go = |from: u64, n: u64| {
+        if n == 0 {
+            return;
+        }
         sent_now.push((from, n));
         send_of_rings(from, n);
         if late {
@@ -242,6 +306,7 @@ pub fn send_rings() -> u64 {
         }
         sent += n;
     };
+    let light = light_unused();
     for i in (0..RINGS.len()).filter(|i| *i != CARDS) {
         // SAFETY: the renderer's object: its ring, as above.
         let (half, now, end) = unsafe {
@@ -249,10 +314,26 @@ pub fn send_rings() -> u64 {
             let which = (*(r.add(5) as *const u32)) as usize & 1;
             ((*r.add(which)).load(Relaxed), (*r.add(2)).load(Acquire), (*r.add(3)).load(Relaxed))
         };
-        if half != 0 && now > half {
-            go(half, now.min(end) - half);
+        if half == 0 || now <= half {
+            continue;
         }
+        MOST[i].fetch_max(now - half, Relaxed);
+        let end = now.min(end);
+        if (i == COMMANDS || i == TABLES) && !*ALL_OF_IT {
+            for (from, to) in written_of(i == TABLES, half, end) {
+                go(from, to - from);
+            }
+            continue;
+        }
+        let mut from = half;
+        for &(a, b) in light.iter().filter(|x| x.0 >= half && x.1 <= end) {
+            go(from, a - from);
+            from = b;
+        }
+        go(from, end - from);
     }
+    TAKERS.lock().unwrap().clear();
+    BEFORE.lock().unwrap().clear();
     let over = std::mem::take(&mut *OVER.lock().unwrap());
     over.iter().for_each(|(at, n)| go(*at, *n));
     *SPILLED.lock().unwrap() = over;
@@ -287,6 +368,25 @@ fn written_late() {
     }
 }
 
+/// For development (`rooms <seconds>` in a script): who in the game takes room for a frame's data, by the three innermost callers: how often, how much in all, how much at most at once.
+static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ASKERS: Mutex<std::collections::BTreeMap<[u64; 3], (u64, u64, u64)>> = Mutex::new(std::collections::BTreeMap::new());
+pub fn rooms(seconds: f32) {
+    let shown = || crate::display::SHOWN.load(Relaxed);
+    ASKERS.lock().unwrap().clear();
+    let from = shown();
+    ASKED.store(true, Relaxed);
+    std::thread::sleep(std::time::Duration::from_secs_f32(seconds));
+    ASKED.store(false, Relaxed);
+    let frames = (shown() - from).max(1) as f64;
+    let mut l: Vec<_> = std::mem::take(&mut *ASKERS.lock().unwrap()).into_iter().collect();
+    l.sort_by_key(|x| std::cmp::Reverse(x.1.1));
+    say!("room taken for a frame's data: {:.0} KB a frame", l.iter().map(|x| x.1.1).sum::<u64>() as f64 / 1024.0 / frames);
+    for (k, (n, bytes, most)) in l.iter().take(16) {
+        say!("  {:.1} KB in {:.1} pieces (at most {} KB) by {}", *bytes as f64 / 1024.0 / frames, *n as f64 / frames, most >> 10, k.map(|a| format!("{a:x}")).join(" < "));
+    }
+}
+
 /// Takes room in a ring; None: it is full.
 fn room(i: usize, size: u64, align: u64) -> Option<u64> {
     // SAFETY: the renderer's object: where the ring stands and where it ends, used by all its threads at once.
@@ -294,6 +394,41 @@ fn room(i: usize, size: u64, align: u64) -> Option<u64> {
     let begin = |v: u64| (v + align - 1) & !(align - 1);
     let before = now.fetch_update(AcqRel, Relaxed, |v| (begin(v) + size <= end).then(|| begin(v) + size)).ok()?;
     Some(begin(before))
+}
+
+/// How much a context gets for its tables at a time. (The engine's own 32 KB for each of at most 254 contexts, which its ring of 10 MB a frame was made for; with twice as many of them,
+/// `contexts`, it ran out in a crowded street, and most write a few KB.)
+const TABLES_PIECE: u64 = 0x2000;
+/// How full each ring has been at most since this was last asked; pieces for contexts that found no room in theirs.
+pub static MOST: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+pub static ELSEWHERE: AtomicU64 = AtomicU64::new(0);
+
+/// Where the half of a ring begins that is this frame's.
+///
+/// # Safety
+/// Once the renderer stands.
+unsafe fn half_of(i: usize) -> u64 {
+    // SAFETY: the renderer's object, by the caller's word.
+    unsafe {
+        let r = ring(i);
+        (*r.add(*(r.add(5) as *const u32) as usize & 1)).load(Relaxed)
+    }
+}
+/// A piece of a ring for a context's commands or tables; from another one if it is full. (The engine hands out a full ring's first piece once more, for commands, over what another context wrote
+/// there, and nothing at all for tables, which ends the game.)
+fn piece_for(i: usize, size: u64) -> u64 {
+    if let Some(at) = room(i, size, 0x100) {
+        return at;
+    }
+    if let Some(at) = [COMMANDS, TABLES, PROCESSORS, CARDS].into_iter().filter(|k| *k != i).find_map(|k| room(k, size, 0x100)) {
+        ELSEWHERE.fetch_add(1, Relaxed);
+        OVER.lock().unwrap().push((at, size));
+        return at;
+    }
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    TOLD.call_once(|| say!("all of the frame's rings are full: a list of draws writes over another"));
+    // SAFETY: the renderer stands: this is one of its lists.
+    unsafe { half_of(i) }
 }
 
 /// Runs something that takes pieces of both sides' block, where there is one.
@@ -430,12 +565,45 @@ for_game! {
         if n == 0 {
             return 0;
         }
+        if ASKED.load(Relaxed) {
+            let c = crate::report::callers(&raw const size as u64, 3);
+            let k = std::array::from_fn(|i| c.get(i).copied().unwrap_or(0));
+            let mut l = ASKERS.lock().unwrap();
+            let e = l.entry(k).or_default();
+            (e.0, e.1, e.2) = (e.0 + 1, e.1 + n, e.2.max(n));
+        }
         room(PROCESSORS, n, a).or_else(|| room(CARDS, n, a).inspect(|at| OVER.lock().unwrap().push((*at, n)))).unwrap_or(0)
     }
     /// Room for what the card writes in this frame.
     fn cards_room(_r: usize, size: u32, align: u32) -> u64 {
         let (n, a) = (size as u64, align.max(1) as u64);
         if n == 0 { 0 } else { room(CARDS, n, a).or_else(|| room(PROCESSORS, n, a)).unwrap_or(0) }
+    }
+
+    /// A context has no room for commands left, or none yet.
+    fn more_commands(a: usize, words: usize, context: usize) -> usize {
+        TAKERS.lock().unwrap().insert(context);
+        own::more_commands()(a, words, context)
+    }
+    /// The piece it gets.
+    fn for_commands(size: u32) -> u64 {
+        // SAFETY: the renderer's object: where the half in use begins.
+        if size == 0 { unsafe { half_of(COMMANDS) } } else { piece_for(COMMANDS, size as u64) }
+    }
+    /// The same for the tables of its binding layer. (What was written of the piece it had is noted: it forgets that one.)
+    fn more_tables(binding: usize, words: usize, got: *mut u32, _context: usize) -> usize {
+        let size = (words as u64 * 4).next_multiple_of(TABLES_PIECE);
+        // SAFETY: the engine's binding layer of a context, on the thread that writes its list; where it wants to hear how many words it got.
+        unsafe {
+            let at = |o: usize| *((binding + o) as *const u64);
+            let (from, to) = (at(0x28), at(0x20));
+            if to > from {
+                BEFORE.lock().unwrap().push((from, to));
+            }
+            *got = (size / 4) as u32;
+        }
+        TAKERS.lock().unwrap().insert(binding - 0x128);
+        piece_for(TABLES, size) as usize
     }
 
     // Who works on its pieces with both.
@@ -511,6 +679,9 @@ ours! {
     wardrobe(also): 0x3d5a00, fn(usize), wardrobe;
     cubes(also): 0x5bab0, fn(usize), cubes;
     start_renderer(also): 0x1ef980, fn(usize), start_renderer;
+    more_commands(also): 0x11eed0, fn(usize, usize, usize) -> usize, more_commands;
+    more_tables: 0x11ef90, fn(usize, usize, *mut u32, usize) -> usize, more_tables;
+    for_commands: 0x1f0ac0, fn(u32) -> u64, for_commands;
     processors_room: 0x1f0870, fn(usize, u32, u32) -> u64, processors_room;
     cards_room: 0x1f08f0, fn(usize, u32, u32) -> u64, cards_room;
 

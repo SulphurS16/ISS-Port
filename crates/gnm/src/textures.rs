@@ -394,6 +394,12 @@ impl Textures {
         (d, (first, layers), read)
     }
 
+    /// Whether one of these numbers shows the image a texture has: it itself, or another made of the same image.
+    pub fn shows(&self, t: &Arc<Texture>, numbers: &[u32]) -> bool {
+        let has = |t: &Texture| numbers.iter().any(|n| n.wrapping_sub(t.slots.first) < t.slots.count);
+        !numbers.is_empty() && (has(t) || self.all.read().iter().flatten().any(|o| o.use_ != Use::File && Arc::ptr_eq(&o.image, &t.image) && has(o)))
+    }
+
     /// The texture a T# with this number shows, and which of its levels.
     pub fn by_number(&self, number: u32) -> Option<(Arc<Texture>, u32)> {
         let mut found = None;

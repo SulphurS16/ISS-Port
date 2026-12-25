@@ -10,6 +10,7 @@ pub mod both;
 pub mod calls;
 pub mod camera;
 pub mod casts;
+pub mod contexts;
 pub mod crisp;
 pub mod frame;
 pub mod hdr;

@@ -11,6 +11,7 @@ pub mod made;
 pub mod order;
 pub mod own;
 pub mod programs;
+pub mod quick;
 pub mod quads;
 pub mod rays;
 pub mod sets;
@@ -101,6 +102,7 @@ impl Core {
         let counters = g.buffer(shaders::COUNTERS as u64 * 4)?;
         g.set_counters(&counters);
         own::QUADS.pipeline(g);
+        own::STRANDS.pipeline(g);
         Ok(Box::leak(Box::new(Core {
             g,
             space: space::Space::new(g, kept)?,
@@ -159,6 +161,7 @@ impl Core {
         if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {
             match f.commands(self) {
                 Ok(mut c) => {
+                    trail::name(&mut c, || "sent to the card".to_string());
                     if let Some(f) = self.frames() {
                         c.buffers(gpu::Access::All, gpu::Access::CopyTo);
                         c.barriers();
@@ -167,6 +170,7 @@ impl Core {
                     }
                     self.arena.work(&self.space, &mut c, &u.buffers);
                     self.textures.work(&mut c, u.textures);
+                    trail::named(&mut c);
                     out.push(c.finish().as_uploads());
                 }
                 Err(e) => gpu::say(2, &format!("recording uploads: {e}")),
@@ -252,6 +256,21 @@ impl Core {
     }
 }
 
+impl Uploads {
+    /// Takes out what goes to memory that nothing under way on the card reads (`free`, by where it goes) and what is written anew each frame: that can be copied beside drawing, before its own
+    /// frame begins there. None: there is nothing of the kind.
+    pub fn beside(&mut self, free: impl Fn(u64) -> bool) -> Option<Uploads> {
+        let goes = |w: &arena::Work| matches!(w, arena::Work::Copy { to, .. } if free(*to));
+        // (Zeroes for fresh memory come before what is put there: then all keep their order.)
+        if self.buffers.iter().any(|w| !goes(w)) && self.buffers.iter().any(|w| matches!(w, arena::Work::Zero { to, .. } if free(*to))) {
+            return None;
+        }
+        let (buffers, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.buffers).into_iter().partition(goes);
+        self.buffers = rest;
+        let frame = std::mem::take(&mut self.frame);
+        (!buffers.is_empty() || !frame.is_empty()).then(|| Uploads { frame, buffers, textures: Default::default() })
+    }
+}
 /// Data on its way to the card (`Core::uploads`).
 pub struct Uploads {
     /// Places in the memory for what changes each frame.

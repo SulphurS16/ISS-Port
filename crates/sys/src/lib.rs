@@ -10,6 +10,7 @@ mod own;
 mod own;
 
 pub mod cores;
+pub mod spans;
 
 /// What may be done with memory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
