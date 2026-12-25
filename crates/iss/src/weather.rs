@@ -32,6 +32,12 @@ const FAR: f32 = 100.0;
 for_game! {
     /// A view gets its place for the frame, and what it needs of the frame before.
     fn view_placed(view: usize) {
+        // SAFETY: the engine's pointer to its main view, on the thread that works on it.
+        unsafe {
+            if *(host::at(VIEWS[0]) as *const usize) == view {
+                crate::graphics::resolve::looks_ahead(view);
+            }
+        }
         own::view_placed()(view);
         // SAFETY: the engine's own view, on the thread that has just written it.
         unsafe {

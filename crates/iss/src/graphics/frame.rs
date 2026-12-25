@@ -28,7 +28,8 @@ pub fn shoot(name: &str) {
 /// Asks for the next frames as files, every one of them: `<own folder>/<name>/<number>.png`, at most `width` wide, with `times.txt`
 /// (when each was handed to the display, in milliseconds from the first, and which are pictures between the game's). For looking at motion and pacing.
 /// `also`: addresses of targets, kept with each as they are at its end (`<number>-<address>.png`); then `times.txt` says too how much each of a
-/// frame's passes does. `pass<number>` among them: all that this pass of each frame does, as `trace` writes it (`<number>.txt`).
+/// frame's passes does. `pass<number>` among them: all that this pass of each frame does, as `trace` writes it (`<number>.txt`). `every<n>`: only so many a second of the
+/// game's time, whatever the frame rate is; `times.txt` says how much of it had gone.
 pub fn film(name: &str, frames: u32, width: u32, also: &[&str]) {
     if FILM.lock().unwrap().is_some() {
         return say!("the film {name} waits for none: one is still under way");
@@ -79,8 +80,9 @@ pub fn film(name: &str, frames: u32, width: u32, also: &[&str]) {
         gnm::trail::VALUES.store(true, Relaxed);
         gnm::trail::TRACING.store(true, Relaxed);
     }
+    let every = also.iter().find_map(|a| a.strip_prefix("every")?.parse::<f32>().ok()).map_or(0.0, |n| 1.0 / n.max(0.1));
     let also = also.iter().filter_map(|a| u64::from_str_radix(a, 16).ok()).collect();
-    *FILM.lock().unwrap() = Some(Film { left: frames, number: 0, width: width.max(64), start: None, to: tx, also, pass });
+    *FILM.lock().unwrap() = Some(Film { left: frames, number: 0, width: width.max(64), start: None, to: tx, also, pass, every, since: every, game: 0.0 });
 }
 /// A film under way: how many frames it still takes, the next one's number, how wide, since when, and where its frames go.
 struct Film {
@@ -91,6 +93,10 @@ struct Film {
     to: std::sync::mpsc::Sender<Still>,
     also: Vec<u64>,
     pass: Option<String>,
+    /// So much of the game's time from one picture to the next (0: every frame), how much has gone since the last, and in all.
+    every: f32,
+    since: f32,
+    game: f32,
 }
 /// One of a film's frames on its way to the disk.
 struct Still {
@@ -130,6 +136,23 @@ pub fn shoot_targets(name: &str, only: &[&str]) {
     *TARGETS.lock().unwrap() = Some((name.into(), only.iter().filter_map(|a| u64::from_str_radix(a, 16).ok()).collect()));
 }
 static TARGETS: Mutex<Option<(String, Vec<u64>)>> = Mutex::new(None);
+
+/// The same of the next pictures between frames, so many of them: a folder each, `<name>-0` and on.
+pub fn shoot_between(name: &str, many: u32, only: &[&str]) {
+    *BETWEEN.lock().unwrap() = Some((name.into(), only.iter().filter_map(|a| u64::from_str_radix(a, 16).ok()).collect(), 0, many));
+}
+static BETWEEN: Mutex<Option<(String, Vec<u64>, u32, u32)>> = Mutex::new(None);
+/// For one of them, behind its commands: whoever sends those calls what this gives back.
+pub fn between_shot(l: &mut Vec<Submission>) -> Option<impl FnOnce(u64) + Send + use<>> {
+    let mut b = BETWEEN.lock().unwrap();
+    let (name, only, k, many) = b.as_mut()?;
+    let (name, all) = (format!("{name}-{k}"), take_targets(l, only));
+    *k += 1;
+    if k >= many {
+        *b = None;
+    }
+    Some(move |sent| save_targets(&name, all, sent))
+}
 
 /// Asks for small pictures of what every step of the next frame leaves, in order: a folder of them. With passes named: only of
 /// those, in full size.
@@ -1174,8 +1197,18 @@ fn card_copied(l: &mut Vec<Submission>) -> Option<(String, Buffer, u64)> {
 
 /// While a film is under way: a copy of this picture for it.
 pub fn film_picture(p: &Image, l: &mut Vec<Submission>) -> Option<Filmed> {
-    let f = FILM.lock().unwrap();
-    let f = f.as_ref()?;
+    let mut f = FILM.lock().unwrap();
+    let f = f.as_mut()?;
+    if f.every > 0.0 {
+        // SAFETY: the engine's clock: how much of the game's time this frame is.
+        let step = unsafe { calls::rd::<f32>(host::at(0xe16298)) }.max(0.0);
+        (f.since, f.game) = (f.since + step, f.game + step);
+        // (The frame nearest to its moment.)
+        if f.since + step * 0.5 < f.every {
+            return None;
+        }
+        f.since = (f.since - f.every).clamp(-f.every * 0.5, f.every * 0.5);
+    }
     let k = p.desc.width.div_ceil(f.width).max(1);
     match take_sized(p, (p.desc.width / k).max(1), (p.desc.height / k).max(1)) {
         Ok((s, b, w, h)) => {
@@ -1216,6 +1249,7 @@ pub fn filmed(Filmed { picture: (buffer, width, height), also }: Filmed, submiss
     let mut f = FILM.lock().unwrap();
     let Some(film) = f.as_mut() else { return };
     let start = *film.start.get_or_insert_with(Instant::now);
+    let note = if film.every > 0.0 { format!("{note} game {:.4}", film.game) } else { note };
     let still = Still { buffer, width, height, submission, number: film.number, time: start.elapsed().as_secs_f64() * 1000.0, between, also, note, steps };
     film.number += 1;
     film.left -= 1;

@@ -81,7 +81,8 @@ pub fn begin(frame: u64) {
         }
     }
     let mut later = 0.0;
-    if ON.load(Relaxed) {
+    // (While a place is loaded nobody plays, and nothing waits.)
+    if ON.load(Relaxed) && !crate::packages::hurries() {
         let from = Instant::now();
         let rate = settings::screen_rate();
         if rate > 0 {

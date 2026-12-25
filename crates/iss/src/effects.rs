@@ -32,8 +32,17 @@ pub fn set(key: &str, hundredths: u32) -> bool {
     i.is_some()
 }
 
-/// Of the engine's object: where the record begins.
+/// Of the engine's object: where the record begins; in it, how strongly what moves is blurred.
 const RECORD: usize = 0x90;
+const BLUR: usize = 0xe8;
+/// The step of the clock slow motion doesn't slow, which the engine goes by there; and the time its blur spans.
+const PLAIN: u32 = 0xe162a8;
+const SPAN: f32 = 0.0166;
+/// How much more of its own way a frame is blurred by. The engine brings the way of a frame to that of a sixtieth of a second (0x1a9600, 0x1a9c00), but only from
+/// longer frames: the console had no shorter ones. At 240 frames a second a quarter of the blur was left. (After the owner's Bloodborne port, 7906d26.)
+fn longer(step: f32) -> f32 {
+    if step > 0.0005 { (SPAN / step).max(1.0) } else { 1.0 }
+}
 for_game! {
     /// The frame's effects are worked out.
     fn worked_out(o: usize) {
@@ -47,8 +56,21 @@ for_game! {
                 }
             }
         }
+        // SAFETY: as above, and the engine's clock.
+        unsafe { *((o + RECORD + BLUR) as *mut f32) *= longer(*(host::at(PLAIN) as *const f32)) };
     }
 }
 ours! {
     worked_out(also): 0x1ba7c0, fn(usize), worked_out;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn blur_spans_a_sixtieth() {
+        // By the engine's own share of a frame's way, times ours: the same time at every rate.
+        let spans = |rate: f32| 0.0166 / (1.0 / rate).max(0.0166) * super::longer(1.0 / rate) / rate;
+        assert!([30.0, 60.0, 144.0, 240.0, 1000.0].iter().all(|r| (spans(*r) - 0.0166).abs() < 0.0002));
+        assert_eq!(super::longer(0.0), 1.0);
+    }
 }

@@ -1404,11 +1404,15 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
         c.buffers(Access::CopyTo, Access::All);
         l.push(c.finish());
         let film = super::frame::film_picture(&i, &mut l);
+        let shot = super::frame::between_shot(&mut l);
         if k == n {
             l.push(aside(true)?);
         }
         pictures.push(timed(&mut l));
         let sent = core().submit_apart(l);
+        if let Some(s) = shot {
+            std::thread::spawn(move || s(sent));
+        }
         LAST.store(sent, Release);
         if let Some(c) = check {
             std::thread::spawn(move || c.look(sent));

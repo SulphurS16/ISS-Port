@@ -222,6 +222,18 @@ fn sop1(tr: &mut T, ins: &Inst) -> R<()> {
             tr.set_scc(nz)?;
             set_s64(tr, d, rl, rh)?;
         }
+        // (All pixels of a block of 2x2 are on as long as one is. At a program's start, where nearly all have this, they are.)
+        9 | 10 if tr.spec.stage == super::Stage::Pixel && tr.spec.quads && !(s == gcn::OP_EXEC_LO && !tr.exec_set && tr.cf_depth == 0) => {
+            let lo = tr.operand(ins, s)?;
+            let one = tr.u(1);
+            let mine = e(tr.b.bitwise_and(u, None, lo, one))?;
+            let mine = nonzero(tr, mine)?;
+            let any = super::lanes::any_of_quad(tr, mine)?;
+            let (all, none) = (tr.u(0xF), tr.u(0));
+            let r = e(tr.b.select(u, None, any, all, none))?;
+            tr.set_scc(any)?;
+            if ins.op == 10 { set_s64(tr, d, r, none)? } else { tr.set_sreg(d as u32, r)? }
+        }
         9 | 10 => {
             let (lo, hi) = s64(tr, ins, s)?;
             let rl = wqm32(tr, lo)?;
@@ -869,8 +881,12 @@ fn fcmp(tr: &mut T, a: Word, b: Word, c: u16) -> R<Word> {
         4 => e(tr.b.f_ord_greater_than(bt, None, a, b))?,
         5 => e(tr.b.f_ord_not_equal(bt, None, a, b))?,
         6 => e(tr.b.f_ord_greater_than_equal(bt, None, a, b))?,
-        7 => e(tr.b.ordered(bt, None, a, b))?,
-        8 => e(tr.b.unordered(bt, None, a, b))?,
+        7 | 8 => {
+            // (By the bits: `not_a_number`.)
+            let (x, y) = (not_a_number(tr, a)?, not_a_number(tr, b)?);
+            let any = e(tr.b.logical_or(bt, None, x, y))?;
+            if c & 15 == 8 { any } else { e(tr.b.logical_not(bt, None, any))? }
+        }
         9 => e(tr.b.f_unord_less_than(bt, None, a, b))?,
         10 => e(tr.b.f_unord_equal(bt, None, a, b))?,
         11 => e(tr.b.f_unord_less_than_equal(bt, None, a, b))?,
@@ -881,59 +897,47 @@ fn fcmp(tr: &mut T, a: Word, b: Word, c: u16) -> R<Word> {
     })
 }
 
-/// v_cmp_class_f32: tests floating-point class bits.
-fn fclass(tr: &mut T, x: Word, mask: Word) -> R<Word> {
-    let bt = tr.t.bool_;
-    let u = tr.t.u32;
+/// Whether it is none: by its bits, as below.
+fn not_a_number(tr: &mut T, x: Word) -> R<Word> {
+    let (bt, u) = (tr.t.bool_, tr.t.u32);
     let bits = tr.to_u(x)?;
-    let abs = tr.glsl1(tr.t.f32, GLOp::FAbs, x)?;
-    let inf = tr.f(f32::INFINITY);
-    let minn = tr.f(f32::MIN_POSITIVE);
-    let zero = tr.f(0.0);
-    let s31 = tr.u(31);
-    let sign_b = e(tr.b.shift_right_logical(u, None, bits, s31))?;
-    let one = tr.u(1);
-    let neg = e(tr.b.i_equal(bt, None, sign_b, one))?;
+    let (low, inf) = (tr.u(0x7FFF_FFFF), tr.u(0x7F80_0000));
+    let size = e(tr.b.bitwise_and(u, None, bits, low))?;
+    e(tr.b.u_greater_than(bt, None, size, inf))
+}
+/// v_cmp_class_f32: which kinds of number (`mask`: signalling and quiet NaN, below zero infinite, normal, tiny, zero, above it zero, tiny, normal, infinite) `x` is one of. By the bits: a driver
+/// may take it that no comparison of floats ever meets a NaN, and a game asks for just that. (Until 2026-12-24 this went through `OpIsNan` and ordered comparisons. From the owner's SOTC port,
+/// 98b6201, after their Demon's Souls port.)
+fn fclass(tr: &mut T, x: Word, mask: Word) -> R<Word> {
+    let (bt, u) = (tr.t.bool_, tr.t.u32);
+    let bits = tr.to_u(x)?;
+    let (low, s31, zero, one, least, inf, quiet) = (tr.u(0x7FFF_FFFF), tr.u(31), tr.u(0), tr.u(1), tr.u(0x0080_0000), tr.u(0x7F80_0000), tr.u(0x7FC0_0000));
+    let size = e(tr.b.bitwise_and(u, None, bits, low))?;
+    let sign = e(tr.b.shift_right_logical(u, None, bits, s31))?;
+    let neg = e(tr.b.i_equal(bt, None, sign, one))?;
     let pos = e(tr.b.logical_not(bt, None, neg))?;
-    let nan = e(tr.b.is_nan(bt, None, x))?;
-    let qbit = tr.u(1 << 22);
-    let qm = e(tr.b.bitwise_and(u, None, bits, qbit))?;
-    let quiet = nonzero(tr, qm)?;
-    let snan = {
-        let nq = e(tr.b.logical_not(bt, None, quiet))?;
-        e(tr.b.logical_and(bt, None, nan, nq))?
-    };
-    let qnan = e(tr.b.logical_and(bt, None, nan, quiet))?;
-    let isinf = e(tr.b.f_ord_equal(bt, None, abs, inf))?;
-    let iszero = e(tr.b.f_ord_equal(bt, None, abs, zero))?;
-    let normal = {
-        let ge = e(tr.b.f_ord_greater_than_equal(bt, None, abs, minn))?;
-        let ni = e(tr.b.logical_not(bt, None, isinf))?;
-        e(tr.b.logical_and(bt, None, ge, ni))?
-    };
-    let denorm = {
-        let lt = e(tr.b.f_ord_less_than(bt, None, abs, minn))?;
-        let nz = e(tr.b.logical_not(bt, None, iszero))?;
-        e(tr.b.logical_and(bt, None, lt, nz))?
-    };
-    let classes = [
-        snan,
-        qnan,
-        e(tr.b.logical_and(bt, None, neg, isinf))?,
-        e(tr.b.logical_and(bt, None, neg, normal))?,
-        e(tr.b.logical_and(bt, None, neg, denorm))?,
-        e(tr.b.logical_and(bt, None, neg, iszero))?,
-        e(tr.b.logical_and(bt, None, pos, iszero))?,
-        e(tr.b.logical_and(bt, None, pos, denorm))?,
-        e(tr.b.logical_and(bt, None, pos, normal))?,
-        e(tr.b.logical_and(bt, None, pos, isinf))?,
-    ];
+    let is_zero = e(tr.b.i_equal(bt, None, size, zero))?;
+    let is_inf = e(tr.b.i_equal(bt, None, size, inf))?;
+    let some = e(tr.b.i_not_equal(bt, None, size, zero))?;
+    let below = e(tr.b.u_less_than(bt, None, size, least))?;
+    let tiny = e(tr.b.logical_and(bt, None, some, below))?;
+    let from = e(tr.b.u_greater_than_equal(bt, None, size, least))?;
+    let to = e(tr.b.u_less_than(bt, None, size, inf))?;
+    let normal = e(tr.b.logical_and(bt, None, from, to))?;
+    let nan = e(tr.b.u_greater_than(bt, None, size, inf))?;
+    let still = e(tr.b.u_less_than(bt, None, size, quiet))?;
+    let snan = e(tr.b.logical_and(bt, None, nan, still))?;
+    let qnan = e(tr.b.u_greater_than_equal(bt, None, size, quiet))?;
+    let mut classes = vec![snan, qnan];
+    for (s, c) in [(neg, is_inf), (neg, normal), (neg, tiny), (neg, is_zero), (pos, is_zero), (pos, tiny), (pos, normal), (pos, is_inf)] {
+        classes.push(e(tr.b.logical_and(bt, None, s, c))?);
+    }
     let mut acc = tr.bool_c(false);
-    for (i, c) in classes.iter().enumerate() {
+    for (i, c) in classes.into_iter().enumerate() {
         let bit = tr.u(1 << i);
         let mb = e(tr.b.bitwise_and(u, None, mask, bit))?;
         let on = nonzero(tr, mb)?;
-        let t = e(tr.b.logical_and(bt, None, on, *c))?;
+        let t = e(tr.b.logical_and(bt, None, on, c))?;
         acc = e(tr.b.logical_or(bt, None, acc, t))?;
     }
     Ok(acc)
@@ -1440,7 +1444,7 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
                         let mx = tr.glsl2(f, GLOp::NMax, a, b)?;
                         let m2 = tr.glsl2(f, GLOp::NMin, mx, c)?;
                         let med = tr.glsl2(f, GLOp::NMax, mn, m2)?;
-                        let (na, nb, nc) = (e(tr.b.is_nan(bt, None, a))?, e(tr.b.is_nan(bt, None, b))?, e(tr.b.is_nan(bt, None, c))?);
+                        let (na, nb, nc) = (not_a_number(tr, a)?, not_a_number(tr, b)?, not_a_number(tr, c)?);
                         let nab = e(tr.b.logical_or(bt, None, na, nb))?;
                         let any = e(tr.b.logical_or(bt, None, nab, nc))?;
                         let lo = min3(tr)?;
@@ -1651,7 +1655,7 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
                     let hi = tr.f(2147483520.0);
                     let c = tr.glsl3(f, GLOp::NClamp, a, lo, hi)?;
                     let x = e(tr.b.convert_f_to_s(i, None, c))?;
-                    let nan = e(tr.b.is_nan(bt, None, a))?;
+                    let nan = not_a_number(tr, a)?;
                     let z = tr.u(0);
                     let x = tr.to_u(x)?;
                     e(tr.b.select(u, None, nan, z, x))?
@@ -1671,7 +1675,7 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
                     let hi = tr.f(2147483520.0);
                     let c = tr.glsl3(f, GLOp::NClamp, fl, lo, hi)?;
                     let x = e(tr.b.convert_f_to_s(i, None, c))?;
-                    let nan = e(tr.b.is_nan(bt, None, a))?;
+                    let nan = not_a_number(tr, a)?;
                     let z = tr.u(0);
                     let x = tr.to_u(x)?;
                     e(tr.b.select(u, None, nan, z, x))?

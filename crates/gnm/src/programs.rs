@@ -306,6 +306,8 @@ impl Programs {
             subgroup_size: if (c.lanes.0..=c.lanes.1).contains(&32) { 32 } else { c.usual_lanes },
             max_reconverge: c.reconverge,
             denorm_flush32: c.flush_denormals,
+            quads: c.quads,
+            keep_nan: c.keeps_nan,
             group_memory: c.group_memory,
             guard: !std::env::var("PORT_GUARD").is_ok_and(|v| v == "0"),
             moves,

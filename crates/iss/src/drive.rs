@@ -391,6 +391,17 @@ impl Driver {
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => crate::graphics::particles::set(rest),
+            // (`until 90 cloths in <name>` waits for its end.)
+            "cloth" if w.first() == Some(&"film") => crate::cloth::film(w.get(1).unwrap_or(&"cloth"), number(2, Some(5.0))? as f32, w.get(3).and_then(|s| u32::from_str_radix(s, 16).ok())),
+            "cloth" => crate::cloth::set(rest)?,
+            "rests" => crate::physics::set(rest)?,
+            "scenes" => crate::scenes::set(rest)?,
+            "loads" => crate::packages::set(rest)?,
+            "bodies" if rest == "list" => crate::bodies::list(),
+            "bodies" if w.first() == Some(&"break") => crate::bodies::break_all(number(1, Some(30.0))? as f32),
+            "bodies" if w.first() == Some(&"push") => crate::bodies::push(number(1, Some(6.0))? as f32, number(2, Some(1.0))? as f32, number(3, Some(40.0))? as f32),
+            // (`until 90 bodies in <name>`.)
+            "bodies" => crate::bodies::film(w.get(1).ok_or("film <name> [<seconds>]")?, number(2, Some(5.0))? as f32),
             "card" => done(&format!("the card's memory in {}", w.first().unwrap_or(&"")), 30, || frame::card(w.first().unwrap_or(&"card"), number(1, Some(65536.0)).unwrap_or(65536.0) as u64, w.get(2).unwrap_or(&""))),
             "effects" => crate::probe::effects(w.first().unwrap_or(&"effects"))?,
             // (Nothing is drawn, only told: what the processor needs, whatever keeps the card.)
@@ -449,6 +460,7 @@ impl Driver {
             "calls" if rest == "on" => crate::scripts::count(),
             "calls" => crate::scripts::told(rest),
             "look" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::look(w.first().unwrap_or(&"look"), w.get(1..).unwrap_or_default())),
+            "betweens" => frame::shoot_between(w.first().ok_or("which name?")?, number(1, Some(8.0))? as u32, w.get(2..).unwrap_or_default()),
             "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
             "trace" => {
                 gnm::trail::VALUES.store(w.get(1) == Some(&"values"), Relaxed);
@@ -456,6 +468,7 @@ impl Driver {
             }
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,
+            "pretend" if rest == "uneven" => crate::steps::uneven(),
             "pretend" => crate::steps::pretend(number(0, None)? as u32),
             "find" => crate::steps::find(rest)?,
             "around" => {

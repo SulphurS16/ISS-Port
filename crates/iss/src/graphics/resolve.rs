@@ -241,6 +241,31 @@ pub fn shift(size: (u32, u32)) -> [f64; 2] {
     let [x, y] = spread(TURN.fetch_add(1, Relaxed), (8.0 * by * by).ceil().clamp(16.0, 80.0) as u32);
     [2.0 * x / size.0.max(1) as f64, -2.0 * y / size.1.max(1) as f64]
 }
+/// The shifts of the frame at hand and of the next one, and the size they are for.
+///
+/// In every frame the engine already works out what the next one takes for its camera before: this camera, with the shift the next frame will have (0x581240, what lies
+/// at +0x380 of the view), so that what moved is measured without any shift. Its own smoothing goes to and fro between two, so it takes the one the view still has from
+/// the frame before. Here each frame has another one, so it is given the next frame's then. (Until 2026-12-24 it wasn't: how far people and things moved was off by up
+/// to a point, another one in each frame, for all the upscalers go by; and in pictures between that camera wasn't known for what it is, so Delsin was drawn there
+/// blurred by the camera's turn.)
+static SHIFTS: Mutex<Option<([[f64; 2]; 2], (u32, u32))>> = Mutex::new(None);
+/// Of a view: the picture's bounds, with the shift in them.
+const BOUNDS: usize = 0x5ac;
+fn bounds([x, y]: [f64; 2]) -> [f32; 4] {
+    let (x, y) = (x as f32, y as f32);
+    [-1.0 - x, -1.0 - y, 1.0 - x, 1.0 - y]
+}
+/// The engine is about to work that out for the main view.
+///
+/// # Safety
+/// The engine's own view, on the thread that works on it.
+pub unsafe fn looks_ahead(view: usize) {
+    let mut s = SHIFTS.lock().unwrap();
+    let Some((l, size)) = s.as_mut().filter(|_| on()) else { return };
+    *l = [l[1], shift(*size)];
+    // SAFETY: the caller's word. (The frame's own bounds are set right behind it: `view_set`.)
+    unsafe { *((view + BOUNDS) as *mut [f32; 4]) = bounds(l[1]) };
+}
 /// Halton's row for 2 and 3, so many of it round and round, from -0.5 to 0.5.
 fn spread(turn: u32, many: u32) -> [f64; 2] {
     let row = |mut i: u32, base: u32| {
@@ -324,14 +349,24 @@ pub unsafe fn view_set(view: usize, size: (u32, u32)) {
         })
         .unwrap_or_else(|e| say!("textures stay as they are: {e}"));
     }
+    let mut s = SHIFTS.lock().unwrap();
     if !on {
+        *s = None;
         return;
     }
-    let [x, y] = shift(size).map(|s| s as f32);
+    // (Just come on, or for another size: from here on.)
+    let now = match s.as_ref().filter(|s| s.1 == size) {
+        Some((l, _)) => l[0],
+        None => {
+            let l = [shift(size), shift(size)];
+            *s = Some((l, size));
+            l[0]
+        }
+    };
     // SAFETY: the engine's own switch and function.
     unsafe {
         *(host::at(OVER_TWO) as *mut u8) = 0;
-        theirs::set_bounds()(view, &[-1.0 - x, -1.0 - y, 1.0 - x, 1.0 - y]);
+        theirs::set_bounds()(view, &bounds(now));
     }
 }
 

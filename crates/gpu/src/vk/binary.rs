@@ -261,7 +261,8 @@ impl Binaries {
             return Ok((p, Some(key.bytes().to_vec())));
         }
         let p = make(CAPTURE)?;
-        // SAFETY: a pipeline made with its data captured.
+        // SAFETY: a pipeline made with its data captured. (Parts that hold no program, some 40 in every run, what is drawn to and how it is blended, give nothing to
+        // keep: they count among those not kept, and cost nothing to make.)
         let kept = unsafe { self.capture(p) }.is_some_and(|l| self.write(key.bytes(), &l));
         self.counts[if kept { 1 } else { 2 }].fetch_add(1, Relaxed);
         Ok((p, kept.then(|| key.bytes().to_vec())))

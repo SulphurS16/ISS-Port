@@ -52,6 +52,10 @@ pub struct Caps {
     pub usual_lanes: u32,
     /// Lanes that went apart meet again where the program's structure says so.
     pub reconverge: bool,
+    /// Programs can say that numbers may be infinite or none.
+    pub keeps_nan: bool,
+    /// Pixel programs can ask the other three pixels of their block of 2x2.
+    pub quads: bool,
     /// Bytes of group memory of a compute program.
     pub group_memory: u32,
     /// What the address and size of the process's own memory must be multiples of for `Gpu::import`; 0: it can't.

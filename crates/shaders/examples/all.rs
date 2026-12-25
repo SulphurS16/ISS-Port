@@ -10,6 +10,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[path = "pack.rs"]
 mod pack;
 
+/// Whether a module asks the other three pixels of its block of 2x2.
+fn asks(w: &[u32]) -> bool {
+    const SWAP: u32 = 366;
+    let mut i = 5;
+    while i < w.len() {
+        if w[i] & 0xffff == SWAP {
+            return true;
+        }
+        i += (w[i] >> 16).max(1) as usize;
+    }
+    false
+}
+
 fn kind(s: &str) -> String {
     static EXACT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::args().any(|a| a == "--exact"));
     if *EXACT {
@@ -65,7 +78,7 @@ fn main() {
                         good.fetch_add(1, Ordering::Relaxed);
                         words.fetch_add(x.spirv.len(), Ordering::Relaxed);
                         let mut c = counts.lock().unwrap();
-                        for (n, on) in [("as a wave", x.wave), ("right only where 64 lanes run together", x.wave64), ("with subgroup operations", x.subgroups), ("without structured control flow", !x.structured), ("that write memory", x.writes_memory), ("pixel programs that write memory", x.writes_memory && x.stage == Stage::Pixel)] {
+                        for (n, on) in [("as a wave", x.wave), ("right only where 64 lanes run together", x.wave64), ("asking the other three pixels of their block on the way", asks(&x.spirv)), ("with subgroup operations", x.subgroups), ("without structured control flow", !x.structured), ("that write memory", x.writes_memory), ("pixel programs that write memory", x.writes_memory && x.stage == Stage::Pixel)] {
                             if on { *c.entry(n).or_default() += 1; }
                         }
                         drop(c);

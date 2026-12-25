@@ -112,9 +112,21 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     resolve::start();
     Ok(())
 }
-/// Keeps what was made for the card for the next start, where the driver doesn't.
+/// The card finishes what it is at and gets nothing more. For the very end.
+pub fn rest() {
+    if let Some(c) = CORE.get()
+        && !c.g.last(std::time::Duration::from_secs(2))
+    {
+        say!("the card didn't come to rest before the end");
+    }
+}
+/// Before the end: the card comes to rest, and what was made for it is kept for the next start, where the driver doesn't.
 pub fn stop() {
     watching::finish();
+    keep();
+    rest();
+}
+fn keep() {
     let (Some(c), Some(f)) = (CORE.get(), CACHE.get()) else { return };
     if let Some([taken, compiled, unkept]) = c.g.binaries() {
         let [read, unpacked, given, made] = c.g.binaries_times();

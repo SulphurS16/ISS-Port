@@ -298,6 +298,27 @@ impl Gpu {
         }
     }
 
+    /// Before the program ends: the card gets nothing more, and finishes what it is at. (A program that ends in the middle leaves it to the driver to clean up everything at once.) False: not
+    /// in that time. (After the owner's Bloodborne port, `Gpu::last`, 7906d26.)
+    pub fn last(&'static self, most: std::time::Duration) -> bool {
+        let until = std::time::Instant::now() + most;
+        let left = || until.saturating_duration_since(std::time::Instant::now());
+        // (The queue that shows pictures last: it waits for the others.)
+        let mut mine = Vec::new();
+        for l in [self.side.as_ref().map(|s| &s.0), Some(&self.queue), self.shows.as_ref()].into_iter().flatten() {
+            let Some(q) = l.try_lock_for(left()) else { return false };
+            mine.push(*q);
+            // (For good: nobody submits any more.)
+            std::mem::forget(q);
+        }
+        let (to, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // SAFETY: the queues are this thread's alone from now on.
+            let _ = to.send(mine.into_iter().all(|q| unsafe { self.dev.queue_wait_idle(q) }.is_ok()));
+        });
+        done.recv_timeout(left()).unwrap_or(false)
+    }
+
     /// How many recordings there are, in use or waiting to be used again.
     pub fn recordings(&self) -> usize {
         self.recordings.load(Relaxed)

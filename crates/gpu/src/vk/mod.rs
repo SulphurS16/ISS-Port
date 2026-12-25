@@ -458,6 +458,8 @@ impl Gpu {
                 anisotropy: if f.sampler_anisotropy != 0 { limits.max_sampler_anisotropy } else { 1.0 },
                 storage_read_any: f.shader_storage_image_read_without_format != 0,
                 flush_denormals: p_float.shader_denorm_flush_to_zero_float32 != 0,
+                keeps_nan: p_float.shader_signed_zero_inf_nan_preserve_float32 != 0 && !without("nan"),
+                quads: p_lanes.supported_operations.contains(vk::SubgroupFeatureFlags::QUAD) && p_lanes.supported_stages.contains(vk::ShaderStageFlags::FRAGMENT) && !without("quads"),
                 custom_border: f_border.custom_border_color_without_format != 0 && f_border.custom_border_colors != 0 && !without("border"),
                 robust,
                 uniform_align: limits.min_uniform_buffer_offset_alignment.max(16),
@@ -938,6 +940,7 @@ impl Gpu {
             }
             self.make_ready();
             self.free_garbage();
+            self.memory.tidy(&self.dev);
         }
     }
 

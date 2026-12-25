@@ -82,6 +82,8 @@ pub fn shown() {
     }
     crate::steps::frame();
     crate::fighter::frame();
+    crate::cloth::frame();
+    crate::bodies::frame();
     crate::settings::wait_in_front();
     let now = Instant::now();
     let mut p = PACE.lock().unwrap();
@@ -91,7 +93,7 @@ pub fn shown() {
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
         let window = crate::graphics::screen::shown().map_or(String::new(), |(a, b, late, uneven)| format!("; to the window {a} and {b} between them ({late} late), uneven by {uneven} us"));
-        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::begins::told());
+        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::begins::told() + &crate::cloth::told() + &crate::scenes::told());
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
     // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then
@@ -102,7 +104,12 @@ pub fn shown() {
         n if locked && (n == 0 || n > 30) => 30,
         n => n,
     };
-    if limit > 0 {
+    if crate::packages::hurries() {
+        // (Nobody plays, and a load goes on by one small step after another, many of them one a frame. But no frame is shorter than a millisecond, which no part of the
+        // game is made for.)
+        sys::time::sleep_until(now + Duration::from_millis(1));
+        p.next = Instant::now();
+    } else if limit > 0 {
         // (Behind by more than a frame: from here on again, no catching up. Pictures between frames share the limit with them.)
         let step = Duration::from_secs(1) * crate::graphics::between::share() / limit;
         p.next = if p.next + step < now { now } else { p.next + step };

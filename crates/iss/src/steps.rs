@@ -74,8 +74,17 @@ pub fn pretended() -> Option<f32> {
     let p = PRETEND.load(Acquire);
     (p != 0).then(|| 1.0 / f32::from_bits(p))
 }
+/// Frames that jump about, in milliseconds: a fast PC that others hold up. One after another, again and again.
+const JUMPING: [f32; 30] = [2.2, 2.4, 2.2, 4.0, 12.0, 3.0, 3.0, 33.0, 2.2, 6.0, 6.0, 5.0, 17.0, 2.2, 9.0, 2.5, 2.5, 25.0, 4.0, 4.0, 4.0, 4.0, 14.0, 2.2, 3.0, 8.0, 40.0, 2.2, 2.2, 2.2];
+static UNEVEN: AtomicBool = AtomicBool::new(false);
+/// Each frame lasts as long as the next of those for the game from now on. (`pretended`: their mean rate, 131 a second.)
+pub fn uneven() {
+    UNEVEN.store(true, Release);
+    PRETEND.store((JUMPING.iter().sum::<f32>() / JUMPING.len() as f32 / 1e3).to_bits(), Release);
+}
 /// Each frame lasts `1/rate` s for the game from now on; 0: as long as it takes.
 pub fn pretend(rate: u32) {
+    UNEVEN.store(false, Release);
     PRETEND.store(if rate == 0 { 0 } else { (1.0 / rate.clamp(15, 2000) as f32).to_bits() }, Release);
 }
 
@@ -141,7 +150,9 @@ host::for_game! {
 pub fn pretending(clock: *mut u8) -> bool {
     let p = PRETEND.load(Acquire);
     if p != 0 {
-        let back = (f32::from_bits(p) as f64 * sys::counter_frequency() as f64) as u64;
+        static AT: AtomicUsize = AtomicUsize::new(0);
+        let long = if UNEVEN.load(Acquire) { JUMPING[AT.fetch_add(1, Relaxed) % JUMPING.len()] / 1e3 } else { f32::from_bits(p) };
+        let back = (long as f64 * sys::counter_frequency() as f64) as u64;
         // SAFETY: the clock's own object, which the game's update is handed each frame.
         unsafe { (clock.add(0x1b0) as *mut u64).write(sys::counter().wrapping_sub(back)) };
     }

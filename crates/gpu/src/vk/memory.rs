@@ -4,10 +4,16 @@
 use super::err;
 use crate::gpu_log;
 use ash::vk;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 const BLOCK: u64 = 128 << 20;
+/// The same in the processor's memory, where little is kept for long: what is on its way to the card, and what comes back from there.
+const SMALL: u64 = 32 << 20;
+/// How long a block with nothing in it rests before the system gets it back, in the processor's memory, on the card, and on the card where the processor writes it directly. A call into
+/// the driver for one takes milliseconds, whoever needs memory waits meanwhile, and while it lasts the driver holds up everything else that is asked of it. (From the owner's First Light port,
+/// 2b3b3b9. Until 2026-12-24 empty blocks went back at once.)
+const REST: [Duration; 3] = [Duration::from_secs(20), Duration::from_secs(10), Duration::from_secs(3)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -58,6 +64,8 @@ struct Block {
     /// (offset, size), by offset.
     holes: Vec<(u64, u64)>,
     whole: bool,
+    /// Nothing has lain in it since then.
+    empty: Option<Instant>,
 }
 
 pub(crate) struct Allocator {
@@ -128,11 +136,11 @@ impl Allocator {
     }
     /// Whether a block more would go beyond what there is, or beyond what the system leaves this program of it. Beyond that the system moves pieces to and fro while
     /// they are drawn with, a stall each time: `spill`, what may just as well lie in the processor's memory, goes there instead, as if the card were full.
-    fn too_much(&self, blocks: &[Option<Block>], ty: u32, bytes: u64, spill: bool) -> bool {
+    fn too_much(&self, ty: u32, bytes: u64, spill: bool) -> bool {
         if !self.on_card(ty) {
             return false;
         }
-        let held = || blocks.iter().flatten().filter(|b| self.on_card(b.ty)).map(|b| b.size).sum::<u64>();
+        let held = || self.blocks.lock().iter().flatten().filter(|b| self.on_card(b.ty)).map(|b| b.size).sum::<u64>();
         let (most, used) = if self.limits[0] != 0 && held() + bytes > self.limits[0] {
             (self.limits[0], held())
         } else {
@@ -205,9 +213,20 @@ impl Allocator {
     fn alloc_from(&self, dev: &ash::Device, req: vk::MemoryRequirements, ty: u32, linear: bool, spill: bool) -> Result<Option<Memory>, String> {
         let align = req.alignment.max(1);
         let size = req.size.next_multiple_of(align.min(4096));
+        let block = if self.on_card(ty) { BLOCK } else { SMALL };
+        let big = size > block / 4;
         let mut blocks = self.blocks.lock();
-        let big = size > BLOCK / 4;
-        if !big {
+        if big {
+            // One of about that size that rests: the smallest.
+            let fits = |x: &Block| x.whole && x.empty.is_some() && x.ty == ty && x.linear == linear && x.size >= size && x.size - size <= size / 4;
+            let found = blocks.iter().enumerate().filter_map(|(i, x)| x.as_ref().filter(|x| fits(x)).map(|x| (x.size, i))).min();
+            if let Some((_, i)) = found {
+                let x = blocks[i].as_mut().unwrap();
+                x.empty = None;
+                x.holes = if x.size > size { vec![(size, x.size - size)] } else { vec![] };
+                return Ok(Some(Memory { raw: x.raw, offset: 0, size, ptr: x.ptr, block: i as u32 }));
+            }
+        } else {
             // The smallest hole that fits.
             let mut best: Option<(u64, usize, usize, u64)> = None;
             for (b, x) in blocks.iter().enumerate() {
@@ -224,6 +243,7 @@ impl Allocator {
             }
             if let Some((_, b, h, at)) = best {
                 let x = blocks[b].as_mut().unwrap();
+                x.empty = None;
                 let (o, n) = x.holes.remove(h);
                 let mut i = h;
                 if at > o {
@@ -240,8 +260,10 @@ impl Allocator {
         let mappable = t.property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
         let direct = mappable && t.property_flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
         let heap = self.props.memory_heaps[t.heap_index as usize].size;
-        let bytes = if big { size } else { BLOCK.min(heap / 16).max(size) };
-        if self.too_much(&blocks, ty, bytes, spill) {
+        let bytes = if big { size } else { block.min(heap / 16).max(size) };
+        // (From here on without the others waiting: the driver takes its time.)
+        drop(blocks);
+        if self.too_much(ty, bytes, spill) && (self.give_back(dev, t.heap_index) == 0 || self.too_much(ty, bytes, spill)) {
             return Ok(None);
         }
         let t0 = Instant::now();
@@ -252,7 +274,11 @@ impl Allocator {
             if linear && self.addresses {
                 info = info.push_next(&mut flags);
             }
-            let raw = match dev.allocate_memory(&info, None) {
+            let mut r = dev.allocate_memory(&info, None);
+            if r.is_err() && self.give_back(dev, t.heap_index) > 0 {
+                r = dev.allocate_memory(&info, None);
+            }
+            let raw = match r {
                 Ok(m) => m,
                 Err(e) => {
                     gpu_log!(1, "memory type {ty}: {} MiB refused ({e})", bytes >> 20);
@@ -269,11 +295,14 @@ impl Allocator {
             if direct {
                 self.direct_used.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
             }
-            if let Some(s) = self.budget_seen.lock().as_mut() {
+            if self.on_card(ty)
+                && let Some(s) = self.budget_seen.lock().as_mut()
+            {
                 s.3 += bytes;
             }
             let holes = if bytes > size { vec![(size, bytes - size)] } else { vec![] };
-            let block = Block { raw, size: bytes, ptr, ty, linear, holes, whole: big };
+            let block = Block { raw, size: bytes, ptr, ty, linear, holes, whole: big, empty: None };
+            let mut blocks = self.blocks.lock();
             let i = match blocks.iter().position(|b| b.is_none()) {
                 Some(i) => {
                     blocks[i] = Some(block);
@@ -299,10 +328,6 @@ impl Allocator {
         }
         self.used.fetch_sub(m.size, std::sync::atomic::Ordering::Relaxed);
         let mut blocks = self.blocks.lock();
-        let spare = {
-            let ty = blocks[m.block as usize].as_ref().unwrap().ty;
-            blocks.iter().flatten().filter(|b| b.ty == ty && !b.whole && b.holes == [(0, b.size)]).count()
-        };
         let b = blocks[m.block as usize].as_mut().unwrap();
         let i = b.holes.partition_point(|h| h.0 < m.offset);
         b.holes.insert(i, (m.offset, m.size));
@@ -314,15 +339,55 @@ impl Allocator {
             b.holes[i - 1].1 += b.holes[i].1;
             b.holes.remove(i);
         }
-        // An empty block goes back, but one of its kind is kept.
-        if b.holes == [(0, b.size)] && (b.whole || spare > 0) {
-            let t = self.props.memory_types[b.ty as usize].property_flags;
-            if t.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL | vk::MemoryPropertyFlags::HOST_VISIBLE) {
-                self.direct_used.fetch_sub(b.size, std::sync::atomic::Ordering::Relaxed);
-            }
-            // SAFETY: nothing lies in it.
-            unsafe { dev.free_memory(b.raw, None) };
-            blocks[m.block as usize] = None;
+        if b.holes == [(0, b.size)] {
+            b.empty = Some(Instant::now());
         }
+    }
+
+    /// Gives one block back that has rested long enough (called again and again by the cleaner's thread, which nobody waits for). One of each kind always stays; where the card is nearly full
+    /// none of its own rests at all.
+    pub fn tidy(&self, dev: &ash::Device) {
+        let tight = self.limits[0] != 0 || self.card_budget().is_some_and(|(budget, used)| used > budget / 100 * 70);
+        let gone = {
+            let mut blocks = self.blocks.lock();
+            let long = |x: &Block| {
+                let direct = self.props.memory_types[x.ty as usize].property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+                let rest = match (self.on_card(x.ty), tight) {
+                    (true, true) => Duration::ZERO,
+                    (true, false) => REST[1 + direct as usize],
+                    (false, _) => REST[0],
+                };
+                x.empty.is_some_and(|t| t.elapsed() >= rest)
+            };
+            let last = |x: &Block| !x.whole && blocks.iter().flatten().filter(|y| y.ty == x.ty && y.linear == x.linear && !y.whole && y.empty.is_some()).count() < 2;
+            let found = blocks.iter().position(|b| b.as_ref().is_some_and(|x| long(x) && !last(x)));
+            found.and_then(|i| blocks[i].take())
+        };
+        if let Some(b) = gone {
+            self.drop_block(dev, b);
+        }
+    }
+    /// Gives back every block of a heap that rests: there is no room for more. How many.
+    fn give_back(&self, dev: &ash::Device, heap: u32) -> usize {
+        let l: Vec<Block> = {
+            let mut blocks = self.blocks.lock();
+            let here = |x: &Block| x.empty.is_some() && self.props.memory_types[x.ty as usize].heap_index == heap;
+            blocks.iter_mut().filter(|b| b.as_ref().is_some_and(here)).filter_map(|b| b.take()).collect()
+        };
+        let n = l.len();
+        l.into_iter().for_each(|b| self.drop_block(dev, b));
+        if n > 0 {
+            // (What the system said before no longer holds.)
+            *self.budget_seen.lock() = None;
+        }
+        n
+    }
+    fn drop_block(&self, dev: &ash::Device, b: Block) {
+        let t = self.props.memory_types[b.ty as usize].property_flags;
+        if t.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL | vk::MemoryPropertyFlags::HOST_VISIBLE) {
+            self.direct_used.fetch_sub(b.size, std::sync::atomic::Ordering::Relaxed);
+        }
+        // SAFETY: nothing lies in it, and nobody finds it any more.
+        unsafe { dev.free_memory(b.raw, None) };
     }
 }

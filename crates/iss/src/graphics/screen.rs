@@ -151,11 +151,13 @@ impl Screen {
             return Ok(false);
         }
         let mut d = self.drawing.lock().unwrap();
-        let until = Instant::now() + if between || d.rests { Duration::ZERO } else { PATIENCE };
+        // (While a place is loaded no frame waits for the display: one it has no room for isn't shown.)
+        let passes = between || crate::packages::hurries();
+        let until = Instant::now() + if passes || d.rests { Duration::ZERO } else { PATIENCE };
         // (Images for the pictures between, which wait for their moment.)
         let more = super::between::pictures() - 1;
         let (images, next) = loop {
-            let Some(mut images) = self.images(until) else { return Ok(d.nothing(between)) };
+            let Some(mut images) = self.images(until) else { return Ok(d.nothing(passes)) };
             // (The display may be switched to HDR and back while the game runs.)
             if d.asked_hdr.elapsed() > Duration::from_secs(2) {
                 d.asked_hdr = Instant::now();
@@ -183,7 +185,7 @@ impl Screen {
             // (The thread that shows needs them meanwhile: it is what gives images back.)
             drop(images);
             if Instant::now() >= until {
-                return Ok(d.nothing(between));
+                return Ok(d.nothing(passes));
             }
             std::thread::sleep(Duration::from_micros(200));
         };
@@ -317,9 +319,9 @@ impl Screen {
     }
 }
 impl Drawing {
-    /// No image came: a picture between two frames is left out; for a frame that waited, the display takes nothing now.
-    fn nothing(&mut self, between: bool) -> bool {
-        if !between && !std::mem::replace(&mut self.rests, true) {
+    /// No image came: a picture that doesn't wait for one is left out (`passes`); for a frame that waited, the display takes nothing now.
+    fn nothing(&mut self, passes: bool) -> bool {
+        if !passes && !std::mem::replace(&mut self.rests, true) {
             say!("the display takes no pictures now: the game goes on without showing any");
         }
         false

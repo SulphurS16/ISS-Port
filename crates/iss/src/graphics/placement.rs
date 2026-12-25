@@ -22,7 +22,7 @@ use super::{behind, both, core};
 use crate::say;
 use gnm::gpu::Parts;
 use gnm::space::Twin;
-use host::{Call, for_game, ours};
+use host::{Call, for_game, ours, theirs};
 use std::cell::Cell;
 
 use std::sync::Mutex;
@@ -372,7 +372,17 @@ for_game! {
     /// Places go back, once the card is through with what lay there: one of usual size, one of the packages' own heap, one of the hero's clothes.
     fn slot_back(a: usize, what: usize) {
         // SAFETY: the engine's note of a place to give back: the package, the kind, the place.
-        behind::gone(unsafe { *((what + 0x10) as *const u64) });
+        let (at, kind) = unsafe { (*((what + 0x10) as *const u64), *((what + 0xc) as *const i8)) };
+        behind::gone(at);
+        // (One in the PC's own memory waits there for another part, some time: until then it needs none. The first of the kinds are those, in three sizes.)
+        if at != 0 && kind >> 4 == 0 && kind & 15 < 3 {
+            use sys::memory::{PAGE, forget};
+            let at = at as usize;
+            let (from, to) = (at.next_multiple_of(PAGE), (at + theirs::place_size()(kind as u32 & 15).max(0) as usize) & !(PAGE - 1));
+            if to > from {
+                forget(from, to - from);
+            }
+        }
         own::slot_back()(a, what)
     }
     fn heap_back(heap: usize, at: u64) -> i32 {
@@ -484,6 +494,10 @@ for_game! {
         own::fill_standing()(a, b, c);
         send_standing();
     }
+}
+theirs! {
+    /// How large a package's places of a kind are.
+    place_size: 0x5ee5c0, fn(u32) -> i32;
 }
 ours! {
     take_piece(also): 0x59d50, fn(usize, u64, u64) -> u64, take_piece;

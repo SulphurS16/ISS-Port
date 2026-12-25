@@ -26,6 +26,10 @@ pub fn frame() {
         }
     }
 }
+/// Has something done there, without waiting for it.
+pub fn soon(f: impl FnOnce() + Send + 'static) {
+    JOBS.lock().unwrap().push(Box::new(f));
+}
 /// Has something done there and waits for it.
 fn there<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx): (Sender<T>, _) = channel();

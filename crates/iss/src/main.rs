@@ -22,6 +22,8 @@
 #![allow(non_snake_case)]
 
 mod begins;
+mod bodies;
+mod cloth;
 mod dialogs;
 mod display;
 mod drive;
@@ -59,6 +61,7 @@ mod report;
 mod saves;
 mod screens;
 mod settings;
+mod scenes;
 mod scripts;
 mod shake;
 mod signs;
@@ -148,6 +151,7 @@ pub fn stop(code: u8, why: Result<i32, &str>) -> ! {
     let here = 0u64;
     say!("  called from: {}", report::callers(&raw const here as u64, 16).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
     audio::stop();
+    graphics::rest();
     tell_the_player(code);
     sys::leave(code as i32)
 }
@@ -176,8 +180,9 @@ pub fn tell_the_player(code: u8) {
     let mut c = std::process::Command::new(beside.join(format!("iss-launcher{}", std::env::consts::EXE_SUFFIX)));
     if c.current_dir(&beside).args(["--ended", &code.to_string()]).spawn().is_err() {
         // (Without the launcher a box of the system's, if there is as much as that.)
-        let (what, todo) = exit::says(code as u32);
-        window::message(config::NAME, &format!("{}\n\n{}", config::texts::say(what), config::texts::say(todo)));
+        if let Some(t) = exit::said(code as u32) {
+            window::message(config::NAME, config::texts::say(t));
+        }
     }
 }
 /// Which language the port's own words are in: the one the engine has for its texts, before there is an engine the player's choice or the system's.
@@ -223,13 +228,14 @@ fn asked() -> Option<u8> {
         ["--check-game", folder] | ["--check-game", folder, "--whole"] => {
             let l = game::check(Path::new(folder), (a.len() == 3).then_some(&|_, _| true)).unwrap_or_default();
             println!("{}", game::line(&l));
-            l.iter().for_each(|p| println!("{}: {}", p.name, p.word));
+            game::problems(&l).iter().skip(1).for_each(|p| println!("{p}"));
             return Some(game::code(&l));
         }
         ["--probe-hardware"] | ["--probe-hardware", _] => {
             let size = a.get(1).and_then(|s| s.split_once('x')).and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?])).unwrap_or([1920, 1080]);
             match graphics::card(&Paths::here().made) {
                 Ok(g) => {
+                    first::write_down(&g.caps, &Paths::here().made);
                     let d = first::of(&g.caps, size);
                     println!("{}", first::said(&d));
                     first::choose(&d).iter().for_each(|(k, v)| println!("{k} = {v}"));
@@ -332,7 +338,7 @@ fn main() {
     say!(
         "the game's files: {} folders; {}; add-ons: {} ({:.0} ms)",
         game.len(),
-        parts.iter().map(|p| format!("{}: {}", p.name, p.word)).collect::<Vec<_>>().join(", "),
+        parts.iter().map(|p| if p.says.is_empty() { p.id.to_string() } else { format!("{} ({})", p.id, p.says.join(" ")) }).collect::<Vec<_>>().join(", "),
         if add_ons.is_empty() { "none".into() } else { add_ons.join(", ") },
         t.elapsed().as_secs_f64() * 1e3
     );
@@ -396,7 +402,7 @@ fn main() {
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).collect() } else { vec![] };
-    let table: Vec<_> = [effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
+    let table: Vec<_> = [cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), packages::table(), saves::table(), scenes::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
