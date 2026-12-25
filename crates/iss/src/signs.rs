@@ -75,7 +75,7 @@ pub fn cap_in(code: u32, menu: bool) -> Option<Cap> {
         }
         Hand::Keys => match code {
             0xf08a => Some(Cap::Key(pads::moving())),
-            0xf08c => Some(Cap::Key("Mouse".into())),
+            0xf08c => Some(Cap::Key(config::texts::say("Mouse").into())),
             _ => pads::key_for(button_of(code)?, menu).map(Cap::Key),
         },
     }

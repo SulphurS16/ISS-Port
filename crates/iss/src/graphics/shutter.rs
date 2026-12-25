@@ -7,13 +7,14 @@
 //!
 //! So the camera's part of it is worked out from where the camera really was a sixtieth of a second ago: a step of the port's own behind the game's pass 29 (how far
 //! everything moved), in front of 30 (the blur; `programs/shutter.comp`). What things did by themselves counts as before. The game's own smoothing goes by the way since the
-//! frame before: that is put back behind the blur. While the camera goes evenly both are the same, and the step is left out. Pictures between two frames (`between`) have it
+//! frame before: that is put back behind the blur. **A leap is blurred in the frame it happens in, once**, as on the console: what comes behind it looks back as if there had been none, for
+//! Delsin went along with it, and nobody could tell the card so any more. While the camera goes evenly both are the same, and the step is left out. Pictures between two frames (`between`) have it
 //! as well: a leap of the camera's is shared out among them.
 
-use super::camera::Camera;
-use super::resolve::{Inputs, Ours};
 use super::calls::rd;
+use super::camera::{Camera, V3};
 use super::core;
+use super::resolve::{Inputs, Ours};
 use gnm::gpu::{Access, Format, Submission};
 use gnm::own::Own;
 use std::collections::VecDeque;
@@ -24,12 +25,14 @@ static SHUTTER: Own = Own::new("the blur's way", include_bytes!("../../programs/
 
 /// The time the engine's blur spans.
 pub const SPAN: f64 = 0.0166;
+/// When a camera was there, and how far leaps had taken it by then in all.
+struct Went(f64, Camera, V3);
 /// The camera's way as the last frames had it.
 #[derive(Default)]
 struct Line {
     /// The clock slow motion doesn't slow (the blur goes by it), and when each of the last cameras was there.
     now: f64,
-    went: VecDeque<(f64, Camera)>,
+    went: VecDeque<Went>,
     /// What the frame at hand is given.
     plan: Option<Plan>,
 }
@@ -74,6 +77,12 @@ pub struct Plan {
     own: f32,
 }
 
+fn less(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|k| a[k] - b[k])
+}
+fn long(a: V3) -> f64 {
+    a.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
 /// Where a point of a picture came from, in parts of the picture.
 fn way(m: &[f32; 12], at: [f32; 3]) -> Option<[f32; 2]> {
     let row = |r: usize| m[r * 4] * at[0] + m[r * 4 + 1] * at[1] + m[r * 4 + 2] * at[2] + m[r * 4 + 3];
@@ -87,7 +96,7 @@ fn plan(now: &Camera, before: &Camera, then: &Camera, step: f64, size: (u32, u32
     const ALIKE: (f32, f32) = (0.75, 0.08);
     let (frame, span) = (now.since(before), now.since(then));
     let times = (SPAN / step) as f32;
-    let far = |a: &Camera, b: &Camera| a.place.iter().zip(b.place).map(|(x, y)| (x - y) * (x - y)).sum::<f64>().sqrt();
+    let far = |a: &Camera, b: &Camera| long(less(a.place, b.place));
     // What goes along with the camera in a leap (Delsin at a wall) did that part of its own way in that one frame too, not as much in each of the others.
     let (one, all) = (far(now, before), far(now, then));
     let own = if one > 20.0 { (all / (one * times as f64)).min(1.0) as f32 } else { 1.0 };
@@ -109,7 +118,8 @@ impl Line {
             // (The clock stands: the camera is where it is now.)
             self.went.pop_back();
         }
-        self.went.push_back((self.now, now.clone()));
+        let leapt = self.leapt(now, step);
+        self.went.push_back(Went(self.now, now.clone(), leapt));
         // (Pictures between the frame before and this one look back from there.)
         let ago = self.went[self.went.len().saturating_sub(2)].0 - SPAN;
         while self.went.len() > 2 && self.went[1].0 <= ago {
@@ -120,14 +130,33 @@ impl Line {
             self.plan = self.plan(now, &self.went[self.went.len() - 2].1, self.now, step, size);
         }
     }
+    /// How far leaps have taken it in all with this frame: a step out of all proportion to the one before.
+    fn leapt(&self, now: &Camera, step: f64) -> V3 {
+        let Some(last) = self.went.back() else { return [0.0; 3] };
+        let one = less(now.place, last.1.place);
+        // (As it would have gone on.)
+        let usual = match self.went.len() {
+            0 | 1 => [0.0; 3],
+            n => less(last.1.place, self.went[n - 2].1.place).map(|x| x * step / (last.0 - self.went[n - 2].0).max(1e-6)),
+        };
+        if long(one) > 20.0 && long(one) > 3.0 * long(usual) { std::array::from_fn(|k| last.2[k] + one[k] - usual[k]) } else { last.2 }
+    }
     /// For a picture at a time, so long after the one before it.
     fn plan(&self, from: &Camera, before: &Camera, at: f64, step: f64, size: (u32, u32)) -> Option<Plan> {
         if step <= 0.0 || step > 0.95 * SPAN {
             return None;
         }
         let k = self.went.iter().position(|w| w.0 > at - SPAN).filter(|k| *k > 0)?;
+        // (Leaps before this frame are taken out of the way: where it would have been, had they come before. One in this very frame isn't.)
+        let known = self.went[self.went.len() - 2].2;
+        let on = |w: &Went| {
+            let mut c = w.1.clone();
+            let by = less(known, w.2);
+            [&mut c.place, &mut c.own[3]].into_iter().for_each(|p| *p = std::array::from_fn(|k| p[k] + by[k]));
+            c
+        };
         let (a, b) = (&self.went[k - 1], &self.went[k]);
-        plan(from, before, &a.1.between(&b.1, (at - SPAN - a.0) / (b.0 - a.0), [0.0; 2]), step, size)
+        plan(from, before, &on(a).between(&on(b), (at - SPAN - a.0) / (b.0 - a.0), [0.0; 2]), step, size)
     }
     /// For one between the last two frames.
     fn between(&self, b: &Between, size: (u32, u32)) -> Option<Plan> {
@@ -257,11 +286,27 @@ mod tests {
             long.push(l.plan.map(|p| (blur(&p, [0.05, 0.05, 10.0 / 1200.0]), p.own, p.part)));
         }
         assert!(long[..20].iter().all(Option::is_none), "{long:?}");
-        // The leap and the seven frames behind it all have it in their sixtieth, none has more; things that went along count for that one frame's part.
-        let (first, own, part) = long[20].unwrap();
+        // The leap has its own length once, and things that went along count for that one frame's part. Behind it all is as before: an even walk.
+        let (_, own, part) = long[20].unwrap();
         assert!((own - 47.0 / (44.0 * 7.47)).abs() < 0.01 && (part - 1.0 / 7.47).abs() < 1e-3, "{own} {part}");
-        assert!(long[21..27].iter().all(|l| l.is_some_and(|l| (l.0 / first - 1.0).abs() < 0.1 && l.1 == 1.0)), "{long:?}");
-        assert!(long[29..].iter().all(Option::is_none), "{long:?}");
+        assert!(long[21..].iter().all(Option::is_none), "{long:?}");
+    }
+    #[test]
+    fn a_leap_while_it_turns_leaves_the_turn_blurred() {
+        // At 240 with a mouse that tells its way 125 times a second, one leap in the middle: every frame has some three reports' worth of a blur, the one that leaps more.
+        let mut l = Line::default();
+        let (mut round, mut told, mut x) = (0.0, 0, 0.0);
+        let mut blurs = vec![];
+        for i in 0..120 {
+            let now = (i as f64 / 240.0 * 125.0) as i32;
+            round += (now - told) as f64 * 0.8;
+            told = now;
+            x += if i == 60 { 44.0 } else { 0.0 };
+            l.seen(Some(&at([0.0, x, 200.0], round)), i == 0, 1.0 / 240.0, SIZE);
+            blurs.push(l.plan.map(|p| blur(&p, [0.5, 0.5, 10.0 / 2000.0])));
+        }
+        let mean = blurs[10..60].iter().flatten().sum::<f32>() / blurs[10..60].iter().flatten().count() as f32;
+        assert!(blurs[61..].iter().flatten().all(|b| (b / mean - 1.0).abs() < 0.5), "{mean} {blurs:?}");
     }
     #[test]
     fn a_frame_without_the_mouse_is_blurred_as_the_others() {

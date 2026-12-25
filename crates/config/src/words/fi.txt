@@ -353,5 +353,6 @@ LMB	Vasen klikkaus
 RMB	Oikea klikkaus
 MMB	Keskiklikkaus
 Move	Liiku
+Mouse	Hiiri
 Change	Vaihda
 D-pad Down	Suuntapainike alas

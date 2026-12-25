@@ -509,6 +509,16 @@ fn own_programs() -> &'static [std::ops::Range<u64>; 2] {
     })
 }
 unsafe extern "system" fn nobody_else(p: *const EXCEPTION_POINTERS) -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: as the system gives it; what is changed there holds when the thread goes on.
+    unsafe {
+        let (r, c) = (&*(*p).ExceptionRecord, &mut *(*p).ContextRecord);
+        let kind = matches!(r.ExceptionCode, EXCEPTION_ACCESS_VIOLATION | EXCEPTION_ILLEGAL_INSTRUCTION | EXCEPTION_PRIV_INSTRUCTION | EXCEPTION_INT_DIVIDE_BY_ZERO);
+        if let Some((stack, at)) = crate::fault::BACK.get().filter(|_| kind).and_then(|f| f(r.ExceptionCode as u32, r.ExceptionAddress as u64)) {
+            (c.Rsp, c.Rip, c.EFlags) = (stack, at, c.EFlags & !0x400);
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+    }
     told(p);
     EXCEPTION_CONTINUE_SEARCH
 }

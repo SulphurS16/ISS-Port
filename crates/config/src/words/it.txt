@@ -353,5 +353,6 @@ LMB	Clic sinistro
 RMB	Clic destro
 MMB	Clic centrale
 Move	Muovi
+Mouse	Mouse
 Change	Cambia
 D-pad Down	Tasto direzionale giù

@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub struct Module {
     gpu: &'static Gpu,
     pub(crate) raw: vk::ShaderModule,
+    /// A number of its words: the same in every run.
+    key: u64,
 }
 
 impl Drop for Module {
@@ -126,6 +128,7 @@ impl Gpu {
         // `GPU_COLD=1`: as on a first start. No cache, the driver's own included, knows these words (the third one says which
         // tool made them, nothing else).
         static COLD: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        let key = number(spirv.iter().map(|w| *w as u64));
         let cold = COLD.get_or_init(|| std::env::var("GPU_COLD").is_ok_and(|v| v == "1").then(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs() as u32)));
         let mut marked = Vec::new();
         let spirv = match cold {
@@ -138,19 +141,20 @@ impl Gpu {
         };
         // SAFETY: the words come from this port's own translators, checked by the validator in development.
         let raw = err("program", unsafe { self.dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(spirv), None) })?;
-        Ok(Module { gpu: self, raw })
+        Ok(Module { gpu: self, raw, key })
     }
 
     /// `lanes`: how many have to run together (0: whatever the device likes).
     pub fn compute(&'static self, m: &Module, lanes: u32) -> Result<Pipeline, String> {
-        self.compute_of(m.raw, lanes, None)
+        self.compute_of(m.raw, number([m.key, 1, lanes as u64]), lanes, None)
     }
     /// The pipeline of that name (`Pipeline::name`) out of its kept form, without its program. None: it isn't kept (any more).
     pub fn compute_known(&'static self, name: &[u8], lanes: u32) -> Option<Pipeline> {
         self.binaries.as_ref()?;
-        self.compute_of(vk::ShaderModule::null(), lanes, Some(name)).ok()
+        self.compute_of(vk::ShaderModule::null(), 0, lanes, Some(name)).ok()
     }
-    fn compute_of(&'static self, module: vk::ShaderModule, lanes: u32, known: Option<&[u8]>) -> Result<Pipeline, String> {
+    /// `ours`: the port's own number for it, 0: only taken out of its kept form.
+    fn compute_of(&'static self, module: vk::ShaderModule, ours: u64, lanes: u32, known: Option<&[u8]>) -> Result<Pipeline, String> {
         let mut size = vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default().required_subgroup_size(lanes);
         let mut stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
         if lanes != 0 && self.caps.lanes.0 != self.caps.lanes.1 && (self.caps.lanes.0..=self.caps.lanes.1).contains(&lanes) {
@@ -170,11 +174,21 @@ impl Gpu {
                 i.p_next = &f2 as *const _ as *const std::ffi::c_void;
             }
             // SAFETY: plain object creation.
-            unsafe { self.dev.create_compute_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1)
+            self.compiled(ours, || unsafe { self.dev.create_compute_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1))
         };
         // SAFETY: as above.
-        let (raw, name) = unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("compute pipeline: {e}"))?;
+        let (raw, name) = unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("compute pipeline: {}", why(e)))?;
         Ok(Pipeline { gpu: self, raw, compute: true, parts: vec![], name })
+    }
+    /// `f` asks the driver to compile the pipeline the port knows by `ours`; 0: only to take what was kept of one. (What the driver crashes in is left out: `guard`.)
+    fn compiled(&self, ours: u64, f: impl FnOnce() -> Result<vk::Pipeline, vk::Result>) -> Result<vk::Pipeline, vk::Result> {
+        if ours == 0 {
+            return f();
+        }
+        self.guard.run(ours, f).map_err(|b| match b {
+            crate::guard::Broken::Refused(e) => e,
+            crate::guard::Broken::Crashed => CRASHED,
+        })
     }
     /// A pipeline by its name, or made and kept: with its name.
     ///
@@ -321,6 +335,9 @@ impl Gpu {
             // (Joined without link-time optimization only: nothing more is kept for it.)
             info = info.flags(vk::PipelineCreateFlags::LIBRARY_KHR | self.looped()).push_next(&mut lib);
         }
+        // (The two parts without programs have nothing a compiler could stumble over.)
+        let plain = part.is_some_and(|p| p == Lib::VERTEX_INPUT_INTERFACE || p == Lib::FRAGMENT_OUTPUT_INTERFACE);
+        let ours = if known.is_some() || plain { 0 } else { of_a_pipeline(d, part) };
         let at: *mut vk::GraphicsPipelineCreateInfo = &mut info;
         let cache = if self.binaries.is_some() { vk::PipelineCache::null() } else { self.cache };
         // SAFETY: the create info above.
@@ -334,11 +351,40 @@ impl Gpu {
                 i.p_next = &f2 as *const _ as *const std::ffi::c_void;
             }
             // SAFETY: plain object creation.
-            unsafe { self.dev.create_graphics_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1)
+            self.compiled(ours, || unsafe { self.dev.create_graphics_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1))
         };
         // SAFETY: as above.
-        unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("{}: {e}", if part.is_some() { "part of a pipeline" } else { "pipeline" }))
+        unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("{}: {}", if part.is_some() { "part of a pipeline" } else { "pipeline" }, why(e)))
     }
+}
+
+/// What stands for a crash of the driver among its own answers.
+const CRASHED: vk::Result = vk::Result::ERROR_INVALID_SHADER_NV;
+fn why(e: vk::Result) -> String {
+    if e == CRASHED { "the driver crashes in it".into() } else { e.to_string() }
+}
+/// One number for many, the same in every run.
+fn number(l: impl IntoIterator<Item = u64>) -> u64 {
+    l.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| (h ^ w).wrapping_mul(0x100_0000_01b3))
+}
+/// Of a pipeline, or a part of one: its programs and all of its state that part has to do with.
+fn of_a_pipeline(d: &PipelineDesc, part: Option<Lib>) -> u64 {
+    let has = |l: Lib| part.is_none_or(|p| p == l);
+    let mut w = vec![2, part.map_or(0, |p| p.as_raw() as u64), d.samples as u64, d.alpha_to_coverage as u64];
+    if has(Lib::PRE_RASTERIZATION_SHADERS) {
+        w.extend([d.vertex.map_or(0, |m| m.key), d.wireframe as u64 | (d.clamp_depth as u64) << 1 | (d.undrawn as u64) << 2, topology(d.topology).as_raw() as u64]);
+        w.extend(d.constants[0].iter().map(|x| *x as u64));
+    }
+    if has(Lib::FRAGMENT_SHADER) {
+        w.push(d.pixel.map_or(0, |m| m.key));
+        w.extend(d.constants[1].iter().map(|x| *x as u64));
+    }
+    if part.is_none() {
+        w.push(d.depth.0 as u64);
+        w.extend(d.colors.iter().map(|f| f.0 as u64));
+        w.extend(format!("{:?}", d.blend).bytes().map(|b| b as u64));
+    }
+    number(w)
 }
 
 pub(crate) fn stencil_op(o: u8) -> vk::StencilOp {

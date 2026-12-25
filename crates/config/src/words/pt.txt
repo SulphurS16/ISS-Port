@@ -353,5 +353,6 @@ LMB	Clique esquerdo
 RMB	Clique direito
 MMB	Clique do meio
 Move	Mover
+Mouse	Mouse
 Change	Alterar
 D-pad Down	Direcional baixo

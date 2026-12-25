@@ -308,6 +308,7 @@ fn main() {
         say!("settings and saves were taken over from {from}{}", t.wrong.as_ref().map_or(String::new(), |e| format!(", but not all of them: {}", config::paths::nobodys(e))));
     }
     sys::fault::tell(report::fault);
+    sys::fault::sent_back(gnm::gpu::guard::way_back);
     // (Where the port itself finds something that can't be: said in the log, not only where nobody reads it.)
     std::panic::set_hook(Box::new(|i| say!("FAULT: the port stopped at {}: {}", i.location().map_or("an unknown place".into(), |l| l.to_string()), i.payload_as_str().unwrap_or("no reason given"))));
     let lacks = sys::lacks();

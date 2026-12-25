@@ -5,6 +5,7 @@
 //! The base path uses only what AMD, Intel, NVIDIA and Mesa drivers all offer. Anything beyond is in `Caps`, asked for by
 //! feature and never by maker, and can be switched off (`GPU_WITHOUT`) to try its fallback.
 
+pub mod guard;
 mod format;
 mod vk;
 

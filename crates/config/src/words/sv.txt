@@ -353,5 +353,6 @@ LMB	Vänsterklick
 RMB	Högerklick
 MMB	Mittenklick
 Move	Rörelse
+Mouse	Mus
 Change	Ändra
 D-pad Down	Styrkors ner

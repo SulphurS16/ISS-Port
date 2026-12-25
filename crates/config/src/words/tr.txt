@@ -353,5 +353,6 @@ LMB	Sol Tık
 RMB	Sağ Tık
 MMB	Orta Tık
 Move	Hareket
+Mouse	Fare
 Change	Değiştir
 D-pad Down	Yön Düğmesi Aşağı

@@ -353,5 +353,6 @@ LMB	LMT
 RMB	RMT
 MMB	MMT
 Move	Bewegen
+Mouse	Maus
 Change	Ändern
 D-pad Down	Steuerkreuz unten

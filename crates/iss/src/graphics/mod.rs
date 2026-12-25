@@ -120,6 +120,8 @@ pub fn rest() {
     {
         say!("the card didn't come to rest before the end");
     }
+    // (What is being compiled at this moment is no sign of a driver that crashes.)
+    CORE.get().into_iter().for_each(|c| c.g.ended());
 }
 /// Before the end: the card comes to rest, and what was made for it is kept for the next start, where the driver doesn't.
 pub fn stop() {

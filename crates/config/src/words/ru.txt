@@ -353,5 +353,6 @@ LMB	ЛКМ
 RMB	ПКМ
 MMB	СКМ
 Move	Движение
+Mouse	Мышь
 Change	Изменить
 D-pad Down	Крестовина вниз

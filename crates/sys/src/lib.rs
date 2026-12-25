@@ -227,6 +227,14 @@ pub mod fault {
     pub(crate) static TELL: OnceLock<fn(&Fault)> = OnceLock::new();
     pub(crate) static CODE: OnceLock<(u64, u64)> = OnceLock::new();
 
+    /// Where a thread goes on that faulted in somebody else's library, by the fault's code and place: its stack pointer and the address. None: the program ends.
+    pub type WayBack = fn(u32, u64) -> Option<(u64, u64)>;
+    pub(crate) static BACK: OnceLock<WayBack> = OnceLock::new();
+    /// Before the program ends by a fault nobody handled, `back` is asked whether that thread has somewhere to go on (a driver that crashed while it compiled something).
+    pub fn sent_back(back: WayBack) {
+        _ = BACK.set(back);
+    }
+
     /// Calls `tell` on the thread that faulted, once, before the program ends.
     pub fn tell(tell: fn(&Fault)) {
         if TELL.set(tell).is_ok() {

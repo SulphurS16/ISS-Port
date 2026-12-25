@@ -353,5 +353,6 @@ LMB	Venstreklikk
 RMB	Høyreklikk
 MMB	Midtklikk
 Move	Beveg
+Mouse	Mus
 Change	Endre
 D-pad Down	Retningsknapp ned

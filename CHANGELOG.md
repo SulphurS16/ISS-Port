@@ -5,18 +5,20 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 ## Unreleased
 - Clothes and hair move as on the PS4 at every frame rate, everyone's: at high ones they were too stiff and nearly without weight, and where the frame rate jumped they flew about three times too fast.
 - The camera moves evenly while Delsin dashes, jumps, hovers or flies through a vent, at 165 frames a second and every other rate that isn't a part of the PS4's clock: it went a few millimetres to centimetres too far or too short every few frames.
-- Motion blur follows the camera's real way of the last sixtieth of a second: no single smeared picture any more when Delsin dashes against a wall, and an even blur while turning with the mouse.
+- Motion blur stays even while you turn with the mouse: above 60 frames a second it could come and go from picture to picture. And no single smeared picture any more when Delsin dashes against a wall.
+- Streets fill with cars as fast as on the PS4 at every frame rate; at high ones empty streets were full in no time.
 - Broken pieces and whatever else rolls, slides or tips over no longer stops on its way at very high frame rates.
 - Scenes go evenly at high frame rates. They followed their sound in uneven little steps.
 - Places load faster: the frame rate limit waits until they are there.
 - The launcher has a new look, the same as the owner's other ports: Play, settings, keys, saves, updates and help on pages of their own. It can fetch new versions by itself and take them back.
 - All of the port's texts are shorter.
 - Keys and mouse buttons have their names in your language, and letters are those on your own keyboard: on a French one the keys for walking say Z, Q, S and D.
+- A graphics driver that crashes while it prepares one of the game's programs no longer ends the game or its next start. That one program is left out.
 - Fewer stutters the first time something is seen: half as many programs again are made ready beforehand.
 - An update no longer leaves what the one before it prepared for the graphics card on the disk, some 500 MB each time.
 - Fine patterns on edges of glass, decals and foliage are right: programs that ask their neighbouring pixels got wrong answers at the rim of a branch.
 - Rain falls, splashes, and smoke, steam and dust are there: none of the game's flat particles were drawn before, only their solid sparks and shards.
-- Rain, smoke, fire and dust stay in the picture with DLSS, FSR and XeSS, which took them for noise.
+- Rain, smoke, fire and dust stay in the picture with DLSS, FSR and XeSS, which took them for noise, and what stands behind them stays calm and sharp.
 - With an upscaler, or a render scale other than 100 %: no fine stripes on walls and kerbs in the rain any more (they came every second time an upscaler was switched on), and light keeps to the edges of people and things.
 - With an upscaler the picture no longer twitches for single frames while flames or smoke are about.
 - Motion blur is as long as on the PS4 at every frame rate: at 240 a second only a quarter of it was left. (It can still be made weaker or switched off.)

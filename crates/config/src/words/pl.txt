@@ -353,5 +353,6 @@ LMB	LPM
 RMB	PPM
 MMB	ŚPM
 Move	Ruch
+Mouse	Mysz
 Change	Zmień
 D-pad Down	D-pad w dół

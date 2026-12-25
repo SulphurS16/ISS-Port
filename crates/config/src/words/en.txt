@@ -353,5 +353,6 @@ LMB
 RMB
 MMB
 Move
+Mouse
 Change
 D-pad Down

@@ -353,5 +353,6 @@ LMB	Clic gauche
 RMB	Clic droit
 MMB	Clic molette
 Move	Déplacement
+Mouse	Souris
 Change	Modifier
 D-pad Down	Croix directionnelle bas

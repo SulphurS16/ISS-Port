@@ -64,6 +64,8 @@ pub struct Gpu {
     pub(crate) cache: vk::PipelineCache,
     /// Compiled pipelines kept by the port (`binary`), where the device can.
     pub(crate) binaries: Option<binary::Binaries>,
+    /// What the driver crashed on, and what it is compiling now.
+    pub(crate) guard: crate::guard::Guard,
     pub(crate) queries: query::Queries,
     /// Counts submissions: its value is the last one the device finished.
     timeline: vk::Semaphore,
@@ -701,6 +703,8 @@ impl Gpu {
                 let (n, bytes) = b.held();
                 gpu_log!(0, "compiled pipelines kept by the port: {n} ({} MiB)", bytes >> 20);
             }
+            let driver: String = caps.driver.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect();
+            let guard = crate::guard::Guard::new(BINARIES.lock().clone().filter(|b| b.1).map(|b| b.0), &driver);
             let fault = fault::Fault::new(&instance, &dev, faults);
             let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
             let timeline = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
@@ -753,6 +757,7 @@ impl Gpu {
                 layout,
                 cache,
                 binaries,
+                guard,
                 queries,
                 timeline,
                 open: open::Open::default(),
@@ -776,6 +781,10 @@ impl Gpu {
         }
     }
 
+    /// The program ends as it should: what is being compiled now is no sign of a crash.
+    pub fn ended(&self) {
+        self.guard.ended();
+    }
     /// Pipelines made from binaries the port kept, compiled and kept, compiled and not kept (`binary`); None without them.
     pub fn binaries(&self) -> Option<[u64; 3]> {
         self.binaries.as_ref().map(|b| b.counts.each_ref().map(|c| c.load(Relaxed)))

@@ -353,5 +353,6 @@ LMB	Clic izquierdo
 RMB	Clic derecho
 MMB	Clic central
 Move	Mover
+Mouse	Mouse
 Change	Cambiar
 D-pad Down	Cruceta abajo
