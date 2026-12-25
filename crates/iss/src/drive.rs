@@ -206,8 +206,10 @@ impl Driver {
             "eases" => crate::ticks::set_whole(rest != "off"),
             "since" => crate::ticks::since(&w),
             "dice" => crate::dice::step(w.first().unwrap_or(&"on"))?,
+            "pieces" => crate::pieces::look()?,
             "about" => crate::often::TOLD.store(rest != "off", Relaxed),
             "often" => crate::often::set(rest != "off"),
+            "boom" => crate::boom::set(rest != "off"),
             "shutter" => crate::graphics::shutter::set(rest != "off"),
             // The camera turned by the right stick until it looks that way round the axis up (`heading <degrees> [<seconds at most>]`).
             "heading" => {
@@ -252,6 +254,9 @@ impl Driver {
                 crate::pads::mouse_button(n, true);
                 wait(number(1, Some(0.1))?);
                 crate::pads::mouse_button(n, false);
+            }
+            "mouse" if w.first() == Some(&"even") => {
+                crate::mouse::even(number(1, None)? as f64, number(2, None)? as f64, number(3, None)? as f64, number(4, Some(125.0))? as f64)
             }
             "mouse" => {
                 // (So many counts sideways and down, all at once or evenly over some seconds.)

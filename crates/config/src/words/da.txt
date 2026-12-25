@@ -167,6 +167,10 @@ Pause Menu	Pausemenu
 D-pad Up	Retningsknap op
 D-pad Left	Retningsknap venstre
 D-pad Right	Retningsknap højre
+Cross	Kryds
+Circle	Cirkel
+Square	Firkant
+Triangle	Trekant
 Left Stick Press	Venstre stick trykket ind
 Choose an action, then press its new key or mouse button.	Vælg en handling, og tryk på ny tast eller museknap.
 Choose an action, then press its new controller button.	Vælg en handling, og tryk på ny controllerknap.

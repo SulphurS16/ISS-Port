@@ -4,6 +4,7 @@
 use crate::texts::{fill, say};
 use keys::{Bound, Input};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// The sign on a key of the player's keyboard, by the key's place (USB's number), as the system knows it: said once by whoever has a window.
 pub static SIGN: OnceLock<fn(u16) -> Option<String>> = OnceLock::new();
@@ -61,9 +62,26 @@ pub fn of(setting: &str, now: &str) -> String {
     if setting.starts_with("keys.") {
         return read(now);
     }
-    // (A controller's buttons bear their signs everywhere; what lies on the cross has none.)
+    let theirs = CONTROLLER.load(Relaxed);
+    now.split(", ").map(|b| button(b, theirs)).collect::<Vec<_>>().join(", ")
+}
+/// The controller in the player's hand: 4 and 5 for those of the PS4 and the PS5, else one with Xbox's names.
+pub static CONTROLLER: AtomicU8 = AtomicU8::new(0);
+/// A controller's button as the player reads it: by the sign it bears (the same everywhere), or by a word where the sign is a shape. The settings keep Xbox's names.
+fn button(b: &str, whose: u8) -> &str {
+    let playstation = matches!(whose, 4 | 5);
     const CROSS: [(&str, &str); 4] = [("Up", "D-pad Up"), ("Down", "D-pad Down"), ("Left", "D-pad Left"), ("Right", "D-pad Right")];
-    now.split(", ").map(|b| CROSS.iter().find(|c| c.0 == b).map_or(b, |c| say(c.1))).collect::<Vec<_>>().join(", ")
+    const SHAPES: [(&str, &str); 4] = [("A", "Cross"), ("B", "Circle"), ("X", "Square"), ("Y", "Triangle")];
+    const PLAYSTATIONS: [(&str, &str); 8] = [("LB", "L1"), ("RB", "R1"), ("LT", "L2"), ("RT", "R2"), ("LS", "L3"), ("RS", "R3"), ("Start", "Options"), ("Guide", "PS")];
+    const XBOXS: [(&str, &str); 2] = [("Start", "Menu"), ("Back", "View")];
+    let find = |l: &[(&str, &'static str)]| l.iter().find(|c| c.0 == b).map(|c| c.1);
+    if playstation && b == "Back" {
+        return if whose == 4 { "Share" } else { "Create" };
+    }
+    if let Some(w) = find(&CROSS).or(if playstation { find(&SHAPES) } else { None }) {
+        return say(w);
+    }
+    find(if playstation { &PLAYSTATIONS } else { &XBOXS }).unwrap_or(b)
 }
 /// A key as it is written on its cap.
 pub fn cap(b: &Bound) -> String {
@@ -88,6 +106,11 @@ mod tests {
         assert_eq!(read("Up, Numpad7, NumpadEnter, NumpadPlus, F5, Tab, W, Comma"), "Up Arrow, Numpad 7, Numpad Enter, Numpad +, F5, Tab, W, ,");
         assert_eq!((read(""), read("LB, Paddle1")), ("".into(), "LB, Paddle1".into()));
         assert_eq!((of("keys.jump", "Up"), of("controller.jump", "Up, A")), ("Up Arrow".into(), "D-pad Up, A".into()));
+        // (Each controller's own names; "Back" is a button here, no way back.)
+        let all = |whose| keys::PAD.map(|b| button(b, whose)).join(" ");
+        assert_eq!(button("Back", 4), "Share");
+        assert_eq!(all(0), "A B X Y View Guide Menu LS RS LB RB D-pad Up D-pad Down D-pad Left D-pad Right Share Paddle1 Paddle2 Paddle3 Paddle4 Touchpad LT RT");
+        assert_eq!(all(5), "Cross Circle Square Triangle Create PS Options L3 R3 L1 R1 D-pad Up D-pad Down D-pad Left D-pad Right Share Paddle1 Paddle2 Paddle3 Paddle4 Touchpad L2 R2");
         assert_eq!(keys::bound("Ctrl+Mouse1, LeftShift, Escape").unwrap().iter().map(cap).collect::<Vec<_>>(), ["Ctrl+LMB", "Shift", "Esc"]);
     }
     /// On a French keyboard the keys for walking say Z, Q, S, D; words, function keys and Tab stay.
@@ -101,7 +124,7 @@ mod tests {
     #[test]
     fn every_word_is_on_the_list() {
         let known: Vec<&str> = include_str!("words/en.txt").lines().collect();
-        assert!(["D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"].iter().all(|w| known.contains(w)));
+        assert!(["D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Cross", "Circle", "Square", "Triangle"].iter().all(|w| known.contains(w)));
         let missing: Vec<_> = WORDS.iter().chain(&SHORT).map(|w| w.1).filter(|w| !known.contains(w)).collect();
         assert!(missing.is_empty(), "{missing:?}");
         for (name, _) in WORDS.iter().chain(&SHORT).chain(&SIGNS) {

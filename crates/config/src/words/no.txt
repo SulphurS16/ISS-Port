@@ -167,6 +167,10 @@ Pause Menu	Pausemeny
 D-pad Up	Retningsknapp opp
 D-pad Left	Retningsknapp venstre
 D-pad Right	Retningsknapp høyre
+Cross	Kryss
+Circle	Sirkel
+Square	Firkant
+Triangle	Trekant
 Left Stick Press	Venstre stikke trykket inn
 Choose an action, then press its new key or mouse button.	Velg en handling, og trykk ny tast eller museknapp.
 Choose an action, then press its new controller button.	Velg en handling, og trykk ny kontrollerknapp.

@@ -125,7 +125,7 @@ pub unsafe fn give(piece: *mut u8) {
         let b = piece.sub(BEFORE).cast::<Before>();
         let (size, back, align) = ((*b).size as usize, (*b).back as usize, ((*b).align & !ITS_OWN) as usize);
         let its_own = (*b).align & ITS_OWN != 0;
-        assert!(back == align && align.is_power_of_two(), "memory given back that wasn't given out, or written over in front ({piece:p})");
+        assert!(back == align && align.is_power_of_two(), "memory given back that wasn't given out, or written over in front ({piece:p}: {size:x} {back:x} {align:x})");
         (*b).back = 0;
         OUT.fetch_sub(size, Relaxed);
         if its_own {

@@ -6,7 +6,7 @@ use crate::say;
 use host::for_game;
 use config::caps::cap;
 use keys::{Bound, Look};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::*};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use window::pads::{BUTTONS, Pad, Stand};
@@ -122,6 +122,14 @@ fn and_taps(mut s: Held) -> Held {
 static SIGNS: AtomicU32 = AtomicU32::new(0);
 pub fn show_always(whose: &str) {
     SIGNS.store(match whose { "keyboard" => 1, "xbox" => 2, "playstation" => 3, _ => 0 }, Relaxed);
+    name_buttons();
+}
+/// The controller used last: 4 and 5 for the PS4's and the PS5's, else 0.
+static KIND: AtomicU8 = AtomicU8::new(0);
+/// On the page of the controls its buttons have the names of those whose signs are shown.
+fn name_buttons() {
+    let kind = KIND.load(Relaxed);
+    config::caps::CONTROLLER.store(match SIGNS.load(Relaxed) { 2 => 0, 3 if kind == 0 => 5, _ => kind }, Relaxed);
 }
 pub fn shown() -> Hand {
     match SIGNS.load(Relaxed) {
@@ -438,7 +446,14 @@ fn controller() -> (Held, bool) {
     }
     if stands.iter().any(|(_, s, _)| used(s)) || IN_HAND.load(Relaxed) == 3 && !stands.is_empty() {
         let kind = l.all.iter().find(|p| p.0.id == l.last).or(l.all.first()).map(|p| p.0.kind);
-        IN_HAND.store(if matches!(kind, Some(window::pads::Kind::Ps4 | window::pads::Kind::Ps5)) { 0 } else { 2 }, Relaxed);
+        let whose = match kind {
+            Some(window::pads::Kind::Ps4) => 4,
+            Some(window::pads::Kind::Ps5) => 5,
+            _ => 0,
+        };
+        IN_HAND.store(if whose != 0 { 0 } else { 2 }, Relaxed);
+        KIND.store(whose, Relaxed);
+        name_buttons();
     }
     // (A trigger far in counts as pressed for whoever waits for a button.)
     if let Some(n) = stands.iter().find_map(|(_, s, _)| [4, 5].into_iter().find(|a| s.axes[*a] > 20_000)) {

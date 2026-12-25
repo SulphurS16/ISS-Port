@@ -218,6 +218,29 @@ for_game! {
         WIPED[1].fetch_add(1, Relaxed);
         true
     }
+    /// A film is made. It keeps its name as long as it lives, and lets go of it at its end. The name of a mission's own film is a text inside the mission's package, which nobody
+    /// counts (it says 0, as the program's own texts do), and a script can hold the film for seconds after the package is gone: what the film counts down then is somebody
+    /// else's. Mostly that changes a number nobody can trace, and where it says 1 the film gives back memory that was never taken: so ended `msn_ctn` left while its film stood ready
+    /// (2026-12-25). So a film whose name stands in a package gets one of its own.
+    fn make(film: usize, name: *const usize, kind: u32, again: i32) {
+        // SAFETY: the engine's texts: how often it is held (16 bits), then its letters.
+        unsafe {
+            let text = *name;
+            if *(text as *const u16) != 0 || (host::base()..host::base() + host::program().size).contains(&text) {
+                own::make()(film, name, kind, again);
+            } else {
+                let mut mine = 0usize;
+                theirs::text()(&mut mine, text + 2, usize::MAX);
+                own::make()(film, &mine, kind, again);
+                // (The film holds it now, this hand no more. An empty one is the program's own.)
+                let held = &mut *(mine as *mut u16);
+                if *held > 1 {
+                    *held -= 1;
+                }
+            }
+        }
+        crate::pieces::film(film, kind);
+    }
     /// A frame has gone out: the movies' thread is woken.
     fn gone_out(player: usize) {
         if *LATE == 0 {
@@ -249,6 +272,7 @@ fn renamed(there: bool, brightness: *mut usize, colour: *mut usize) {
 host::ours! {
     on_show(also): 0x28fa30, fn(usize, *mut OnShow), on_show;
     film(also): 0x28fb80, fn(usize) -> bool, film;
+    make(also): 0x2898f0, fn(usize, *const usize, u32, i32), make;
     gone_out(also): 0x28eb20, fn(usize), gone_out;
     tv(also): 0x28ec40, fn(usize, *mut usize, *mut usize) -> bool, tv;
     menu(also): 0x28fc40, fn(usize, *mut usize, *mut usize) -> bool, menu;
@@ -256,6 +280,8 @@ host::ours! {
 host::theirs! {
     draw: 0x4575b0, fn(usize, usize, usize, usize);
     dark: 0x431200, fn(f32, usize);
+    // A text of its own, held once: to where, its letters, how many at most.
+    text: 0x60d650, fn(*mut usize, usize, usize);
 }
 
 // SAFETY, for all of these: the engine's own objects.

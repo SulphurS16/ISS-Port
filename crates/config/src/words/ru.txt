@@ -167,6 +167,10 @@ Pause Menu	Меню паузы
 D-pad Up	Крестовина вверх
 D-pad Left	Крестовина влево
 D-pad Right	Крестовина вправо
+Cross	Крестик
+Circle	Кружок
+Square	Квадрат
+Triangle	Треугольник
 Left Stick Press	Нажатый левый стик
 Choose an action, then press its new key or mouse button.	Выберите действие и нажмите новую клавишу или кнопку мыши.
 Choose an action, then press its new controller button.	Выберите действие и нажмите новую кнопку контроллера.

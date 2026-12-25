@@ -167,6 +167,10 @@ Pause Menu	Pausenmenü
 D-pad Up	Steuerkreuz oben
 D-pad Left	Steuerkreuz links
 D-pad Right	Steuerkreuz rechts
+Cross	Kreuz
+Circle	Kreis
+Square	Quadrat
+Triangle	Dreieck
 Left Stick Press	Linker Stick gedrückt
 Choose an action, then press its new key or mouse button.	Aktion wählen, dann neue Taste oder Maustaste drücken.
 Choose an action, then press its new controller button.	Aktion wählen, dann neue Controllertaste drücken.

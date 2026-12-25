@@ -167,6 +167,10 @@ Pause Menu	Pauzemenu
 D-pad Up	D-pad omhoog
 D-pad Left	D-pad links
 D-pad Right	D-pad rechts
+Cross	Kruisje
+Circle	Rondje
+Square	Vierkantje
+Triangle	Driehoekje
 Left Stick Press	Linkerstick ingedrukt
 Choose an action, then press its new key or mouse button.	Kies een actie en druk op de nieuwe toets of muisknop.
 Choose an action, then press its new controller button.	Kies een actie en druk op de nieuwe controllerknop.

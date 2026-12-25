@@ -23,6 +23,7 @@
 
 mod begins;
 mod bodies;
+mod boom;
 mod cloth;
 mod dialogs;
 mod dice;
@@ -52,6 +53,7 @@ mod packages;
 mod pages;
 mod pads;
 mod paper;
+mod pieces;
 mod places;
 mod physics;
 mod pointer;
@@ -310,7 +312,20 @@ fn main() {
     sys::fault::tell(report::fault);
     sys::fault::sent_back(gnm::gpu::guard::way_back);
     // (Where the port itself finds something that can't be: said in the log, not only where nobody reads it.)
-    std::panic::set_hook(Box::new(|i| say!("FAULT: the port stopped at {}: {}", i.location().map_or("an unknown place".into(), |l| l.to_string()), i.payload_as_str().unwrap_or("no reason given"))));
+    std::panic::set_hook(Box::new(|i| {
+        let what = i.payload().downcast_ref::<String>().cloned().or_else(|| i.payload().downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+        // (It came through the game's code, which nobody can go back through: the program ends now. What went wrong was said just before.)
+        if what.contains("cannot unwind") {
+            tell_the_player(exit::CRASH);
+            sys::leave(exit::CRASH as i32);
+        }
+        let here = 0u64;
+        let l = report::callers(&raw const here as u64, 20);
+        say!("FAULT: the port stopped at {}: {what}", i.location().map_or("an unknown place".into(), |l| l.to_string()));
+        if !l.is_empty() {
+            say!("  called from: {}", l.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+        }
+    }));
     let lacks = sys::lacks();
     if !lacks.is_empty() {
         cant_start(exit::PROCESSOR, &format!("the processor has no {}", lacks.join(", ")));
@@ -406,8 +421,8 @@ fn main() {
 
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
-    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).chain(dice::table()).collect() } else { vec![] };
-    let table: Vec<_> = [cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
+    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
+    let table: Vec<_> = [boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,

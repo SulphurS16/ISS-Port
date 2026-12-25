@@ -5,13 +5,16 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 ## Unreleased
 - Clothes and hair move as on the PS4 at every frame rate, everyone's: at high ones they were too stiff and nearly without weight, and where the frame rate jumped they flew about three times too fast.
 - The camera moves evenly while Delsin dashes, jumps, hovers or flies through a vent, at 165 frames a second and every other rate that isn't a part of the PS4's clock: it went a few millimetres to centimetres too far or too short every few frames.
+- The camera gives way to walls and cars behind it in the same way at every frame rate. It could judder while Delsin ran towards it, most of all when the frame rate jumped.
 - Motion blur stays even while you turn with the mouse: above 60 frames a second it could come and go from picture to picture. And no single smeared picture any more when Delsin dashes against a wall.
 - Streets fill with cars as fast as on the PS4 at every frame rate; at high ones empty streets were full in no time.
 - Broken pieces and whatever else rolls, slides or tips over no longer stops on its way at very high frame rates.
 - Scenes go evenly at high frame rates. They followed their sound in uneven little steps.
-- Places load faster: the frame rate limit waits until they are there.
+- Places load faster: neither the frame rate limit nor the display holds a load back, a load gets at least half of the processor's time, and the place opens as soon as it is there. On the PS4 every loading screen stayed for three seconds.
+- Leaving a mission while its opening film was being made ready could end the game some seconds into the next one.
 - The launcher has a new look, the same as the owner's other ports: Play, settings, keys, saves, updates and help on pages of their own. It can fetch new versions by itself and take them back.
 - All of the port's texts are shorter.
+- Controller buttons have the names of the controller in your hand, for DualSense and DUALSHOCK 4 too.
 - Keys and mouse buttons have their names in your language, and letters are those on your own keyboard: on a French one the keys for walking say Z, Q, S and D.
 - A graphics driver that crashes while it prepares one of the game's programs no longer ends the game or its next start. That one program is left out.
 - Fewer stutters the first time something is seen: half as many programs again are made ready beforehand.

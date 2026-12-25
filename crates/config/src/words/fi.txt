@@ -167,6 +167,10 @@ Pause Menu	Taukovalikko
 D-pad Up	Suuntapainike ylös
 D-pad Left	Suuntapainike vasemmalle
 D-pad Right	Suuntapainike oikealle
+Cross	Risti
+Circle	Ympyrä
+Square	Neliö
+Triangle	Kolmio
 Left Stick Press	Vasen sauva painettuna
 Choose an action, then press its new key or mouse button.	Valitse toiminto ja paina sen uutta näppäintä tai hiiren painiketta.
 Choose an action, then press its new controller button.	Valitse toiminto ja paina ohjaimen uutta painiketta.

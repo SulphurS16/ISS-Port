@@ -167,6 +167,10 @@ Pause Menu	Menu de pause
 D-pad Up	Croix directionnelle haut
 D-pad Left	Croix directionnelle gauche
 D-pad Right	Croix directionnelle droite
+Cross	Croix
+Circle	Rond
+Square	Carré
+Triangle	Triangle
 Left Stick Press	Stick gauche enfoncé
 Choose an action, then press its new key or mouse button.	Choisir une action, puis appuyer sur sa nouvelle touche ou son bouton de souris.
 Choose an action, then press its new controller button.	Choisir une action, puis appuyer sur son nouveau bouton de manette.

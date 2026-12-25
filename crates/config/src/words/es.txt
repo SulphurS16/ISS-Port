@@ -167,6 +167,10 @@ Pause Menu	Menú de pausa
 D-pad Up	Cruceta arriba
 D-pad Left	Cruceta izquierda
 D-pad Right	Cruceta derecha
+Cross	Equis
+Circle	Círculo
+Square	Cuadrado
+Triangle	Triángulo
 Left Stick Press	Joystick izquierdo pulsado
 Choose an action, then press its new key or mouse button.	Elige una acción y presiona su nueva tecla o botón del mouse.
 Choose an action, then press its new controller button.	Elige una acción y presiona su nuevo botón del control.

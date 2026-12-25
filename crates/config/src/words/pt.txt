@@ -167,6 +167,10 @@ Pause Menu	Menu de pausa
 D-pad Up	Direcional cima
 D-pad Left	Direcional esquerda
 D-pad Right	Direcional direita
+Cross	Cruz
+Circle	Círculo
+Square	Quadrado
+Triangle	Triângulo
 Left Stick Press	Direcional esquerdo pressionado
 Choose an action, then press its new key or mouse button.	Escolha uma ação e pressione a nova tecla ou botão do mouse.
 Choose an action, then press its new controller button.	Escolha uma ação e pressione o novo botão do controle.

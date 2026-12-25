@@ -167,6 +167,10 @@ Pause Menu
 D-pad Up
 D-pad Left
 D-pad Right
+Cross
+Circle
+Square
+Triangle
 Left Stick Press
 Choose an action, then press its new key or mouse button.
 Choose an action, then press its new controller button.

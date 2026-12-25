@@ -167,6 +167,10 @@ Pause Menu	Menu pauzy
 D-pad Up	D-pad w górę
 D-pad Left	D-pad w lewo
 D-pad Right	D-pad w prawo
+Cross	Krzyżyk
+Circle	Kółko
+Square	Kwadrat
+Triangle	Trójkąt
 Left Stick Press	Wciśnięta lewa gałka
 Choose an action, then press its new key or mouse button.	Wybierz czynność i naciśnij nowy klawisz lub przycisk myszy.
 Choose an action, then press its new controller button.	Wybierz czynność i naciśnij nowy przycisk kontrolera.

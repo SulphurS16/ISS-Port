@@ -24,6 +24,7 @@ mod work;
 
 use app::{Act, App, Here, Opened};
 use canvas::Paper;
+use std::sync::atomic::Ordering::Relaxed;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -191,6 +192,7 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
     let mut paper = Paper::new(1, 1);
     let mut stay = Stay::default();
     let mut pads: Vec<sdl::Pad> = Vec::new();
+    let mut last_pad = 0;
     let (mut pointer, mut held, mut shown, mut hidden, mut writing) = (None, false, false, false, false);
     let (mut catch, mut shift, mut ctrl) = (None::<Catch>, false, false);
     let mut before = 0u32;
@@ -279,6 +281,16 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
         if !pads.is_empty() && !hidden {
             sdl::read_pads();
             let stands: Vec<sdl::Stand> = pads.iter().map(sdl::Pad::stand).collect();
+            // (The buttons go by the names of the controller used last, else the first.)
+            if let Some(i) = stands.iter().position(|s| bits(s) != 0) {
+                last_pad = pads[i].id;
+            }
+            let whose = match pads.iter().find(|p| p.id == last_pad).or(pads.first()).map(|p| p.kind) {
+                Some(sdl::Kind::Ps4) => 4,
+                Some(sdl::Kind::Ps5) => 5,
+                _ => 0,
+            };
+            dirty |= config::caps::CONTROLLER.swap(whose, Relaxed) != whose;
             let mut now = stands.iter().fold(0, |a, s| a | bits(s));
             if let Some(c) = catch.as_mut() {
                 if app.catching() == Some(true) && let Some(n) = c.pad(now) {

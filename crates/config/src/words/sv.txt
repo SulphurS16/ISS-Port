@@ -167,6 +167,10 @@ Pause Menu	Pausmeny
 D-pad Up	Styrkors upp
 D-pad Left	Styrkors vänster
 D-pad Right	Styrkors höger
+Cross	Kryss
+Circle	Cirkel
+Square	Fyrkant
+Triangle	Triangel
 Left Stick Press	Vänster spak intryckt
 Choose an action, then press its new key or mouse button.	Välj en handling och tryck på ny tangent eller musknapp.
 Choose an action, then press its new controller button.	Välj en handling och tryck på ny knapp på kontrollen.

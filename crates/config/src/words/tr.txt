@@ -167,6 +167,10 @@ Pause Menu	Duraklatma menüsü
 D-pad Up	Yön Düğmesi Yukarı
 D-pad Left	Yön Düğmesi Sol
 D-pad Right	Yön Düğmesi Sağ
+Cross	Çarpı
+Circle	Daire
+Square	Kare
+Triangle	Üçgen
 Left Stick Press	Sol çubuğa basma
 Choose an action, then press its new key or mouse button.	Bir eylem seç, sonra yeni tuşa veya fare düğmesine bas.
 Choose an action, then press its new controller button.	Bir eylem seç, sonra kumandadaki yeni düğmeye bas.

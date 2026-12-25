@@ -94,7 +94,7 @@ unsafe fn class(b: usize) -> (u32, String) {
 const BLUR: u32 = 0xe87c18;
 /// Delsin's way (`hero film <name> <seconds>` of the game's time): a line a frame into `<name>.way`: how much time had gone, his place, the speed the game keeps for him, where the camera looks,
 /// where it stands, how much its angle draws the picture out, whether the engine marked a cut, how strongly what moves is blurred, the number of the
-/// picture the check had last.
+/// picture the check had last, then the camera's boom (`boom.rs`: how much of it there was, how much there may be, whether it hurries, how much there is, its two ends).
 static WAY: Mutex<Option<(String, f32, f32, String)>> = Mutex::new(None);
 pub fn way(name: &str, long: f32) {
     *WAY.lock().unwrap() = Some((name.into(), long, 0.0, String::new()));
@@ -115,7 +115,11 @@ fn walked() {
     // SAFETY: as above.
     let blur = unsafe { rd::<f32>(host::at(BLUR)) };
     *text += &format!("{gone:.5} {:.3} {:.3} {:.3} {:.2} {:.2} {:.2} {round:.4} {up:.4}", p[0], p[1], p[2], speed[0], speed[1], speed[2]);
-    *text += &format!(" {:.3} {:.3} {:.3} {wide:.5} {cut} {blur:.3} {}\n", c[0], c[1], c[2], crate::graphics::watching::latest());
+    *text += &format!(" {:.3} {:.3} {:.3} {wide:.5} {cut} {blur:.3} {}", c[0], c[1], c[2], crate::graphics::watching::latest());
+    let b = crate::boom::last();
+    *text += &format!(" {:.6} {:.6} {} {:.6}", b.was, b.may, b.hurries as u8, b.is);
+    b.from.iter().chain(&b.to).for_each(|v| *text += &format!(" {v:.4}"));
+    text.push('\n');
     if *gone > *long {
         let file = crate::places::get().own.join(format!("{name}.way"));
         say!("the way {name}: {}", std::fs::write(&file, text).map_or_else(|e| e.to_string(), |_| "kept".into()));

@@ -37,8 +37,30 @@ pub fn moved(dx: f64, dy: f64) {
     m.0 += dx;
     m.1 += dy;
 }
+/// For test runs: a mouse that goes on evenly by the game's time, however long its frames are, and tells its way so many times a second: counts a second, seconds left, how often it
+/// tells, how much of the way to the next time has gone.
+static EVEN: Mutex<Option<[f64; 5]>> = Mutex::new(None);
+/// `mouse even <x> <y> <seconds> [<times a second>]`: so many counts a second.
+pub fn even(x: f64, y: f64, seconds: f64, often: f64) {
+    *EVEN.lock().unwrap() = Some([x, y, seconds, often.max(1.0), 0.0]);
+}
+fn goes_evenly() {
+    let mut l = EVEN.lock().unwrap();
+    let Some([x, y, left, often, on]) = l.as_mut() else { return };
+    // SAFETY: how long the frame lasts for the game.
+    let step = unsafe { *(host::at(0xe16298) as *const f32) } as f64;
+    let whole = *on + step.min(*left) * *often;
+    (*on, *left) = (whole.fract(), *left - step);
+    let (x, y, over) = (*x * whole.trunc() / *often, *y * whole.trunc() / *often, *left <= 0.0);
+    if over {
+        *l = None;
+    }
+    drop(l);
+    moved(x, y);
+}
 /// What it moved since the last frame.
 fn since() -> (f64, f64) {
+    goes_evenly();
     let mut m = MOVED.lock().unwrap();
     let now = Instant::now();
     let (dx, dy, last) = std::mem::replace(&mut *m, (0.0, 0.0, Some(now)));
