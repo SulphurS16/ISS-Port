@@ -358,7 +358,13 @@ impl App {
                 self.this_pc_is_known(r);
                 self.prepare();
             }
-            Told::Preparing(f) => self.preparing = self.preparing.map(|_| f),
+            Told::Preparing(f) => {
+                self.preparing = self.preparing.map(|_| f);
+                // (All that play is known to use is there. The rest goes on for as long as the launcher is open and nobody plays.)
+                if f >= 1.0 && std::mem::take(&mut self.waits) {
+                    self.play();
+                }
+            }
             Told::Prepared(code) => {
                 // (However it went: what is missing is made while playing. But a card that can't do it is better known now than at Play.)
                 self.preparing = Some(1.0);
