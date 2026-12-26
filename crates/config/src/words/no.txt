@@ -362,3 +362,4 @@ Move	Beveg
 Mouse	Mus
 Change	Endre
 D-pad Down	Retningsknapp ned
+The website closed in 2018. The next mission opens by itself.	Nettstedet ble stengt i 2018. Neste oppdrag åpnes av seg selv.

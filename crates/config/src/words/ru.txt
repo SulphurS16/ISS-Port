@@ -362,3 +362,4 @@ Move	Движение
 Mouse	Мышь
 Change	Изменить
 D-pad Down	Крестовина вниз
+The website closed in 2018. The next mission opens by itself.	Сайт закрылся в 2018 году. Следующее задание откроется само.

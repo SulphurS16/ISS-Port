@@ -362,3 +362,4 @@ Move	Rörelse
 Mouse	Mus
 Change	Ändra
 D-pad Down	Styrkors ner
+The website closed in 2018. The next mission opens by itself.	Webbplatsen stängdes 2018. Nästa uppdrag öppnas av sig självt.

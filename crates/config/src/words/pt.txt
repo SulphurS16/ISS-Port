@@ -362,3 +362,4 @@ Move	Mover
 Mouse	Mouse
 Change	Alterar
 D-pad Down	Direcional baixo
+The website closed in 2018. The next mission opens by itself.	O site fechou em 2018. A missão seguinte abre sozinha.

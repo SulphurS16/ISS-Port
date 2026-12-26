@@ -362,3 +362,4 @@ Move	Liiku
 Mouse	Hiiri
 Change	Vaihda
 D-pad Down	Suuntapainike alas
+The website closed in 2018. The next mission opens by itself.	Sivusto suljettiin vuonna 2018. Seuraava tehtävä avautuu itsestään.

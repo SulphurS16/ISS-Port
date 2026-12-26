@@ -362,3 +362,4 @@ Move	Déplacement
 Mouse	Souris
 Change	Modifier
 D-pad Down	Croix directionnelle bas
+The website closed in 2018. The next mission opens by itself.	Le site a fermé en 2018. La mission suivante s'ouvre d'elle-même.

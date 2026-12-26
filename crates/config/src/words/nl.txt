@@ -362,3 +362,4 @@ Move	Bewegen
 Mouse	Muis
 Change	Wijzigen
 D-pad Down	D-pad omlaag
+The website closed in 2018. The next mission opens by itself.	De website is in 2018 gesloten. De volgende missie opent vanzelf.

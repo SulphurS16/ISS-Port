@@ -362,3 +362,4 @@ Move	移動
 Mouse	滑鼠
 Change	變更
 D-pad Down	方向鍵下
+The website closed in 2018. The next mission opens by itself.	網站已於2018年關閉，下一個任務會自動開啟

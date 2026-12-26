@@ -1,6 +1,6 @@
 //! Which texts the game looks up: some say what it wants of the player's hands (`hand`); for test runs each is told once, so that a log says which screen is
 //! open. And those that name the PS4 controller's touchpad or its sticks in words say it with the sign instead (which the port draws as the player's own key
-//! or button: `signs`), unless a PlayStation controller is meant.
+//! or button: `signs`), unless a PlayStation controller is meant. The Paper Trail's send nobody to its website any more, which closed in 2018.
 
 use crate::pads::{self, Hand};
 use crate::{probe, say, system};
@@ -25,7 +25,9 @@ for_game! {
             let here = 0u64;
             say!("  number {number:016x}, asked by {}", crate::report::callers(&raw const here as u64, 14).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
         }
-        if e == 0 { 0 } else { for_hands(number, e) }
+        // (Another text's words, where one of ours is made of them.)
+        let words = |name: &str| Some(own::look_up()(table, probe::number(name), how)).filter(|e| *e != 0).map(|e| said(e).1);
+        if e == 0 { 0 } else { for_hands(number, e, words) }
     }
 }
 ours! {
@@ -218,21 +220,56 @@ fn worded(name: &str, words: &str, language: &str, hands: Hand) -> Option<String
     (own != words).then_some(own)
 }
 
+/// The Paper Trail's website (`website.rs` answers in its place). The texts that send the player there do so in a line of their own, in every language of the game. Those that end a mission
+/// say instead that the next one opens by itself, the others leave the line out.
+const SITE: &str = "inFAMOUSPaperTrail.com";
+const NEXT: &str = "The website closed in 2018. The next mission opens by itself.";
+const ENDS: [&str; 20] = [
+    "u_pt1_fdd_check_status", "u_pt1_rtc_check_status", "u_pt1_tdd_check_status", "u_pt2_fdj_check_status", "u_pt2_fdl_check_status", "u_pt2_idd_check_status", "u_pt3_ccp_check_status",
+    "u_pt3_das_check_status", "u_pt3_ltc_check_status", "u_pt4_fbb_check_status", "u_pt4_sbb_check_status", "u_pt4_stl_check_status", "u_pt5_dlv_check_status", "u_pt5_dlv_check_status_van",
+    "u_pt5_dmv_check_status", "u_pt5_svh_check_status", "u_pt6_cho_check_status", "u_pt6_ipt_check_status", "u_pt6_slw_check_status", "u_pt_dove_check_status",
+];
+const OTHERS: [&str; 9] = ["u_pt1_intro_desc", "u_pt2_idd_desc", "u_pt2_sdd_desc", "u_pt3_ltc_desc", "u_pt4_sbb_desc", "u_pt5_svh_desc", "u_pt6_slw_desc", "u_pt6_fc_check_status", "u_pt_check_status"];
+/// One mission had the player look for a place by a photo that was only on the website, and says nothing else about it: these two say in the game's own words what is looked for and in which
+/// district (body bags at three spots of it; near them the game shows a circle on the map).
+const PHOTO: [&str; 2] = ["u_pt4_fbb_find_crime_brief", "u_pt4_fbb_desc"];
+const PHOTOS: [&str; 2] = ["u_pt4_fbb_find_crime_note", "u_district_5_name"];
+/// What such a text says without the website; none: it doesn't name it. (Behind a text's last line stands a sign of the game's, \u{f005}: it stays.)
+fn without_site(words: &str, next: Option<&str>) -> Option<String> {
+    let mut lines: Vec<&str> = words.split('\n').collect();
+    let at = lines.iter().position(|l| l.contains(SITE)).filter(|_| lines.len() > 1)?;
+    let end = if lines[at].ends_with('\u{f005}') { "\u{f005}" } else { "" };
+    match next {
+        Some(n) => lines[at] = n,
+        None => drop(lines.remove(at)),
+    }
+    Some(lines.join("\n") + end)
+}
+
 /// An entry of our own in the place of one of the game's: its 0x20 bytes, but for the words.
 struct Ours {
     /// Where the game's text lay, and what it said.
     from: (usize, String),
     entry: &'static mut [usize; 4],
 }
-/// The entry of a text for what the player has in hand: the game's, or ours.
-fn for_hands(number: u64, e: usize) -> usize {
-    static ABOUT: OnceLock<HashSet<u64>> = OnceLock::new();
+/// What the texts are about that get other words here.
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    Hands,
+    Site { next: bool },
+    Photo,
+}
+/// The entry of a text for what the player has in hand and what there is today: the game's, or ours.
+fn for_hands(number: u64, e: usize, other: impl Fn(&str) -> Option<String>) -> usize {
+    static ABOUT: OnceLock<HashMap<u64, About>> = OnceLock::new();
     static OURS: Mutex<Option<HashMap<(u64, u8), Option<Ours>>>> = Mutex::new(None);
-    if !ABOUT.get_or_init(|| TEXTS.iter().map(|t| probe::number(t)).collect()).contains(&number) {
-        return e;
-    }
-    let hands = pads::shown();
-    if hands == Hand::PlayStation {
+    let about = ABOUT.get_or_init(|| {
+        let of = |l: &[&str], a: About| l.iter().map(|t| (probe::number(t), a)).collect::<Vec<_>>();
+        [of(&TEXTS, About::Hands), of(&ENDS, About::Site { next: true }), of(&OTHERS, About::Site { next: false }), of(&PHOTO, About::Photo)].concat().into_iter().collect()
+    });
+    let Some(&about) = about.get(&number) else { return e };
+    let hands = if about == About::Hands { pads::shown() } else { Hand::PlayStation };
+    if about == About::Hands && hands == Hand::PlayStation {
         return e;
     }
     // SAFETY: an entry of the game's, 0x20 bytes long; the number of the language its texts are in now.
@@ -241,7 +278,12 @@ fn for_hands(number: u64, e: usize) -> usize {
     let mut all = OURS.lock().unwrap();
     let mine = all.get_or_insert_default().entry((number, hands as u8)).or_default();
     if mine.as_ref().is_none_or(|m| m.from.0 != theirs[1] || m.from.1 != words) {
-        let Some(own) = usize::try_from(language).ok().and_then(|l| system::LANGUAGES.get(l)).and_then(|l| worded(&name, &words, l, hands)) else { return e };
+        let own = match about {
+            About::Hands => usize::try_from(language).ok().and_then(|l| system::LANGUAGES.get(l)).and_then(|l| worded(&name, &words, l, hands)),
+            About::Site { next } => without_site(&words, next.then(|| config::texts::say(NEXT))),
+            About::Photo => other(PHOTOS[0]).zip(other(PHOTOS[1])).map(|(what, district)| format!("{}\n{district}", what.trim_end_matches('.'))),
+        };
+        let Some(own) = own else { return e };
         // (For good: the game may hold on to it. There are few of them, and each is made once in a run.)
         let text = Box::leak(format!("{name}\0{own}\0").into_boxed_str()).as_ptr() as usize;
         *mine = Some(Ours { from: (theirs[1], words), entry: Box::leak(Box::new([theirs[0], text, theirs[2], theirs[3]])) });
@@ -256,6 +298,15 @@ fn for_hands(number: u64, e: usize) -> usize {
 mod tests {
     use super::*;
 
+    #[test]
+    fn nobody_is_sent_to_the_website() {
+        let words = "Photos added to your profile.\nLog in to \u{f003}inFAMOUSPaperTrail.com\u{f003} to examine them.\u{f005}";
+        assert_eq!(without_site(words, Some("It is gone.")).unwrap(), "Photos added to your profile.\nIt is gone.\u{f005}");
+        assert_eq!(without_site(words, None).unwrap(), "Photos added to your profile.\u{f005}");
+        assert_eq!(without_site("Send Evidence", Some("It is gone.")), None);
+        // (Where the text is nothing but that line there is nothing to put it into.)
+        assert_eq!(without_site("See inFAMOUSPaperTrail.com", None), None);
+    }
     #[test]
     fn the_players_keys_stand_where_the_touchpad_was_named() {
         let words = "Press and hold the Touch Pad Button with both thumbs to drain Concrete Sources.";

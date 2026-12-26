@@ -362,3 +362,4 @@ Move	Ruch
 Mouse	Mysz
 Change	Zmień
 D-pad Down	D-pad w dół
+The website closed in 2018. The next mission opens by itself.	Strona została zamknięta w 2018 roku. Następna misja otworzy się sama.

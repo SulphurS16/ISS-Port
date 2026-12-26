@@ -362,3 +362,4 @@ Move	Bewegen
 Mouse	Maus
 Change	Ändern
 D-pad Down	Steuerkreuz unten
+The website closed in 2018. The next mission opens by itself.	Die Website wurde 2018 geschlossen. Die nächste Mission öffnet sich von selbst.

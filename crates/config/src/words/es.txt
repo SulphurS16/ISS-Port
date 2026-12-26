@@ -362,3 +362,4 @@ Move	Mover
 Mouse	Mouse
 Change	Cambiar
 D-pad Down	Cruceta abajo
+The website closed in 2018. The next mission opens by itself.	El sitio web cerró en 2018. La siguiente misión se abre sola.

@@ -394,9 +394,11 @@ pub static CATCH: AtomicBool = AtomicBool::new(false);
 static PLACE: AtomicU64 = AtomicU64::new(0);
 static EVENT: AtomicU64 = AtomicU64::new(0);
 static WHO: AtomicU64 = AtomicU64::new(0);
-/// The hero's object as the scripts know it (0 before it enters the world): for test places.
+/// The hero's object as the scripts know it (0 before it enters the world and once it has gone, as a jump to another place has it): for test places.
 pub fn hero() -> u64 {
-    WHO.load(Relaxed)
+    let known = WHO.load(Relaxed);
+    // SAFETY: the engine's own pointer to him, set when he is made, cleared when he goes.
+    if known != 0 && known == unsafe { *(host::at(0x1d0cfd8) as *const u64) } { known } else { 0 }
 }
 pub static WATCHING: AtomicBool = AtomicBool::new(false);
 /// `catch speed`: who writes the hero's speed in the physics, each writer once.

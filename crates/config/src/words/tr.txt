@@ -362,3 +362,4 @@ Move	Hareket
 Mouse	Fare
 Change	Değiştir
 D-pad Down	Yön Düğmesi Aşağı
+The website closed in 2018. The next mission opens by itself.	Site 2018'de kapandı. Sonraki görev kendiliğinden açılır.

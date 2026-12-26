@@ -5,6 +5,7 @@
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
 //! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
 //! Where the game stands still for a word of the player's (a help text) it gets one.
+//! `alive on` does that at any time, `people [<metres>]` lists who is about, `face <x>,<y>,<z>` looks at a place.
 //! `words on`: every text of the menus and the HUD goes into the log as it changes, with the game's clock.
 //!
 //! (After the owner's First Light port, `crates/ifl/src/fighter.rs` there, 143a4ae.)
@@ -13,6 +14,7 @@ use crate::graphics::between;
 use crate::pads::{Held, button};
 use crate::{menus, mouse, pads, probe, say, scripts};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
@@ -29,7 +31,7 @@ fn clock() -> i32 {
     get(host::at(0xe16294))
 }
 /// The people: the engine's list of a class (STEP, 7), the next one at +0x88.
-const PEOPLE: usize = 7;
+pub const PEOPLE: usize = 7;
 const NEXT: usize = 0x88;
 mod at {
     /// In the world; hit points, the most and now (`CURRENT_HIT_POINTS`, 0x2e3ef0); hostile to the hero (`IS_HOSTILE_TO_HERO`, 0x2e3f60); what it is at (`IS_DEAD`,
@@ -85,6 +87,37 @@ struct Fight {
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 static OVER: Condvar = Condvar::new();
 
+/// How somebody is, for a list.
+pub fn how(o: usize) -> String {
+    let (there, hostile, does) = (get::<u8>(o + at::THERE) != 0, get::<u32>(o + at::HOSTILE) & 1 != 0, get::<i32>(o + at::DOES));
+    format!("{} of {} hit points{}{}, at {does}", get::<f32>(o + at::POINTS), get::<f32>(o + at::MOST), if hostile { ", hostile" } else { "" }, if there { "" } else { ", not in the world" })
+}
+/// `alive on|off`: whether he keeps his hit points and his smoke whatever happens, in a fight or not.
+pub static ALIVE: AtomicBool = AtomicBool::new(false);
+fn stay_alive(hero: usize) {
+    put(hero + at::POINTS, get::<f32>(hero + at::MOST));
+    let states: usize = get(host::at(STATES));
+    if states != 0 {
+        put(states + SMOKE[0], get::<f32>(states + SMOKE[1]));
+    }
+}
+/// `face <x>,<y>,<z> [<degrees>]`: turns the view at a place with the mouse, so many degrees below it (the middle of the phone's viewfinder is some 5.5 above the picture's).
+pub fn face(place: [f32; 3], below: f32) -> Result<(), String> {
+    for _ in 0..8 {
+        let (eye, [round, up]) = between::stands().zip(between::faces()).ok_or("the camera isn't known")?;
+        let to: [f64; 3] = std::array::from_fn(|i| place[i] as f64 - eye[i]);
+        let across = turned(round.to_radians(), to[1].atan2(to[0]));
+        let up = to[2].atan2(to[0].hypot(to[1])) - (up + below as f64).to_radians();
+        if across.hypot(up) < 0.004 {
+            break;
+        }
+        mouse::moved(-across / 0.0012, -up / 0.0012);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    say!("the camera faces {:?}", between::faces());
+    Ok(())
+}
+
 /// Fights for so many seconds of the game's.
 pub fn fight(seconds: f32, alive: bool) {
     begin(seconds, alive, None);
@@ -115,6 +148,9 @@ const FAR: f32 = 18.0;
 /// The end of a frame.
 pub fn frame() {
     words();
+    if ALIVE.load(Relaxed) && scripts::hero() != 0 {
+        stay_alive(scripts::hero() as usize);
+    }
     let mut g = FIGHT.lock().unwrap();
     let Some(f) = g.as_mut() else { return };
     let now = clock();
@@ -139,11 +175,7 @@ pub fn frame() {
         return;
     }
     if f.alive {
-        put(hero + at::POINTS, get::<f32>(hero + at::MOST));
-        let states: usize = get(host::at(STATES));
-        if states != 0 {
-            put(states + SMOKE[0], get::<f32>(states + SMOKE[1]));
-        }
+        stay_alive(hero);
     }
     // (A place stands for somebody who takes no harm.)
     let all = f.place.map_or_else(enemies, |p| vec![(1, p)]);

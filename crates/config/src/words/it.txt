@@ -362,3 +362,4 @@ Move	Muovi
 Mouse	Mouse
 Change	Cambia
 D-pad Down	Tasto direzionale giù
+The website closed in 2018. The next mission opens by itself.	Il sito ha chiuso nel 2018. La missione successiva si apre da sola.

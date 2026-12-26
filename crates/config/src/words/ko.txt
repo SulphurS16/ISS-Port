@@ -362,3 +362,4 @@ Move	이동
 Mouse	마우스
 Change	변경
 D-pad Down	방향키 아래
+The website closed in 2018. The next mission opens by itself.	웹사이트는 2018년에 문을 닫았습니다. 다음 미션은 자동으로 열립니다

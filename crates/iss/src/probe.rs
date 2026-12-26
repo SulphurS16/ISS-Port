@@ -61,9 +61,20 @@ fn tasks() -> Result<String, String> {
     let mut out = String::new();
     let mut next: Vec<(u64, usize)> = children(word(top as usize + 0x18)?)?.into_iter().rev().map(|t| (t, 0)).collect();
     let mut left = 20_000;
-    while let Some((t, depth)) = next.pop() {
+    // (The root doesn't name all of them: the Paper Trail's missions and what belongs to them hang on nothing it lists. Those come behind the others, each with what is part of it.)
+    let every = (0..(half(m + 0x18)? as i16).max(0) as u64).map(|i| word((all + i * 8) as usize)).collect::<Result<Vec<_>, _>>()?;
+    let mut told = std::collections::HashSet::new();
+    let mut more = every.iter();
+    loop {
+        let Some((t, depth)) = next.pop() else {
+            match more.find(|t| **t != 0 && !told.contains(*t) && byte(**t + 8).is_ok_and(|k| k == 3)) {
+                Some(t) => next.push((*t, 0)),
+                None => break,
+            }
+            continue;
+        };
         left -= 1;
-        if t == 0 || left == 0 || depth > 12 {
+        if t == 0 || left <= 0 || depth > 12 || !told.insert(t) {
             continue;
         }
         let kind = byte(t + 8)?;
@@ -110,6 +121,27 @@ pub fn list_tasks(file: &std::path::Path) -> Result<(), String> {
 /// The map (0x7f8e900): its layers from +0x20 on, the next at +0x198, each with the signs it is given (+0x130, how many +0x138, 0x60 bytes each: where twice, what it stands for +0x18, its colour
 /// +0x34, its number +0x38, its name +0x48, its text +0x50, its kind the byte +0x59) and how the kinds look (+0x160, +0x168, 0x30 bytes each). All of it as numbers, for `tools/re/signs.py`.
 const MAP: u32 = 0x7f8e900;
+/// Where the task under way wants the player: its sign's place (kind 0x49; with several the nearest to the hero).
+fn goal() -> Result<[f32; 3], String> {
+    let me = in_world(crate::scripts::hero() as usize)?;
+    let far = |p: &[f32; 3]| p.iter().zip(me).map(|(a, b)| (a - b) * (a - b)).sum::<f32>();
+    let mut l = Vec::new();
+    let mut layer = word(host::at(MAP) + 0x20)? as usize;
+    for _ in 0..64 {
+        if layer == 0 {
+            break;
+        }
+        let (list, n) = (word(layer + 0x130)? as usize, word(layer + 0x138)? as i32);
+        for s in (0..n.clamp(0, 5000) as usize).map(|i| list + i * 0x60) {
+            if word(s + 0x58)? >> 8 & 0xff == 0x49 {
+                let of = word(s + 0x18)? as usize;
+                l.push(if of != 0 { in_world(of)? } else { [float(s)?, float(s + 4)?, float(s + 8)?] });
+            }
+        }
+        layer = word(layer + 0x198)? as usize;
+    }
+    l.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).ok_or("no sign of a task stands on the map".into())
+}
 pub fn list_map(file: &std::path::Path) -> Result<(), String> {
     fn signs() -> Result<String, String> {
         let mut out = String::new();
@@ -145,10 +177,42 @@ fn word(at: usize) -> Result<u64, String> {
     let mut b = [0; 8];
     if sys::memory::peek(at, &mut b) { Ok(u64::from_le_bytes(b)) } else { Err(format!("nothing lies at {at:#x}")) }
 }
+/// The people in the world, the nearest to the hero first: who, the number of the name, how far away in metres, where.
+fn near_people() -> Vec<(usize, u64, f32, [f32; 3])> {
+    let me = in_world(crate::scripts::hero() as usize).unwrap_or_default();
+    let through = |a: usize, k: usize| word(a + k).ok().filter(|w| *w != 0 && *w >> 47 == 0 && w & 7 == 0).map(|w| w as usize);
+    let mut l: Vec<_> = crate::menus::of_class(crate::fighter::PEOPLE)
+        .filter_map(|o| {
+            let p = in_world(o).ok()?;
+            let name = through(o, 0x30).and_then(|a| through(a, 0x28)).and_then(|a| word(a + 0x18).ok()).unwrap_or(0);
+            Some((o, name, p.iter().zip(me).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt() / 100.0, p))
+        })
+        .collect();
+    l.sort_by(|a, b| a.2.total_cmp(&b.2));
+    l
+}
+/// `people [<metres>]`: who is that near, with what the fighter goes by. They are `object0` and so on afterwards.
+pub fn people(within: f32) -> Result<(), String> {
+    let l = there(move || {
+        let l: Vec<_> = near_people().into_iter().filter(|p| p.2 <= within).collect();
+        *crate::steps::FOUND.lock().unwrap() = l.iter().map(|p| p.0 as u64).collect();
+        l.iter().map(|(o, name, far, p)| format!("{o:x} called {name:016x}, {far:.0} m away at {:.0},{:.0},{:.0}, {}", p[0], p[1], p[2], crate::fighter::how(*o))).collect::<Vec<_>>()
+    })?;
+    say!("{} people within {within} m", l.len());
+    l.iter().enumerate().for_each(|(i, p)| say!("  object{i} {p}"));
+    Ok(())
+}
 /// The address a place names now.
 pub fn place(text: &str) -> Result<usize, String> {
     let mut at = 0usize;
     let mut rest = text;
+    // (`who:<number of a name>`: the nearest of the people called so, as `people` names them.)
+    if let Some(r) = rest.strip_prefix("who:") {
+        let n = r.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(r.len());
+        let name = u64::from_str_radix(&r[..n], 16).map_err(|e| e.to_string())?;
+        at = near_people().iter().find(|p| p.1 == name).ok_or("nobody is called so")?.0;
+        rest = &r[n..];
+    } else
     // (`hero`: the hero's object, as the scripts know it. `player`: the object of the hero's states, as his recovery (0x20ab30) is handed it; the hero at
     // +0x38 of it. `reserve`: the power's reserve last spent from.)
     if let Some(r) = rest.strip_prefix("player") {
@@ -473,7 +537,8 @@ pub fn goto(at: &str, ahead: f32, up: f32, round: Option<f32>) -> Result<(), Str
     let at = at.to_string();
     let told = there(move || -> Result<String, String> {
         let numbers: Vec<f32> = at.split(',').filter_map(|n| n.parse().ok()).collect();
-        let free = <[f32; 3]>::try_from(numbers).ok();
+        // (`goal`: where the task's sign stands on the map.)
+        let free = if at == "goal" { Some(goal()?) } else { <[f32; 3]>::try_from(numbers).ok() };
         let o = if free.is_some() { 0 } else { place(&at)? };
         let hero = crate::scripts::hero() as usize;
         if hero == 0 {

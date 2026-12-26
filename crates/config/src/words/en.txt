@@ -362,3 +362,4 @@ Move
 Mouse
 Change
 D-pad Down
+The website closed in 2018. The next mission opens by itself.

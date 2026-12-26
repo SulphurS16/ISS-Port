@@ -577,6 +577,12 @@ impl Driver {
                 crate::steps::around(n, number(1, Some(1024.0))? as usize & !7)?
             }
             "objects" => crate::steps::objects(rest)?,
+            "people" => crate::probe::people(number(0, Some(60.0))? as f32)?,
+            "alive" => crate::fighter::ALIVE.store(rest != "off", Relaxed),
+            "face" => {
+                let p: Vec<f32> = w.first().unwrap_or(&"").split(',').filter_map(|n| n.parse().ok()).collect();
+                crate::fighter::face(p.try_into().map_err(|_| "at which place? (x,y,z)")?, number(1, Some(0.0))? as f32)?
+            }
             "holds" => crate::probe::holds(w.first().ok_or("which place?")?, number(1, Some(0.0))? as u64)?,
             "sources" => crate::probe::sources(w.first().map(|x| x.parse::<i32>()).transpose().map_err(|e| e.to_string())?)?,
             "render" => drop(crate::graphics::size::scene(number(0, None)? as f64)),

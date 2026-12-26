@@ -73,7 +73,7 @@ host::for_game! {
             changed
         };
         if changed {
-            say!("the Paper Trail: {} pieces of evidence sent, {} answers", sent.len(), l.iter().filter(|x| **x).count());
+            say!("the Paper Trail: {} pieces of evidence sent ({}), {} answers", sent.len(), sent.join(" "), l.iter().filter(|x| **x).count());
             // What the engine does with a new answer: it notes what may be opened, and opens it.
             theirs::note()(host::at(0x7f79610));
             // SAFETY: a number of the engine's.
