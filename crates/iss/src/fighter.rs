@@ -3,6 +3,7 @@
 //! `fight <seconds> [alive]`: for so long by the game's clock the hero aims at an enemy (L2; the camera is turned as the mouse turns it, as quickly as a hand), fires
 //! (R2) while it is in front of him, steps to one side and the other, walks up to those far away, and goes on to the next one. Whether a shot hits and all that
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
+//! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
 //! Where the game stands still for a word of the player's (a help text) it gets one.
 //! `words on`: every text of the menus and the HUD goes into the log as it changes, with the game's clock.
 //!
@@ -78,14 +79,23 @@ struct Fight {
     hits: u32,
     /// When the game's clock last went on.
     went: Instant,
+    /// Nobody is aimed at, but this place.
+    place: Option<[f32; 3]>,
 }
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 static OVER: Condvar = Condvar::new();
 
 /// Fights for so many seconds of the game's.
 pub fn fight(seconds: f32, alive: bool) {
+    begin(seconds, alive, None);
+}
+/// Fires at a place for so long.
+pub fn shoot(place: [f32; 3], seconds: f32) {
+    begin(seconds, true, Some(place));
+}
+fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>) {
     let mut f = FIGHT.lock().unwrap();
-    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now() });
+    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place });
     let since = Instant::now();
     while f.is_some() && since.elapsed().as_secs_f32() < 60.0 + seconds * 30.0 {
         f = OVER.wait_timeout(f, std::time::Duration::from_secs(1)).unwrap().0;
@@ -135,11 +145,12 @@ pub fn frame() {
             put(states + SMOKE[0], get::<f32>(states + SMOKE[1]));
         }
     }
-    let all = enemies();
+    // (A place stands for somebody who takes no harm.)
+    let all = f.place.map_or_else(enemies, |p| vec![(1, p)]);
     let Ok(me) = probe::in_world(hero) else { return };
     let far = |p: &[f32; 3]| p.iter().zip(me).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt() / 100.0;
     // The one that is aimed at: hit, or down, or for too long without either.
-    if f.at != 0 {
+    if f.at != 0 && f.place.is_none() {
         match all.iter().find(|e| e.0 == f.at) {
             None => {
                 f.downs += 1;
@@ -161,15 +172,18 @@ pub fn frame() {
     if (f.at == 0 || f.on > 5.0)
         && let Some((o, p)) = all.iter().filter(|e| e.0 != f.at).min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).or(all.first())
     {
-        if f.at != *o {
+        if f.place.is_some() {
+            f.on = 0.0;
+            f.at = *o;
+        } else if f.at != *o {
             say!("fight: at {o:x}, {:.1} m away, {} hit points, of {}", far(p), get::<f32>(o + at::POINTS), all.len());
         }
-        (f.at, f.on, f.points) = (*o, 0.0, get(o + at::POINTS));
+        (f.at, f.on, f.points) = (*o, 0.0, if f.place.is_some() { 0.0 } else { get(o + at::POINTS) });
     }
     let mut hands = Held::NOTHING;
     if let (Some((_, p)), Some(eye), Some([round, up])) = (all.iter().find(|e| e.0 == f.at), between::stands(), between::faces()) {
         // (A person's place is at the hips: the chest is a little higher.)
-        let to: [f64; 3] = std::array::from_fn(|i| p[i] as f64 + if i == 2 { 25.0 } else { 0.0 } - eye[i]);
+        let to: [f64; 3] = std::array::from_fn(|i| p[i] as f64 + if i == 2 && f.place.is_none() { 25.0 } else { 0.0 } - eye[i]);
         let across = turned(round.to_radians(), to[1].atan2(to[0]));
         let up = to[2].atan2(to[0].hypot(to[1])) - up.to_radians();
         // (As a hand goes: quick while far off, slower as it gets there; and never faster than half a turn in a quarter of a second.)
@@ -178,7 +192,9 @@ pub fn frame() {
         mouse::moved(-(across * share).clamp(-most, most) / 0.0012, -(up * share).clamp(-most, most) / 0.0012);
         f.side = (f.side + step) % 3.0;
         // (Far away, or long without a hit, something between them most likely: up to them, with a jump now and then. Not aimed meanwhile, he runs so.)
-        if far(p) > FAR || f.on > 2.5 {
+        if f.place.is_some() {
+            // (He stands where he was put.)
+        } else if far(p) > FAR || f.on > 2.5 {
             hands.sticks = [0.0, -1.0, 0.0, 0.0];
             if f.side < 0.25 {
                 hands.buttons |= button::CROSS;
@@ -186,7 +202,7 @@ pub fn frame() {
         } else {
             hands.sticks[0] = if f.side < 1.5 { 0.6 } else { -0.6 };
         }
-        if far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0 {
+        if f.place.is_some() || far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0 {
             hands.buttons |= button::L2;
             hands.triggers[0] = 1.0;
             f.shot += step;

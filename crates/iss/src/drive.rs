@@ -87,10 +87,12 @@ struct Driver {
     /// How the controller is held (x, y, z, w), and where it points from there, in degrees right and up.
     turned: [f32; 4],
     aim: [f32; 2],
+    /// How wide `paint`'s lines are, how far up the first is, how many there are.
+    strokes: (f32, f32, i32),
 }
 impl Default for Driver {
     fn default() -> Self {
-        Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0], aim: [0.0; 2] }
+        Driver { buttons: 0, sticks: [0.0; 4], turned: [0.0, 0.0, 0.0, 1.0], aim: [0.0; 2], strokes: (30.0, 10.0, 12) }
     }
 }
 impl Driver {
@@ -351,6 +353,8 @@ impl Driver {
                 self.aim = to;
                 self.show();
             }
+            // (How wide the lines are that `paint` paints, how far up the first is, both in degrees, and how many there are, two degrees apart.)
+            "strokes" => self.strokes = (number(0, Some(30.0))?, number(1, Some(10.0))?, number(2, Some(12.0))? as i32),
             "paint" => {
                 let text = rest.split_once(' ').ok_or("a text is missing")?.1;
                 let (begin, most) = (std::time::Instant::now(), number(0, None)?);
@@ -364,9 +368,10 @@ impl Driver {
                 let mut there = false;
                 while !there && elapsed() < most {
                     let t = elapsed();
-                    // (A line of 30 degrees in 1.2 seconds, 12 lines of two degrees, then from the top again.)
-                    let (line, along) = ((t / 1.2) as i32, (t / 1.2).fract() * 30.0 - 15.0);
-                    self.aim = [if line % 2 == 0 { along } else { -along }, 10.0 - (line % 12) as f32 * 2.0];
+                    // (A line of 30 degrees in 1.2 seconds, 12 lines of two degrees, then from the top again, between those before.)
+                    let (wide, top, lines) = self.strokes;
+                    let (line, along) = ((t / 1.2) as i32, ((t / 1.2).fract() - 0.5) * wide);
+                    self.aim = [if line % 2 == 0 { along } else { -along }, top - (line % lines) as f32 * 2.0 - [0.0, 1.0, 0.5, 1.5][(line / lines) as usize % 4]];
                     self.show();
                     match rate {
                         Some(_) => {
@@ -461,6 +466,12 @@ impl Driver {
             "formats" => gnm::sets::FORMATS.store(rest != "off", Relaxed),
             "fed" if w.first() == Some(&"tell") => crate::graphics::resolve::STRONG.store(number(1, None)? as u32, Relaxed),
             "fed" => crate::graphics::resolve::INSTEAD.store(match rest { "mask" => 1, "picture" => 2, _ => 0 }, Relaxed),
+            "shoot" => {
+                let p: Vec<f32> = w.first().unwrap_or(&"").split(',').filter_map(|n| n.parse().ok()).collect();
+                crate::fighter::shoot(p.try_into().map_err(|_| "at which place? (x,y,z)")?, number(1, Some(4.0))?);
+                *self = Driver::default();
+                self.show();
+            }
             "fight" => {
                 crate::fighter::fight(number(0, Some(30.0))?, w.get(1) == Some(&"alive"));
                 *self = Driver::default();
@@ -469,6 +480,7 @@ impl Driver {
             "words" => crate::fighter::tell_words(rest != "off"),
             "tongue" => crate::speak(rest.trim())?,
             "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
+            "slow" => frame::HELD_UP.store(rest.trim().parse().unwrap_or(0), Relaxed),
             "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),
             "places" => crate::sounds::BY_BLOCKS.store(rest != "each", Relaxed),
             "looks" => crate::graphics::looks::KEEP.store(rest != "anew", Relaxed),
