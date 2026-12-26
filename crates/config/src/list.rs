@@ -52,7 +52,9 @@ static ALL: [Setting; 49] = [
         "game.language",
         "Language",
         Kind::Choice(&[
-            "auto", "english", "british", "danish", "dutch", "finnish", "french", "german", "italian", "norwegian", "polish", "portuguese", "russian", "spanish", "swedish", "turkish",
+            // (Whatever a release of the game may have. Those the player's copy hasn't got aren't offered.)
+            "auto", "english", "british", "danish", "dutch", "finnish", "french", "quebecois", "german", "italian", "norwegian", "polish", "portuguese", "brazilian", "russian", "spanish",
+            "latino", "swedish", "turkish", "japanese", "korean", "chinese", "chinese_s",
         ]),
         "auto",
         "The language of voices and texts.",

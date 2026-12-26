@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The languages, by the engine's names for them, and their texts. (Spanish is that of Latin America, Portuguese that of Brazil.)
-pub const LANGUAGES: [(&str, &str); 14] = [
+pub const LANGUAGES: [(&str, &str); 18] = [
     ("english", ""),
     ("french", include_str!("words/fr.txt")),
     ("spanish", include_str!("words/es.txt")),
@@ -23,15 +23,32 @@ pub const LANGUAGES: [(&str, &str); 14] = [
     ("swedish", include_str!("words/sv.txt")),
     ("finnish", include_str!("words/fi.txt")),
     ("turkish", include_str!("words/tr.txt")),
+    ("japanese", include_str!("words/ja.txt")),
+    ("korean", include_str!("words/ko.txt")),
+    ("chinese", include_str!("words/zh-TW.txt")),
+    ("chinese_s", include_str!("words/zh-CN.txt")),
 ];
 /// Which of them has this name.
 pub fn number(name: &str) -> Option<usize> {
     LANGUAGES.iter().position(|l| l.0 == name)
 }
+/// Whether a language is written with letters no font of ours has.
+pub fn of_the_east(name: &str) -> bool {
+    matches!(name, "japanese" | "korean" | "chinese" | "chinese_s")
+}
+/// The language of our texts now, by its name.
+pub fn now() -> &'static str {
+    LANGUAGES[language()].0
+}
+/// All letters our texts in it need, each once, with those of numbers and names.
+pub fn letters() -> std::collections::BTreeSet<char> {
+    let plain = (' '..='~').chain('\u{a0}'..='\u{ff}');
+    LANGUAGES[language()].1.chars().filter(|c| !c.is_control()).chain(plain).collect()
+}
 /// Which of them a system's language is (`de`, and the country where there is one), if one.
 pub fn of_system(language: &str) -> Option<usize> {
-    let l = language.get(..2)?.to_ascii_lowercase();
-    number(match l.as_str() {
+    let language = language.to_ascii_lowercase();
+    number(match language.get(..2)? {
         "en" => "english",
         "fr" => "french",
         "es" => "spanish",
@@ -46,6 +63,11 @@ pub fn of_system(language: &str) -> Option<usize> {
         "sv" => "swedish",
         "fi" => "finnish",
         "tr" => "turkish",
+        "ja" => "japanese",
+        "ko" => "korean",
+        // (Written the old way in Taiwan, Hong Kong and Macau.)
+        "zh" if ["tw", "hk", "mo", "hant"].iter().any(|c| language.contains(c)) => "chinese",
+        "zh" => "chinese_s",
         _ => return None,
     })
 }
@@ -70,6 +92,10 @@ pub fn say(english: &str) -> &str {
         0 => english,
         l => words(l).get(english).copied().unwrap_or(english),
     }
+}
+/// What a text of ours in the player's language is in English (itself, if it isn't one of ours).
+pub fn in_english(text: &str) -> &str {
+    words(language()).iter().find(|w| *w.1 == text).map_or(text, |w| w.0)
 }
 /// The same with something put in for each `{}`, one after the other.
 pub fn fill(english: &str, with: &[&str]) -> String {
@@ -103,8 +129,9 @@ mod tests {
             for l in file.lines() {
                 let Some((from, to)) = l.split_once('\t') else { bad.push(format!("{name}, no tab, {l}")); continue };
                 let gaps = |t: &str| t.matches("{}").count();
-                // (A sentence is one in every language, and as many things are put into it. A word cut short ends with a dot in some.)
-                if !known.contains(from) || !seen.insert(from) || to.is_empty() || gaps(from) != gaps(to) || ends(from) != ends(to) && to.chars().count() > 6 {
+                // (A sentence is one in every language, and as many things are put into it. A word cut short ends with a dot in some. In the East menus go without.)
+                let without = of_the_east(name);
+                if !known.contains(from) || !seen.insert(from) || to.is_empty() || gaps(from) != gaps(to) || ends(from) != ends(to) && to.chars().count() > 6 && !without {
                     bad.push(format!("{name}, {from} / {to}"));
                 }
                 if [from, to].iter().any(|t| t.contains([':', ';', '\u{ff1a}', '\u{ff1b}'])) {
@@ -150,8 +177,8 @@ mod tests {
         }
         // (The hints below the game's pages stand beside their button.)
         let pages = std::fs::read_to_string(crates.join("iss/src/pages.rs")).unwrap();
-        for (at, _) in pages.match_indices("(button::") {
-            let t = pages[at..].split(')').next().unwrap().split('"').nth(1).unwrap_or_default();
+        for (at, _) in pages.match_indices("(button::").chain(pages.match_indices("(crate::pads::confirm(), \"")).chain(pages.match_indices("(crate::pads::back(), \"")) {
+            let t = pages[at..].split('"').nth(1).filter(|t| t.starts_with(char::is_uppercase) && t.len() < 40).unwrap_or_default();
             if !t.is_empty() && !known.contains(t) {
                 bad.push(format!("pages.rs has {t}"));
             }

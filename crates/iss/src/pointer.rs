@@ -142,7 +142,11 @@ fn seen(top: usize) -> Vec<Seen> {
             at: Rect::new(a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])),
             // (Two more letters stand for "yes" and "back", which change places in Japan.)
             // (On the pause menu whole sentences speak of buttons, what a power is worked with for one: there only a sign at the beginning is one to press.)
-            sign: signs.first().filter(|c| !sentences || words.trim_start().starts_with(|w| w as u32 == **c)).and_then(|c| crate::signs::button_of(match c { 0xf08e => 0xf083, 0xf08f => 0xf080, c => *c })),
+            sign: signs.first().filter(|c| !sentences || words.trim_start().starts_with(|w| w as u32 == **c)).and_then(|c| match c {
+                0xf08e => Some(pads::confirm()),
+                0xf08f => Some(pads::back()),
+                c => crate::signs::button_of(*c),
+            }),
             alone: words.chars().filter(|c| !c.is_whitespace()).count() == signs.len(),
         });
     });
@@ -310,7 +314,7 @@ fn map_goes(p: &mut Pointer, m: &Map, at: [f32; 2], click: bool) {
             p.grabs = None;
             if !moved {
                 // A click: on the cursor it is the button that confirms, elsewhere the cursor comes there.
-                if (at[0] - m.cursor[0]).hypot(at[1] - m.cursor[1]) < 24.0 { pads::tap(&[button::CROSS]) } else { p.goes = Some(place) }
+                if (at[0] - m.cursor[0]).hypot(at[1] - m.cursor[1]) < 24.0 { pads::tap(&[pads::confirm()]) } else { p.goes = Some(place) }
             }
         } else if far || moved {
             p.grabs = Some((place, from, true));
@@ -417,7 +421,7 @@ fn powers(menu: usize, p: &mut Pointer, at: Option<[f32; 2]>, click: bool) -> bo
         if !p.held {
             (p.chart, c.pulled) = (None, None);
             if !moved && c.on[1] {
-                pads::tap(&[button::CROSS]);
+                pads::tap(&[pads::confirm()]);
             }
         } else if moved {
             p.chart = Some((from, true));
@@ -551,7 +555,7 @@ pub fn look(menu: usize) -> bool {
         } else if click {
             // (While one is opened wide, none is where the front one stands.)
             let front = CARDS.iter().filter_map(|n| menus::thing_on(menu, *n)).any(|o| (place_of(o)[0] + 398.0).abs() < 6.0);
-            let b = [(FRONT, button::CROSS), (NEXT, button::R2), (BEFORE, button::L2)].into_iter().find(|(r, _)| r.has(at)).map(|x| x.1);
+            let b = [(FRONT, pads::confirm()), (NEXT, button::R2), (BEFORE, button::L2)].into_iter().find(|(r, _)| r.has(at)).map(|x| x.1);
             if let Some(b) = b.filter(|_| front) {
                 pads::tap(&[b]);
             }
@@ -605,7 +609,7 @@ pub fn look(menu: usize) -> bool {
     p.moved = false;
     if click && to == now {
         match rows[now].1 {
-            Kind::Press => pads::tap(&[button::CROSS]),
+            Kind::Press => pads::tap(&[pads::confirm()]),
             Kind::Values => pads::tap(&[button::RIGHT]),
             Kind::Bar => {
                 // (Where it is now nobody says: down to nothing, then up.)

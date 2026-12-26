@@ -466,8 +466,8 @@ fn drawn(size: f32) -> Vec<Draw> {
         down: down(button::DOWN) || stick(1, 1.0),
         left: down(button::LEFT) || stick(0, -1.0),
         right: down(button::RIGHT) || stick(0, 1.0),
-        ok: pressed(button::CROSS),
-        back: pressed(button::CIRCLE),
+        ok: pressed(crate::pads::confirm()),
+        back: pressed(crate::pads::back()),
         reset: pressed(button::TRIANGLE),
         pointer: s.pointer.map(|p| p.map(|v| v / size)),
         moved: std::mem::take(&mut s.moved),
@@ -606,13 +606,13 @@ fn drawn(size: f32) -> Vec<Draw> {
     out.extend(book.draw(&p, &look, &Theirs, strength));
     let mut l = Vec::new();
     match p.rows.get(book.row).map(|r| &r.what) {
-        Some(What::Press(_)) => l.push((button::CROSS, "Select")),
-        Some(What::Keys(_)) if !book.waits() => l.extend([(button::CROSS, "Change"), (button::TRIANGLE, "Default")]),
+        Some(What::Press(_)) => l.push((crate::pads::confirm(), "Select")),
+        Some(What::Keys(_)) if !book.waits() => l.extend([(crate::pads::confirm(), "Change"), (button::TRIANGLE, "Default")]),
         Some(What::Choice { .. } | What::Bar { .. }) => l.push((button::TRIANGLE, "Default")),
         _ => {}
     }
     // (All on the right: on the left they would lie over the list.)
-    l.push((button::CIRCLE, "Back"));
+    l.push((crate::pads::back(), "Back"));
     prompts(&l, true, strength, &mut out);
     out
 }

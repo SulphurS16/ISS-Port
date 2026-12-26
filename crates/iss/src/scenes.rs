@@ -111,6 +111,23 @@ static CUTS: AtomicBool = AtomicBool::new(false);
 static SCENE: Mutex<(f32, i32, i32)> = Mutex::new((0.0, 0, 0));
 /// The last frames' lines, where the camera was in the last one (its place, which way it looked, how wide it saw), and how many more are to be told.
 static LINES: Mutex<(std::collections::VecDeque<String>, [f64; 6], u32)> = Mutex::new((std::collections::VecDeque::new(), [0.0; 6], 0));
+/// Where the camera stood in the two frames before, with what its boom did in the last of them.
+static WAY: Mutex<([[f64; 3]; 2], String)> = Mutex::new(([[0.0; 3]; 2], String::new()));
+/// For one frame somewhere else: a camera that goes there and comes back at once.
+fn there_and_back(at: [f64; 3], line: &str) {
+    let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+    let b = crate::boom::last();
+    let boom = format!("{line}; the boom {:.3} of {:.3}, now {:.3}{}, from {:.0?} to {:.0?}", b.was, b.may, b.is, if b.hurries { " in a hurry" } else { "" }, b.from, b.to);
+    let mut w = WAY.lock().unwrap();
+    let ([first, last], before) = &*w;
+    let (out, home, whole) = (far(*last, *first), far(at, *last), far(at, *first));
+    if out.min(home) > 20.0 && whole < 0.5 * out.max(home) {
+        crate::say!("the camera went {out:.0} cm for one frame and {home:.0} back");
+        crate::say!("  {before}");
+        crate::say!("  {boom}");
+    }
+    *w = ([*last, at], boom);
+}
 pub fn cuts(on: bool) {
     CUTS.store(on, Relaxed);
 }
@@ -134,6 +151,7 @@ pub fn frame() {
         "frame {} (picture {}, {:.2} ms): scene at {time:.4} part {part} shot {shot}; camera {:.1} {:.1} {:.1} faces {round:.2} {up:.2} wide {wide:.3} cut {cut}; focus {focus:.1} {width:.1} {far:.2} blur {blur:.3}; {lamps} lamps",
         crate::display::SHOWN.load(Relaxed), crate::graphics::watching::latest(), step * 1e3, c[0], c[1], c[2]
     );
+    there_and_back(c, &line);
     let mut l = LINES.lock().unwrap();
     let (lines, was, more) = &mut *l;
     // (A cut: the camera is somewhere else, or looks another way, or closer.)

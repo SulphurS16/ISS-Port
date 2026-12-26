@@ -281,6 +281,34 @@ pub mod fault {
     }
 }
 
+/// Files of the system's fonts that have the letters of a language of the East, which font in it, the best first. (`language`: japanese, korean, chinese as in Taiwan, chinese_s as on the
+/// mainland. After the owner's Bloodborne port, `crates/launcher/src/words.rs`.)
+pub fn fonts_of_the_east(language: &str, bold: bool) -> Vec<(std::path::PathBuf, u32)> {
+    let pick = |plain: &'static str, strong: &'static str| if bold { strong } else { plain };
+    if cfg!(windows) {
+        let folder = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or("C:/Windows".into())).join("Fonts");
+        let own = match language {
+            "japanese" => pick("YuGothM.ttc", "YuGothB.ttc"),
+            "korean" => pick("malgun.ttf", "malgunbd.ttf"),
+            "chinese" => pick("msjh.ttc", "msjhbd.ttc"),
+            _ => pick("msyh.ttc", "msyhbd.ttc"),
+        };
+        return [own, "msyh.ttc", "YuGothM.ttc", "msgothic.ttc", "malgun.ttf"].iter().map(|f| (folder.join(f), 0)).collect();
+    }
+    if cfg!(target_os = "macos") {
+        let own = match language {
+            "japanese" => pick("ヒラギノ角ゴシック W3.ttc", "ヒラギノ角ゴシック W6.ttc"),
+            "korean" => "AppleSDGothicNeo.ttc",
+            _ => "PingFang.ttc",
+        };
+        return [own, "STHeiti Light.ttc", "Hiragino Sans GB.ttc"].iter().map(|f| (std::path::Path::new("/System/Library/Fonts").join(f), 0)).collect();
+    }
+    // (One file has all four, a font each.)
+    let which = ["japanese", "korean", "chinese_s", "chinese"].iter().position(|l| *l == language).unwrap_or(0) as u32;
+    let name = pick("NotoSansCJK-Regular.ttc", "NotoSansCJK-Bold.ttc");
+    ["opentype/noto", "noto-cjk", "google-noto-cjk", "google-noto-sans-cjk-fonts", "noto"].iter().map(|d| (std::path::Path::new("/usr/share/fonts").join(d).join(name), which)).collect()
+}
+
 /// A moment (seconds since 1970) as clocks here show it: year, month, day, hour, minute.
 pub fn local_time(seconds: i64) -> [i32; 5] {
     own::local_time(seconds)

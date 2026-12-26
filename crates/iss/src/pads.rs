@@ -72,6 +72,29 @@ const IN_MENUS: [(u16, u32); 12] = {
     use button::*;
     [(40, CROSS), (88, CROSS), (44, CROSS), (41, CIRCLE), (42, CIRCLE), (82, UP), (81, DOWN), (80, LEFT), (79, RIGHT), (20, L2), (8, R2), (58, TRIANGLE)]
 };
+/// Whether the circle confirms in this copy's menus and the cross goes back, as in Japan. The copy's own card says it (`ATTRIBUTE` of its `param.sfo`: with 2 it is the cross), and the game
+/// has it out of its `playgo.pgm` (0x15d480). All its menus go by that word, and two of the signs in its texts.
+fn turned() -> bool {
+    const CARD: u32 = 0xe171a8;
+    // SAFETY: the engine's word for it, once there is an engine. (Before it has read the card there is no menu.)
+    host::base() != 0 && unsafe { *(host::at(CARD) as *const u32) } & 2 == 0
+}
+/// The button that confirms in menus, and the one that goes back.
+pub fn confirm() -> u32 {
+    if turned() { button::CIRCLE } else { button::CROSS }
+}
+pub fn back() -> u32 {
+    if turned() { button::CROSS } else { button::CIRCLE }
+}
+/// The keys of menus and what they press in this copy's.
+fn in_menus() -> impl Iterator<Item = (u16, u32)> {
+    let as_here = |b| match b {
+        button::CROSS => confirm(),
+        button::CIRCLE => back(),
+        b => b,
+    };
+    IN_MENUS.iter().map(move |(k, b)| (*k, as_here(*b)))
+}
 /// What the player had in hand last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hand {
@@ -143,7 +166,7 @@ pub fn shown() -> Hand {
 }
 /// The key that presses one of the console's buttons, as it is written on its cap: in menus theirs, else the first of the player's own.
 pub fn key_for(b: u32, menu: bool) -> Option<String> {
-    if menu && let Some(m) = IN_MENUS.iter().find(|m| m.1 == b) {
+    if menu && let Some(m) = in_menus().find(|m| m.1 == b) {
         return Some(cap(&keys::Bound { with: 0, input: keys::Input::Key(m.0) }));
     }
     let l = layout();
@@ -313,10 +336,10 @@ fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held 
         }
     }
     if menu {
-        IN_MENUS.iter().filter(|(k, _)| look.has(keys::Input::Key(*k))).for_each(|(_, bit)| h.buttons |= bit);
+        in_menus().filter(|(k, _)| look.has(keys::Input::Key(*k))).for_each(|(_, bit)| h.buttons |= bit);
         // (The left one clicks: `mouse_button`.)
         if look.has(keys::Input::Mouse(2)) {
-            h.buttons |= button::CIRCLE;
+            h.buttons |= back();
         }
         for (up, bit) in [(true, button::UP), (false, button::DOWN)] {
             if look.has(keys::Input::Wheel(up)) {

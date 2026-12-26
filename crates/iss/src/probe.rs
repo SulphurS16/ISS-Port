@@ -74,18 +74,31 @@ fn tasks() -> Result<String, String> {
     }
     Ok(out)
 }
+/// All tasks of a name, found as the game finds them (0x52af90): rows of them by the number (how many at 0x7f77a80 +0x20, where +0x28; the number's halves together, the number +8, the task +0x10, the next +0x18).
+/// (The tree above has most of them, not all: the story's last mission hangs elsewhere.)
+fn called(name: u64) -> Result<Vec<u64>, String> {
+    let m = host::at(0x7f77a80);
+    let (n, rows) = (word(m + 0x20)? & 0xffff_ffff, word(m + 0x28)?);
+    let short = (name >> 32) ^ (name & 0xffff_ffff);
+    let mut at = if n == 0 { 0 } else { word((rows + short % n * 8) as usize)? };
+    let mut out = vec![];
+    while at != 0 && out.len() < 100 {
+        if word(at as usize + 8)? == name {
+            out.push(word(at as usize + 0x10)?);
+        }
+        at = word(at as usize + 0x18)?;
+    }
+    Ok(out)
+}
 /// Another state for the task of that name (1 under way, 2 done): for what the story opens only at its end.
 pub fn set_task(name: &str, state: u8) -> Result<(), String> {
-    let l = there(tasks)??;
-    let number = format!("{:016x} ", number(name));
-    let mut n = 0;
-    for x in l.lines().filter(|x| x.trim_start().starts_with(&number)) {
-        let at = x.rsplit(" at ").next().and_then(|a| u64::from_str_radix(a, 16).ok()).ok_or("no place")?;
-        poke(&format!("{:x}", at + 0x10), "b", &[&format!("{state:x}")])?;
-        n += 1;
+    let number = number(name);
+    let l = there(move || called(number))??;
+    for t in &l {
+        poke(&format!("{:x}", t + 0x10), "b", &[&format!("{state:x}")])?;
     }
-    say!("{n} tasks called {name} in state {state} now");
-    if n == 0 { Err("there is no such task".into()) } else { Ok(()) }
+    say!("{} tasks called {name} in state {state} now", l.len());
+    if l.is_empty() { Err("there is no such task".into()) } else { Ok(()) }
 }
 pub fn list_tasks(file: &std::path::Path) -> Result<(), String> {
     let l = there(tasks)??;

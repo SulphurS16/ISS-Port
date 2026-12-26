@@ -180,7 +180,13 @@ impl Eye {
     }
     /// How a picture came to be, and those next to it.
     fn told(&self, number: u64) -> String {
-        let of = |n: u64| self.made.iter().find(|m| m.0 == n).and_then(|m| m.1.as_deref()).unwrap_or("the game's");
+        // (How far the camera went to it: a picture unlike those around it may be the camera's doing.)
+        let of = |n: u64| {
+            let m = self.made.iter().find(|m| m.0 == n);
+            let went = m.map_or([0.0; 2], |m| m.2);
+            let went = if went[0] > 0.02 || went[1] > 0.5 { format!(" ({:.2} m and {:.1} degrees on)", went[0], went[1]) } else { String::new() };
+            format!("{}{went}", m.and_then(|m| m.1.as_deref()).unwrap_or("the game's"))
+        };
         format!("picture {number}: {}; before it {}, after it {}", of(number), of(number - 1), of(number + 1))
     }
 }

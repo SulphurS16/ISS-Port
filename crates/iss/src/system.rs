@@ -63,7 +63,13 @@ fn numbers_for(language: &str) -> Vec<i32> {
 }
 /// Whether the player's copy has texts in a language.
 fn there(n: i32) -> bool {
-    crate::places::read(&format!("/app0/art/cache/lang_{}_text.xpps", LANGUAGES[n as usize])).is_some_and(|p| p.is_file())
+    // (In the place of one that isn't in it a few bytes may stand.)
+    crate::places::read(&format!("/app0/art/cache/lang_{}_text.xpps", LANGUAGES[n as usize])).and_then(|p| p.metadata().ok()).is_some_and(|m| m.len() > 1000)
+}
+/// The same by its name, looked at once.
+pub fn has(language: &str) -> bool {
+    static THERE: [std::sync::OnceLock<bool>; LANGUAGES.len()] = [const { std::sync::OnceLock::new() }; LANGUAGES.len()];
+    LANGUAGES.iter().position(|l| *l == language).is_some_and(|n| *THERE[n].get_or_init(|| there(n as i32)))
 }
 /// The language the player chose (by the engine's name for it), or with "auto" the first of the system's that their copy has texts in. (The game's own option for it
 /// stands above that.)

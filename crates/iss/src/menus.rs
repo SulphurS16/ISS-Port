@@ -740,7 +740,7 @@ for_game! {
             let on = look(menu);
             // (A click on nothing is over.)
             if crate::pointer::clicked() && on {
-                crate::pads::tap(&[crate::pads::button::CROSS]);
+                crate::pads::tap(&[crate::pads::confirm()]);
             }
         }
         own::work()(menu);

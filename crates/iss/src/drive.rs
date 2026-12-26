@@ -467,6 +467,7 @@ impl Driver {
                 self.show();
             }
             "words" => crate::fighter::tell_words(rest != "off"),
+            "tongue" => crate::speak(rest.trim())?,
             "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
             "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),
             "places" => crate::sounds::BY_BLOCKS.store(rest != "each", Relaxed),

@@ -98,6 +98,8 @@ pub struct Here {
     pub sounds: Vec<String>,
     /// What the game found that the card can do.
     pub can: Can,
+    /// The languages of the player's copy, once it was looked at.
+    pub languages: Vec<String>,
 }
 impl shown::Here for Here {
     fn sizes(&self) -> Vec<[u32; 2]> {
@@ -115,8 +117,11 @@ impl shown::Here for Here {
     fn own_size(&self) -> Option<[u32; 2]> {
         self.size
     }
-    fn can(&self, _: &str, value: &str) -> bool {
-        self.can.can(value)
+    fn can(&self, key: &str, value: &str) -> bool {
+        match key {
+            "game.language" => value == "auto" || self.languages.is_empty() || self.languages.iter().any(|l| l == value),
+            _ => self.can.can(value),
+        }
     }
     fn rate(&self) -> u32 {
         self.rate
@@ -239,7 +244,7 @@ impl App {
 
     /// The screens and the devices that play sound, as they are now.
     pub fn devices(&mut self, h: Here) {
-        self.here = Here { can: self.here.can, ..h };
+        self.here = Here { can: self.here.can, languages: std::mem::take(&mut self.here.languages), ..h };
     }
     /// What the game found on this PC; asked for where it isn't known, or another version of the game would say more, or settings are to be chosen by it.
     fn this_pc(&mut self) {
@@ -299,7 +304,11 @@ impl App {
     /// Sets a setting and writes the file.
     fn set(&mut self, key: &str, value: &str) {
         match self.settings.set(key, value) {
-            Ok(_) if key == "game.language" => crate::words::choose(&self.settings.get(key)),
+            Ok(_) if key == "game.language" => {
+                crate::words::choose(&self.settings.get(key));
+                // (What was said of the game's files was said in the language before.)
+                self.look_at_game(false);
+            }
             Ok(_) => {}
             Err(e) if e.contains("couldn't be read") => self.fail(say("The settings can't be read now.")),
             Err(e) => self.fail(fill("The settings can't be written. {}", &[&e])),
@@ -339,6 +348,7 @@ impl App {
             Told::Checked { parts: Some(l), whole, .. } => {
                 self.checking = None;
                 self.whole = whole && game::state(&l) != game::State::Wrong;
+                self.here.languages = game::languages(&self.game());
                 self.parts = Some(l);
                 self.prepare();
             }

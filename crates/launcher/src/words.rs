@@ -6,6 +6,7 @@
 use canvas::ttf::Face;
 use canvas::{Colour, Letters, Paper, Side};
 use config::texts;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// The size of the words, and of those on the button that matters most.
@@ -31,23 +32,43 @@ impl Words for System {
 }
 
 /// The font that comes along.
-struct Own {
+struct Own;
+struct Faces {
     plain: Face,
     bold: Face,
 }
 impl Own {
-    fn new() -> Own {
+    /// For the language there is now: the player may choose another one while the window is open. (Each stays, once opened: letters that are drawn are known by their font's place.)
+    fn now() -> &'static Faces {
+        static OPEN: [OnceLock<Faces>; texts::LANGUAGES.len()] = [const { OnceLock::new() }; texts::LANGUAGES.len()];
+        let l = LANGUAGE.load(Relaxed);
+        OPEN[l].get_or_init(|| Own::faces(l))
+    }
+    fn faces(number: usize) -> Faces {
         const INTER: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");
         let own = |w| Face::new(INTER, 0, w).expect("the launcher's own font");
-        Own { plain: own(400.0), bold: own(650.0) }
+        let (plain, bold) = (own(400.0), own(650.0));
+        // (It has no letters of the East: those are the system's.)
+        let language = texts::LANGUAGES[number].0;
+        let east = |bold| {
+            let l = if texts::of_the_east(language) { sys::fonts_of_the_east(language, bold) } else { Vec::new() };
+            l.into_iter().find_map(|(file, which)| Face::new(Box::leak(std::fs::read(file).ok()?.into_boxed_slice()), which, if bold { 700.0 } else { 400.0 }).ok())
+        };
+        let or = |own: Face, east: Option<Face>| match east {
+            Some(e) => own.or(e),
+            None => own,
+        };
+        Faces { plain: or(plain, east(false)), bold: or(bold, east(true)) }
     }
 }
 impl Words for Own {
     fn width(&self, t: &str, k: f32, bold: bool) -> f32 {
-        if bold { self.bold.width(t, LARGE * k) } else { self.plain.width(t, SIZE * k) }
+        let f = Own::now();
+        if bold { f.bold.width(t, LARGE * k) } else { f.plain.width(t, SIZE * k) }
     }
     fn write(&self, on: &mut Paper, t: &str, x: f32, y: f32, k: f32, bold: bool, c: Colour, clip: [f32; 4]) {
-        let (f, size) = if bold { (&self.bold, LARGE * k) } else { (&self.plain, SIZE * k) };
+        let own = Own::now();
+        let (f, size) = if bold { (&own.bold, LARGE * k) } else { (&own.plain, SIZE * k) };
         // (Capitals are 0.73 of the size high: their middle is the line's. A line half out of a list isn't written.)
         if y - size * 0.5 >= clip[1] - 1.0 && y + size * 0.5 <= clip[3] + 1.0 {
             on.text(f, t, x, (y + size * 0.364).round(), size, Side::Left, c, 0.0);
@@ -59,7 +80,7 @@ impl Words for Own {
 pub fn best() -> Box<dyn Words> {
     match sys::Words::new() {
         Some(w) if std::env::var_os("ISS_LAUNCHER_OWN_FONT").is_none() => Box::new(System(w)),
-        _ => Box::new(Own::new()),
+        _ => Box::new(Own),
     }
 }
 

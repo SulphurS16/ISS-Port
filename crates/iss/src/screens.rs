@@ -89,7 +89,11 @@ impl config::shown::Here for Here {
         audio::devices()
     }
     fn can(&self, key: &str, value: &str) -> bool {
-        key != "graphics.smoothing" || value == "game" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok())
+        match key {
+            "graphics.smoothing" => value == "game" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok()),
+            "game.language" => value == "auto" || crate::system::has(value),
+            _ => true,
+        }
     }
     fn own_size(&self) -> Option<[u32; 2]> {
         own_size()

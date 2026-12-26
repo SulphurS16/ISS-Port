@@ -4,10 +4,14 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Every release of the game can be played on its newest update: the European ones, the American, the Japanese and the Asian one. Only the European CUSA00004 could be tried, the port says so for the others. Copies with fewer languages work too.
+- Copies whose circle button confirms, as in Japan, have it so in the port's own pages too, and Enter, Space and a click confirm in them as everywhere.
+- The port's settings, messages and launcher in Japanese, Korean and both kinds of Chinese. The language setting offers the languages your copy has.
 - The update may be merged into the game's folder or lie in one of its own, also where games and updates have separate folders. Add-ons are found beside them, whatever their folders are called.
 - About half as fast again nearly everywhere at 2560x1440, in busy streets more: the graphics card does the game's side work on a queue of its own, passes stay in one piece, and the processor's threads no longer wait for one long job at the end of a frame.
 - No more uneven frames in places with many sounds. At high frame rates every fifth one could take five times as long.
 - Fewer and shorter long frames while you dash through the city: the pictures of smoke, rain and sparks stay where they are when a new part comes in.
+- Parts of the city come and go over several short frames instead of one long one while you dash through it.
+- People and enemies make up their minds as often as on the PS4 at every frame rate, 60 times a second.
 - About a fifth less of the PC's memory: prepared shader programs stay on the disk until something is drawn with them.
 - Clothes and hair move as on the PS4 at every frame rate, everyone's: at high ones they were too stiff and nearly without weight, and where the frame rate jumped they flew about three times too fast.
 - The camera moves evenly while Delsin dashes, jumps, hovers or flies through a vent, at 165 frames a second and every other rate that isn't a part of the PS4's clock: it went a few millimetres to centimetres too far or too short every few frames.

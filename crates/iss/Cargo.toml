@@ -12,6 +12,7 @@ clib = { path = "../clib" }
 gnm = { path = "../gnm" }
 upscale = { path = "../upscale" }
 watch = { path = "../watch" }
+canvas = { path = "../canvas" }
 config = { path = "../config" }
 keys = { path = "../keys" }
 pages = { path = "../pages" }

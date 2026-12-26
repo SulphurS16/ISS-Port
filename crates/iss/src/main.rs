@@ -42,6 +42,7 @@ mod jobs;
 mod keeping;
 mod inhand;
 mod lens;
+mod letters;
 mod log;
 mod memory;
 mod menus;
@@ -194,8 +195,18 @@ pub fn tell_the_player(code: u8) {
         }
     }
 }
+/// For tests (`tongue <language>`): words of ours in a language this copy of the game hasn't got.
+static TONGUE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+pub fn speak(language: &str) -> Result<(), String> {
+    TONGUE.store(if language == "off" { usize::MAX } else { config::texts::number(language).ok_or("a language by the engine's name for it")? }, Relaxed);
+    Ok(())
+}
 /// Which language the port's own words are in: the one the engine has for its texts, before there is an engine the player's choice or the system's.
 fn language() -> usize {
+    let test = TONGUE.load(Relaxed);
+    if test < config::texts::LANGUAGES.len() {
+        return test;
+    }
     // (The console's numbers.)
     let n = match host::base() {
         0 => system::LANGUAGE.load(Relaxed),
@@ -209,7 +220,7 @@ fn language() -> usize {
         "brazilian" => "portuguese",
         name => name,
     };
-    config::texts::number(name).unwrap_or(0)
+    config::texts::number(name).filter(|n| letters::can(*n)).unwrap_or(0)
 }
 
 /// Where the renderer notes what it learns of the game's programs.

@@ -240,6 +240,21 @@ pub fn add_ons(dir: &Path) -> Vec<String> {
     l
 }
 
+/// The languages whose texts a copy has, by the engine's names for them (`art/cache/lang_german_text.xpps`). (In the place of one that isn't in it a few bytes may stand.)
+pub fn languages(dir: &Path) -> Vec<String> {
+    let inside = |d: PathBuf, name: &str| std::fs::read_dir(d).into_iter().flatten().flatten().find(|e| e.file_name().eq_ignore_ascii_case(name)).map(|e| e.path());
+    let mut l: Vec<String> = Vec::new();
+    for d in find(dir).into_iter().filter_map(|f| inside(inside(f, "art")?, "cache")) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.metadata().is_ok_and(|m| m.len() > 1000)) {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            l.extend(name.strip_prefix("lang_").and_then(|n| n.strip_suffix("_text.xpps")).map(String::from));
+        }
+    }
+    l.sort();
+    l.dedup();
+    l
+}
+
 /// How the game's program stands: its identity, or what is wrong with it.
 fn program(path: &Path) -> Result<String, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -536,6 +551,35 @@ mod tests {
         let all = ["UNLOCKCOLEMISSIO", "UNLOCKVESTJOS000", "UNLOCKVESTPENNYA"];
         assert_eq!((add_ons(&d), add_ons(&game), add_ons(&d.join("app"))), (all.map(String::from).to_vec(), all.map(String::from).to_vec(), all[..2].iter().map(|n| n.to_string()).collect()));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn languages_are_those_with_texts() {
+        let d = folder("languages");
+        for (at, n) in [("app/Art/cache/lang_japanese_text.xpps", 5000), ("app/Art/cache/lang_korean_text.xpps", 32), ("patch/art/Cache/Lang_Japanese_text_p.xpps", 5000), ("patch/art/Cache/lang_english_audio.xpps", 5000), ("app/Art/cache/lang_english_text.xpps", 5000)] {
+            let f = d.join(at);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, vec![0; n]).unwrap();
+        }
+        for x in ["app", "patch"] {
+            std::fs::write(d.join(x).join("eboot.bin"), b"").unwrap();
+        }
+        assert_eq!(languages(&d), ["english", "japanese"]);
+        assert!(languages(&d.join("nowhere")).is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+    /// Every language a release may have can be chosen, and has a name of its own.
+    #[test]
+    fn every_language_can_be_chosen() {
+        struct Any;
+        impl crate::shown::Here for Any {}
+        let s = *crate::list::all().iter().find(|s| s.key == "game.language").unwrap();
+        let l = crate::shown::offered(&s, "auto", &Any);
+        assert!(crate::texts::LANGUAGES.iter().all(|x| l.iter().any(|v| v == x.0)) && l.len() == 23);
+        let mut names: Vec<String> = l.iter().map(|v| crate::shown::called(&s, v, &Any)).collect();
+        assert!(names.iter().zip(&l).skip(1).all(|(n, v)| n != v), "{names:?}");
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), l.len());
     }
     #[test]
     fn whom_a_file_is_for() {
