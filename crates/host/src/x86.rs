@@ -64,7 +64,17 @@ impl<'a> Writer<'a> {
     /// Has a few instructions call ours instead (`Swap`).
     pub fn swap(&mut self, s: &Swap) -> Result<()> {
         let (at, len) = (s.at as usize, s.len as usize);
-        if len < 5 || self.image.get(at..at + len).is_none_or(|code| !s.sha256.is_empty() && crate::sha256(code) != s.sha256) {
+        // (Whole instructions, the last one ending where they end. That the program is the right one has been told before.)
+        let whole = |code: &[u8]| {
+            let mut d = Decoder::with_ip(64, code, (self.base + at) as u64, DecoderOptions::NONE);
+            while d.can_decode() {
+                if d.decode().is_invalid() {
+                    return false;
+                }
+            }
+            true
+        };
+        if len < 5 || !self.image.get(at..at + len).is_some_and(whole) {
             return broken(format!("the code at {at:#x} isn't what the port expects there"));
         }
         let hop = self.hop(s.ours)?;
@@ -192,7 +202,7 @@ impl<'a> Writer<'a> {
     }
 
     /// `mov <register>, fs:[0]` becomes `mov <register>, gs:[<our word>]`, in the same nine bytes. `known`: how many there have to be, where that is known.
-    pub fn thread_reads(&mut self, code: (usize, usize), known: Option<usize>) -> Result<()> {
+    pub fn thread_reads(&mut self, code: (usize, usize)) -> Result<usize> {
         let Some(place) = sys::thread::word_place() else { return broken("this system has no place for the threads' data") };
         let (mut n, mut i) = (0, code.0);
         while i + 9 <= code.1 {
@@ -206,10 +216,7 @@ impl<'a> Writer<'a> {
                 i += 1;
             }
         }
-        if let Some(known) = known.filter(|k| *k != n) {
-            return broken(format!("{n} reads of the threads' data instead of {known}"));
-        }
-        Ok(())
+        Ok(n)
     }
 
     /// Functions with SSE4a get a copy that does without, where the processor doesn't have it. (HOST_NO_SSE4A: here too, to try it.)
@@ -545,10 +552,11 @@ mod tests {
         const CODE: [u8; 12] = [0xBA, 7, 0, 0, 0, 0x83, 0xC2, 1, 0x8D, 0x42, 2, 0xC3];
         image[..12].copy_from_slice(&CODE);
         let mut w = Writer::new(at, image, near);
-        let swap = |sha256| Swap { at: 0, len: 8, sha256, ours: ours as *const () as usize };
-        assert!(w.swap(&swap("00")).is_err());
-        assert!(w.swap(&Swap { len: 4, ..swap("00") }).is_err());
-        w.swap(&swap(Box::leak(crate::sha256(&CODE[..8]).into_boxed_str()))).unwrap();
+        let swap = |len| Swap { at: 0, len, ours: ours as *const () as usize };
+        // (Too short for a call, and one that would cut an instruction in two.)
+        assert!(w.swap(&swap(4)).is_err());
+        assert!(w.swap(&swap(7)).is_err());
+        w.swap(&swap(8)).unwrap();
         assert_eq!(&w.image[5..8], &[0x90; 3]);
         assert!(memory::set_access(at, size, Access::Run));
         // SAFETY: the code at the start, with the call of ours in it.
@@ -648,9 +656,7 @@ mod tests {
         let mut near = [0; 16];
         let mut image = vec![0xCC; 0x1000];
         image[..12].copy_from_slice(&READ);
-        assert!(Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), Some(2)).is_err());
-        image[..12].copy_from_slice(&READ);
-        Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), Some(1)).unwrap();
+        assert_eq!(Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000)).unwrap(), 1);
         // push r13 first, and pop it: it belongs to the caller.
         let c = [&[0x41, 0x55][..], &image[..12], &[0x41, 0x5D, 0xC3]].concat();
         sys::thread::set_word(0x1234);

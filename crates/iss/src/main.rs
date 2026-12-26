@@ -94,7 +94,7 @@ use std::time::{Duration, Instant};
 
 /// The game's program: the European release's, update 1.07.
 const PROGRAM: host::Known = host::Known {
-    identity: config::game::PROGRAM,
+    code: config::game::CODE,
     thread_reads: 3616,
     sse4a: &[(0x88fd70, 0x891e90), (0x892a80, 0x894890)],
     kin: &[],

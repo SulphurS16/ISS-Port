@@ -1212,8 +1212,13 @@ impl Programs {
             }
         }
         self.made.fetch_add(1, Relaxed);
-        let r = if self.g.caps.parts {
-            self.join(&d, vertex, pixel, k.formats)
+        // (Of parts where the card can. One that can't be joined is made in one piece.)
+        let joined = self.g.caps.parts.then(|| self.join(&d, vertex, pixel, k.formats));
+        if let Some(Err(e)) = &joined {
+            gpu::say(1, &format!("{} with {}: {e}. It is made in one piece", v.name, p.map_or("no pixel program", |p| &p.name)));
+        }
+        let r = if let Some(Ok(x)) = joined {
+            Ok(x)
         } else {
             d.vertex = Some(self.module(vertex).ok_or_else(|| format!("{}: no vertex program", v.name))?);
             d.pixel = pixel.map(|f| self.module(f).ok_or_else(|| format!("{}: no pixel program", f.program.name))).transpose()?;

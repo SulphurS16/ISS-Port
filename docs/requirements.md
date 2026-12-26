@@ -5,10 +5,10 @@
 | | At least | Better |
 | --- | --- | --- |
 | Windows | 10 | 11 |
-| Processor | With AVX, four cores | Six cores or more |
-| Memory | 16 GB | 16 GB or more |
-| Graphics card | Vulkan 1.3 and 4 GB | 8 GB or more |
-| Disk | 31 GB for the game, 2 GB for the port | An SSD |
+| Processor | With AVX and four cores | Six cores or more |
+| Memory | 16 GB | |
+| Graphics card | With Vulkan 1.3 and 4 GB | 8 GB or more |
+| Disk | With 31 GB for the game and 2 GB for the port | An SSD |
 
 ## Tested
 

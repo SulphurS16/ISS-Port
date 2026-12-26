@@ -2,8 +2,8 @@
 //! each part. The port changes nothing in it and copies nothing from it.
 //!
 //! **There is no list of the game's files here, nor sums of them** (the owner, 2026-12-26: nothing made from the game is in what is published). What a copy lacks is told by the copy itself: each
-//! package says in its head how long it is, each archive where its last piece ends; packages, archives and languages come in pairs, and a scene's packages are numbered. One number names the program
-//! the port was made after.
+//! package says in its head how long it is, each archive where its last piece ends; packages, archives and languages come in pairs, and a scene's packages are numbered. The program of the update is
+//! told by how long its code is.
 //!
 //! (After the owner's SOTC port, `crates/config/src/game.rs`.)
 
@@ -21,8 +21,8 @@ pub const RELEASES: [&str; 5] = ["CUSA00004", "CUSA00263", "CUSA00223", "CUSA003
 /// The one that was tried.
 pub const TITLE_ID: &str = RELEASES[0];
 pub const VERSION: &str = "1.07";
-/// The program by what it loads (`sce_elf::Module::identity`).
-pub const PROGRAM: &str = "183a1fced1a55a305590f66193a390ba2ad6fe3982ebea4e72ead49ef90a4f3e";
+/// How long the code of the update's program is, in the release that was tried.
+pub const CODE: u64 = 0xcc55b8;
 
 /// Whether a file is as long as it says itself: packages and sound archives do. None: this one doesn't say.
 fn whole(path: &Path, bytes: u64) -> Option<bool> {
@@ -227,7 +227,7 @@ pub fn languages(dir: &Path) -> Vec<String> {
     l
 }
 
-/// How the game's program stands: whether it is the known one, or what is wrong with it. (Whether the port can play another one it finds out as it starts: `host::load`.)
+/// How the game's program stands: whether it is as long as the update's, or what is wrong with it. (Whether the port can play another one it finds out as it starts: `host::load`.)
 fn program(path: &Path) -> Result<bool, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let gone = || fill("{} is missing or damaged.", &[&name]);
@@ -238,7 +238,7 @@ fn program(path: &Path) -> Result<bool, String> {
     }
     // (Told apart by the words of the reader: a sealed one, or one that isn't whole.)
     let m = sce_elf::Module::parse(bytes).map_err(|e| if e.0.contains("encrypted") { fill("{} is still encrypted. The port needs decrypted files.", &[&name]) } else { gone() })?;
-    Ok(m.identity().ok_or_else(gone)? == PROGRAM)
+    if m.is_whole() { Ok(m.code_size() == CODE) } else { Err(gone()) }
 }
 
 /// Every file under a folder's `art`, by its path in small letters: where it is and how long.

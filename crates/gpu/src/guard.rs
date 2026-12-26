@@ -15,6 +15,7 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -218,6 +219,16 @@ fn fault() {
 }
 #[cfg(not(windows))]
 fn fault() {}
+
+/// The same in one call of so many (tests: `GPU_BREAK_JOIN=<n>`).
+pub(crate) fn may_break() {
+    static EACH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    static CALLS: AtomicU64 = AtomicU64::new(1);
+    let n = *EACH.get_or_init(|| std::env::var("GPU_BREAK_JOIN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
+    if n > 0 && CALLS.fetch_add(1, Relaxed).is_multiple_of(n) {
+        fault();
+    }
+}
 
 /// So many compiles leave their keys at once; more go without.
 const SLOTS: usize = 64;

@@ -9,7 +9,6 @@ rust-version.workspace = true
 [dependencies]
 sce-elf = { path = "../sce-elf" }
 sys = { path = "../sys" }
-sha2 = "0.10"
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "code_asm", "instr_info"] }

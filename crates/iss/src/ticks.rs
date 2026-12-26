@@ -212,11 +212,11 @@ pub fn swaps() -> Vec<Swap> {
     let (eax, ecx, edx) = (added_for_game as *const () as usize, added_for_game as *const () as usize, added_for_game as *const () as usize);
     vec![
         // The hero's recovery (0x20ab30): the frame's time already in xmm0, the ticks into edx.
-        Swap { at: 0x20abf6, len: 20, sha256: "bcd4ec38923d3a21fffe43e93949bb6fca44b902a8cf05986f1ff64151a65b59", ours: edx },
+        Swap { at: 0x20abf6, len: 20, ours: edx },
         // 0x51cf0's two times: the clock's address into rcx, the frame's time from it into xmm0, the ticks into ecx.
-        Swap { at: 0x51d36, len: 32, sha256: "67f4043550b0140cd428f2d4a6d09699990a36eb15a8ef70096053d5fb98ab9a", ours: ecx },
-        Swap { at: 0x51d6b, len: 32, sha256: "7f9db5f99373d073ac4f34f8a34e3bf56b26c8010424226b010932f0ce74ac8e", ours: ecx },
+        Swap { at: 0x51d36, len: 32, ours: ecx },
+        Swap { at: 0x51d6b, len: 32, ours: ecx },
         // 0x266d90's deadline: the frame's time into xmm0, the ticks into eax.
-        Swap { at: 0x266e79, len: 26, sha256: "1ba87edbb8b69a577c65a58aaf2b5e2df9bc9e155e40e1e890ba8722d198b3f7", ours: eax },
+        Swap { at: 0x266e79, len: 26, ours: eax },
     ]
 }

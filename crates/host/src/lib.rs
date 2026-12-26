@@ -13,17 +13,16 @@ pub mod x86;
 pub use table::{Call, Frames, Number, Replace, Since, Swap, Watched};
 
 use sce_elf::{Module, reloc};
-use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 use sys::{Access, memory};
 
-/// A program this port knows, to the byte.
+/// The program this port was made after. (No sum of it is here, nor of any piece of it: `lies_alike` tells whether a program is like it.)
 pub struct Known {
-    /// `Module::identity`: SHA-256 over what it loads, whatever its file is wrapped in.
-    pub identity: &'static str,
+    /// How long its code is.
+    pub code: u64,
     /// Places where it reads its thread's data, all `mov <register>, fs:[0]`.
     pub thread_reads: usize,
     /// Functions with instructions only AMD's processors have (SSE4a): where from, where to.
@@ -61,6 +60,8 @@ static MOVES: OnceLock<kin::Moves> = OnceLock::new();
 pub static WITHOUT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The program isn't the known one, but all lies in it where it does there.
 static ALIKE: AtomicBool = AtomicBool::new(false);
+/// `Module::identity`, for the log: with it a report says which program somebody has.
+static SUM: OnceLock<String> = OnceLock::new();
 /// Whether the functions the port stands for lie in this program where they do in the known one. Seven in ten of them begin as compilers begin a function that calls others (`push rbp`, `mov rbp, rsp`);
 /// where anything before one of them is a byte longer or shorter, one in fifty does by chance. So nothing of the game has to be known here to tell. (Those at the end count by themselves: a
 /// change right before them would hardly show among all. From the owner's First Light port, 1136dab.)
@@ -110,7 +111,7 @@ pub fn program() -> &'static Program {
 }
 /// For the log: what is otherwise than with the known program on an AMD processor.
 pub fn told() -> Vec<String> {
-    let mut l = Vec::new();
+    let mut l: Vec<String> = SUM.get().map(|s| format!("its number is {}", &s[..16])).into_iter().collect();
     if ALIKE.load(Relaxed) {
         l.push("another program than the known one, in which all lies where it does there".into());
     } else if MOVED.load(Relaxed) {
@@ -125,9 +126,6 @@ pub fn told() -> Vec<String> {
 /// The hash a program knows one of the system's functions by.
 pub fn hash(name: &str) -> String {
     sce_elf::nid::nid_for_name(name)
-}
-pub fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What may go wrong, in words a player can do something with.
@@ -164,7 +162,6 @@ const NEAR: usize = 1 << 20;
 pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], sinces: &[Since], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
-    let other = sum != known.identity;
     let dynamic = m.dynamic().map_err(|e| Error::Broken(e.0))?;
     let size = m.image_span(memory::PAGE as u64) as usize;
     let Some(base) = places.iter().find_map(|p| memory::take(*p, size + NEAR)) else { return broken("no room for the program in memory") };
@@ -193,14 +190,11 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         }
     }
 
-    // Another one than the known: whether all lies in it as in that one, else whether all that the port takes hold of is in it, and where.
-    let alike = other && known.kin.is_empty();
-    if alike && !lies_alike(image, table) {
+    // Whether all lies in it as in the known one; for tests, whether all that the port takes hold of is in it, and where.
+    let other = !known.kin.is_empty();
+    if !other && !lies_alike(image, table) {
         return Err(Error::Unknown(sum));
     }
-    ALIKE.store(alike, SeqCst);
-    let same = !other;
-    let other = other && !alike;
     #[cfg(target_arch = "x86_64")]
     if other {
         let m = kin::Kin(known.kin).find(image, code).map_err(|e| Error::Unknown(format!("{sum}; {e}")))?;
@@ -262,7 +256,8 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         x.image[o..o + 8].copy_from_slice(&value.to_le_bytes());
     }
 
-    x.thread_reads(code, same.then_some(known.thread_reads))?;
+    let reads = x.thread_reads(code)?;
+    ALIKE.store(!other && (m.code_size() != known.code || reads != known.thread_reads), SeqCst);
     x.sse4a(&known.sse4a.iter().map(|(from, to)| (there(*from), there(*from) + (to - from))).collect::<Vec<_>>())?;
     for r in table {
         x.replace(&Replace { at: there(r.at), name: r.name, ours: r.ours, own: r.own })?;
@@ -274,8 +269,7 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         number(x.image, &Number { at: there(n.at), was: n.was, is: n.is })?;
     }
     for s in swaps {
-        // (Distances to other places are among those bytes: where they moved the function's print has said that it is the right one.)
-        x.swap(&Swap { at: there(s.at), len: s.len, sha256: if other { "" } else { s.sha256 }, ours: s.ours })?;
+        x.swap(&Swap { at: there(s.at), len: s.len, ours: s.ours })?;
     }
     for s in sinces {
         x.since(&Since { at: there(s.at), clocks: s.clocks, watched: s.watched })?;
@@ -297,6 +291,7 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     memory::code_written(base, size + NEAR);
     sys::fault::code(base as u64, (base + size + NEAR) as u64);
     MISSING.set(missing).ok();
+    SUM.set(sum).ok();
     BASE.store(base, SeqCst);
     let p = Program { base, size, code, entry: m.ehdr.e_entry as usize, thread_data, thread_size, missing: nobody };
     if PROGRAM.set(p).is_err() {
@@ -365,7 +360,7 @@ impl<'a> Writer<'a> {
     fn nobody(&mut self, _: usize, _: usize) -> Result<usize> {
         Ok(0)
     }
-    fn thread_reads(&mut self, _: (usize, usize), _: Option<usize>) -> Result<()> {
+    fn thread_reads(&mut self, _: (usize, usize)) -> Result<usize> {
         broken("the program's code isn't translated for this processor yet")
     }
     fn sse4a(&mut self, _: &[(u32, u32)]) -> Result<()> {

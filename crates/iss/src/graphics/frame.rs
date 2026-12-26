@@ -1099,7 +1099,7 @@ host::for_game! {
     }
 }
 pub fn swaps() -> Vec<host::Swap> {
-    vec![host::Swap { at: 0x1f26e7, len: 53, sha256: "d47bd3aa9babe4b42cfe403eabe7fa416fa02aae477d87673c161c05710fd4d1", ours: frame_before as *const () as usize }]
+    vec![host::Swap { at: 0x1f26e7, len: 53, ours: frame_before as *const () as usize }]
 }
 
 /// The game's frames handed over so far (the sender may still have the last to send).

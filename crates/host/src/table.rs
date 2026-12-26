@@ -30,8 +30,6 @@ pub struct Swap {
     pub at: u32,
     /// How many bytes the instructions take, at least 5; nothing in the program may jump in between.
     pub len: u32,
-    /// The SHA-256 of those bytes as the program has them, so that nothing else is written over.
-    pub sha256: &'static str,
     pub ours: usize,
 }
 
