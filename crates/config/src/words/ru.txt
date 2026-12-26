@@ -272,7 +272,6 @@ Check Files	Проверить файлы
 Checking the files, {} %	Проверка файлов, {} %
 Preparing the game, {} %	Подготовка игры, {} %
 The settings suit this PC.	Настройки подобраны для этого ПК.
-Every file is undamaged.	Повреждённых файлов нет.
 Settings and saves came along from {}.	Настройки и сохранения взяты из {}.
 Not all settings and saves came along. {}	Перенесены не все настройки и сохранения. {}
 The game isn't prepared yet and may stutter. Play now?	Игра ещё не подготовлена и может подтормаживать. Играть сейчас?

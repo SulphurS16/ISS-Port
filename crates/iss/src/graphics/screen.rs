@@ -62,7 +62,7 @@ pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
     let g = core().g;
     let mut c = g.swapchain(s, size, mode, false)?;
     c.reflex(*REFLEX.lock().unwrap());
-    hdr::taken(c.offers_hdr10());
+    hdr::taken(|| c.offers_hdr10());
     sized(size.0, size.1);
     STALE.store(false, Relaxed);
     *MODE.lock().unwrap() = mode;
@@ -188,7 +188,7 @@ impl Screen {
             // (The display may be switched to HDR and back while the game runs.)
             if d.asked_hdr.elapsed() > Duration::from_secs(2) {
                 d.asked_hdr = Instant::now();
-                hdr::taken(images.offers_hdr10());
+                hdr::taken(|| images.offers_hdr10());
             }
             // (The window's pictures are of the game's kind: it is in HDR only where the display takes that.)
             let wide = hdr::wide();

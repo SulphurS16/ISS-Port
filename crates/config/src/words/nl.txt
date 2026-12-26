@@ -272,7 +272,6 @@ Check Files	Bestanden controleren
 Checking the files, {} %	Bestanden controleren, {} %
 Preparing the game, {} %	Spel voorbereiden, {} %
 The settings suit this PC.	De instellingen passen bij deze pc.
-Every file is undamaged.	Geen enkel bestand is beschadigd.
 Settings and saves came along from {}.	Instellingen en opslag komen uit {}.
 Not all settings and saves came along. {}	Niet alle instellingen en opslag kwamen mee. {}
 The game isn't prepared yet and may stutter. Play now?	Het spel is nog niet voorbereid en kan haperen. Nu spelen?

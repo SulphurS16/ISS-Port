@@ -272,7 +272,6 @@ Check Files	파일 검사
 Checking the files, {} %	파일 검사 중, {} %
 Preparing the game, {} %	게임 준비 중, {} %
 The settings suit this PC.	이 PC에 맞게 설정했습니다
-Every file is undamaged.	모든 파일이 온전합니다
 Settings and saves came along from {}.	{}에서 설정과 저장 데이터를 가져왔습니다
 Not all settings and saves came along. {}	일부 설정과 저장 데이터를 가져오지 못했습니다. {}
 The game isn't prepared yet and may stutter. Play now?	준비가 끝나지 않아 끊길 수 있습니다. 지금 플레이할까요?

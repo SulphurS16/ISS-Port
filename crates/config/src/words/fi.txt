@@ -272,7 +272,6 @@ Check Files	Tarkista tiedostot
 Checking the files, {} %	Tarkistetaan tiedostoja, {} %
 Preparing the game, {} %	Valmistellaan peliä, {} %
 The settings suit this PC.	Asetukset sopivat tälle PC-koneelle.
-Every file is undamaged.	Yksikään tiedosto ei ole vioittunut.
 Settings and saves came along from {}.	Asetukset ja tallennukset tulivat kansiosta {}.
 Not all settings and saves came along. {}	Kaikki asetukset ja tallennukset eivät siirtyneet. {}
 The game isn't prepared yet and may stutter. Play now?	Peliä ei ole vielä valmisteltu ja se voi nykiä. Pelataanko nyt?

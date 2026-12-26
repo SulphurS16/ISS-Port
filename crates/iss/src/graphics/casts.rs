@@ -140,24 +140,6 @@ fn lamps(frame: u64) {
     let like = |x: &[f32], y: &[f32]| x.iter().zip(y).filter(|(x, y)| x.to_bits() == y.to_bits() || (*x - *y).abs() <= 0.05 * x.abs().max(y.abs()) || (*x - *y).abs() < 150.0 && x.abs() > 100.0).count() >= 36;
     let has = |l: &Lamps, r: &[f32]| l.iter().any(|x| like(x, r));
     let line = |r: &Vec<f32>| format!("[{}]", r.iter().map(|w| format!("{w:.2}")).collect::<Vec<_>>().join(" "));
-    // (One that is new, and stands elsewhere a frame later: places are told from the camera, so what most lamps move by is the camera's own way.)
-    let kin = |x: &[f32], y: &[f32]| [4, 5, 6, 7, 8, 9, 10, 15, 16, 17].iter().all(|&i| x[i].to_bits() == y[i].to_bits() || (x[i] - y[i]).abs() < 1e-3);
-    let off = |x: &[f32], y: &[f32]| (0..3).map(|i| y[i] - x[i]).collect::<Vec<f32>>();
-    let nearest = |l: &Lamps, r: &[f32]| l.iter().filter(|x| kin(x, r)).map(|x| off(r, x)).min_by(|x, y| x.iter().map(|v| v.abs()).sum::<f32>().total_cmp(&y.iter().map(|v| v.abs()).sum()));
-    let way: Vec<f32> = (0..3)
-        .map(|i| {
-            let mut m: Vec<f32> = b.iter().filter_map(|r| nearest(c, r)).map(|v| v[i]).collect();
-            m.sort_by(f32::total_cmp);
-            m.get(m.len() / 2).copied().unwrap_or(0.0)
-        })
-        .collect();
-    let far = |v: &Option<Vec<f32>>, way: &[f32]| v.as_ref().is_none_or(|v| v.iter().zip(way).any(|(a, b)| (a - b).abs() > 80.0));
-    for (i, r) in b.iter().enumerate().filter(|(_, r)| r[4..7].iter().any(|c| *c > 0.05)) {
-        let (before, next) = (nearest(a, r), nearest(c, r));
-        if far(&before, &way.iter().map(|w| -w).collect::<Vec<_>>()) && next.is_some() && far(&next, &way) {
-            crate::say!("a lamp is born in frame {} and stands {:.0?} elsewhere a frame later (the camera {way:.0?}): {i}{}", l[1].0, next.unwrap(), line(r));
-        }
-    }
     let once: Vec<String> = b.iter().enumerate().filter(|(_, r)| !has(a, r) && !has(c, r)).map(|(i, r)| format!("{i}{}", line(r))).collect();
     let gone: Vec<String> = a.iter().enumerate().filter(|(_, r)| !has(b, r) && has(c, r)).map(|(i, r)| format!("{i}{}", line(r))).collect();
     if !once.is_empty() || !gone.is_empty() || frame.is_multiple_of(120) {

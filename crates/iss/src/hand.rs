@@ -6,6 +6,7 @@
 //! shakes it, and the mouse (or the right stick) points it.
 
 use crate::pads::{Held, button};
+use host::{for_game, ours};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -153,9 +154,26 @@ const AGAIN: f32 = 0.7;
 /// another way does nothing.
 const WAYS: [[f32; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
 
+/// Where a finger lies that nobody asked to be anywhere. (Not in the very middle: so it can be told by what measure a script counts, `within`.)
+const LIES: [f32; 2] = [0.45, 0.6];
+/// How fast it goes to a place a script looks for it at: so much of the pad a second.
+const SEEKS: f32 = 1.6;
+/// Where he stands at something that waits for a finger and shows no sign for it, one lies down by itself after so long, and for so long: until the script says where it wants it. (For who has no
+/// touchpad: nothing there says that the touchpad's key is wanted once more.)
+const WAITS: Duration = Duration::from_millis(1800);
+const LAID: Duration = Duration::from_millis(300);
+
 /// The finger of who has no touchpad: while its button is held a finger lies on it, as a thumb that presses it does; where the game wants a finger drawn over
-/// it, one is drawn instead, one way after another until the button is let go (one that has begun is finished: a tap is enough for it).
+/// it, one is drawn instead, one way after another until the button is let go (one that has begun is finished: a tap is enough for it). Where a script looks whether the finger lies in a certain place,
+/// it goes there: the D.U.P.'s scanning stations want it on the fingertip of the hand they show, and say so by nothing but a red ring.
 struct Thumb {
+    /// Where it lies, and where a script looks for it, across and down: the middle of what it takes, and when it last looked.
+    at: [f32; 2],
+    spot: [Option<(f32, Instant)>; 2],
+    last: Option<Instant>,
+    /// Since when a script waits for a finger, and when it last looked; when one lay down by itself.
+    waits: Option<[Instant; 2]>,
+    laid: Option<Instant>,
     began: Option<Instant>,
     /// Which way comes next, and when the game last wanted one.
     way: usize,
@@ -163,15 +181,26 @@ struct Thumb {
     /// Since when it goes up and stays there.
     lifts: Option<Instant>,
 }
-static THUMB: Mutex<Thumb> = Mutex::new(Thumb { began: None, way: 0, wanted: None, lifts: None });
+static THUMB: Mutex<Thumb> = Mutex::new(Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None });
 impl Thumb {
-    fn lay(&mut self, h: &mut Held, wants: Option<Wants>, now: Instant) {
+    /// `alone`: the player has no touchpad.
+    fn lay(&mut self, h: &mut Held, wants: Option<Wants>, alone: bool, now: Instant) {
         // (A touchpad of the player's own has a finger on it.)
         if h.fingers[0].is_some() {
             self.began = None;
             return;
         }
         let pressed = h.buttons & button::TOUCHPAD != 0;
+        let step = self.last.replace(now).map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32().min(0.1)) * SEEKS;
+        let spot = self.spot.map(|s| s.filter(|s| now.saturating_duration_since(s.1) < SEEN).map(|s| s.0));
+        if alone && wants.is_none() && self.waits.is_some_and(|[from, last]| now.saturating_duration_since(last) < SEEN && last.saturating_duration_since(from) > WAITS) {
+            (self.waits, self.laid) = (None, Some(now));
+        }
+        self.laid = self.laid.filter(|t| now.saturating_duration_since(*t) < LAID);
+        let sought = self.laid.is_some() || spot.iter().any(Option::is_some);
+        if !pressed && !sought {
+            (self.at, self.spot) = (LIES, [None; 2]);
+        }
         // (As long as the button is held the finger stays up there, unless the game goes on asking for it.)
         if pressed && (matches!(wants, Some(Wants::Lift | Wants::Stay)) || self.lifts.is_some()) {
             let mut from = *self.lifts.get_or_insert(now);
@@ -206,16 +235,86 @@ impl Thumb {
                 self.began = None;
                 self.way += 1;
             }
-        } else if pressed {
-            h.fingers = if wants == Some(Wants::BothThumbs) { [Some((1, 0.25, 0.5)), Some((2, 0.75, 0.5))] } else { [Some((1, 0.5, 0.5)), None] };
+        } else if pressed && wants == Some(Wants::BothThumbs) {
+            h.fingers = [Some((1, 0.25, 0.5)), Some((2, 0.75, 0.5))];
+        } else if pressed || sought {
+            // (On its way it glides, whether the button is still held or not: a tap is enough here too.)
+            if sought {
+                h.buttons &= !button::TOUCHPAD;
+            }
+            self.at = std::array::from_fn(|i| self.at[i] + spot[i].map_or(0.0, |to| (to - self.at[i]).clamp(-step, step)));
+            h.fingers = [Some((1, self.at[0], self.at[1])), None];
+        }
+    }
+    /// A script looks how many fingers there are while he stands at something.
+    fn counted(&mut self, any: bool, now: Instant) {
+        self.waits = match self.waits {
+            _ if any => None,
+            Some([from, last]) if now.saturating_duration_since(last) < SEEN => Some([from, now]),
+            _ => Some([now; 2]),
+        };
+    }
+    /// A script looks whether the finger is between these two, across (0) or down (1), and was told that it is at `told`. (By its own measure: the engine's goes from -1 to 1, to the right and up.
+    /// Which it is shows by where the finger lies.)
+    fn within(&mut self, i: usize, [from, to]: [f32; 2], told: f32, now: Instant) {
+        const MEASURES: [(f32, f32); 4] = [(2.0, -1.0), (-2.0, 1.0), (1.0, 0.0), (-1.0, 1.0)];
+        let off = |(by, from): &(f32, f32)| (by * self.at[i] + from - told).abs();
+        let (by, zero) = *MEASURES.iter().min_by(|a, b| off(a).total_cmp(&off(b))).unwrap();
+        if off(&(by, zero)) < 0.05 {
+            self.spot[i] = Some(((((from + to) / 2.0 - zero) / by).clamp(0.02, 0.98), now));
         }
     }
 }
+/// Which of the finger's two places a script was told last, and what.
+static TOLD: Mutex<Option<(usize, f32)>> = Mutex::new(None);
+/// The hero, what he does there, and that he stands at something he uses: a scanning station, a core.
+const HERO: u32 = 0x1d0cfe0;
+const DOES: usize = 0x17b8;
+const USES: i32 = 11;
+for_game! {
+    fn touches(pad: usize) -> i32 {
+        let n = own::touches()(pad);
+        // SAFETY: the engine's own pointer to him; nothing without him.
+        let hero = unsafe { (host::at(HERO) as *const usize).read() };
+        // SAFETY: his own object.
+        if hero != 0 && unsafe { ((hero + DOES) as *const i32).read() } == USES {
+            THUMB.lock().unwrap().counted(n > 0, Instant::now());
+        }
+        n
+    }
+    fn touch_x(pad: usize) -> f32 {
+        let v = own::touch_x()(pad);
+        *TOLD.lock().unwrap() = Some((0, v));
+        v
+    }
+    fn touch_y(pad: usize) -> f32 {
+        let v = own::touch_y()(pad);
+        *TOLD.lock().unwrap() = Some((1, v));
+        v
+    }
+    /// A script asks whether a number lies between two others: at +0x10 of what it gives, and the number at +0x20.
+    fn between(q: usize, a: *mut f32) {
+        // SAFETY: the interpreter's own arguments, in the way it lays them out.
+        let [from, to, v] = [4, 5, 8].map(|i| unsafe { a.add(i).read() });
+        own::between()(q, a);
+        if let Some((i, told)) = *TOLD.lock().unwrap()
+            && told.to_bits() == v.to_bits()
+        {
+            THUMB.lock().unwrap().within(i, [from, to], told, Instant::now());
+        }
+    }
+}
+ours! {
+    touches(also): 0x24dfe0, fn(usize) -> i32, touches;
+    touch_x(also): 0x24df60, fn(usize) -> f32, touch_x;
+    touch_y(also): 0x24df80, fn(usize) -> f32, touch_y;
+    between(also): 0x29e820, fn(usize, *mut f32), between;
+}
 /// Puts it where it belongs, in what the player holds.
-pub fn thumb(h: &mut Held) {
+pub fn thumb(h: &mut Held, alone: bool) {
     let now = Instant::now();
     let wants = WANTS.lock().unwrap().filter(|w| now.saturating_duration_since(w.1) < SEEN).map(|w| w.0);
-    THUMB.lock().unwrap().lay(h, wants, now);
+    THUMB.lock().unwrap().lay(h, wants, alone, now);
 }
 
 #[cfg(test)]
@@ -224,16 +323,16 @@ mod tests {
 
     #[test]
     fn a_finger_is_drawn_over_the_pad_where_the_game_wants_one() {
-        let mut thumb = Thumb { began: None, way: 0, wanted: None, lifts: None };
+        let mut thumb = Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None };
         let t = Instant::now();
         let mut look = |ms: u64, buttons: u32, wants: Option<Wants>| {
             let mut h = Held { buttons, ..Held::NOTHING };
-            thumb.lay(&mut h, wants, t + Duration::from_millis(ms));
+            thumb.lay(&mut h, wants, true, t + Duration::from_millis(ms));
             (h.buttons, h.fingers)
         };
         // In play: a thumb presses the pad, or two.
         assert_eq!(look(0, 0, None), (0, [None; 2]));
-        assert_eq!(look(10, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, 0.5, 0.5)), None]));
+        assert_eq!(look(10, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, LIES[0], LIES[1])), None]));
         assert_eq!(look(20, button::TOUCHPAD, Some(Wants::BothThumbs)).1.iter().flatten().count(), 2);
         assert_eq!(look(30, 0, None).1, [None; 2]);
         // At a door, at 30 pictures a second: a tap draws one stroke to its end, and the button isn't pressed by it.
@@ -257,9 +356,56 @@ mod tests {
         let strokes: Vec<_> = l.split(|f| f.is_none()).filter(|s| !s.is_empty()).map(|s| (s[0].unwrap().2, s.last().unwrap().unwrap().2)).collect();
         assert!(strokes.len() >= 3 && strokes[1..strokes.len() - 1].iter().all(|(a, b)| *a > 0.85 && *b < 0.05), "{strokes:?}");
         assert_eq!(look(7100, 0, Some(Wants::Lift)).1, [None; 2]);
-        assert_eq!(look(7200, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, 0.5, 0.5)), None]));
+        assert_eq!(look(7200, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, LIES[0], LIES[1])), None]));
     }
 
+    #[test]
+    fn a_finger_goes_where_a_script_looks_for_it() {
+        // As a scanning station does it: a finger at all, then how far across, and only where that is right how far down, from -1 to 1, up is more.
+        let (across, down) = ([-0.58, -0.39], [0.52, 0.73]);
+        let mut thumb = Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None };
+        let t = Instant::now();
+        let mut done = None;
+        for i in 0..60u64 {
+            let now = t + Duration::from_millis(33 * i);
+            // (A tap of three pictures.)
+            let mut h = Held { buttons: if i < 3 { button::TOUCHPAD } else { 0 }, ..Held::NOTHING };
+            thumb.lay(&mut h, None, true, now);
+            let Some((_, x, y)) = h.fingers[0] else {
+                assert!(done.is_some_and(|d| i > d), "let go of at {i}");
+                continue;
+            };
+            assert!(i == 0 || h.buttons == 0);
+            if done.is_some() {
+                continue;
+            }
+            let (x, y) = (2.0 * x - 1.0, 1.0 - 2.0 * y);
+            thumb.within(0, across, x, now);
+            if (across[0]..=across[1]).contains(&x) {
+                thumb.within(1, down, y, now);
+                if (down[0]..=down[1]).contains(&y) {
+                    done = Some(i);
+                }
+            }
+        }
+        assert!(done.is_some_and(|d| d < 25), "{done:?}");
+        // Nobody looks any more: the finger is off the pad, and lies where it did when the button is pressed next.
+        let mut h = Held { buttons: button::TOUCHPAD, ..Held::NOTHING };
+        thumb.lay(&mut h, None, true, t + Duration::from_secs(9));
+        assert_eq!((h.buttons, h.fingers), (button::TOUCHPAD, [Some((1, LIES[0], LIES[1])), None]));
+        // Nobody presses anything: after a while a finger lies down by itself, unless the player has a touchpad.
+        for alone in [true, false] {
+            let from = t + Duration::from_secs(if alone { 10 } else { 20 });
+            let first = (0..90u64).find(|i| {
+                let now = from + Duration::from_millis(33 * i);
+                let mut h = Held::NOTHING;
+                thumb.lay(&mut h, None, alone, now);
+                thumb.counted(h.fingers[0].is_some(), now);
+                h.fingers[0].is_some()
+            });
+            assert!(if alone { first.is_some_and(|i| (50..65).contains(&i)) } else { first.is_none() }, "{first:?}");
+        }
+    }
     #[test]
     fn a_can_is_turned_shaken_and_pointed() {
         std::sync::LazyLock::force(&BEGAN);

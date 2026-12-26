@@ -33,7 +33,6 @@ The port asks for these libraries by their public interfaces (`crates/upscale`, 
 | What | Version | License | Where |
 | --- | --- | --- | --- |
 | cc, cmake, rpkg-config, shlex, find-msvc-tools, version_check | `Cargo.lock` | MIT or Apache-2.0; rpkg-config Zlib | SDL's build |
-| iced-x86 | 1.22.0 | MIT | `tools/xscan` |
 | glslang, SPIRV-Tools (Khronos) | 16.7.0; 2026-11-20 | BSD-3-Clause and others; Apache-2.0 | compile and check our own programs (`tools/programs.sh`), whose results are in the repository |
 
-Names in `data/ps4-names.txt` are facts of the PS4's public interface (what its system functions are called), not code. The owner's own parts that were copied in: `docs/PROVENANCE.md`.
+Names in `data/ps4-names.txt` are facts of the PS4's public interface (what its system functions are called), not code.

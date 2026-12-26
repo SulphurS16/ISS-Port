@@ -272,7 +272,6 @@ Check Files
 Checking the files, {} %
 Preparing the game, {} %
 The settings suit this PC.
-Every file is undamaged.
 Settings and saves came along from {}.
 Not all settings and saves came along. {}
 The game isn't prepared yet and may stutter. Play now?

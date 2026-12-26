@@ -29,9 +29,10 @@ pub fn system(set: bool, (white, most): (f32, f32)) {
         say!("the screen is {}, ordinary white at {white:.0} nits, its brightest {most:.0}", if set { "set to HDR" } else { "an ordinary one" });
     }
 }
-/// `offered`: by the graphics driver.
-pub fn taken(offered: bool) {
-    TAKEN.store(offered && SET.load(Relaxed) && !PLAIN.load(Relaxed), Relaxed);
+/// `offered`: whether the graphics driver offers it. It is asked only for a display that is set to HDR: the question goes to the driver's part in the system, takes the frame that asks a moment, and
+/// stood still for ten seconds with it when the driver did (2026-12-26, `local/run/gl14`).
+pub fn taken(offered: impl FnOnce() -> bool) {
+    TAKEN.store(SET.load(Relaxed) && !PLAIN.load(Relaxed) && offered(), Relaxed);
 }
 /// Whether pictures for the window are to be of that kind.
 pub fn wide() -> bool {

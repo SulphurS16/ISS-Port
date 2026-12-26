@@ -272,7 +272,6 @@ Check Files	Verificar arquivos
 Checking the files, {} %	Verificando arquivos, {} %
 Preparing the game, {} %	Preparando o jogo, {} %
 The settings suit this PC.	Os ajustes combinam com este PC.
-Every file is undamaged.	Nenhum arquivo está danificado.
 Settings and saves came along from {}.	As configurações e os saves vieram de {}.
 Not all settings and saves came along. {}	Nem todas as configurações e saves vieram junto. {}
 The game isn't prepared yet and may stutter. Play now?	O jogo ainda não está preparado e pode engasgar. Jogar agora?

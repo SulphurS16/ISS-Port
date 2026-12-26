@@ -272,7 +272,6 @@ Check Files	ファイルを確認
 Checking the files, {} %	ファイルを確認中、{} %
 Preparing the game, {} %	ゲームを準備中、{} %
 The settings suit this PC.	このPCに合わせて設定しました
-Every file is undamaged.	すべてのファイルは正常です
 Settings and saves came along from {}.	{}から設定とセーブを引き継ぎました
 Not all settings and saves came along. {}	一部の設定とセーブを引き継げませんでした。{}
 The game isn't prepared yet and may stutter. Play now?	準備が終わっていないため、カクつくことがあります。今すぐプレイしますか？

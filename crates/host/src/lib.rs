@@ -57,6 +57,8 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 static MOVED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_arch = "x86_64")]
 static MOVES: OnceLock<kin::Moves> = OnceLock::new();
+/// How many of its functions run as copies without AMD's own instructions, on a processor that doesn't have them (Intel's). For the log.
+pub static WITHOUT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The program isn't the known one, but all lies in it where it does there.
 static ALIKE: AtomicBool = AtomicBool::new(false);
 /// Whether the functions the port stands for lie in this program where they do in the known one. Seven in ten of them begin as compilers begin a function that calls others (`push rbp`, `mov rbp, rsp`);
@@ -105,6 +107,20 @@ fn moved(offset: u32, to: bool) -> u32 {
 }
 pub fn program() -> &'static Program {
     PROGRAM.get().expect("no program loaded")
+}
+/// For the log: what is otherwise than with the known program on an AMD processor.
+pub fn told() -> Vec<String> {
+    let mut l = Vec::new();
+    if ALIKE.load(Relaxed) {
+        l.push("another program than the known one, in which all lies where it does there".into());
+    } else if MOVED.load(Relaxed) {
+        l.push("another program than the known one, looked at function by function".into());
+    }
+    let n = WITHOUT.load(Relaxed);
+    if n > 0 {
+        l.push(format!("{n} of its functions run as copies without AMD's own instructions"));
+    }
+    l
 }
 /// The hash a program knows one of the system's functions by.
 pub fn hash(name: &str) -> String {
