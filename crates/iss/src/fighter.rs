@@ -1,8 +1,9 @@
 //! A test player that fights, and what the game writes on the screen meanwhile. (For lists of steps: nothing of this runs for a player.)
 //!
-//! `fight <seconds> [alive]`: for so long by the game's clock the hero aims at an enemy (L2; the camera is turned as the mouse turns it, as quickly as a hand), fires
+//! `fight <seconds> [alive] [still|close]`: for so long by the game's clock the hero aims at an enemy (L2; the camera is turned as the mouse turns it, as quickly as a hand), fires
 //! (R2) while it is in front of him, steps to one side and the other, walks up to those far away, and goes on to the next one. Whether a shot hits and all that
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
+//! `still`: he stays where he stands (a boss over lava). `close`: he runs up to them and strikes instead of firing.
 //! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
 //! Where the game stands still for a word of the player's (a help text) it gets one.
 //! `weaken <points>`: nobody who is after him has more hit points than that, so that showdowns and bosses come to their ends sooner (`off`: as they are).
@@ -84,6 +85,14 @@ struct Fight {
     went: Instant,
     /// Nobody is aimed at, but this place.
     place: Option<[f32; 3]>,
+    way: Way,
+}
+/// How he goes about it: as said above.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Way {
+    Fires,
+    Still,
+    Close,
 }
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 static OVER: Condvar = Condvar::new();
@@ -120,16 +129,16 @@ pub fn face(place: [f32; 3], below: f32) -> Result<(), String> {
 }
 
 /// Fights for so many seconds of the game's.
-pub fn fight(seconds: f32, alive: bool) {
-    begin(seconds, alive, None);
+pub fn fight(seconds: f32, alive: bool, way: Way) {
+    begin(seconds, alive, None, way);
 }
 /// Fires at a place for so long.
 pub fn shoot(place: [f32; 3], seconds: f32) {
-    begin(seconds, true, Some(place));
+    begin(seconds, true, Some(place), Way::Still);
 }
-fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>) {
+fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>, way: Way) {
     let mut f = FIGHT.lock().unwrap();
-    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place });
+    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place, way });
     let since = Instant::now();
     while f.is_some() && since.elapsed().as_secs_f32() < 60.0 + seconds * 30.0 {
         f = OVER.wait_timeout(f, std::time::Duration::from_secs(1)).unwrap().0;
@@ -233,8 +242,23 @@ pub fn frame() {
         let most = 12.0 * step as f64;
         mouse::moved(-(across * share).clamp(-most, most) / 0.0012, -(up * share).clamp(-most, most) / 0.0012);
         f.side = (f.side + step) % 3.0;
+        if f.way == Way::Close {
+            // (A blow is a third of a second; a jump now and then where something is in the way.)
+            f.shot = (f.shot + step) % 0.35;
+            if far(p) > 2.0 {
+                hands.sticks = [0.0, -1.0, 0.0, 0.0];
+                if f.on > 2.5 && f.side < 0.25 {
+                    hands.buttons |= button::CROSS;
+                }
+            }
+            if far(p) < 4.0 && f.shot < 0.12 {
+                hands.buttons |= button::SQUARE;
+            }
+            pads::hold(hands);
+            return;
+        }
         // (Far away, or long without a hit, something between them most likely: up to them, with a jump now and then. Not aimed meanwhile, he runs so.)
-        if f.place.is_some() {
+        if f.way == Way::Still {
             // (He stands where he was put.)
         } else if far(p) > FAR || f.on > 2.5 {
             hands.sticks = [0.0, -1.0, 0.0, 0.0];
@@ -244,7 +268,7 @@ pub fn frame() {
         } else {
             hands.sticks[0] = if f.side < 1.5 { 0.6 } else { -0.6 };
         }
-        if f.place.is_some() || far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0 {
+        if f.way == Way::Still || far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0 {
             hands.buttons |= button::L2;
             hands.triggers[0] = 1.0;
             f.shot += step;

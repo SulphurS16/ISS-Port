@@ -124,7 +124,9 @@ ours! {
 /// Once a frame, before the menus' things are drawn: when other signs are to be shown than before, every text is measured again.
 pub fn look() {
     static SHOWN: AtomicU64 = AtomicU64::new(0);
-    let now = pads::shown() as u64 | (crate::menus::open() as u64) << 8 | (crate::settings::get().changes() as u64) << 16;
+    let choosing = crate::menus::choosing();
+    pads::CHOOSING.store(choosing, Relaxed);
+    let now = pads::shown() as u64 | (crate::menus::open() as u64) << 8 | (choosing as u64) << 9 | (crate::settings::get().changes() as u64) << 16;
     if SHOWN.swap(now, Relaxed) != now {
         crate::menus::measure_again();
     }

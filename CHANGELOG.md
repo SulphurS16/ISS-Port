@@ -4,6 +4,7 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 - Every release of the game can be played on its newest update: the European ones, the American, the Japanese and the Asian one. Only the European CUSA00004 could be tried, the port says so for the others. Copies with fewer languages work too.
+- Where the story asks for a choice, the answer on the left is on the mouse's left button and the one on the right on its right button. It was the other way round.
 - Doors, wrecks and everything else that takes a stroke over the touchpad show your own key from afar too, where the picture of a touchpad stood in the world. It hides behind walls as that did.
 - Mobile command centres can be destroyed with keyboard and mouse and with an Xbox controller. The core has to be lifted and held up with a finger on the touchpad, and the port let go again at once. The picture shows your own keys for it.
 - The Paper Trail can be played to its end without its website, which closed in 2018. No text sends you there any more, and the mission that needed a photo from it names the district to look in.

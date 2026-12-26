@@ -473,7 +473,9 @@ impl Driver {
                 self.show();
             }
             "fight" => {
-                crate::fighter::fight(number(0, Some(30.0))?, w.get(1) == Some(&"alive"));
+                use crate::fighter::Way;
+                let way = if w.contains(&"still") { Way::Still } else if w.contains(&"close") { Way::Close } else { Way::Fires };
+                crate::fighter::fight(number(0, Some(30.0))?, w.contains(&"alive"), way);
                 *self = Driver::default();
                 self.show();
             }

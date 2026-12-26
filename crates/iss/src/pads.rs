@@ -164,12 +164,23 @@ pub fn shown() -> Hand {
         _ => hand(),
     }
 }
+/// A choice of the story's stands on the screen (`menus::choosing`): one answer to the left, for L2, one to the right, for R2.
+pub static CHOOSING: AtomicBool = AtomicBool::new(false);
+/// Who aims with the mouse's right button and fires with its left one has those two crossed there: so they change places while it stands, and the left answer is the left button's.
+fn crossed(b: u32, l: &Layout, choosing: bool) -> u32 {
+    let on = |b: u32, m: u8| CONTROLS.iter().zip(&l.keys).any(|(c, k)| c.does == Does::Button(b) && k.iter().any(|k| k.input == keys::Input::Mouse(m)));
+    match b {
+        button::L2 | button::R2 if choosing && on(button::L2, 2) && on(button::R2, 1) => button::L2 ^ button::R2 ^ b,
+        _ => b,
+    }
+}
 /// The key that presses one of the console's buttons, as it is written on its cap: in menus theirs, else the first of the player's own.
 pub fn key_for(b: u32, menu: bool) -> Option<String> {
     if menu && let Some(m) = in_menus().find(|m| m.1 == b) {
         return Some(cap(&keys::Bound { with: 0, input: keys::Input::Key(m.0) }));
     }
     let l = layout();
+    let b = crossed(b, &l, CHOOSING.load(Relaxed));
     let n = CONTROLS.iter().position(|c| c.does == Does::Button(b))?;
     Some(l.keys[n].first().map_or("-".into(), cap))
 }
@@ -320,7 +331,7 @@ pub fn let_all_go() {
     *PRESSED.lock().unwrap() = keys::Held::NOTHING;
 }
 /// The keyboard and the mouse's buttons, added to what a controller holds (or to nothing).
-fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held {
+fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool, choosing: bool) -> Held {
     // (In a menu the mouse points: its buttons do what is under it, the wheel goes up and down.)
     let mouse = |b: &Bound| matches!(b.input, keys::Input::Mouse(_) | keys::Input::Wheel(_));
     let pressed = look.pressed(&layout.keys);
@@ -331,7 +342,7 @@ fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool) -> Held 
             continue;
         }
         match c.does {
-            Does::Button(bit) => h.buttons |= bit,
+            Does::Button(bit) => h.buttons |= crossed(bit, layout, choosing),
             Does::Stick(a, b) => (x, y) = (x + a, y + b),
         }
     }
@@ -373,7 +384,7 @@ fn and_keyboard(h: Held) -> Held {
         m.1.retain(|k| look.has(keys::Input::Key(*k)));
         m.1.iter().for_each(|k| look.without(*k));
     }
-    with_keyboard(h, &look, &layout(), menu)
+    with_keyboard(h, &look, &layout(), menu, CHOOSING.load(Relaxed))
 }
 
 // ---------------------------------------------------------------------------
@@ -672,7 +683,7 @@ mod tests {
     #[test]
     fn keys_and_mouse_buttons_press_the_controllers_buttons() {
         let l = as_it_comes();
-        let with = |k: &[u16], m: &[u8]| with_keyboard(Held::NOTHING, &look(k, m), &l, false);
+        let with = |k: &[u16], m: &[u8]| with_keyboard(Held::NOTHING, &look(k, m), &l, false, false);
         let h = with(&[44, 26, 7], &[2]);
         assert_eq!((h.buttons, h.triggers), (button::CROSS | button::L2, [1.0, 0.0]));
         // (W and D: up and right, as far as the stick reaches its rim.)
@@ -682,11 +693,17 @@ mod tests {
         assert_eq!((with(&[], &[]).buttons, with(&[], &[]).sticks), (0, [0.0; 4]));
         // Running and shooting with the left hand's Shift held.
         assert_eq!(with(&[225, 26], &[1]).buttons, button::CIRCLE | button::R2);
+        // Before a choice the left button is the left answer's; not for who has nothing of the kind on the mouse.
+        let one = |l: &Layout, k: &[u16], m: &[u8]| { let h = with_keyboard(Held::NOTHING, &look(k, m), l, false, true); (h.buttons, h.triggers) };
+        assert_eq!([one(&l, &[], &[1]), one(&l, &[], &[2])], [(button::L2, [1.0, 0.0]), (button::R2, [0.0, 1.0])]);
+        let other = Layout::of(|c| match c.does { Does::Button(button::L2) => "K".into(), _ => c.keys.into() }, |c| c.pad.into());
+        assert_eq!(one(&other, &[14], &[]).0, button::L2);
+        assert_eq!(one(&other, &[], &[1]).0, button::R2);
     }
     #[test]
     fn menus_have_keys_of_their_own() {
         let l = as_it_comes();
-        let press = |k: u16, menu: bool| with_keyboard(Held::NOTHING, &look(&[k], &[]), &l, menu).buttons;
+        let press = |k: u16, menu: bool| with_keyboard(Held::NOTHING, &look(&[k], &[]), &l, menu, false).buttons;
         // Enter confirms, Escape goes back; in play Escape pauses and Enter does nothing.
         assert_eq!((press(40, true), press(41, true), press(42, true)), (button::CROSS, button::CIRCLE, button::CIRCLE));
         assert_eq!((press(40, false), press(41, false), press(42, false)), (0, button::OPTIONS, 0));

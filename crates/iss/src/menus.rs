@@ -344,6 +344,11 @@ fn class_of(o: usize) -> i32 {
 pub fn is_a_thing(o: usize) -> bool {
     CLASSES.contains(&class_of(o))
 }
+/// One answer of a choice the story asks for ("Turn yourself in", "Sacrifice the tribe"), with L2 or R2 before it; it is in the world only while the choice stands.
+const ANSWER: u64 = 0x9c18_53fd_bbe3_d66c;
+pub fn choosing() -> bool {
+    of_class(0x2a).any(|t| name_of(t) == ANSWER)
+}
 static LINES: Mutex<[(u32, u64); 2]> = Mutex::new([(0, 0); 2]);
 /// Half as wide as that square is.
 const SQUARE: f32 = 20.0;
