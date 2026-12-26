@@ -579,6 +579,7 @@ impl Driver {
             "objects" => crate::steps::objects(rest)?,
             "people" => crate::probe::people(number(0, Some(60.0))? as f32)?,
             "alive" => crate::fighter::ALIVE.store(rest != "off", Relaxed),
+            "weaken" => crate::fighter::weaken(number(0, Some(0.0)).unwrap_or(0.0) as f32),
             "face" => {
                 let p: Vec<f32> = w.first().unwrap_or(&"").split(',').filter_map(|n| n.parse().ok()).collect();
                 crate::fighter::face(p.try_into().map_err(|_| "at which place? (x,y,z)")?, number(1, Some(0.0))? as f32)?

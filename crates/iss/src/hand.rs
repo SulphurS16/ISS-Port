@@ -125,12 +125,15 @@ pub fn hold(h: &mut Held) {
 
 // --- The finger on the touchpad -----------------------------------------------------------------------------------------------------------
 
-/// What the prompt on the screen wants of the touchpad: its button (with one thumb or both), or a finger drawn over it (a door: `menus` reads it off the prompt).
+/// What the prompt on the screen wants of the touchpad: its button (with one thumb or both), a finger drawn over it (a door), or one drawn up and left there while something else is
+/// done (the core of a mobile command centre: "Lift and Hold", then R2, `Stay` while he holds it). `menus` reads it off the prompt.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Wants {
     Press,
     BothThumbs,
     Stroke,
+    Lift,
+    Stay,
 }
 static WANTS: Mutex<Option<(Wants, Instant)>> = Mutex::new(None);
 /// A prompt is on the screen: said again with every picture of it.
@@ -144,6 +147,8 @@ const SEEN: Duration = Duration::from_millis(250);
 const GOES: f32 = 0.2;
 const STAYS: f32 = 0.12;
 const RESTS: f32 = 0.1;
+/// A finger that went up and is still asked to after so long wasn't noticed (somebody has just hit him): off the pad and once more.
+const AGAIN: f32 = 0.7;
 /// To the right, to the left, up and down: which one is wanted only the game's script knows. It follows the finger as it goes (an arrow fills up), and a stroke
 /// another way does nothing.
 const WAYS: [[f32; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
@@ -155,8 +160,10 @@ struct Thumb {
     /// Which way comes next, and when the game last wanted one.
     way: usize,
     wanted: Option<Instant>,
+    /// Since when it goes up and stays there.
+    lifts: Option<Instant>,
 }
-static THUMB: Mutex<Thumb> = Mutex::new(Thumb { began: None, way: 0, wanted: None });
+static THUMB: Mutex<Thumb> = Mutex::new(Thumb { began: None, way: 0, wanted: None, lifts: None });
 impl Thumb {
     fn lay(&mut self, h: &mut Held, wants: Option<Wants>, now: Instant) {
         // (A touchpad of the player's own has a finger on it.)
@@ -165,6 +172,19 @@ impl Thumb {
             return;
         }
         let pressed = h.buttons & button::TOUCHPAD != 0;
+        // (As long as the button is held the finger stays up there, unless the game goes on asking for it.)
+        if pressed && (matches!(wants, Some(Wants::Lift | Wants::Stay)) || self.lifts.is_some()) {
+            let mut from = *self.lifts.get_or_insert(now);
+            if wants == Some(Wants::Lift) && now.saturating_duration_since(from).as_secs_f32() > AGAIN {
+                from = now + Duration::from_secs_f32(RESTS);
+                self.lifts = Some(from);
+            }
+            h.buttons &= !button::TOUCHPAD;
+            h.fingers[0] = now.checked_duration_since(from).map(|t| (1, 0.5, 0.96 - 0.92 * (t.as_secs_f32() / GOES).min(1.0)));
+            self.began = None;
+            return;
+        }
+        self.lifts = None;
         if wants == Some(Wants::Stroke) {
             if self.wanted.is_none_or(|t| now.saturating_duration_since(t) > Duration::from_secs(2)) {
                 self.way = 0;
@@ -204,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_finger_is_drawn_over_the_pad_where_the_game_wants_one() {
-        let mut thumb = Thumb { began: None, way: 0, wanted: None };
+        let mut thumb = Thumb { began: None, way: 0, wanted: None, lifts: None };
         let t = Instant::now();
         let mut look = |ms: u64, buttons: u32, wants: Option<Wants>| {
             let mut h = Held { buttons, ..Held::NOTHING };
@@ -226,6 +246,18 @@ mod tests {
         let strokes: Vec<_> = l.split(|f| f.is_none()).filter(|s| !s.is_empty()).map(|s| (s[0].unwrap(), s.last().unwrap().unwrap())).collect();
         let went: Vec<[f32; 2]> = strokes.iter().map(|(a, b)| [(b.1 - a.1).round(), (b.2 - a.2).round()]).collect();
         assert_eq!(went, [[-1.0, 0.0], [0.0, -1.0], [0.0, 1.0]]);
+        // At a core: up, and there it stays while the button is held and he holds the core, or nothing is asked for a moment; the button itself isn't pressed.
+        let asks = |i: u64| if i < 15 { Some(Wants::Lift) } else { Some(Wants::Stay).filter(|_| i % 7 != 6) };
+        let l: Vec<_> = (0..100).map(|i| look(3000 + 20 * i, button::TOUCHPAD | button::R2, asks(i))).collect();
+        assert!(l.iter().all(|x| x.0 == button::R2));
+        let y: Vec<f32> = l.iter().map(|x| x.1[0].unwrap().2).collect();
+        assert!(y[0] > 0.9 && y.windows(2).all(|w| w[1] <= w[0]) && y[15..].iter().all(|y| *y < 0.05), "{y:?}");
+        // He was hit and has let go: the game asks again, and the finger goes up again and again, each time from an empty pad.
+        let l: Vec<_> = (0..100).map(|i| look(5000 + 20 * i, button::TOUCHPAD, Some(Wants::Lift)).1[0]).collect();
+        let strokes: Vec<_> = l.split(|f| f.is_none()).filter(|s| !s.is_empty()).map(|s| (s[0].unwrap().2, s.last().unwrap().unwrap().2)).collect();
+        assert!(strokes.len() >= 3 && strokes[1..strokes.len() - 1].iter().all(|(a, b)| *a > 0.85 && *b < 0.05), "{strokes:?}");
+        assert_eq!(look(7100, 0, Some(Wants::Lift)).1, [None; 2]);
+        assert_eq!(look(7200, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, 0.5, 0.5)), None]));
     }
 
     #[test]

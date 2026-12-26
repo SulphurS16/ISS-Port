@@ -316,6 +316,12 @@ const FOR_BUTTONS: usize = 0x748;
 /// The one that wants a finger drawn over the touchpad ("Open Door"): its label, and on it the arrow.
 const STROKE: u64 = 0xa5a2_ce95_74dd_af62;
 const ARROW: u64 = 0x002c_f6f9_f0df_904b;
+/// While he holds what he lifted: the touchpad's picture with the finger on it, the arrow, and R2 beside them, without a label. Its joints: where it stands is the first, R2 the fifth.
+const HOLDS: u64 = 0x3479_e17d_9672_44da;
+const JOINTS: usize = 0x288;
+const JOINTS_NUMBER: usize = 0x290;
+/// It was drawn in this frame: where its middle and R2 are, how strong it is.
+static HELD: Mutex<Option<([[f32; 2]; 2], f32)>> = Mutex::new(None);
 /// The prompt that was drawn in this frame: where its label begins, how strong the picture is, and which sign belongs there.
 static PROMPTED: Mutex<Option<([f32; 2], f32, u32)>> = Mutex::new(None);
 /// Whose it was.
@@ -421,16 +427,40 @@ fn other_prompt(step: usize, [_, view, _, range]: [usize; 4]) {
         if owner == 0 || !is_theirs(owner) {
             continue;
         }
+        let on = |o: usize| get::<usize>(o + at::ON);
         let thing = match name_of(owner) {
-            PROMPT | STROKE => owner,
-            ARROW => get(owner + at::ON),
+            PROMPT | STROKE | HOLDS => owner,
+            // (What hangs on what he holds is the finger's place, and goes with the touchpad.)
+            ARROW => on(owner),
             _ => 0,
         };
         if thing != 0 {
             let head: usize = get(get::<usize>(e + 0x18));
-            prompted(thing, part, e, rectangle(get(head + 0x20), get(head + 0x2c), get(head + 0x38), get::<f32>(head + 0x44) * larger, &get(e + 0x40)));
+            let r = rectangle(get(head + 0x20), get(head + 0x2c), get(head + 0x38), get::<f32>(head + 0x44) * larger, &get(e + 0x40));
+            if name_of(thing) == HOLDS { held(thing, part, e, r) } else { prompted(thing, part, e, r) }
         }
     }
+}
+/// (One shape of what he holds something with, and the rectangle it takes.)
+fn held(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
+    let strong = theirs::strong()(owner, get(part + 0xec));
+    if strong > 0.3 {
+        crate::hand::prompted(Wants::Stay);
+    }
+    if crate::pads::shown() == crate::pads::Hand::PlayStation || get::<i32>(owner + JOINTS_NUMBER) < 5 {
+        return;
+    }
+    let joint = |i: usize| get::<[f32; 2]>(get::<usize>(owner + JOINTS) + i * 64 + 48);
+    *HELD.lock().unwrap() = Some(([joint(0), joint(4)], strong));
+    // (The arrow stays, the only shape that is higher than wide: it turns orange when the thing is up.)
+    if r[3] - r[1] < (r[2] - r[0]) * 1.5 {
+        not_drawn(entry);
+    }
+}
+/// Leaves a shape of the view's list out of this frame: as small as a point.
+fn not_drawn(entry: usize) {
+    // SAFETY: the shape's matrix in the view's list for this frame.
+    (0..3).for_each(|k| unsafe { ((entry + 0x40 + k * 16) as *mut [f32; 4]).write_unaligned([0.0; 4]) });
 }
 /// (One shape of it: `entry` of the view's list, the rectangle it takes. `owner` has the label.)
 fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
@@ -451,7 +481,9 @@ fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
     // (While it fades away it stands for no button any more: then the last one still.)
     static LAST: AtomicU32 = AtomicU32::new(0xf098);
     let (sign, wants) = if name_of(owner) == STROKE {
-        (0xf098, Some(Wants::Stroke))
+        // (Which of the two is wanted stands in its label: the number of the text.)
+        static LIFT: LazyLock<u64> = LazyLock::new(|| crate::probe::number("u_destruction"));
+        (0xf098, Some(if get::<u64>(text + 0x1a0) == *LIFT { Wants::Lift } else { Wants::Stroke }))
     } else {
         match (0..32).find(|b| get::<u64>(owner + FOR_BUTTONS + 16 * b) != u64::MAX) {
             Some(17) => (0xf098, Some(Wants::BothThumbs)),
@@ -470,15 +502,24 @@ fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
     PROMPT_OF.store(owner, Relaxed);
     let mut p = PROMPTED.lock().unwrap();
     *p = Some(([m[3][0] + left * m[0][0], m[3][1]], p.map_or(0.0, |x| x.1).max(strong), sign));
-    // SAFETY: the shape's matrix in the view's list for this frame.
-    (0..3).for_each(|k| unsafe { ((entry + 0x40 + k * 16) as *mut [f32; 4]).write_unaligned([0.0; 4]) });
+    not_drawn(entry);
 }
-/// What stands there instead: above the label, from where that begins.
+/// What stands there instead: above the label, from where that begins; and while he holds something, the key for it beside the arrow and the one for R2 in its place.
 pub fn prompt() -> Vec<pages::Draw> {
-    let Some(([x, y], strong, sign)) = PROMPTED.lock().unwrap().take() else { return Vec::new() };
-    let Some(sign) = char::from_u32(sign).filter(|_| strong > 0.004) else { return Vec::new() };
     let all = pages::Rect::new(-4000.0, -540.0, 4000.0, 540.0);
-    vec![pages::Draw::Text { x: x - 4.0, y: y + 62.0, style: pages::Style { font: 1, size: 76.0 }, colour: [1.0, 1.0, 1.0, strong], text: sign.to_string(), clip: all }]
+    let one = |x: f32, y: f32, size: f32, strong: f32, sign: u32| {
+        let text = char::from_u32(sign).filter(|_| strong > 0.004)?.to_string();
+        Some(pages::Draw::Text { x, y, style: pages::Style { font: 1, size }, colour: [1.0, 1.0, 1.0, strong], text, clip: all })
+    };
+    let mut l = Vec::new();
+    if let Some(([x, y], strong, sign)) = PROMPTED.lock().unwrap().take() {
+        l.extend(one(x - 4.0, y + 62.0, 76.0, strong, sign));
+    }
+    if let Some(([[x, y], [fire, at]], strong)) = HELD.lock().unwrap().take() {
+        l.extend(one(x - 20.0, y + 10.0, 76.0, strong, 0xf098));
+        l.extend(one(fire - 24.0, at - 10.0, 60.0, strong, 0xf087));
+    }
+    l
 }
 fn gather(step: usize, [_, view, _, range]: [usize; 4]) {
     if get::<i32>(step + at::PASS) != 0x22 {

@@ -5,6 +5,7 @@
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
 //! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
 //! Where the game stands still for a word of the player's (a help text) it gets one.
+//! `weaken <points>`: nobody who is after him has more hit points than that, so that showdowns and bosses come to their ends sooner (`off`: as they are).
 //! `alive on` does that at any time, `people [<metres>]` lists who is about, `face <x>,<y>,<z>` looks at a place.
 //! `words on`: every text of the menus and the HUD goes into the log as it changes, with the game's clock.
 //!
@@ -14,7 +15,7 @@ use crate::graphics::between;
 use crate::pads::{Held, button};
 use crate::{menus, mouse, pads, probe, say, scripts};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
@@ -146,8 +147,17 @@ fn turned(from: f64, to: f64) -> f64 {
 /// Further than this (metres) he walks up to whom he aims at.
 const FAR: f32 = 18.0;
 /// The end of a frame.
+/// The most hit points an enemy has, in a test (the bits of a float; 0: as they are).
+static MOST: AtomicU32 = AtomicU32::new(0);
+pub fn weaken(points: f32) {
+    MOST.store(points.to_bits(), Relaxed);
+}
 pub fn frame() {
     words();
+    let most = f32::from_bits(MOST.load(Relaxed));
+    if most > 0.0 && scripts::hero() != 0 {
+        enemies().iter().filter(|e| get::<f32>(e.0 + at::POINTS) > most).for_each(|e| put(e.0 + at::POINTS, most));
+    }
     if ALIVE.load(Relaxed) && scripts::hero() != 0 {
         stay_alive(scripts::hero() as usize);
     }
