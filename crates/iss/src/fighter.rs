@@ -1,9 +1,10 @@
 //! A test player that fights, and what the game writes on the screen meanwhile. (For lists of steps: nothing of this runs for a player.)
 //!
-//! `fight <seconds> [alive] [still|close]`: for so long by the game's clock the hero aims at an enemy (L2; the camera is turned as the mouse turns it, as quickly as a hand), fires
+//! `fight <seconds> [alive] [still|close] [hold] [<height>]`: for so long by the game's clock the hero aims at an enemy (L2; the camera is turned as the mouse turns it, as quickly as a hand), fires
 //! (R2) while it is in front of him, steps to one side and the other, walks up to those far away, and goes on to the next one. Whether a shot hits and all that
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
-//! `still`: he stays where he stands (a boss over lava). `close`: he runs up to them and strikes instead of firing.
+//! `still`: he stays where he stands (a boss over lava). `close`: he runs up to them and strikes instead of firing. `hold`: he holds the trigger for the strong shot of overcharged
+//! smoke, from close by. Whoever is down gets the triangle ("Subdue", "Punish"), and what a prompt on the screen asks for is pressed. A height: so many centimetres above where they are he aims (25 as it is; who floats, more).
 //! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
 //! Where the game stands still for a word of the player's (a help text) it gets one.
 //! `weaken <points>`: nobody who is after him has more hit points than that, so that showdowns and bosses come to their ends sooner (`off`: as they are).
@@ -44,6 +45,7 @@ mod at {
     pub const HOSTILE: usize = 0x1720;
     pub const DOES: usize = 0x1ad0;
     pub const DEAD: i32 = 5;
+    pub const DOWN: i32 = 2;
 }
 /// The hero's object of powers, and in it the smoke's reserve: what is there, what it holds.
 const STATES: u32 = 0x1d0cfe0;
@@ -67,6 +69,23 @@ fn enemies() -> Vec<(usize, [f32; 3])> {
     l
 }
 
+/// Those who are down and may be dealt with (`DOWN`).
+fn downed() -> Option<(usize, [f32; 3])> {
+    let mut o = menus::first_of(PEOPLE);
+    for _ in 0..5000 {
+        if o == 0 {
+            break;
+        }
+        if get::<u8>(o + at::THERE) != 0 && get::<u32>(o + at::HOSTILE) & 1 != 0 && get::<i32>(o + at::DOES) == at::DOWN
+            && let Ok(p) = probe::in_world(o)
+        {
+            return Some((o, p));
+        }
+        o = get(o + NEXT);
+    }
+    None
+}
+
 struct Fight {
     /// Seconds left, by the game's clock, and where that stood.
     left: f32,
@@ -86,6 +105,11 @@ struct Fight {
     /// Nobody is aimed at, but this place.
     place: Option<[f32; 3]>,
     way: Way,
+    /// So much above their place he aims; so long the trigger stays in for a shot.
+    high: f64,
+    holds: f32,
+    /// Time in the second in which a prompt is answered.
+    asks: f32,
 }
 /// How he goes about it: as said above.
 #[derive(Clone, Copy, PartialEq)]
@@ -129,16 +153,16 @@ pub fn face(place: [f32; 3], below: f32) -> Result<(), String> {
 }
 
 /// Fights for so many seconds of the game's.
-pub fn fight(seconds: f32, alive: bool, way: Way) {
-    begin(seconds, alive, None, way);
+pub fn fight(seconds: f32, alive: bool, way: Way, high: f64, hold: bool) {
+    begin(seconds, alive, None, way, high, if hold { 1.6 } else { 0.1 });
 }
 /// Fires at a place for so long.
 pub fn shoot(place: [f32; 3], seconds: f32) {
-    begin(seconds, true, Some(place), Way::Still);
+    begin(seconds, true, Some(place), Way::Still, 0.0, 0.1);
 }
-fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>, way: Way) {
+fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>, way: Way, high: f64, holds: f32) {
     let mut f = FIGHT.lock().unwrap();
-    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place, way });
+    *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place, way, high, holds, asks: 0.0 });
     let since = Instant::now();
     while f.is_some() && since.elapsed().as_secs_f32() < 60.0 + seconds * 30.0 {
         f = OVER.wait_timeout(f, std::time::Duration::from_secs(1)).unwrap().0;
@@ -155,6 +179,8 @@ fn turned(from: f64, to: f64) -> f64 {
 }
 /// Further than this (metres) he walks up to whom he aims at.
 const FAR: f32 = 18.0;
+/// From here (metres) the strong shot of overcharged smoke hits.
+const REACH: f32 = 7.0;
 /// The end of a frame.
 /// The most hit points an enemy has, in a test (the bits of a float; 0: as they are).
 static MOST: AtomicU32 = AtomicU32::new(0);
@@ -232,9 +258,30 @@ pub fn frame() {
         (f.at, f.on, f.points) = (*o, 0.0, if f.place.is_some() { 0.0 } else { get(o + at::POINTS) });
     }
     let mut hands = Held::NOTHING;
+    // What the game asks for on the screen, for a third of a second in every one.
+    let asked = menus::ASKED.swap(0, Relaxed) & !(button::L2 | button::R2);
+    if asked != 0 && f.place.is_none() {
+        f.asks = (f.asks + step) % 1.0;
+        if f.asks < 0.35 {
+            pads::hold(Held { buttons: asked, ..Held::NOTHING });
+            return;
+        }
+    }
+    if f.place.is_none() && f.way != Way::Still && let (Some((_, p)), Some(eye), Some([round, _])) = (downed(), between::stands(), between::faces()) {
+        let across = turned(round.to_radians(), (p[1] as f64 - eye[1]).atan2(p[0] as f64 - eye[0]));
+        mouse::moved(-(across * 0.2).clamp(-0.2, 0.2) / 0.0012, 0.0);
+        f.shot = (f.shot + step) % 0.8;
+        if far(&p) > 1.6 {
+            hands.sticks = [across.sin().mul_add(-1.0, 0.0) as f32, -across.cos() as f32, 0.0, 0.0];
+        } else if f.shot < 0.12 {
+            hands.buttons |= button::TRIANGLE;
+        }
+        pads::hold(hands);
+        return;
+    }
     if let (Some((_, p)), Some(eye), Some([round, up])) = (all.iter().find(|e| e.0 == f.at), between::stands(), between::faces()) {
         // (A person's place is at the hips: the chest is a little higher.)
-        let to: [f64; 3] = std::array::from_fn(|i| p[i] as f64 + if i == 2 && f.place.is_none() { 25.0 } else { 0.0 } - eye[i]);
+        let to: [f64; 3] = std::array::from_fn(|i| p[i] as f64 + if i == 2 { f.high } else { 0.0 } - eye[i]);
         let across = turned(round.to_radians(), to[1].atan2(to[0]));
         let up = to[2].atan2(to[0].hypot(to[1])) - up.to_radians();
         // (As a hand goes: quick while far off, slower as it gets there; and never faster than half a turn in a quarter of a second.)
@@ -260,6 +307,14 @@ pub fn frame() {
         // (Far away, or long without a hit, something between them most likely: up to them, with a jump now and then. Not aimed meanwhile, he runs so.)
         if f.way == Way::Still {
             // (He stands where he was put.)
+        } else if f.holds > 0.5 {
+            // (The strong shot reaches a few metres.)
+            if far(p) > REACH {
+                hands.sticks = [0.0, -1.0, 0.0, 0.0];
+                if f.on > 2.5 && f.side < 0.25 {
+                    hands.buttons |= button::CROSS;
+                }
+            }
         } else if far(p) > FAR || f.on > 2.5 {
             hands.sticks = [0.0, -1.0, 0.0, 0.0];
             if f.side < 0.25 {
@@ -268,16 +323,16 @@ pub fn frame() {
         } else {
             hands.sticks[0] = if f.side < 1.5 { 0.6 } else { -0.6 };
         }
-        if f.way == Way::Still || far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0 {
+        if f.way == Way::Still || f.holds > 0.5 && far(p) <= REACH || f.holds < 0.5 && (far(p) <= 1.5 * FAR && f.on <= 2.5 || f.on > 4.0) {
             hands.buttons |= button::L2;
             hands.triggers[0] = 1.0;
             f.shot += step;
-            if across.hypot(up) < 0.05 || f.shot < 0.1 {
+            if across.hypot(up) < 0.05 || f.shot < f.holds {
                 // (A tenth of a second in, a tenth out.)
-                if f.shot > 0.2 {
+                if f.shot > f.holds + 0.1 {
                     f.shot = 0.0;
                 }
-                if f.shot < 0.1 {
+                if f.shot < f.holds {
                     hands.buttons |= button::R2;
                     hands.triggers[1] = 1.0;
                 }

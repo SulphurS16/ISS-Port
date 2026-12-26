@@ -17,6 +17,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
 
 const EVERY: f32 = 1.0 / 40.0;
@@ -128,8 +129,44 @@ pub fn told() -> Option<String> {
     (made + stayed > 0).then(|| format!("  minds were made up {made} times and stayed as they were {stayed} times"))
 }
 
+/// For tests: whose tree is which, since `thinks` asked for the first time.
+static TREES: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
+static ASKED: AtomicBool = AtomicBool::new(false);
+/// `thinks <who>`: what somebody is at, from the top of their tree down: each behaviour's place in the tree, its class's table and the first words of its definition.
+pub fn thinks(who: usize) -> Result<(), String> {
+    if !ASKED.swap(true, Relaxed) {
+        *TREES.lock().unwrap() = Some(HashMap::new());
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    // SAFETY: the engine's own tree, read while its owner is in the world (a test).
+    let get = |at: usize| unsafe { *(at as *const usize) };
+    // (A tree belongs to a part of theirs, which names them somewhere in its first words.)
+    let l = TREES.lock().unwrap().clone().unwrap_or_default();
+    let of = |whose: usize| whose == who || whose.wrapping_sub(who) < 0x4000 || (0..0x60).any(|k| get(whose + 8 * k) == who);
+    let Some((whose, tree)) = l.into_iter().filter(|(w, _)| *w != 0).find(|(w, _)| of(*w)) else { return Err("nothing is known of what they think".into()) };
+    let half = |at: usize| unsafe { *(at as *const u32) };
+    let (all, n) = (get(tree + 0xf0), half(tree + 0xf8) as usize);
+    crate::say!("{who:x} thinks with {tree:x}, {n} behaviours, traits {:x} {:x}", half(whose + GOES_BY), half(whose + GOES_BY + 4));
+    let (mut one, mut depth) = (get(tree + IS_ON), 0);
+    while one != 0 && depth < 32 {
+        let i = (0..n).find(|i| get(all + 8 * i) == one).map_or(-1, |i| i as i64);
+        let d = get(one + 0x28);
+        let words: Vec<String> = (0..14).map(|k| format!("{:x}", half(d + 4 * k))).collect();
+        crate::say!("  {depth} up: number {i}, table +{:x}, {}", get(one).wrapping_sub(host::base()), words.join(" "));
+        one = get(one + PART_OF);
+        depth += 1;
+    }
+    Ok(())
+}
 host::for_game! {
     fn mind(tree: usize) -> usize {
+        if ASKED.load(Relaxed) {
+            // SAFETY: as below.
+            let whose = unsafe { *((tree + WHOSE) as *const usize) };
+            if let Some(t) = TREES.lock().unwrap().as_mut() {
+                t.insert(whose, tree);
+            }
+        }
         // SAFETY: the engine's tree and its clock, on the thread its people think on.
         let (is_on, now) = unsafe { (*((tree + IS_ON) as *const usize), *(host::at(PLAIN) as *const i32)) };
         let time = MINDS.with_borrow_mut(|m| m.now(tree, now));

@@ -324,6 +324,8 @@ const JOINTS_NUMBER: usize = 0x290;
 static HELD: Mutex<Option<([[f32; 2]; 2], f32)>> = Mutex::new(None);
 /// The prompt that was drawn in this frame: where its label begins, how strong the picture is, and which sign belongs there.
 static PROMPTED: Mutex<Option<([f32; 2], f32, u32)>> = Mutex::new(None);
+/// For tests: the button of the engine's that the prompt last drawn asks for (`fighter`); 0: none, or the touchpad.
+pub static ASKED: AtomicU32 = AtomicU32::new(0);
 /// Whose it was.
 static PROMPT_OF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub fn prompt_of() -> usize {
@@ -525,7 +527,12 @@ fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
         match (0..32).find(|b| get::<u64>(owner + FOR_BUTTONS + 16 * b) != u64::MAX) {
             Some(17) => (0xf098, Some(Wants::BothThumbs)),
             Some(16 | 18) => (0xf098, Some(Wants::Press)),
-            Some(b) => (theirs::sign_of()(1 << b) & 0xffff, None),
+            Some(b) => {
+                if strong > 0.5 {
+                    ASKED.store(1 << b, Relaxed);
+                }
+                (theirs::sign_of()(1 << b) & 0xffff, None)
+            }
             None => (LAST.load(Relaxed), None),
         }
     };

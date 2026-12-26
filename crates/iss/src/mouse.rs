@@ -7,6 +7,9 @@
 //! radians a count: the stick works as before, and the mouse turns the camera by exactly its movement, however long the frames last.
 //! The pitch stays within what the game's camera allows.
 //!
+//! The game's scripts ask where the right stick is (`X2`, `Y2`, `U2` of a pad), and the mouse turns the view past it. They are told the stick that would have turned it as fast: the very
+//! first hint of the game, "Use the mouse to look around", goes by that, and every later one waits until it is gone.
+//!
 //! Test runs never read the real mouse: a script's `mouse <dx> <dy>` moves it.
 //! (After the owner's First Light port, `crates/ifl/src/mouse.rs`.)
 
@@ -71,10 +74,48 @@ fn since() -> (f64, f64) {
     if last.is_some_and(|l| !over(now.0 - l.0, now.1 - l.1)) { (dx, dy) } else { (0.0, 0.0) }
 }
 
+/// How fast the mouse turns the view, by what it did lately: to the right and up, radians a second; and when that was said.
+static TURNS: Mutex<([f64; 2], Option<(Instant, u64)>)> = Mutex::new(([0.0; 2], None));
+/// Lately, in seconds; the speed that a stick pushed all the way stands for.
+const LATELY: f64 = 0.1;
+const WHOLE: f64 = 2.5;
+fn turns(right: f64, up: f64) {
+    // SAFETY: how long the frame lasts for the game.
+    let step = (unsafe { *(host::at(0xe16298) as *const f32) } as f64).max(1e-4);
+    let share = 1.0 - (-step / LATELY).exp();
+    let mut t = TURNS.lock().unwrap();
+    t.0 = std::array::from_fn(|i| t.0[i] + ([right, up][i] / step - t.0[i]) * share);
+    t.1 = Some((Instant::now(), crate::graphics::screen::frame()));
+}
+/// The right stick that would do the same, to the right and up; nothing where the mouse doesn't turn the view (`OVER`).
+fn as_stick() -> [f32; 2] {
+    let t = TURNS.lock().unwrap();
+    let still = t.1.is_none_or(|l| over(l.0.elapsed(), crate::graphics::screen::frame().saturating_sub(l.1)));
+    if still { [0.0; 2] } else { stick_of(t.0) }
+}
+fn stick_of(speeds: [f64; 2]) -> [f32; 2] {
+    let far = (speeds[0].hypot(speeds[1]) / WHOLE).max(1.0);
+    speeds.map(|s| (s / WHOLE / far) as f32)
+}
+
 ours! {
     turn(also): 0x14d6f0, fn(u64, u64, u64, u64, *mut [f32; 2], *mut [f32; 2], f32, f32), turn_;
+    right(also): 0x24dd20, fn(usize) -> f32, right;
+    up(also): 0x24dd40, fn(usize) -> f32, up;
+    far(also): 0x24dd60, fn(usize) -> f32, far;
 }
 host::for_game! {
+    /// The right stick's place for a script: to the right, up, and how far it is pushed.
+    fn right(pad: usize) -> f32 {
+        (own::right()(pad) + as_stick()[0]).clamp(-1.0, 1.0)
+    }
+    fn up(pad: usize) -> f32 {
+        (own::up()(pad) + as_stick()[1]).clamp(-1.0, 1.0)
+    }
+    fn far(pad: usize) -> f32 {
+        let [x, y] = as_stick();
+        own::far()(pad).max(x.hypot(y))
+    }
     fn turn_(camera: u64, a: u64, b: u64, c: u64, angles: *mut [f32; 2], speeds: *mut [f32; 2], x: f32, y: f32) {
         turn(camera, a, b, c, angles, speeds, x, y)
     }
@@ -83,13 +124,14 @@ host::for_game! {
 fn turn(camera: u64, a: u64, b: u64, c: u64, angles: *mut [f32; 2], speeds: *mut [f32; 2], x: f32, y: f32) {
     own::turn()(camera, a, b, c, angles, speeds, x, y);
     let (dx, dy) = since();
+    let [sideways, up] = *RADIANS.lock().unwrap();
+    turns(dx * sideways, -dy * up);
     if (dx == 0.0 && dy == 0.0) || angles.is_null() {
         return;
     }
     // SAFETY: where the one caller of 0x14d6f0 takes the angles from, just written by the game's own function.
     let a = unsafe { &mut *angles };
     // (Right turns the heading down, as the stick does; up, less on the mouse's axis, looks up, less on the camera's.)
-    let [sideways, up] = *RADIANS.lock().unwrap();
     a[0] = ((a[0] as f64 - dx * sideways + PI).rem_euclid(TAU) - PI) as f32;
     a[1] = pitched(a[1], (dy * up) as f32);
 }
@@ -114,6 +156,13 @@ mod tests {
         // (A frame of half a second, two of them; a menu open for a moment at 240 frames a second, and for a while.)
         assert!(!over(s(500), 1) && !over(s(900), 2));
         assert!(!over(s(100), 24) && over(s(1000), 240));
+    }
+    #[test]
+    fn a_fast_mouse_is_a_stick_pushed_all_the_way() {
+        assert_eq!(stick_of([0.0, 0.0]), [0.0, 0.0]);
+        assert_eq!(stick_of([1.25, 0.0]), [0.5, 0.0]);
+        let [x, y] = stick_of([-30.0, 40.0]);
+        assert!((x + 0.6).abs() < 1e-6 && (y - 0.8).abs() < 1e-6);
     }
     #[test]
     fn the_mouse_stops_at_the_pitchs_limits_and_pulls_nothing_back() {

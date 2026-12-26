@@ -475,7 +475,8 @@ impl Driver {
             "fight" => {
                 use crate::fighter::Way;
                 let way = if w.contains(&"still") { Way::Still } else if w.contains(&"close") { Way::Close } else { Way::Fires };
-                crate::fighter::fight(number(0, Some(30.0))?, w.contains(&"alive"), way);
+                let high = w.iter().skip(1).find_map(|x| x.parse::<f64>().ok()).unwrap_or(25.0);
+                crate::fighter::fight(number(0, Some(30.0))?, w.contains(&"alive"), way, high, w.contains(&"hold"));
                 *self = Driver::default();
                 self.show();
             }
@@ -581,6 +582,7 @@ impl Driver {
             "objects" => crate::steps::objects(rest)?,
             "people" => crate::probe::people(number(0, Some(60.0))? as f32)?,
             "alive" => crate::fighter::ALIVE.store(rest != "off", Relaxed),
+            "thinks" => crate::often::thinks(crate::probe::place(w.first().ok_or("who?")?)?)?,
             "weaken" => crate::fighter::weaken(number(0, Some(0.0)).unwrap_or(0.0) as f32),
             "face" => {
                 let p: Vec<f32> = w.first().unwrap_or(&"").split(',').filter_map(|n| n.parse().ok()).collect();
