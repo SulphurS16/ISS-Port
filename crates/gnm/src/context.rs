@@ -1841,6 +1841,22 @@ impl Context {
             c.buffers(Access::CopyTo, Access::All);
         });
     }
+    /// Brings single points of the depth that is set to where the processor sees them, once everything before is done. `l`: of its size, the points and where each belongs, four bytes.
+    pub fn copy_depth(&mut self, to: &Arc<gpu::Buffer>, l: impl FnOnce((u32, u32)) -> Vec<([i32; 2], u64)>) {
+        let Some(from) = self.depth.as_ref().map(|d| d.texture.clone()) else { return };
+        let l = l((from.image.desc.width, from.image.desc.height));
+        if l.is_empty() {
+            return;
+        }
+        let to = to.clone();
+        self.barrier();
+        self.other(move |c| {
+            c.buffers(Access::All, Access::CopyFrom);
+            c.barriers();
+            l.iter().for_each(|&(p, at)| c.copy_from_image(&from.image, &Region { mip: 0, layer: 0, layers: 1, offset: [p[0], p[1], 0], size: [1; 3] }, &to, at, false));
+            c.buffers(Access::CopyTo, Access::All);
+        });
+    }
     /// Writes words into the game's memory once everything before is done and can be seen. False: the card can't reach it.
     pub fn write(&mut self, address: u64, words: &[u32]) -> bool {
         let Some((b, at)) = self.core.space.find(address) else { return false };

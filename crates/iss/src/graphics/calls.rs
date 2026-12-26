@@ -339,6 +339,12 @@ pub(super) fn room(q: usize, bytes: u64) -> Option<u64> {
         Some(at)
     }
 }
+/// Something of the port's own among what one of the engine's contexts is given.
+pub(super) fn aside(context: usize, f: impl FnOnce(&mut Context)) {
+    if let Some(r) = of((context + context::COMMANDS) as Commands) {
+        f(&mut r.c)
+    }
+}
 /// Something of the port's own among the compute queue's work.
 pub(super) fn beside(f: impl FnOnce(&mut Context)) {
     in_queue(|r| f(&mut r.c))

@@ -333,6 +333,7 @@ pub fn prompt_of() -> usize {
 /// button painted on a square before it. The engine says of each line which button it is (4 the square's, 5 the triangle's) and its text's number.
 const DEEDS: u64 = 0x033b_c57c_c3f2_2a42;
 const DEEDS_CLASS: i32 = 0x34;
+const FAR_CLASS: i32 = 0x2a;
 /// The class of an object of the engine's, by its own word. (What stands in the world isn't told by `is_theirs`: it has another way to its place.)
 fn class_of(o: usize) -> i32 {
     // SAFETY: the sixth function of every such object, which says it.
@@ -346,17 +347,23 @@ pub fn is_a_thing(o: usize) -> bool {
 static LINES: Mutex<[(u32, u64); 2]> = Mutex::new([(0, 0); 2]);
 /// Half as wide as that square is.
 const SQUARE: f32 = 20.0;
-/// One of those squares, as it would have been drawn in this frame: its middle and from there to its upper edge (less the camera's place), how strong, the sign.
+/// What stands in the world where something can be opened, lifted or destroyed, until he is close enough for the label (`STROKE`): the touchpad on a square, and before it the arrow, half as
+/// wide and high as that.
+const FAR_STROKE: u64 = 0xb134_c038_7118_421b;
+const FAR_ARROW: [f32; 2] = [62.4, 124.8];
+/// One of those squares, or that arrow, as it would have been drawn in this frame: its middle and from there to its upper edge (less the camera's place), how strong, the sign.
 struct Deed {
     at: [f64; 3],
     up: [f64; 3],
     strong: f32,
     sign: char,
+    /// Whose it is, where that went behind whatever stood before it; else 0.
+    hides: usize,
 }
 static DONE: Mutex<Vec<Deed>> = Mutex::new(Vec::new());
 /// With another thing in hand than the console's controller the square isn't drawn, and `deeds` puts the player's own key there. Which of the view's shapes are
 /// left out so.
-fn other_deeds([_, view, _, range]: [usize; 4]) -> Vec<usize> {
+fn other_deeds([context, view, _, range]: [usize; 4]) -> Vec<usize> {
     let mut out = Vec::new();
     if crate::pads::shown() == crate::pads::Hand::PlayStation {
         return out;
@@ -366,14 +373,36 @@ fn other_deeds([_, view, _, range]: [usize; 4]) -> Vec<usize> {
         let e = shapes + get::<u16>(order + 8 * i) as usize * 0x80;
         let part: usize = get(e + 0x10);
         let owner: usize = get(part + 0x88);
-        let head: usize = get(get::<usize>(e + 0x18));
-        // (The other shape is what lies behind the words.)
-        if owner == 0 || class_of(owner) != DEEDS_CLASS || name_of(owner) != DEEDS || get::<[f32; 2]>(head + 0x2c).iter().any(|x| (x - SQUARE).abs() > 0.5) {
+        if owner == 0 {
             continue;
         }
+        let head: usize = get(get::<usize>(e + 0x18));
+        let half: [f32; 2] = get(head + 0x2c);
         let m: [[f32; 4]; 4] = get(e + 0x40);
         let middle: [f32; 3] = get(head + 0x38);
-        let at: [f64; 3] = std::array::from_fn(|c| (0..3).map(|r| (middle[r] * m[r][c]) as f64).sum::<f64>() + m[3][c] as f64);
+        let place = |middle: [f32; 3]| -> [f64; 3] { std::array::from_fn(|c| (0..3).map(|r| (middle[r] * m[r][c]) as f64).sum::<f64>() + m[3][c] as f64) };
+        if name_of(owner) == FAR_STROKE && class_of(owner) == FAR_CLASS {
+            // (Both go, and the key stands in the square's middle, as large as the arrow was high.)
+            out.push(i);
+            if half.iter().zip(FAR_ARROW).any(|(x, y)| (x - y).abs() > 0.5) {
+                continue;
+            }
+            let (at, up) = (place([0.0; 3]), std::array::from_fn(|c| (m[1][c] * half[1]) as f64));
+            DONE.lock().unwrap().push(Deed { at, up, strong: theirs::strong()(owner, get(part + 0xec)), sign: '\u{f098}', hides: owner });
+            let camera = crate::graphics::between::camera();
+            if let Some((a, b, c)) = camera.and_then(|c| Some((c.sees(at)?, c.sees(std::array::from_fn(|k| at[k] + up[k]))?, c))) {
+                // (As wide as high, in halves of the picture.)
+                let high = ((b[1] - a[1]) as f32).abs();
+                let half = [high * 1080.0 / wide() as f32, high];
+                crate::graphics::sight::ask(context, &crate::graphics::sight::Spot { of: owner, middle: a.map(|x| x as f32), half, ahead: (0..3).map(|k| at[k] * c.ahead[k]).sum() });
+            }
+            continue;
+        }
+        // (The other shape is what lies behind the words.)
+        if class_of(owner) != DEEDS_CLASS || name_of(owner) != DEEDS || half.iter().any(|x| (x - SQUARE).abs() > 0.5) {
+            continue;
+        }
+        let at = place(middle);
         // Its line: the text beside it.
         let Some(camera) = crate::graphics::between::camera() else { return out };
         let high = |t: usize| {
@@ -388,17 +417,20 @@ fn other_deeds([_, view, _, range]: [usize; 4]) -> Vec<usize> {
             Some(5) => '\u{f082}',
             _ => continue,
         };
-        DONE.lock().unwrap().push(Deed { at, up: std::array::from_fn(|c| (m[1][c] * SQUARE) as f64), strong: theirs::strong()(owner, get(part + 0xec)), sign });
+        DONE.lock().unwrap().push(Deed { at, up: std::array::from_fn(|c| (m[1][c] * SQUARE) as f64), strong: theirs::strong()(owner, get(part + 0xec)), sign, hides: 0 });
         out.push(i);
     }
     out
 }
 /// What stands there instead, each with its place in the world.
 pub fn deeds() -> Vec<([f64; 3], pages::Draw)> {
-    let l = std::mem::take(&mut *DONE.lock().unwrap());
+    let mut l = std::mem::take(&mut *DONE.lock().unwrap());
     let Some(camera) = (!l.is_empty()).then(crate::graphics::between::camera).flatten() else { return Vec::new() };
     let (half, all) = ([wide() as f64 * 0.5, 540.0], pages::Rect::new(-4000.0, -540.0, 4000.0, 540.0));
     let on = |p: [f64; 3]| camera.sees(p).map(|s| [s[0] * half[0], s[1] * half[1]]);
+    for d in l.iter_mut().filter(|d| d.hides != 0) {
+        d.strong *= crate::graphics::sight::share(d.hides);
+    }
     let one = |d: Deed| {
         let (a, b) = (on(d.at)?, on(std::array::from_fn(|k| d.at[k] + d.up[k]))?);
         let high = (b[0] - a[0]).hypot(b[1] - a[1]) as f32;

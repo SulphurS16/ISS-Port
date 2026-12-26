@@ -27,6 +27,7 @@ pub mod resolve;
 pub mod screen;
 pub mod shadows;
 pub mod shutter;
+pub mod sight;
 pub mod size;
 pub mod tiles;
 pub mod watching;
