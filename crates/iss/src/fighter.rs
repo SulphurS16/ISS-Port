@@ -17,7 +17,7 @@ use crate::graphics::between;
 use crate::pads::{Held, button};
 use crate::{menus, mouse, pads, probe, say, scripts};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
@@ -44,6 +44,8 @@ mod at {
     pub const POINTS: usize = 0xc04;
     pub const HOSTILE: usize = 0x1720;
     pub const DOES: usize = 0x1ad0;
+    /// Whether he can die (`CAN_DIE`; 0x4f47a0 asks).
+    pub const MORTAL: usize = 0x1af8;
     pub const DEAD: i32 = 5;
     pub const DOWN: i32 = 2;
 }
@@ -128,11 +130,28 @@ pub fn how(o: usize) -> String {
 }
 /// `alive on|off`: whether he keeps his hit points and his smoke whatever happens, in a fight or not.
 pub static ALIVE: AtomicBool = AtomicBool::new(false);
+/// Who can't die for the time being.
+static IMMORTAL: AtomicUsize = AtomicUsize::new(0);
+/// Nothing kills him: he can't die, by the engine's own word for it, and no blow takes hit points from him (`points`). (Filling them up again wasn't enough, 2026-12-26: a blow that took
+/// them all left him "dying" (4) for good, and while he is that no rule of a mission works and enemies stand about: Augustine's fight couldn't end.)
 fn stay_alive(hero: usize) {
     put(hero + at::POINTS, get::<f32>(hero + at::MOST));
+    put(hero + at::MORTAL, 0u8);
+    IMMORTAL.store(hero, Relaxed);
     let states: usize = get(host::at(STATES));
     if states != 0 {
         put(states + SMOKE[0], get::<f32>(states + SMOKE[1]));
+    }
+}
+host::ours! {
+    points(also): 0x4f38b0, fn(f32, usize, usize), points_;
+}
+host::for_game! {
+    /// Somebody's hit points are set (`CURRENT_HIT_POINTS`; every blow comes here too): at none he goes down or dies. In a test the hero keeps them all. (One left wasn't
+    /// enough: near death his streak is lost, and the picture stays grey.)
+    fn points_(now: f32, who: usize, blow: usize) {
+        let kept = who != 0 && who == IMMORTAL.load(Relaxed);
+        own::points()(if kept { now.max(get(who + at::MOST)) } else { now }, who, blow)
     }
 }
 /// `face <x>,<y>,<z> [<degrees>]`: turns the view at a place with the mouse, so many degrees below it (the middle of the phone's viewfinder is some 5.5 above the picture's).
@@ -193,10 +212,13 @@ pub fn frame() {
     if most > 0.0 && scripts::hero() != 0 {
         enemies().iter().filter(|e| get::<f32>(e.0 + at::POINTS) > most).for_each(|e| put(e.0 + at::POINTS, most));
     }
-    if ALIVE.load(Relaxed) && scripts::hero() != 0 {
-        stay_alive(scripts::hero() as usize);
-    }
     let mut g = FIGHT.lock().unwrap();
+    let me = scripts::hero() as usize;
+    if me != 0 && (ALIVE.load(Relaxed) || g.as_ref().is_some_and(|f| f.alive)) {
+        stay_alive(me);
+    } else if IMMORTAL.swap(0, Relaxed) == me && me != 0 {
+        put(me + at::MORTAL, 1u8);
+    }
     let Some(f) = g.as_mut() else { return };
     let now = clock();
     let step = ((now - f.clock) as f32 / 1440.0).clamp(0.0, 0.1);
@@ -218,9 +240,6 @@ pub fn frame() {
     let hero = scripts::hero() as usize;
     if hero == 0 {
         return;
-    }
-    if f.alive {
-        stay_alive(hero);
     }
     // (A place stands for somebody who takes no harm.)
     let all = f.place.map_or_else(enemies, |p| vec![(1, p)]);

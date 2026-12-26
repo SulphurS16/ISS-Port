@@ -796,6 +796,7 @@ ours! {
     timer(also): 0x51cf0, fn(u64), timer;
     enter(also): 0x475e10, fn(u64), enter;
     contact_damage(also): 0x1158d0, fn(u64, u64), contact_damage;
+    from_hero(also): 0x185580, fn(u64) -> u8, from_hero;
     bullet_update(also): 0x117370, fn(u64) -> i32, bullet_update;
     to_clip(also): 0x522d80, fn(u64, u64), to_clip;
 }
@@ -814,6 +815,24 @@ for_game! {
     }
 }
 
+/// For test runs: whether each hit that a script asks about goes into the log (`hits on`/`hits off`).
+pub static HITS: AtomicBool = AtomicBool::new(false);
+for_game! {
+    /// A script that hears of a hit asks whether the hero did it (`IS_DAMAGE_FROM_HERO`). The hit: its kind +0x58, points +0x68, marks +0xb0.
+    fn from_hero(hit: u64) -> u8 {
+        let r = own::from_hero()(hit);
+        if HITS.load(Relaxed) && hit != 0 {
+            // SAFETY: the hit as the script hands it over.
+            let (kind, points, marks) = unsafe { (word(hit + 0x58), f32::from_bits(half(hit + 0x68)), half(hit + 0xb0)) };
+            // (Which one asks: its number as `scripts` lists them, and where it stands in its package.)
+            let t = THREAD.load(Relaxed);
+            // SAFETY: the script's thread that calls this very function.
+            let (id, at) = if t == 0 { (0, 0) } else { unsafe { (half(t + 0xdc), word(t + 0x20)) } };
+            say!("script {id} at {at:x} asks about a hit: kind {kind:x}, {points} points, marks {marks:x}, by the hero: {}", r & 1);
+        }
+        r
+    }
+}
 /// For test runs: whether each bullet's place goes into the log after its update each frame (`bullets on`/`bullets off`).
 pub static BULLETS: AtomicBool = AtomicBool::new(false);
 for_game! {

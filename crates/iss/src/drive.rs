@@ -503,6 +503,7 @@ impl Driver {
             "trophy" => crate::trophies::as_if(number(0, None)? as u32),
             "points" => gnm::context::POINTS.store(rest != "off", Relaxed),
             "lost" => crate::graphics::core().g.as_if_lost(),
+            "deaf" => display::DEAF.store(true, Relaxed),
             "late" => {
                 display::LATE[1].store(number(0, None)? as u32, Relaxed);
                 display::LATE[0].store(number(1, Some(1.0))? as u32, Relaxed);
@@ -549,6 +550,7 @@ impl Driver {
             "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
             "bullets" => crate::scripts::BULLETS.store(rest == "on", Relaxed),
+            "hits" => crate::scripts::HITS.store(rest == "on", Relaxed),
             "moves" => {
                 let mut l = crate::scripts::MOVES_OF.lock().unwrap();
                 match rest {
