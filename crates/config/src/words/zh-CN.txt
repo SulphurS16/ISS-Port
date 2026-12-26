@@ -272,6 +272,7 @@ Check Files	检查文件
 Checking the files, {} %	正在检查文件，{} %
 Preparing the game, {} %	正在准备游戏，{} %
 The settings suit this PC.	已选用适合此电脑的设置
+Every file is undamaged.	所有文件完好无损
 Settings and saves came along from {}.	已从 {} 带入设置和存档
 Not all settings and saves came along. {}	部分设置和存档未能带入。{}
 The game isn't prepared yet and may stutter. Play now?	游戏尚未准备完成，可能会卡顿。现在就开始吗？

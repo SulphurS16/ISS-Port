@@ -272,6 +272,7 @@ Check Files	Dosyaları Denetle
 Checking the files, {} %	Dosyalar denetleniyor, %{}
 Preparing the game, {} %	Oyun hazırlanıyor, %{}
 The settings suit this PC.	Ayarlar bu PC'ye uygun.
+Every file is undamaged.	Hiçbir dosya hasarlı değil.
 Settings and saves came along from {}.	Ayarlar ve kayıtlar {} klasöründen geldi.
 Not all settings and saves came along. {}	Ayarların ve kayıtların tümü aktarılamadı. {}
 The game isn't prepared yet and may stutter. Play now?	Oyun henüz hazır değil ve takılabilir. Şimdi oynansın mı?

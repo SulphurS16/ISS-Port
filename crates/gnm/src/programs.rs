@@ -576,7 +576,8 @@ impl Programs {
                 new |= self.make_form(source, h, variant_of(w, images.clone(), false), f)?;
             }
         }
-        if images.is_empty() {
+        // (What play is known to use was put right where it needed that: `remember`.)
+        if images.is_empty() && self.uses.rarity(h) > 1 {
             new |= self.make_flat(source, h)?;
         }
         Ok(new)
@@ -628,7 +629,7 @@ impl Programs {
     /// The same, and the ways it is known to be used in.
     fn prepare_known(&self, p: &'static Program) {
         self.prepare(p);
-        if p.images.get().is_none() && self.g.caps.parts && self.shader(p).is_some_and(|s| s.sources.iter().any(|x| x.image.shape == Shape::D3)) {
+        if p.images.get().is_none() && self.g.caps.parts && self.uses.rarity(p.hash) > 1 && self.shader(p).is_some_and(|s| s.sources.iter().any(|x| x.image.shape == Shape::D3)) {
             let _ = self.make_flat(&p.source, p.hash);
         }
         for w in self.uses.ways(p.hash) {
@@ -751,10 +752,10 @@ impl Programs {
         }
         Some(Turn(self))
     }
-    /// Reads what earlier runs learned about programs' images from a file, and keeps it there.
-    pub fn remember(&self, file: std::path::PathBuf) {
+    /// Reads what earlier runs learned about programs' images from a file, and keeps it there. `known`: what is known from the start, in the same form.
+    pub fn remember(&self, file: std::path::PathBuf, known: &str) {
         let mut k = self.known.write();
-        for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+        for l in known.lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
             let w: Vec<&str> = l.split_whitespace().collect();
             let [hash, rest @ ..] = &w[..] else { continue };
             let Ok(hash) = u64::from_str_radix(hash, 16) else { continue };
@@ -768,9 +769,9 @@ impl Programs {
         k.1 = Some(file);
     }
 
-    /// Reads which formats programs were met with in earlier runs; before the first program is loaded.
-    pub fn keep_formats(&self, file: &std::path::Path) {
-        self.sets.open(file);
+    /// Reads which formats programs were met with, from the list that comes with the port and from earlier runs; before the first program is loaded.
+    pub fn keep_formats(&self, file: &std::path::Path, shipped: &str) {
+        self.sets.open(file, shipped);
     }
 
     /// Reads the pipelines earlier runs made from a file, to make each again as soon as its programs are there; new ones go there.

@@ -341,14 +341,6 @@ impl Module {
         self.bytes.get(off..off + p.p_filesz as usize)
     }
 
-    /// Whether all it loads and links by is in the file.
-    pub fn is_whole(&self) -> bool {
-        self.phdrs.iter().enumerate().all(|(i, p)| !matches!(p.p_type, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA) || p.p_filesz == 0 || self.segment_data(i).is_some())
-    }
-    /// How long its code is.
-    pub fn code_size(&self) -> u64 {
-        self.phdrs.iter().filter(|p| p.p_type == PT_LOAD && p.p_flags & PF_X != 0).map(|p| p.p_memsz).sum()
-    }
     /// SHA-256 over all it loads and links by, one part after the other: the same program has the same whatever its file is wrapped in. None: a part is missing.
     pub fn identity(&self) -> Option<String> {
         self.sum(|p| matches!(p.p_type, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA))

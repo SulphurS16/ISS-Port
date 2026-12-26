@@ -141,8 +141,9 @@ pub struct App {
     pub turned: bool,
     /// How the game's files stand. None: they are being looked at.
     parts: Option<Vec<Part>>,
-    /// How far reading all of them is.
+    /// How far reading all of them is, and that they were found whole.
     checking: Option<f32>,
+    whole: bool,
     /// The game's program looks at this PC; and what it finds to suit it is to be set.
     measuring: bool,
     suit: bool,
@@ -196,6 +197,7 @@ impl App {
             turned: false,
             parts: None,
             checking: None,
+            whole: false,
             measuring: false,
             suit: first,
             preparing: None,
@@ -278,6 +280,7 @@ impl App {
         keeping::folder(&self.paths.user, &self.settings.get("saves.folder"))
     }
     fn look_at_game(&mut self, whole: bool) {
+        self.whole = false;
         self.checking = whole.then_some(0.0);
         if !whole {
             self.parts = None;
@@ -342,8 +345,9 @@ impl App {
             // (Of a folder that isn't the chosen one any more.)
             Told::Checked { dir, .. } if dir != self.game() => {}
             Told::Checked { parts: None, .. } => self.checking = None,
-            Told::Checked { parts: Some(l), .. } => {
+            Told::Checked { parts: Some(l), whole, .. } => {
                 self.checking = None;
+                self.whole = whole && game::state(&l) != game::State::Wrong;
                 self.here.languages = game::languages(&self.game());
                 self.parts = Some(l);
                 self.prepare();
@@ -851,7 +855,7 @@ impl App {
         match self.parts.as_ref().map(|l| game::problems(l)) {
             None => y += 16.0,
             Some(l) if l.is_empty() => {
-                y = ui.paragraph(LEFT, y, room, say("The game's files are fine."), TEXT);
+                y = ui.paragraph(LEFT, y, room, say(if self.whole { "Every file is undamaged." } else { "The game's files are fine." }), TEXT);
                 // (A release that couldn't be tried, or something small that is missing in it.)
                 for t in game::notes(self.parts.as_deref().unwrap_or_default()) {
                     y = ui.paragraph(LEFT, y + 2.0, room, &t, TEXT);

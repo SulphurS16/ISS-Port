@@ -272,6 +272,7 @@ Check Files	Kontrollera filer
 Checking the files, {} %	Kontrollerar filer, {} %
 Preparing the game, {} %	Förbereder spelet, {} %
 The settings suit this PC.	Inställningarna passar den här datorn.
+Every file is undamaged.	Inga filer är skadade.
 Settings and saves came along from {}.	Inställningar och sparfiler kommer från {}.
 Not all settings and saves came along. {}	Alla inställningar och sparfiler följde inte med. {}
 The game isn't prepared yet and may stutter. Play now?	Spelet är inte förberett än och kan hacka. Spela nu?

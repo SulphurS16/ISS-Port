@@ -6,6 +6,7 @@
 
 #[cfg(target_arch = "x86_64")]
 pub mod kin;
+pub mod places;
 mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
@@ -19,15 +20,18 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 use sys::{Access, memory};
 
-/// The program this port was made after. (No sum of it is here, nor of any piece of it: `lies_alike` tells whether a program is like it.)
+/// The program this port was made after, and what has to be the same in another one.
 pub struct Known {
-    /// How long its code is.
-    pub code: u64,
+    /// `Module::identity`: SHA-256 over what it loads, whatever its file is wrapped in.
+    pub identity: &'static str,
+    /// The functions something of the port's goes into, with a sum of each (`places`).
+    pub places: &'static str,
     /// Places where it reads its thread's data, all `mov <register>, fs:[0]`.
     pub thread_reads: usize,
     /// Functions with instructions only AMD's processors have (SSE4a): where from, where to.
     pub sse4a: &'static [(u32, u32)],
-    /// For programs that are almost this one: where everything lies in this one (`kin`). Empty, as in every release: another program is taken where all lies in it as in this one (`lies_alike`).
+    /// For programs that are almost this one: where everything lies in this one (`kin`). Empty, as in every release: another program is taken where all lies in it as in this one (`lies_alike`) and
+    /// each of `places` is unchanged.
     pub kin: &'static [u8],
 }
 
@@ -106,6 +110,11 @@ fn moved(offset: u32, to: bool) -> u32 {
     let _ = to;
     offset
 }
+/// Every place in the program's code that something of ours goes into, and what it is.
+pub fn taken(table: &[Replace], calls: &[Call], swaps: &[Swap], sinces: &[Since]) -> Vec<(u32, &'static str)> {
+    let l = table.iter().map(|r| (r.at, r.name)).chain(calls.iter().map(|c| (c.at, "a call")));
+    l.chain(swaps.iter().map(|s| (s.at, "a swap"))).chain(sinces.iter().map(|s| (s.at, "ticks"))).collect()
+}
 pub fn program() -> &'static Program {
     PROGRAM.get().expect("no program loaded")
 }
@@ -162,6 +171,7 @@ const NEAR: usize = 1 << 20;
 pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], sinces: &[Since], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
+    let other = sum != known.identity;
     let dynamic = m.dynamic().map_err(|e| Error::Broken(e.0))?;
     let size = m.image_span(memory::PAGE as u64) as usize;
     let Some(base) = places.iter().find_map(|p| memory::take(*p, size + NEAR)) else { return broken("no room for the program in memory") };
@@ -190,17 +200,28 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         }
     }
 
-    // Whether all lies in it as in the known one; for tests, whether all that the port takes hold of is in it, and where.
-    let other = !known.kin.is_empty();
-    if !other && !lies_alike(image, table) {
-        return Err(Error::Unknown(sum));
+    // Another one than the known: whether all lies in it as in that one and all that is changed is the same there, else whether all that the port takes hold of is in it, and where.
+    let alike = other && known.kin.is_empty();
+    if alike {
+        if !lies_alike(image, table) {
+            return Err(Error::Unknown(format!("{sum}; its functions lie elsewhere")));
+        }
+        let mut taken = taken(table, calls, swaps, sinces);
+        taken.extend(known.sse4a.iter().map(|s| (s.0, "SSE4a")));
+        let l = places::others(known.places, image, &taken);
+        if let Some((at, name)) = l.first() {
+            return Err(Error::Unknown(format!("{sum}; {} of {} places the port changes are others in it, {name} ({at:#x}) the first", l.len(), taken.len())));
+        }
     }
+    ALIKE.store(alike, SeqCst);
+    let same = !other;
+    let other = other && !alike;
     #[cfg(target_arch = "x86_64")]
     if other {
         let m = kin::Kin(known.kin).find(image, code).map_err(|e| Error::Unknown(format!("{sum}; {e}")))?;
         // (A function that was changed isn't what ours were written for.)
-        let taken = table.iter().map(|r| (r.at, r.name)).chain(calls.iter().map(|c| (c.at, "a call"))).chain(swaps.iter().map(|s| (s.at, "a swap"))).chain(sinces.iter().map(|s| (s.at, "ticks"))).chain(numbers.iter().map(|n| (n.at, "a number"))).chain(known.sse4a.iter().map(|s| (s.0, "SSE4a")));
-        if let Some((at, name)) = taken.filter(|t| !m.sure(t.0)).next() {
+        let taken = taken(table, calls, swaps, sinces).into_iter().chain(numbers.iter().map(|n| (n.at, "a number"))).chain(known.sse4a.iter().map(|s| (s.0, "SSE4a")));
+        if let Some((at, name)) = taken.into_iter().find(|t| !m.sure(t.0)) {
             return Err(Error::Unknown(format!("{sum}; {name} ({at:#x}) is another function in it")));
         }
         let _ = MOVES.set(m);
@@ -257,7 +278,9 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     }
 
     let reads = x.thread_reads(code)?;
-    ALIKE.store(!other && (m.code_size() != known.code || reads != known.thread_reads), SeqCst);
+    if same && reads != known.thread_reads {
+        return broken(format!("{reads} reads of the threads' data instead of {}", known.thread_reads));
+    }
     x.sse4a(&known.sse4a.iter().map(|(from, to)| (there(*from), there(*from) + (to - from))).collect::<Vec<_>>())?;
     for r in table {
         x.replace(&Replace { at: there(r.at), name: r.name, ours: r.ours, own: r.own })?;

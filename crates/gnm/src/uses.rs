@@ -1,6 +1,6 @@
 //! Which of the game's programs its draws and dispatches use, and how commonly: until the driver has made everything once, what is used nearly everywhere is
-//! made first, then what is used somewhere, then the rest (three in five of a package's programs are never used). The list is the player's own, and every run adds to
-//! it. (Until 2026-12-26 one that had been gathered by going through the whole game came with the port. The owner's word: nothing made from the game is in what is published.)
+//! made first, then what is used somewhere, then the rest (two in five of the programs were never seen used). Two lists: one that comes with the
+//! port, gathered by going through the whole game, and the player's own, which every run adds to.
 //!
 //! A line of a list: `visit` (a run begins, or in a test another place; `visits <n>`: so many), or a program's key and what is known of it: how many visits used it
 //! (`x<n>`; once where nothing is said), and the special ways it is used in (`<n>,<n>,<n>,<n>`, with a fifth where that isn't 0).
@@ -63,20 +63,22 @@ fn text(w: &Way) -> String {
 }
 
 #[derive(Default)]
-struct Own {
+struct Both {
+    shipped: List,
     own: List,
     file: Option<std::fs::File>,
 }
 #[derive(Default)]
 pub struct Uses {
-    l: Mutex<Own>,
+    l: Mutex<Both>,
     /// The number of the visit under way.
     now: AtomicU32,
 }
 impl Uses {
-    /// Reads the list, writes it anew where its runs are still told one by one, and begins a visit.
-    pub fn keep(&self, file: &Path) {
-        let mut b = Own::default();
+    /// Reads both lists, writes the player's own anew where its runs are still told one by one, and begins a visit.
+    pub fn keep(&self, file: &Path, shipped: &str) {
+        let mut b = Both::default();
+        b.shipped.read(shipped);
         let before = std::fs::read_to_string(file).unwrap_or_default();
         b.own.read(&before);
         if before.lines().filter(|l| *l == "visit").count() > 8 {
@@ -113,7 +115,7 @@ impl Uses {
     pub fn way(&self, key: u64, way: Way) {
         let mut b = self.l.lock();
         let b = &mut *b;
-        if b.own.all.get(&key).is_some_and(|e| e.1.contains(&way)) {
+        if [&b.shipped, &b.own].iter().any(|l| l.all.get(&key).is_some_and(|e| e.1.contains(&way))) {
             return;
         }
         b.own.all.entry(key).or_default().1.push(way);
@@ -124,16 +126,28 @@ impl Uses {
     /// 0: used nearly everywhere; 1: used somewhere; 2: nobody has seen it used.
     pub fn rarity(&self, key: u64) -> usize {
         let b = self.l.lock();
-        if b.own.common(key) {
+        if b.shipped.common(key) || b.own.common(key) {
             0
-        } else if b.own.all.contains_key(&key) {
+        } else if b.shipped.all.contains_key(&key) || b.own.all.contains_key(&key) {
             1
         } else {
             2
         }
     }
+    /// How many are known to be used.
+    pub fn count(&self) -> usize {
+        let b = self.l.lock();
+        b.shipped.all.len() + b.own.all.keys().filter(|k| !b.shipped.all.contains_key(k)).count()
+    }
     pub fn ways(&self, key: u64) -> Vec<Way> {
-        self.l.lock().own.all.get(&key).map(|e| e.1.clone()).unwrap_or_default()
+        let b = self.l.lock();
+        let mut l: Vec<Way> = vec![];
+        for x in [&b.shipped, &b.own].iter().filter_map(|l| l.all.get(&key)).flat_map(|e| &e.1) {
+            if !l.contains(x) {
+                l.push(*x);
+            }
+        }
+        l
     }
 }
 
@@ -145,10 +159,10 @@ mod tests {
     fn what_is_used_most_comes_first() {
         let file = std::env::temp_dir().join(format!("gnm-uses-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
-        std::fs::write(&file, "visits 9\n00000000000000aa x18 0,0,2,0\n00000000000000bb x1\n").unwrap();
+        let shipped = "visits 9\n00000000000000aa x9 0,0,2,0\n00000000000000bb x1\n";
         for run in 0..12 {
             let u = Uses::default();
-            u.keep(&file);
+            u.keep(&file, shipped);
             let marks: [AtomicU32; 3] = Default::default();
             for _ in 0..5 {
                 u.used(0xcc, &marks[0]);
@@ -161,7 +175,7 @@ mod tests {
             }
         }
         let u = Uses::default();
-        u.keep(&file);
+        u.keep(&file, shipped);
         assert_eq!([0xaa, 0xbb, 0xcc, 0xdd, 0xee].map(|k| u.rarity(k)), [0, 1, 0, 1, 2]);
         assert_eq!((u.ways(0xdd), u.ways(0xaa), u.ways(0xee)), (vec![(1, 0, 255, true, false), (0, 0, 255, false, true)], vec![(0, 0, 2, false, false)], vec![]));
         // (Told together by now, but for the last runs.)
@@ -169,7 +183,7 @@ mod tests {
         assert!(text.starts_with("visits ") && text.lines().filter(|l| *l == "visit").count() < 9, "{text}");
         let mut l = List::default();
         l.read(&text);
-        assert_eq!((l.visits, l.all[&0xcc].0, l.all[&0xdd].0), (22, 12, 1));
+        assert_eq!((l.visits, l.all[&0xcc].0, l.all[&0xdd].0), (13, 12, 1));
         // Another place in the same run.
         let mark = AtomicU32::new(0);
         u.used(0xee, &mark);
@@ -177,7 +191,7 @@ mod tests {
         u.used(0xee, &mark);
         let mut l = List::default();
         l.read(&std::fs::read_to_string(&file).unwrap());
-        assert_eq!((l.visits, l.all[&0xee].0), (23, 2));
+        assert_eq!((l.visits, l.all[&0xee].0), (14, 2));
         let _ = std::fs::remove_file(&file);
     }
 }

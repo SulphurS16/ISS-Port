@@ -25,7 +25,7 @@ pub enum For {
 pub enum Told {
     Picked(For, Option<PathBuf>),
     /// The game's folder was looked at, or read whole. (None: that was ended before it was through.)
-    Checked { dir: PathBuf, parts: Option<Vec<Part>> },
+    Checked { dir: PathBuf, parts: Option<Vec<Part>>, whole: bool },
     /// How far that is, 0 to 1.
     Checking(f32),
     /// The game's program looked at this PC: settings that suit it, and what the card is called. (What the card can do it wrote down: `config::device`.)
@@ -108,12 +108,8 @@ impl Work {
                 }
                 !stop.load(Relaxed)
             };
-            // (At once by the files' names, so that nobody waits for a disk that hasn't read them yet.)
-            if !whole {
-                t.tell(Told::Checked { dir: dir.clone(), parts: game::check(&dir, game::How::There) });
-            }
-            let parts = game::check(&dir, if whole { game::How::Whole(&told) } else { game::How::Long });
-            t.tell(Told::Checked { dir, parts });
+            let parts = game::check(&dir, whole.then_some(&told as game::Told));
+            t.tell(Told::Checked { dir, parts, whole });
         });
     }
     pub fn stop_checking(&self) {

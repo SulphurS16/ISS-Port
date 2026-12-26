@@ -94,13 +94,36 @@ use std::time::{Duration, Instant};
 
 /// The game's program: the European release's, update 1.07.
 const PROGRAM: host::Known = host::Known {
-    code: config::game::CODE,
+    identity: config::game::PROGRAM,
+    places: include_str!("places.txt"),
     thread_reads: 3616,
     sse4a: &[(0x88fd70, 0x891e90), (0x892a80, 0x894890)],
     kin: &[],
 };
 /// Where it lies in memory: always the same where that is free, so that addresses in reports mean the same.
 const PLACES: [usize; 4] = [0x10_0000_0000, 0x18_0000_0000, 0x60_0000_0000, 0x70_0000_0000];
+
+/// All of ours that goes into the game's program.
+struct Ours {
+    table: Vec<host::Replace>,
+    calls: Vec<host::Call>,
+    swaps: Vec<host::Swap>,
+    sinces: Vec<host::Since>,
+    numbers: Vec<host::Number>,
+}
+impl Ours {
+    /// `tests`: what only test runs need too.
+    fn of(tests: bool) -> Ours {
+        let tests = if tests { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
+        Ours {
+            table: [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect(),
+            calls: [graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect(),
+            swaps: ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect(),
+            sinces: ticks::sinces(),
+            numbers: graphics::tiles::numbers(),
+        }
+    }
+}
 
 struct Wishes {
     game: Option<PathBuf>,
@@ -256,7 +279,7 @@ fn asked() -> Option<u8> {
     match a[..] {
         ["--version"] => println!("{}", config::VERSION),
         ["--check-game", folder] | ["--check-game", folder, "--whole"] => {
-            let l = game::check(Path::new(folder), if a.len() == 3 { game::How::Whole(&|_, _| true) } else { game::How::Long }).unwrap_or_default();
+            let l = game::check(Path::new(folder), (a.len() == 3).then_some(&|_, _| true)).unwrap_or_default();
             println!("{}", game::line(&l));
             game::problems(&l).iter().skip(1).for_each(|p| println!("{p}"));
             return Some(game::code(&l));
@@ -378,7 +401,7 @@ fn main() {
         cant_start(exit::NO_GAME, "There is no game where the settings say: the folder is needed that has eboot.bin in it, or the two with the game and its update.");
     }
     let t = Instant::now();
-    let parts = game::check(&folder, game::How::There).unwrap_or_default();
+    let parts = game::check(&folder, None).unwrap_or_default();
     let add_ons = game::add_ons(&folder);
     say!(
         "the game's files: {} folders; {}; add-ons: {} ({:.0} ms)",
@@ -461,9 +484,8 @@ fn main() {
     let kin = std::env::var_os("ISS_KIN").and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
     let known = host::Known { kin: kin.leak(), ..PROGRAM };
     drive::DRIVEN.store(w.drive.is_some(), Relaxed);
-    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
-    let table: Vec<_> = [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
-    let p = host::load(program, &known, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
+    let ours = Ours::of(w.drive.is_some());
+    let p = host::load(program, &known, &PLACES, &imports, &ours.table, &ours.calls, &ours.swaps, &ours.sinces, &ours.numbers, missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
             host::Error::Unknown(_) => exit::OTHER_PROGRAM,
@@ -471,7 +493,7 @@ fn main() {
         };
         cant_start(code, &e.to_string())
     });
-    say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
+    say!("the program lies at {:#x}; {} functions of ours in it, {} of the system's nobody answers; {:.0} ms", p.base, ours.table.len(), p.missing.len(), t.elapsed().as_secs_f64() * 1e3);
     host::told().iter().for_each(|t| say!("  {t}"));
 
     // What the program gets to start with: how many words, and the words.
@@ -615,4 +637,33 @@ fn open_window(size: (u32, u32), behind: bool) -> Result<window::Window, String>
     let s = g.surface(w.surface(g.instance())?)?;
     graphics::screen::open(s, w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;
     Ok(w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn taken() -> Vec<(u32, &'static str)> {
+        let o = Ours::of(true);
+        let mut l = host::taken(&o.table, &o.calls, &o.swaps, &o.sinces);
+        l.extend(PROGRAM.sse4a.iter().map(|s| (s.0, "SSE4a")));
+        l
+    }
+    /// Whatever the port puts something into is on the list another program is held against. (A new place: `places_are_listed`.)
+    #[test]
+    fn every_place_is_on_the_list() {
+        assert_eq!(host::places::missing(PROGRAM.places, &taken()), []);
+    }
+    /// Makes that list, on a PC with the game: `ISS_GAME=<the game's folder> cargo test -p iss --release -- --ignored places`.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[ignore]
+    fn places_are_listed() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let folders = game::find(Path::new(&std::env::var("ISS_GAME").unwrap()));
+        let functions = std::fs::read(here.join("../../testdata/program-1.07.bin")).unwrap();
+        let l = host::places::make(std::fs::read(folders[0].join("eboot.bin")).unwrap(), &functions, &taken()).unwrap();
+        std::fs::write(here.join("src/places.txt"), &l).unwrap();
+        println!("{} functions, {} bytes of code", l.lines().count(), l.lines().filter_map(|l| u32::from_str_radix(l.split(' ').nth(1)?, 16).ok()).sum::<u32>());
+    }
 }

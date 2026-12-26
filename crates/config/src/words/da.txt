@@ -272,6 +272,7 @@ Check Files	Tjek filer
 Checking the files, {} %	Tjekker filer, {} %
 Preparing the game, {} %	Forbereder spillet, {} %
 The settings suit this PC.	Indstillingerne passer til denne pc.
+Every file is undamaged.	Ingen filer er beskadiget.
 Settings and saves came along from {}.	Indstillinger og gemte data kommer fra {}.
 Not all settings and saves came along. {}	Ikke alle indstillinger og gemte data kom med. {}
 The game isn't prepared yet and may stutter. Play now?	Spillet er ikke klargjort endnu og kan hakke. Spil nu?

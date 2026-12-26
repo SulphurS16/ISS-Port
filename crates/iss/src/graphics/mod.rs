@@ -109,9 +109,10 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     c.textures.reduced.store(detail == "reduced", std::sync::atomic::Ordering::Relaxed);
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
-    c.programs.remember(notes.join("images.txt"));
-    c.programs.uses.keep(&notes.join("used.txt"));
-    c.programs.keep_formats(&notes.join("formats.txt"));
+    // (What the port's own test runs learned of them comes with it: which are used, in which ways.)
+    c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
+    c.programs.uses.keep(&notes.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
+    c.programs.keep_formats(&notes.join("formats.txt"), include_str!("../../../../data/formats-in-use.txt"));
     c.programs.keep_pipelines(notes.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     if let Some(f) = cache {

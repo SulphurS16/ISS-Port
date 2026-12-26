@@ -154,6 +154,10 @@ impl Kin<'_> {
         }
         out
     }
+    /// Every function: where it begins, how long it is.
+    pub fn functions(&self) -> Vec<(u32, u32)> {
+        self.read().map_or(vec![], |l| l.0.iter().map(|f| (f.at, f.len)).collect())
+    }
     fn read(&self) -> Option<(Vec<Function>, Vec<(u32, [u32; 2])>)> {
         let b = self.0.strip_prefix(b"KIN1")?;
         let (functions, places) = (word(b.get(..8)?, 0) as usize, word(b, 4) as usize);

@@ -10,4 +10,4 @@ The game draws through a library of the console with a few hundred functions. Th
 
 Where the game counted frames instead of time, the port corrects it, so everything keeps the console's speed at any frame rate.
 
-Nothing from the game is in this repository.
+No files, code or keys of the game are in this repository.

@@ -63,9 +63,10 @@ impl Inner {
 }
 
 impl Sets {
-    /// Reads which formats programs were met with on this PC; new ones go there. Before the first program is loaded.
-    pub fn open(&self, file: &std::path::Path) {
+    /// Reads which formats programs were met with, from the list that comes with the port and the player's own; new ones go there. Before the first program is loaded.
+    pub fn open(&self, file: &std::path::Path, shipped: &str) {
         let mut s = self.0.write();
+        s.read(shipped);
         s.read(&std::fs::read_to_string(file).unwrap_or_default());
         s.file = std::fs::OpenOptions::new().append(true).create(true).open(file).map_err(|e| gpu::say(1, &format!("which formats programs read can't be kept: {e}"))).ok();
     }
@@ -144,10 +145,10 @@ mod tests {
     #[test]
     fn sets_are_known_again() {
         let file = std::env::temp_dir().join(format!("gnm-sets-{}", std::process::id()));
-        std::fs::write(&file, "00000000000000aa 6ffac 27fac\n").unwrap();
+        let _ = std::fs::remove_file(&file);
         let open = || {
             let s = Sets::default();
-            s.open(&file);
+            s.open(&file, "00000000000000aa 6ffac 27fac\n");
             s
         };
         let s = open();
