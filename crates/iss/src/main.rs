@@ -160,10 +160,21 @@ pub fn stop(code: u8, why: Result<i32, &str>) -> ! {
     }
     let here = 0u64;
     say!("  called from: {}", report::callers(&raw const here as u64, 16).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
+    in_any_case(code);
     audio::stop();
-    graphics::rest();
+    graphics::rest(code != exit::CARD_LOST);
     tell_the_player(code);
     sys::leave(code as i32)
+}
+/// The end asks the graphics driver for a few last things. One that never answers again (`display::watched`) doesn't keep the program.
+fn in_any_case(code: u8) {
+    let end = move || {
+        std::thread::sleep(Duration::from_secs(20));
+        say!("the graphics driver doesn't answer: the program ends without it");
+        tell_the_player(code);
+        sys::leave(code as i32)
+    };
+    let _ = std::thread::Builder::new().name("the end".into()).spawn(end);
 }
 fn missing(name: &str) -> ! {
     // (The program knows the system's functions by their hashes.)
@@ -447,7 +458,7 @@ fn main() {
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
     drive::DRIVEN.store(w.drive.is_some(), Relaxed);
-    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
+    let tests = if w.drive.is_some() { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
     let table: Vec<_> = [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
     let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
@@ -472,6 +483,7 @@ fn main() {
     let until = w.seconds.map(|n| Instant::now() + Duration::from_secs(n));
     let stop = |why: &str| {
         say!("{why}");
+        in_any_case(exit::FINE);
         audio::stop();
         graphics::stop();
         sys::leave(0)

@@ -122,9 +122,13 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     resolve::start();
     Ok(())
 }
-/// The card finishes what it is at and gets nothing more. For the very end.
-pub fn rest() {
+/// The card finishes what it is at and gets nothing more. For the very end. `answers`: it still does.
+pub fn rest(answers: bool) {
+    if answers {
+        crate::display::deaf();
+    }
     if let Some(c) = CORE.get()
+        && answers
         && !c.g.last(std::time::Duration::from_secs(2))
     {
         say!("the card didn't come to rest before the end");
@@ -136,7 +140,7 @@ pub fn rest() {
 pub fn stop() {
     watching::finish();
     keep();
-    rest();
+    rest(true);
 }
 fn keep() {
     let (Some(c), Some(f)) = (CORE.get(), CACHE.get()) else { return };

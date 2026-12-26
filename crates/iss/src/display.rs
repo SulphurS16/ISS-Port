@@ -4,7 +4,7 @@
 use crate::say;
 use host::for_game;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 /// Frames a second at most; 0: no limit.
@@ -33,16 +33,43 @@ struct Pace {
 }
 static PACE: Mutex<Option<Pace>> = Mutex::new(None);
 
+/// How often the window's thread looks in vain, about once a second, before the driver counts as silent for good. (Looks, not time: a PC that slept is no silent driver.)
+const SILENT: u32 = 30;
+/// For a test: as if the driver never answered again.
+pub static DEAF: AtomicBool = AtomicBool::new(false);
+pub fn deaf() {
+    while DEAF.load(Relaxed) {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
 /// The game waits for the card by looking at a number in memory, for ever if need be. So whenever no frame has come for two seconds somebody asks the card whether it is
 /// still there (`Gpu::still_there`), about once a second: a lost one is told then, instead of a picture that stands still. (For the window's thread.)
+///
+/// The question has a thread of its own, because it may never come back: a picture handed over (`vkQueuePresentKHR`) once hung inside Windows and with it every other call of
+/// the driver's (NVIDIA 621.40, 2026-12-26, a window behind others; the owner's Demon's Souls port has met the same). The window stays alive then, and the player is told.
 pub fn watched() {
+    /// How often it was looked for an answer to the question that is open; 0: none is.
+    static OPEN: AtomicU32 = AtomicU32::new(0);
     static SEEN: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap();
     let n = SHOWN.load(Relaxed);
     match *seen {
         Some((m, since)) if m == n => {
-            if n > 0 && since.elapsed() > Duration::from_secs(2) {
-                crate::graphics::core().g.still_there();
+            if n == 0 || since.elapsed() <= Duration::from_secs(2) {
+                return;
+            }
+            let looked = OPEN.fetch_add(1, Relaxed);
+            if looked == 0 {
+                let ask = || {
+                    deaf();
+                    crate::graphics::core().g.still_there();
+                    OPEN.store(0, Relaxed);
+                };
+                if std::thread::Builder::new().name("asks the card".into()).spawn(ask).is_err() {
+                    OPEN.store(0, Relaxed);
+                }
+            } else if looked >= SILENT {
+                crate::stop(config::exit::CARD_LOST, Err("the graphics driver doesn't answer any more"));
             }
         }
         _ => *seen = Some((n, Instant::now())),
@@ -95,6 +122,7 @@ pub fn lapped() -> bool {
 }
 /// A frame is done and handed over.
 pub fn shown() {
+    deaf();
     SHOWN.fetch_add(1, Relaxed);
     if let Some((last, l)) = LAP.lock().unwrap().as_mut() {
         let now = Instant::now();

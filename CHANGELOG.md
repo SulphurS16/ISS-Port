@@ -61,7 +61,7 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - The game's own brightness option does what it says; it worked the wrong way round, in HDR too.
 - Leaves, splinters and other particles that fall on something stay there. They used to fall through roofs, awnings and the ground.
 - The game no longer stands still in the middle of each frame until the graphics card has counted its particles, and much of the work of drawing has left the game's own thread: more frames wherever the processor holds them up.
-- If the graphics card stops answering while the game waits for it, the game ends with a message. It could stand still for ever.
+- If the graphics card or its driver stops answering while the game waits for it, the game ends with a message. It could stand still for ever, and its window with it.
 - Films can't show a green picture for a moment any more on a busy PC.
 - The menus can be made smaller, down to 70 %: the pause menu with map and powers, the options, questions and the port's own pages. The mouse points right at any size.
 - On very wide screens (21:9, 32:9) the bands behind the button hints reach the edge.
