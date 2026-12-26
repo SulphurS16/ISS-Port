@@ -255,15 +255,17 @@ Join the Discord	Naar de Discord
 Choose...	Kiezen ...
 Open	Openen
 The game's files are fine.	De gamebestanden zijn in orde.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Kies de map met CUSA00004 en CUSA00004-patch.
-There is no CUSA00004 folder in it.	Er staat geen map CUSA00004 in.
+Choose the folder that holds the game and its update.	Kies de map met het spel en de update.
+The game isn't in this folder.	Het spel staat niet in deze map.
 {} is missing.	{} ontbreekt.
 {} is still encrypted. The port needs decrypted files.	{} is nog versleuteld. De port heeft ontsleutelde bestanden nodig.
 {} is damaged.	{} is beschadigd.
 {} is missing or damaged.	{} ontbreekt of is beschadigd.
-{} holds {}. The port needs the European release CUSA00004.	{} bevat {}. De port heeft de Europese versie CUSA00004 nodig.
+{} holds {}, which is another game.	{} bevat {}, dat is een ander spel.
 The update is version {}. The port needs {}.	De update is versie {}. De port heeft {} nodig.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	De update {} ontbreekt. Die hoort in een map CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	De update {} ontbreekt. Die hoort in een map {}.
+{} is untested but should play.	{} is niet getest, maar zou moeten werken.
+The program of {} is new to the port and may not start.	Het programma van {} is nieuw voor de port en start misschien niet.
 And {} more files.	En nog {} bestanden.
 Check Files	Bestanden controleren
 Checking the files, {} %	Bestanden controleren, {} %

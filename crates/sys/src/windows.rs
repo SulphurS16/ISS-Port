@@ -293,119 +293,181 @@ fn others() -> Vec<u32> {
 pub fn sample(_: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
     (0, vec![])
 }
+/// Threads of this program looked at while they run.
+#[cfg(target_arch = "x86_64")]
+struct Watched {
+    thread: HANDLE,
+    name: std::sync::Arc<str>,
+    /// Looked at while it waits too.
+    always: bool,
+    /// Where its stack ends, and what it had run when it was looked at last.
+    high: u64,
+    ran: u64,
+}
+#[cfg(target_arch = "x86_64")]
+const DEEP: usize = 64;
+#[cfg(target_arch = "x86_64")]
+impl Watched {
+    /// All threads there are now but the calling one; `always`: by their names ("*": all of them), those that count while they wait too.
+    fn all(always: &[&str]) -> Vec<Watched> {
+        let mut all = vec![];
+        for id in others() {
+            // SAFETY: threads of this process; what the system hands out is given back.
+            unsafe {
+                let h = OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, 0, id);
+                if h.is_null() {
+                    continue;
+                }
+                let mut name = std::ptr::null_mut();
+                let mut n = String::new();
+                if GetThreadDescription(h, &mut name) >= 0 && !name.is_null() {
+                    n = String::from_utf16_lossy(std::slice::from_raw_parts(name, (0..).position(|i| *name.add(i) == 0).unwrap_or(0)));
+                    LocalFree(name.cast());
+                }
+                let name = if n.is_empty() { format!("thread {id}") } else { n };
+                let mut l = Watched { thread: h, always: always.contains(&"*") || always.contains(&name.as_str()), name: name.into(), high: 0, ran: 0 };
+                QueryThreadCycleTime(h, &mut l.ran);
+                all.push(l);
+            }
+        }
+        all
+    }
+    /// Where it is, from the innermost place out, and whether it ran since the last look. None: it waits and nobody asks, or it is gone.
+    fn look(&mut self, code: (u64, u64), places: &mut [u64; DEEP]) -> Option<(bool, usize)> {
+        // SAFETY: the thread stands still only while its way is read, and goes on in any case.
+        unsafe {
+            let mut ran = 0;
+            QueryThreadCycleTime(self.thread, &mut ran);
+            let running = ran != self.ran;
+            self.ran = ran;
+            if !running && !self.always || SuspendThread(self.thread) == u32::MAX {
+                return None;
+            }
+            let mut c: Box16<CONTEXT> = Box16(std::mem::zeroed());
+            c.0.ContextFlags = CONTEXT_FULL_AMD64;
+            let mut n = 0;
+            if GetThreadContext(self.thread, &mut c.0) != 0 {
+                if self.high == 0 {
+                    let mut m: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+                    VirtualQuery(c.0.Rsp as *const c_void, &mut m, size_of::<MEMORY_BASIC_INFORMATION>());
+                    self.high = m.BaseAddress as u64 + m.RegionSize as u64;
+                }
+                n = walk(&mut c.0, self.high, code, places);
+            }
+            ResumeThread(self.thread);
+            (n > 0).then_some((running, n))
+        }
+    }
+}
+#[cfg(target_arch = "x86_64")]
+impl Drop for Watched {
+    fn drop(&mut self) {
+        // SAFETY: opened by `all`.
+        unsafe { CloseHandle(self.thread) };
+    }
+}
+/// From the innermost place out. Nothing may be allocated here: the thread stands still, whatever it holds.
+#[cfg(target_arch = "x86_64")]
+unsafe fn walk(c: &mut CONTEXT, high: u64, code: (u64, u64), out: &mut [u64; DEEP]) -> usize {
+    // SAFETY: only the stopped thread's own stack is read, between where it is and its end.
+    unsafe {
+        let read = |a: u64, low: u64| (a >= low && a + 8 <= high && a & 7 == 0).then(|| *(a as *const u64));
+        let mut n = 0;
+        while n < DEEP && c.Rip != 0 {
+            out[n] = c.Rip;
+            n += 1;
+            let low = c.Rsp;
+            if (code.0..code.1).contains(&c.Rip) {
+                let (Some(next), Some(at)) = (read(c.Rbp, low), read(c.Rbp.wrapping_add(8), low)) else { break };
+                (c.Rsp, c.Rbp, c.Rip) = (c.Rbp + 16, next, at);
+                continue;
+            }
+            let mut base = 0;
+            let f = RtlLookupFunctionEntry(c.Rip, &mut base, std::ptr::null_mut());
+            if f.is_null() {
+                let Some(at) = read(c.Rsp, low) else { break };
+                (c.Rsp, c.Rip) = (c.Rsp + 8, at);
+            } else {
+                // A function that keeps a frame register is unwound from that register's value, which, coming out of the
+                // game's code (which has no tables), may be anything: the system would read wherever it points. Its
+                // tables' head says which register (the low four bits of the fourth byte, 0: none).
+                let frame_register = *((base + (*f).Anonymous.UnwindData as u64 + 3) as *const u8) & 15;
+                if frame_register != 0 {
+                    let r = [c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15][frame_register as usize];
+                    if r < low || r > high {
+                        break;
+                    }
+                }
+                let (mut data, mut frame) = (std::ptr::null_mut(), 0);
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, c, &mut data, &mut frame, std::ptr::null_mut());
+            }
+            if c.Rsp < low || c.Rsp > high {
+                break;
+            }
+        }
+        n
+    }
+}
 #[cfg(target_arch = "x86_64")]
 pub fn sample(long: std::time::Duration, every: std::time::Duration, always: &[&str], code: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
     use std::collections::HashMap;
-    const DEEP: usize = 64;
-    struct Looked {
-        thread: HANDLE,
-        name: String,
-        always: bool,
-        /// Where its stack ends, and what it had run when it was looked at last.
-        high: u64,
-        ran: u64,
-        found: HashMap<(bool, Vec<u64>), u32>,
-    }
-    /// From the innermost place out. Nothing may be allocated here: the thread stands still, whatever it holds.
-    unsafe fn walk(c: &mut CONTEXT, high: u64, code: (u64, u64), out: &mut [u64; DEEP]) -> usize {
-        // SAFETY: only the stopped thread's own stack is read, between where it is and its end.
-        unsafe {
-            let read = |a: u64, low: u64| (a >= low && a + 8 <= high && a & 7 == 0).then(|| *(a as *const u64));
-            let mut n = 0;
-            while n < DEEP && c.Rip != 0 {
-                out[n] = c.Rip;
-                n += 1;
-                let low = c.Rsp;
-                if (code.0..code.1).contains(&c.Rip) {
-                    let (Some(next), Some(at)) = (read(c.Rbp, low), read(c.Rbp.wrapping_add(8), low)) else { break };
-                    (c.Rsp, c.Rbp, c.Rip) = (c.Rbp + 16, next, at);
-                    continue;
-                }
-                let mut base = 0;
-                let f = RtlLookupFunctionEntry(c.Rip, &mut base, std::ptr::null_mut());
-                if f.is_null() {
-                    let Some(at) = read(c.Rsp, low) else { break };
-                    (c.Rsp, c.Rip) = (c.Rsp + 8, at);
-                } else {
-                    // A function that keeps a frame register is unwound from that register's value, which, coming out of the
-                    // game's code (which has no tables), may be anything: the system would read wherever it points. Its
-                    // tables' head says which register (the low four bits of the fourth byte, 0: none).
-                    let frame_register = *((base + (*f).Anonymous.UnwindData as u64 + 3) as *const u8) & 15;
-                    if frame_register != 0 {
-                        let r = [c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15][frame_register as usize];
-                        if r < low || r > high {
-                            break;
-                        }
-                    }
-                    let (mut data, mut frame) = (std::ptr::null_mut(), 0);
-                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, c, &mut data, &mut frame, std::ptr::null_mut());
-                }
-                if c.Rsp < low || c.Rsp > high {
-                    break;
-                }
-            }
-            n
-        }
-    }
-    let mut all: Vec<Looked> = vec![];
-    for id in others() {
-        // SAFETY: threads of this process; what the system hands out is given back.
-        unsafe {
-            let h = OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, 0, id);
-            if h.is_null() {
-                continue;
-            }
-            let mut name = std::ptr::null_mut();
-            let mut n = String::new();
-            if GetThreadDescription(h, &mut name) >= 0 && !name.is_null() {
-                n = String::from_utf16_lossy(std::slice::from_raw_parts(name, (0..).position(|i| *name.add(i) == 0).unwrap_or(0)));
-                LocalFree(name.cast());
-            }
-            let name = if n.is_empty() { format!("thread {id}") } else { n };
-            let mut l = Looked { thread: h, always: always.contains(&"*") || always.contains(&name.as_str()), name, high: 0, ran: 0, found: HashMap::new() };
-            QueryThreadCycleTime(h, &mut l.ran);
-            all.push(l);
-        }
-    }
+    let mut all: Vec<_> = Watched::all(always).into_iter().map(|w| (w, HashMap::<(bool, Vec<u64>), u32>::new())).collect();
     let (begin, mut looks, mut places) = (std::time::Instant::now(), 0, [0; DEEP]);
     while begin.elapsed() < long {
         std::thread::sleep(every);
         looks += 1;
-        for l in &mut all {
-            // SAFETY: each thread stands still only while its way is read, and goes on in any case.
-            unsafe {
-                let mut ran = 0;
-                QueryThreadCycleTime(l.thread, &mut ran);
-                let running = ran != l.ran;
-                l.ran = ran;
-                if !running && !l.always || SuspendThread(l.thread) == u32::MAX {
-                    continue;
-                }
-                let mut c: Box16<CONTEXT> = Box16(std::mem::zeroed());
-                c.0.ContextFlags = CONTEXT_FULL_AMD64;
-                let mut n = 0;
-                if GetThreadContext(l.thread, &mut c.0) != 0 {
-                    if l.high == 0 {
-                        let mut m: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
-                        VirtualQuery(c.0.Rsp as *const c_void, &mut m, size_of::<MEMORY_BASIC_INFORMATION>());
-                        l.high = m.BaseAddress as u64 + m.RegionSize as u64;
-                    }
-                    n = walk(&mut c.0, l.high, code, &mut places);
-                }
-                ResumeThread(l.thread);
-                if n > 0 {
-                    *l.found.entry((running, places[..n].to_vec())).or_default() += 1;
-                }
+        for (w, found) in &mut all {
+            if let Some((running, n)) = w.look(code, &mut places) {
+                *found.entry((running, places[..n].to_vec())).or_default() += 1;
             }
         }
     }
     let mut out = vec![];
-    for l in all {
-        // SAFETY: opened above.
-        unsafe { CloseHandle(l.thread) };
-        out.extend(l.found.into_iter().map(|((running, places), times)| crate::sample::Found { thread: l.name.clone(), running, places, times }));
+    for (w, found) in all {
+        out.extend(found.into_iter().map(|((running, places), times)| crate::sample::Found { thread: w.name.to_string(), running, places, times }));
     }
     (looks, out)
+}
+#[cfg(not(target_arch = "x86_64"))]
+pub fn sample_frames(_: std::time::Duration, _: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64), _: &dyn Fn() -> u64) -> Vec<crate::sample::Frame> {
+    vec![]
+}
+#[cfg(target_arch = "x86_64")]
+pub fn sample_frames(long: std::time::Duration, every: std::time::Duration, over: std::time::Duration, names: &[&str], code: (u64, u64), frame: &dyn Fn() -> u64) -> Vec<crate::sample::Frame> {
+    use std::time::Instant;
+    let mut all: Vec<_> = Watched::all(names).into_iter().filter(|w| w.always).collect();
+    all.sort_by_key(|w| names.iter().position(|n| *n == &*w.name));
+    let (begin, mut places) = (Instant::now(), [0; DEEP]);
+    let mut out: Vec<crate::sample::Frame> = vec![];
+    let (mut number, mut since) = (frame(), begin);
+    let (mut looks, mut ran, mut last) = (vec![], std::time::Duration::ZERO, begin);
+    let mut next = begin;
+    while begin.elapsed() < long {
+        // (No sleep is short enough.)
+        while Instant::now() < next {
+            std::hint::spin_loop();
+        }
+        next = Instant::now() + every;
+        let (now, n) = (Instant::now(), frame());
+        if n != number {
+            // (The one that ended here: a look too late at most. Only those that took long are kept.)
+            if ran >= over && since != begin {
+                out.push(crate::sample::Frame { number, began: since - begin, took: now - since, ran, looks: std::mem::take(&mut looks) });
+            }
+            looks.clear();
+            (number, since, ran) = (n, now, std::time::Duration::ZERO);
+        }
+        for (i, w) in all.iter_mut().enumerate() {
+            if let Some((running, n)) = w.look(code, &mut places) {
+                if i == 0 && running {
+                    ran += now - last;
+                }
+                looks.push(crate::sample::Look { at: since.elapsed(), thread: w.name.clone(), running, places: places[..n].to_vec() });
+            }
+        }
+        last = now;
+    }
+    out
 }
 pub fn called(at: u64) -> Option<String> {
     // (The system's library for names takes one question at a time.)

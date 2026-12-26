@@ -14,6 +14,10 @@
 //! second is over, and once the screen stands it stands for two, to be read. So no load took less than 1.1 s, and those of 1.2 to 3.2 s all took 3.3 (measured 2026-12-25).
 //! Here the place opens as soon as it is there: without the screen where it hasn't come yet, else once the screen has gone, as the engine has it for one that is just appearing.
 //!
+//! **What leaves, leaves in parts** (step 0x14, 0x30f460). When a part of the city goes, the engine takes all that stood in it out of the world within one frame, 2 to 5 ms of the main thread. On the
+//! console that is a tenth of a frame, here it was a whole one. So it goes on for as long as this frame's share lasts and comes back in the next, as the engine itself does when things are made (step 0x12);
+//! all of it is gone after three to five frames of 4 ms, less than one of the console's. What was taken out is given back at that frame's end; the step goes on a frame after the last (2026-12-26).
+//!
 //! **The gap.**
 //! A package is read in step 9, its file closed in step 10, its contents made known in step 11 (docs/ENGINE.md). A load given up in step 9
 //! hands back every place its segments were read to (0x30f8b0). Given up in step 10 it went straight on to the end, and those places stayed
@@ -129,6 +133,13 @@ unsafe fn screens_package_is_there() -> bool {
         true
     }
 }
+
+/// Of the packages under way: the engine's list of them. And the number of the frame.
+const UNDER_WAY: u32 = 0x1d2cfd0;
+const FRAME: u32 = 0x1d20384;
+/// Of a package: the first of its things in the world (their list: the next one, then the thing itself), and the frame its step began in.
+const THINGS: usize = 0x110;
+const SINCE: usize = 0xc8;
 
 /// The engine's object that hands out places for segments.
 const PLACES: u32 = 0x1d2d0f0;
@@ -279,6 +290,29 @@ host::for_game! {
             });
         }
     }
+    /// Step 0x14: what a package brought leaves the world.
+    fn leaves(package: usize) {
+        // SAFETY: the engine's package, which this thread takes through its steps; the list is as its own loop reads it.
+        unsafe {
+            let first = || *((package + THINGS) as *const usize);
+            let until = *(host::at(UNDER_WAY + under_way::UNTIL as u32) as *const u64);
+            if first() != 0 && !as_it_was() {
+                let _s = sys::spans::span("things leave", 0);
+                loop {
+                    theirs::remove()(*((first() + 8) as *const usize));
+                    if first() == 0 || sys::counter() >= until {
+                        break;
+                    }
+                }
+                // (The engine goes on in a later frame than the step began in: what has just gone is given back at the end of this one.)
+                *((package + SINCE) as *mut i32) = *(host::at(FRAME) as *const i32);
+                if first() != 0 {
+                    return;
+                }
+            }
+        }
+        own::leaves()(package)
+    }
     /// Step 10: the package's file is closed.
     fn close(package: usize) {
         // SAFETY: the engine's package, which this thread takes through its steps; what the engine itself does for one given up in step 9.
@@ -300,6 +334,7 @@ host::for_game! {
 host::ours! {
     stream: 0x3052b0, fn(usize), stream;
     close(also): 0x30ecc0, fn(usize), close;
+    leaves(also): 0x30f460, fn(usize), leaves;
     goes_on(also): 0x50c160, fn(usize, i32), goes_on;
     loading_screen(also): 0x4001a0, fn(usize), loading_screen;
 }
@@ -311,6 +346,8 @@ host::theirs! {
     // One step for a package that is under way.
     step: 0x3047e0, fn(usize);
     give_back: 0x3082f0, fn(usize, usize, usize);
+    // Takes a thing out of the world, with what hangs on it.
+    remove: 0x276d10, fn(usize);
     // The loading screen's package goes.
     let_go: 0x400080, fn();
     // A name's number, and whether two names differ.

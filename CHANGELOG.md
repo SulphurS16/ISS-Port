@@ -3,6 +3,8 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Every release of the game can be played on its newest update: the European ones, the American, the Japanese and the Asian one. Only the European CUSA00004 could be tried, the port says so for the others. Copies with fewer languages work too.
+- The update may be merged into the game's folder or lie in one of its own, also where games and updates have separate folders. Add-ons are found beside them, whatever their folders are called.
 - About half as fast again nearly everywhere at 2560x1440, in busy streets more: the graphics card does the game's side work on a queue of its own, passes stay in one piece, and the processor's threads no longer wait for one long job at the end of a frame.
 - No more uneven frames in places with many sounds. At high frame rates every fifth one could take five times as long.
 - Fewer and shorter long frames while you dash through the city: the pictures of smoke, rain and sparks stay where they are when a new part comes in.

@@ -210,7 +210,7 @@ pub fn repeat(context: usize, again: bool) {
 fn of(c: Commands) -> Option<&'static mut Recording> {
     let rc = c as usize - context::COMMANDS;
     // (All of them are objects of the program's own: the frame's and those of the compute jobs.)
-    let at = rc.wrapping_sub(host::base());
+    let at = host::known(rc);
     if !((0xf1bcd0..0x1d0d000).contains(&at) || (0xe18350..0xe5e700).contains(&at) || super::contexts::ours_at(rc).is_some()) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {

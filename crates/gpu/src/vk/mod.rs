@@ -974,6 +974,11 @@ impl Gpu {
         }
     }
 
+    /// What was let go and isn't gone yet: waiting for recordings, for the device; how many recordings are neither sent nor thrown away. (What waits and goes on growing is a leak.)
+    pub fn resting(&self) -> [usize; 3] {
+        self.garbage.count()
+    }
+
     fn free_garbage(&self) {
         let done = self.finished();
         let rest::Due { over, lost } = self.garbage.due(|| self.open.last(), done, std::time::Instant::now());

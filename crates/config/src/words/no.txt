@@ -255,15 +255,17 @@ Join the Discord	Bli med på Discord
 Choose...	Velg...
 Open	Åpne
 The game's files are fine.	Spillets filer er i orden.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Velg mappen med CUSA00004 og CUSA00004-patch.
-There is no CUSA00004 folder in it.	Det er ingen CUSA00004-mappe i den.
+Choose the folder that holds the game and its update.	Velg mappen med spillet og oppdateringen.
+The game isn't in this folder.	Spillet er ikke i denne mappen.
 {} is missing.	{} mangler.
 {} is still encrypted. The port needs decrypted files.	{} er fortsatt kryptert. Porten trenger dekrypterte filer.
 {} is damaged.	{} er skadet.
 {} is missing or damaged.	{} mangler eller er skadet.
-{} holds {}. The port needs the European release CUSA00004.	{} inneholder {}. Porten krever den europeiske utgaven CUSA00004.
+{} holds {}, which is another game.	{} inneholder {}, som er et annet spill.
 The update is version {}. The port needs {}.	Oppdateringen er versjon {}. Porten krever {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	Oppdateringen {} mangler. Den skal i en mappe med navnet CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	Oppdateringen {} mangler. Den skal i en mappe med navnet {}.
+{} is untested but should play.	{} er ikke testet, men bør virke.
+The program of {} is new to the port and may not start.	Programmet i {} er nytt for porten og starter kanskje ikke.
 And {} more files.	Og {} filer til.
 Check Files	Sjekk filene
 Checking the files, {} %	Sjekker filene, {} %

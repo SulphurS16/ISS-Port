@@ -195,6 +195,26 @@ pub mod sample {
     pub fn run(long: Duration, every: Duration, always: &[&str], code: (u64, u64)) -> (u32, Vec<Found>) {
         own::sample(long, every, always, code)
     }
+    /// Where a thread was found at one look: so long after its frame began.
+    pub struct Look {
+        pub at: Duration,
+        pub thread: std::sync::Arc<str>,
+        pub running: bool,
+        pub places: Vec<u64>,
+    }
+    /// A frame that took long: its number, when it began (from the first look on), how long it took, how much of that its first thread was at work, what its threads were found at.
+    pub struct Frame {
+        pub number: u64,
+        pub began: Duration,
+        pub took: Duration,
+        pub ran: Duration,
+        pub looks: Vec<Look>,
+    }
+    /// The same for the threads of those names alone, waiting or not, looked at so often that single frames can be told apart; `frame` says which one it is now. Only frames in which the
+    /// first of them was at work as long as `over` are kept (a PC that others keep busy makes every frame long). (It keeps one processor busy, and holds each of those threads up for some microseconds a look.)
+    pub fn frames(long: Duration, every: Duration, over: Duration, names: &[&str], code: (u64, u64), frame: &dyn Fn() -> u64) -> Vec<Frame> {
+        own::sample_frames(long, every, over, names, code, frame)
+    }
     /// The module and function a place lies in, as far as the system knows it.
     pub fn called(at: u64) -> Option<String> {
         own::called(at)

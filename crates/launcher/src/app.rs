@@ -844,7 +844,13 @@ impl App {
         let room = if there { WIDE - wide - 12.0 } else { WIDE };
         match self.parts.as_ref().map(|l| game::problems(l)) {
             None => y += 16.0,
-            Some(l) if l.is_empty() => y = ui.paragraph(LEFT, y, room, say(if self.whole { "Every file is undamaged." } else { "The game's files are fine." }), TEXT),
+            Some(l) if l.is_empty() => {
+                y = ui.paragraph(LEFT, y, room, say(if self.whole { "Every file is undamaged." } else { "The game's files are fine." }), TEXT);
+                // (A release that couldn't be tried, or something small that is missing in it.)
+                for t in game::notes(self.parts.as_deref().unwrap_or_default()) {
+                    y = ui.paragraph(LEFT, y + 2.0, room, &t, TEXT);
+                }
+            }
             Some(l) => {
                 for t in l {
                     y = ui.paragraph(LEFT, y, room, &t, BAD) + 2.0;

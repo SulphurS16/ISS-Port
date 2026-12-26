@@ -255,15 +255,17 @@ Join the Discord	Liity Discordiin
 Choose...	Valitse...
 Open	Avaa
 The game's files are fine.	Pelin tiedostot ovat kunnossa.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Valitse kansio, jossa ovat CUSA00004 ja CUSA00004-patch.
-There is no CUSA00004 folder in it.	Siinä ei ole CUSA00004-kansiota.
+Choose the folder that holds the game and its update.	Valitse kansio, jossa ovat peli ja sen päivitys.
+The game isn't in this folder.	Peli ei ole tässä kansiossa.
 {} is missing.	{} puuttuu.
 {} is still encrypted. The port needs decrypted files.	{} on yhä salattu. Portti tarvitsee puretut tiedostot.
 {} is damaged.	{} on vioittunut.
 {} is missing or damaged.	{} puuttuu tai on vioittunut.
-{} holds {}. The port needs the European release CUSA00004.	{} sisältää version {}. Portti vaatii eurooppalaisen julkaisun CUSA00004.
+{} holds {}, which is another game.	{} sisältää pelin {}, joka on eri peli.
 The update is version {}. The port needs {}.	Päivitys on versio {}. Portti vaatii version {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä {}.
+{} is untested but should play.	Versiota {} ei ole testattu, mutta sen pitäisi toimia.
+The program of {} is new to the port and may not start.	Version {} ohjelma on portille uusi eikä ehkä käynnisty.
 And {} more files.	Ja {} muuta tiedostoa.
 Check Files	Tarkista tiedostot
 Checking the files, {} %	Tarkistetaan tiedostoja, {} %

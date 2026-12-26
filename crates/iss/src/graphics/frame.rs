@@ -1606,6 +1606,9 @@ fn tell() {
     if let Some(l) = crate::scripts::unswept_report() {
         say!("{l}");
     }
+    if let Some(l) = crate::often::told() {
+        say!("{l}");
+    }
     if let Some(l) = crate::sounds::told() {
         say!("{l}");
     }

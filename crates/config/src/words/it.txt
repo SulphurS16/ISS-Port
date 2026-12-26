@@ -255,15 +255,17 @@ Join the Discord	Entra nel Discord
 Choose...	Scegli...
 Open	Apri
 The game's files are fine.	I file del gioco sono a posto.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Scegli la cartella che contiene CUSA00004 e CUSA00004-patch.
-There is no CUSA00004 folder in it.	Non c'è la cartella CUSA00004.
+Choose the folder that holds the game and its update.	Scegli la cartella che contiene il gioco e il suo aggiornamento.
+The game isn't in this folder.	Il gioco non è in questa cartella.
 {} is missing.	Manca {}.
 {} is still encrypted. The port needs decrypted files.	{} è ancora cifrato. Il port richiede file decifrati.
 {} is damaged.	{} è danneggiato.
 {} is missing or damaged.	{} manca o è danneggiato.
-{} holds {}. The port needs the European release CUSA00004.	{} contiene {}. Il port richiede l'edizione europea CUSA00004.
+{} holds {}, which is another game.	{} contiene {}, che è un altro gioco.
 The update is version {}. The port needs {}.	L'aggiornamento è la versione {}. Il port richiede la {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	Manca l'aggiornamento {}. Va in una cartella chiamata CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	Manca l'aggiornamento {}. Va in una cartella chiamata {}.
+{} is untested but should play.	{} non è stato provato, ma dovrebbe funzionare.
+The program of {} is new to the port and may not start.	Il programma di {} è nuovo per il port e potrebbe non avviarsi.
 And {} more files.	E altri {} file.
 Check Files	Controlla i file
 Checking the files, {} %	Controllo dei file, {} %

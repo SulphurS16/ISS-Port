@@ -172,6 +172,81 @@ fn send_standing() {
         }
     }
 }
+/// The job that fills that table, ours: the same copies as the engine's (0x45e5f0), on as many threads as have nothing to do, each piece on its way to the card at once. Where parts of the city
+/// come or go the whole table is made anew, 6 to 10 MB. On one thread that took 4 ms, copied to the card's side behind it, and the next frame waited for it (2026-12-26).
+fn fill_standing() {
+    /// So many bytes are a piece.
+    const PIECE: u64 = 256 << 10;
+    /// An instance's place, its light, a number of three for each of its parts.
+    const PLACES: u64 = 0x40;
+    const LIGHT: u64 = 0x38;
+    const PARTS: u64 = 0xc;
+    // SAFETY: the engine's object of standing things, its table in use and the blocks to be written, which stay as they are until this job is done. Each block has its own part of the table.
+    unsafe {
+        let o = host::at(STANDING);
+        let word = |a: usize| *(a as *const u64);
+        let count = |a: usize| *(a as *const i32) as i64;
+        let t = word(o + 0x408) as usize;
+        if t == 0 {
+            return;
+        }
+        let anew = *((o + 0x410) as *const u8) != 0;
+        // From where (0: zeroes), to where, how much.
+        let mut l: Vec<(u64, u64, u64)> = vec![];
+        let mut put = |from: u64, to: u64, n: i64| {
+            let n = n.max(0) as u64;
+            l.extend((0..n.div_ceil(PIECE)).map(|k| (if from == 0 { 0 } else { from + k * PIECE }, to + k * PIECE, PIECE.min(n - k * PIECE))));
+        };
+        for i in 0..count(o + 0x470).max(0) as usize {
+            let b = word(o + 0x418 + 8 * i) as usize;
+            let d = word(b + 0x28) as usize;
+            let (things, parts) = (count(d + 0x98), count(d + 0xa8));
+            if anew {
+                put(word(b + 0x170), word(t + 0x20) + (count(b + 0x1ac) as u64) * PLACES, count(b + 0x178) * PLACES as i64);
+                let at = count(b + 0x1a8) as u64 * PARTS;
+                put(word(d + 0x90), word(t + 0x40) + at, parts * PARTS as i64);
+                put(word(d + 0xa0), word(t + 0x50) + at, parts * PARTS as i64);
+            }
+            let (light, to) = (word(b + 0x198) as usize, word(t + 0x30) + count(b + 0x1a4) as u64 * LIGHT);
+            if light != 0 {
+                let known = things.min(count(light + 0x20)).max(0);
+                put(word(light + 0x18), to, known * LIGHT as i64);
+                put(0, to + known as u64 * LIGHT, (things - known) * LIGHT as i64);
+            } else if anew {
+                put(0, to, things * LIGHT as i64);
+            }
+        }
+        // (The blocks' own rows stand in front of all that, written by whoever asked for the job.)
+        if anew {
+            behind::told(word(t), count(t + 0x18).max(0) as u64 * 0x50);
+        }
+        let groups = in_pieces(&l, PIECE);
+        crate::jobs::share(groups.len(), |g| {
+            for &(from, to, n) in &l[groups[g].clone()] {
+                match from {
+                    0 => std::ptr::write_bytes(to as *mut u8, 0, n as usize),
+                    _ => std::ptr::copy_nonoverlapping(from as *const u8, to as *mut u8, n as usize),
+                }
+                behind::told(to, n);
+            }
+        });
+    }
+}
+/// Neighbours in a list of parts put together until they are worth a thread's while.
+fn in_pieces(l: &[(u64, u64, u64)], size: u64) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = vec![];
+    let mut has = size;
+    for (i, x) in l.iter().enumerate() {
+        match out.last_mut() {
+            Some(r) if has + x.2 <= size => (r.end, has) = (i + 1, has + x.2),
+            _ => {
+                out.push(i..i + 1);
+                has = x.2;
+            }
+        }
+    }
+    out
+}
 /// The table of standing things as it was sent last (where, what), for `ISS_LATE`.
 static STOOD: Mutex<(u64, Vec<u8>)> = Mutex::new((0, Vec::new()));
 fn stood(from: u64, n: u64, whole: bool) {
@@ -706,9 +781,13 @@ for_game! {
         together(u64::MAX, || own::box_indices()(t))
     }
     /// The job that fills the table of all standing things in the loaded blocks of the city, made anew when some come or go.
-    fn fill_standing(a: usize, b: usize, c: usize) {
-        own::fill_standing()(a, b, c);
-        send_standing();
+    fn standing(a: usize, b: usize, c: usize) {
+        // (Tests hold what was sent against what is there, or the engine's own against ours: `share off`.)
+        if *LATE || !crate::jobs::SHARES.load(Relaxed) {
+            own::standing()(a, b, c);
+            return send_standing();
+        }
+        fill_standing();
     }
 }
 theirs! {
@@ -744,9 +823,22 @@ ours! {
     counts_of_parts(also): 0x26a900, fn(usize), counts_of_parts;
     start_textures(also): 0x44ad30, fn(usize) -> u64, start_textures;
     box_indices(also): 0x44f0e0, fn(usize), box_indices;
-    fill_standing(also): 0x45e5f0, fn(usize, usize, usize), fill_standing;
+    standing(also): 0x45e5f0, fn(usize, usize, usize), standing;
 }
 /// Lists the processor makes for a step of the card's, for which the engine asks in the card's ring.
 pub fn calls() -> Vec<Call> {
     vec![Call { at: 0x16ba3a, from: 0x1f08f0, ours: processors_room as *const () as usize }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbours_make_a_piece() {
+        let l: Vec<(u64, u64, u64)> = [100, 60, 40, 100, 10, 0, 91, 5].map(|n| (1, 1, n)).to_vec();
+        let p = in_pieces(&l, 100);
+        assert_eq!(p, [0..1, 1..3, 3..4, 4..6, 6..8]);
+        assert!(in_pieces(&[], 100).is_empty());
+    }
 }

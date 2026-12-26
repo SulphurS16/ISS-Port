@@ -22,25 +22,6 @@ pub fn get() -> &'static Places {
     PLACES.get().expect("set at the start")
 }
 
-/// Finds the player's add-ons in a folder or up to three below it. They hold no data: one that is there is owned.
-pub fn find_add_ons(folder: &Path) -> Vec<String> {
-    fn look(folder: &Path, deeper: u32, found: &mut Vec<String>) {
-        for p in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            if name.len() == 16 && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) && p.join("sce_sys/param.sfo").is_file() {
-                found.push(name.into());
-            } else if deeper > 0 && !p.join("eboot.bin").is_file() {
-                look(&p, deeper - 1, found);
-            }
-        }
-    }
-    let mut l = Vec::new();
-    look(folder, 3, &mut l);
-    l.sort();
-    l.dedup();
-    l
-}
-
 /// A path of the game's that may be read: the newest there is. None: there is no such file.
 pub fn read(name: &str) -> Option<PathBuf> {
     let (root, rest) = split(name)?;
@@ -101,11 +82,6 @@ mod tests {
         }
         let game = config::game::find(&t);
         assert_eq!(game, [t.join("CUSA1-patch"), t.join("CUSA1")]);
-        for f in ["DLC/CUSA1/UNLOCKONE0000000/sce_sys/param.sfo", "DLC/CUSA1/UNLOCKTWO0000000/nothing", "CUSA1/art/UNLOCKTHREE00000/sce_sys/param.sfo"] {
-            std::fs::create_dir_all(t.join(f).parent().unwrap()).unwrap();
-            std::fs::write(t.join(f), "").unwrap();
-        }
-        assert_eq!(find_add_ons(&t), ["UNLOCKONE0000000"]);
         set(Places { game, add_ons: Vec::new(), own: t.join("own"), made: t.join("own"), notes: t.join("own") });
         let text = |n: &str| read(n).map(|p| std::fs::read_to_string(p).unwrap());
         assert_eq!((text("/app0/art/a.x").as_deref(), text("/app0/art/B.X").as_deref()), (Some("CUSA1-patch/art/A.x"), Some("CUSA1/art/b.x")));

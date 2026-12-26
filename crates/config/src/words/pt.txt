@@ -255,15 +255,17 @@ Join the Discord	Entrar no Discord
 Choose...	Escolher...
 Open	Abrir
 The game's files are fine.	Os arquivos do jogo estão certos.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Escolha a pasta que contém CUSA00004 e CUSA00004-patch.
-There is no CUSA00004 folder in it.	Não há pasta CUSA00004 nela.
+Choose the folder that holds the game and its update.	Escolha a pasta que contém o jogo e a atualização.
+The game isn't in this folder.	O jogo não está nesta pasta.
 {} is missing.	Falta {}.
 {} is still encrypted. The port needs decrypted files.	{} ainda está criptografado. O port precisa de arquivos descriptografados.
 {} is damaged.	{} está danificado.
 {} is missing or damaged.	{} está ausente ou danificado.
-{} holds {}. The port needs the European release CUSA00004.	{} contém {}. O port precisa da versão europeia CUSA00004.
+{} holds {}, which is another game.	{} contém {}, que é outro jogo.
 The update is version {}. The port needs {}.	A atualização é a versão {}. O port precisa da {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	Falta a atualização {}. Ela vai numa pasta chamada CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	Falta a atualização {}. Ela vai numa pasta chamada {}.
+{} is untested but should play.	{} não foi testado, mas deve funcionar.
+The program of {} is new to the port and may not start.	O programa de {} é novo para o port e pode não iniciar.
 And {} more files.	E mais {} arquivos.
 Check Files	Verificar arquivos
 Checking the files, {} %	Verificando arquivos, {} %

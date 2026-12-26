@@ -55,12 +55,79 @@ static BLOCK: AtomicU32 = AtomicU32::new(u32::MAX);
 /// How often it ran for all, for some, and how often there was nothing to do, since this was last asked; messages by their kind.
 static RAN: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 static SENT: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
+/// What a test (`sounds places`) holds against each other: the things something begins to sound at, and what Wwise is told of where they are.
+#[derive(Default)]
+struct Check {
+    /// How often the job that tells of places has run.
+    round: u64,
+    /// Of each thing: the round and the block in which its place was told last.
+    placed: std::collections::HashMap<u64, (u64, u32)>,
+    /// Began to sound since the job last began to run, and before that.
+    began: Vec<u64>,
+    due: Vec<u64>,
+    /// Begun; of those: with a place told by the end of the job's next run, with one told before that, never placed; how many blocks old those told before were at most.
+    counts: [u32; 5],
+}
+static CHECK: Mutex<Option<Check>> = Mutex::new(None);
+static CHECKS: AtomicBool = AtomicBool::new(false);
+pub fn check(on: bool) {
+    *CHECK.lock().unwrap() = on.then(Check::default);
+    CHECKS.store(on, Relaxed);
+}
+/// What it found since this was last asked.
+fn checked() -> Option<String> {
+    let mut c = CHECK.lock().unwrap();
+    let c = c.as_mut()?;
+    let [all, same, before, never, old] = std::mem::take(&mut c.counts);
+    Some(format!("  of {all} that began to sound {same} were given their place in the same frame, {before} had one from before ({old} blocks old at most), {never} had none"))
+}
+impl Check {
+    fn heard(&mut self, kind: usize, thing: u64, block: u32) {
+        match kind {
+            BEGINS => self.began.push(thing),
+            PLACE | PLACES => drop(self.placed.insert(thing, (self.round, block))),
+            FORGOTTEN => drop(self.placed.remove(&thing)),
+            _ => {}
+        }
+    }
+    /// The job begins to run.
+    fn begins(&mut self) {
+        self.due.append(&mut self.began);
+    }
+    /// It has run: whoever began before it is to have a place now.
+    fn ends(&mut self, block: u32) {
+        for t in self.due.drain(..) {
+            self.counts[0] += 1;
+            match self.placed.get(&t) {
+                Some((r, _)) if *r == self.round => self.counts[1] += 1,
+                Some((_, b)) => {
+                    self.counts[2] += 1;
+                    self.counts[4] = self.counts[4].max(block.wrapping_sub(*b));
+                }
+                None => self.counts[3] += 1,
+            }
+        }
+        self.round += 1;
+    }
+}
 /// Wwise's manager of messages, and where it counts the blocks it has mixed.
 const MANAGER: u32 = 0x7fa3e88;
 const MIXED: usize = 0x98;
 /// The kind of a message that lets something sound; where it names the thing.
 const BEGINS: usize = 1;
 const THING: usize = 8;
+/// Of others: a thing is forgotten, where one is, up to 84 places of one.
+const FORGOTTEN: usize = 0xc;
+const PLACE: usize = 0xd;
+const PLACES: usize = 0x21;
+/// How many blocks Wwise has mixed.
+fn mixed() -> u32 {
+    // SAFETY: Wwise's manager, there as long as sounds are.
+    unsafe {
+        let m = *(host::at(MANAGER) as *const usize);
+        if m == 0 { 0 } else { (&*((m + MIXED) as *const AtomicU32)).load(Relaxed) }
+    }
+}
 /// Of a thing that sounds: Wwise's name for it, the next one.
 const NAME: usize = 0;
 const NEXT: usize = 0x30;
@@ -71,33 +138,41 @@ pub fn told() -> Option<String> {
     let mut l: Vec<(usize, u32)> = SENT.iter().map(|n| n.swap(0, Relaxed)).enumerate().filter(|x| x.1 > 0).collect();
     l.sort_by_key(|x| std::cmp::Reverse(x.1));
     let l: Vec<String> = l.iter().map(|(k, n)| format!("{k:x}: {n}")).collect();
-    (ran[0] > 0).then(|| format!("  where sounds are: told {} times of all, {} of those that began, {} frames of none; messages by kind {}", ran[0], ran[1], ran[2], l.join(", ")))
+    let checked = checked().map_or(String::new(), |c| format!("\n{c}"));
+    (ran[0] > 0).then(|| format!("  where sounds are: told {} times of all, {} of those that began, {} frames of none; messages by kind {}{checked}", ran[0], ran[1], ran[2], l.join(", ")))
+}
+/// All of it once a block, in between only what began to sound.
+fn tell(list: *const usize) {
+    let block = mixed();
+    let began = std::mem::take(&mut *BEGAN.lock().unwrap());
+    if BLOCK.swap(block, Relaxed) != block || !BY_BLOCKS.load(Relaxed) {
+        RAN[0].fetch_add(1, Relaxed);
+        return own::places()(list);
+    }
+    RAN[1 + began.is_empty() as usize].fetch_add(1, Relaxed);
+    if began.is_empty() {
+        return;
+    }
+    // SAFETY: the engine's list of what sounds, which stays as it is while this job runs.
+    unsafe {
+        let mut o = *list;
+        while o != 0 {
+            if began.contains(&*((o + NAME) as *const u64)) {
+                theirs::place_of()(o);
+            }
+            o = *((o + NEXT) as *const usize);
+        }
+    }
 }
 for_game! {
     fn places(list: *const usize) {
-        // SAFETY: Wwise's manager, there as long as sounds are.
-        let block = unsafe {
-            let m = *(host::at(MANAGER) as *const usize);
-            if m == 0 { 0 } else { (&*((m + MIXED) as *const AtomicU32)).load(Relaxed) }
-        };
-        let began = std::mem::take(&mut *BEGAN.lock().unwrap());
-        if BLOCK.swap(block, Relaxed) != block || !BY_BLOCKS.load(Relaxed) {
-            RAN[0].fetch_add(1, Relaxed);
-            return own::places()(list);
+        let checks = CHECKS.load(Relaxed);
+        if checks && let Some(c) = CHECK.lock().unwrap().as_mut() {
+            c.begins();
         }
-        RAN[1 + began.is_empty() as usize].fetch_add(1, Relaxed);
-        if began.is_empty() {
-            return;
-        }
-        // SAFETY: the engine's list of what sounds, which stays as it is while this job runs.
-        unsafe {
-            let mut o = *list;
-            while o != 0 {
-                if began.contains(&*((o + NAME) as *const u64)) {
-                    theirs::place_of()(o);
-                }
-                o = *((o + NEXT) as *const usize);
-            }
+        tell(list);
+        if checks && let Some(c) = CHECK.lock().unwrap().as_mut() {
+            c.ends(mixed());
         }
     }
     /// A message to Wwise's thread: its size, its kind, what it says.
@@ -105,9 +180,15 @@ for_game! {
         // SAFETY: the engine's message.
         let kind = unsafe { *m.add(1) } as usize & 63;
         SENT[kind].fetch_add(1, Relaxed);
+        // SAFETY: as above, of a kind that has it.
+        let thing = || unsafe { m.byte_add(THING).cast::<u64>().read_unaligned() };
         if kind == BEGINS {
-            // SAFETY: as above, of that kind.
-            BEGAN.lock().unwrap().push(unsafe { *m.byte_add(THING).cast() });
+            BEGAN.lock().unwrap().push(thing());
+        }
+        if CHECKS.load(Relaxed)
+            && let Some(c) = CHECK.lock().unwrap().as_mut()
+        {
+            c.heard(kind, thing(), mixed());
         }
         own::message()(manager, m, size)
     }
@@ -130,4 +211,21 @@ ours! {
     message(also): 0x803f80, fn(usize, *const u16, u32) -> u32, message;
     plain(also): 0x483010, fn(usize, usize, usize, u64) -> usize, plain;
     of_one(also): 0x483410, fn(f64, usize, usize, usize, u64, usize, u32) -> usize, of_one;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_begins_without_a_place_is_counted() {
+        let mut c = Check::default();
+        for (told, block) in [(&[(BEGINS, 1), (PLACE, 1)][..], 0), (&[(BEGINS, 1), (BEGINS, 2), (PLACES, 3), (BEGINS, 3)], 3), (&[(FORGOTTEN, 1), (BEGINS, 1)], 4)] {
+            told.iter().for_each(|(kind, thing)| c.heard(*kind, *thing, block));
+            c.begins();
+            c.ends(block);
+        }
+        // Five began: the first and the last thing with a place at once, one with that from three blocks before, two without any.
+        assert_eq!(c.counts, [5, 2, 1, 2, 3]);
+    }
 }

@@ -255,15 +255,17 @@ Join the Discord	Наш Discord
 Choose...	Выбрать...
 Open	Открыть
 The game's files are fine.	Файлы игры в порядке.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	Выберите папку, где лежат CUSA00004 и CUSA00004-patch.
-There is no CUSA00004 folder in it.	В ней нет папки CUSA00004.
+Choose the folder that holds the game and its update.	Выберите папку, где лежат игра и её обновление.
+The game isn't in this folder.	В этой папке нет игры.
 {} is missing.	Нет файла {}.
 {} is still encrypted. The port needs decrypted files.	{} всё ещё зашифрован. Порту нужны расшифрованные файлы.
 {} is damaged.	{} повреждён.
 {} is missing or damaged.	{} отсутствует или повреждён.
-{} holds {}. The port needs the European release CUSA00004.	В {} лежит {}. Порту нужна европейская версия CUSA00004.
+{} holds {}, which is another game.	В {} лежит {}, это другая игра.
 The update is version {}. The port needs {}.	Обновление имеет версию {}. Порту нужна версия {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	Нет обновления {}. Его место в папке CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.	Нет обновления {}. Его место в папке {}.
+{} is untested but should play.	{} не проверялось, но должно работать.
+The program of {} is new to the port and may not start.	Программа {} новая для порта и может не запуститься.
 And {} more files.	И ещё файлов {}.
 Check Files	Проверить файлы
 Checking the files, {} %	Проверка файлов, {} %

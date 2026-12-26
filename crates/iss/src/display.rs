@@ -108,6 +108,7 @@ pub fn shown() {
     crate::fighter::frame();
     crate::cloth::frame();
     crate::bodies::frame();
+    crate::scenes::frame();
     crate::settings::wait_in_front();
     let now = Instant::now();
     let mut p = PACE.lock().unwrap();

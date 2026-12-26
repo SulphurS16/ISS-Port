@@ -199,6 +199,9 @@ pub fn watch_access(_at: usize, _tell: fn(&crate::fault::Fault) -> bool) -> bool
 pub fn sample(_: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64)) -> (u32, Vec<crate::sample::Found>) {
     (0, vec![])
 }
+pub fn sample_frames(_: std::time::Duration, _: std::time::Duration, _: std::time::Duration, _: &[&str], _: (u64, u64), _: &dyn Fn() -> u64) -> Vec<crate::sample::Frame> {
+    vec![]
+}
 pub fn called(_: u64) -> Option<String> {
     None
 }

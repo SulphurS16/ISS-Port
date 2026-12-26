@@ -4,6 +4,8 @@
 //!
 //! Nothing here knows a certain game.
 
+#[cfg(target_arch = "x86_64")]
+pub mod kin;
 mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
@@ -15,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 use sys::{Access, memory};
 
 /// A program this port knows, to the byte.
@@ -26,6 +28,8 @@ pub struct Known {
     pub thread_reads: usize,
     /// Functions with instructions only AMD's processors have (SSE4a): where from, where to.
     pub sse4a: &'static [(u32, u32)],
+    /// For programs that are almost this one, built for another region say: where everything lies in this one (`kin`). Empty: none is tried.
+    pub kin: &'static [u8],
 }
 
 /// A function or a value of the system's that the program asks for, and ours.
@@ -49,6 +53,10 @@ pub struct Program {
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// The program isn't the known one, and parts of it lie elsewhere.
+static MOVED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_arch = "x86_64")]
+static MOVES: OnceLock<kin::Moves> = OnceLock::new();
 static PROGRAM: OnceLock<Program> = OnceLock::new();
 
 /// Where the program lies (0 before it is loaded).
@@ -56,10 +64,31 @@ static PROGRAM: OnceLock<Program> = OnceLock::new();
 pub fn base() -> usize {
     BASE.load(Relaxed)
 }
-/// The address of something of the program's, by its offset.
+/// The address of something of the program's, by its offset in the known program.
 #[inline]
 pub fn at(offset: u32) -> usize {
+    if MOVED.load(Relaxed) {
+        return base() + moved(offset, true) as usize;
+    }
     base() + offset as usize
+}
+/// The other way round: the offset an address has in the known program (whatever comes out where it lies outside).
+#[inline]
+pub fn known(address: usize) -> usize {
+    let offset = address.wrapping_sub(base());
+    if MOVED.load(Relaxed) && offset < 1 << 31 {
+        return moved(offset as u32, false) as usize;
+    }
+    offset
+}
+#[cold]
+fn moved(offset: u32, to: bool) -> u32 {
+    #[cfg(target_arch = "x86_64")]
+    if let Some(m) = MOVES.get() {
+        return if to { m.to(offset) } else { m.back(offset) };
+    }
+    let _ = to;
+    offset
 }
 pub fn program() -> &'static Program {
     PROGRAM.get().expect("no program loaded")
@@ -106,7 +135,8 @@ const NEAR: usize = 1 << 20;
 pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], table: &[Replace], calls: &[Call], swaps: &[Swap], sinces: &[Since], numbers: &[Number], missing: fn(&str) -> !) -> Result<&'static Program> {
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
-    if sum != known.identity {
+    let other = sum != known.identity;
+    if other && known.kin.is_empty() {
         return Err(Error::Unknown(sum));
     }
     let dynamic = m.dynamic().map_err(|e| Error::Broken(e.0))?;
@@ -136,6 +166,24 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
             _ => {}
         }
     }
+
+    // Another one than the known: whether all that the port takes hold of is in it, and where.
+    #[cfg(target_arch = "x86_64")]
+    if other {
+        let m = kin::Kin(known.kin).find(image, code).map_err(|e| Error::Unknown(format!("{sum}; {e}")))?;
+        // (A function that was changed isn't what ours were written for.)
+        let taken = table.iter().map(|r| (r.at, r.name)).chain(calls.iter().map(|c| (c.at, "a call"))).chain(swaps.iter().map(|s| (s.at, "a swap"))).chain(sinces.iter().map(|s| (s.at, "ticks"))).chain(numbers.iter().map(|n| (n.at, "a number"))).chain(known.sse4a.iter().map(|s| (s.0, "SSE4a")));
+        if let Some((at, name)) = taken.filter(|t| !m.sure(t.0)).next() {
+            return Err(Error::Unknown(format!("{sum}; {name} ({at:#x}) is another function in it")));
+        }
+        let _ = MOVES.set(m);
+        MOVED.store(true, SeqCst);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    if other {
+        return Err(Error::Unknown(sum));
+    }
+    let there = |at: u32| if other { moved(at, true) } else { at };
 
     // What it asks for.
     let ours: HashMap<String, &Import> = imports.iter().map(|i| (sce_elf::nid::nid_for_name(i.name), i)).collect();
@@ -181,22 +229,23 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         x.image[o..o + 8].copy_from_slice(&value.to_le_bytes());
     }
 
-    x.thread_reads(code, known.thread_reads)?;
-    x.sse4a(known.sse4a)?;
+    x.thread_reads(code, (!other).then_some(known.thread_reads))?;
+    x.sse4a(&known.sse4a.iter().map(|(from, to)| (there(*from), there(*from) + (to - from))).collect::<Vec<_>>())?;
     for r in table {
-        x.replace(r)?;
+        x.replace(&Replace { at: there(r.at), name: r.name, ours: r.ours, own: r.own })?;
     }
     for c in calls {
-        x.redirect(c)?;
+        x.redirect(&Call { at: there(c.at), from: there(c.from), ours: c.ours })?;
     }
     for n in numbers {
-        number(x.image, n)?;
+        number(x.image, &Number { at: there(n.at), was: n.was, is: n.is })?;
     }
     for s in swaps {
-        x.swap(s)?;
+        // (Distances to other places are among those bytes: where they moved the function's print has said that it is the right one.)
+        x.swap(&Swap { at: there(s.at), len: s.len, sha256: if other { "" } else { s.sha256 }, ours: s.ours })?;
     }
     for s in sinces {
-        x.since(s)?;
+        x.since(&Since { at: there(s.at), clocks: s.clocks, watched: s.watched })?;
     }
 
     for p in &m.phdrs {
@@ -283,7 +332,7 @@ impl<'a> Writer<'a> {
     fn nobody(&mut self, _: usize, _: usize) -> Result<usize> {
         Ok(0)
     }
-    fn thread_reads(&mut self, _: (usize, usize), _: usize) -> Result<()> {
+    fn thread_reads(&mut self, _: (usize, usize), _: Option<usize>) -> Result<()> {
         broken("the program's code isn't translated for this processor yet")
     }
     fn sse4a(&mut self, _: &[(u32, u32)]) -> Result<()> {

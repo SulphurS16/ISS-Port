@@ -255,15 +255,17 @@ Join the Discord	Discord'a Katıl
 Choose...	Seç...
 Open	Aç
 The game's files are fine.	Oyun dosyaları sorunsuz.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.	CUSA00004 ve CUSA00004-patch içeren klasörü seç.
-There is no CUSA00004 folder in it.	İçinde CUSA00004 klasörü yok.
+Choose the folder that holds the game and its update.	Oyunu ve güncellemesini içeren klasörü seç.
+The game isn't in this folder.	Oyun bu klasörde değil.
 {} is missing.	{} eksik.
 {} is still encrypted. The port needs decrypted files.	{} hâlâ şifreli. Port, şifresi çözülmüş dosyalar ister.
 {} is damaged.	{} hasarlı.
 {} is missing or damaged.	{} eksik veya hasarlı.
-{} holds {}. The port needs the European release CUSA00004.	{} içinde {} var. Port, Avrupa sürümü CUSA00004 ister.
+{} holds {}, which is another game.	{} içinde {} var, bu başka bir oyun.
 The update is version {}. The port needs {}.	Güncelleme sürümü {}. Portun istediği {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.	{} güncellemesi eksik. CUSA00004-patch adlı bir klasöre konmalı.
+The update {} is missing. It goes in a folder named {}.	{} güncellemesi eksik. {} adlı bir klasöre konmalı.
+{} is untested but should play.	{} denenmedi ama çalışmalı.
+The program of {} is new to the port and may not start.	{} programı port için yeni, başlamayabilir.
 And {} more files.	Ve {} dosya daha.
 Check Files	Dosyaları Denetle
 Checking the files, {} %	Dosyalar denetleniyor, %{}

@@ -90,8 +90,70 @@ host::for_game! {
         if ON.load(Relaxed) || crate::steps::pretended().is_some() { h.at } else { h.said }
     }
 }
+host::for_game! {
+    /// A scene goes on, once a frame.
+    fn goes_on(scene: usize) {
+        own::goes_on()(scene);
+        if CUTS.load(Relaxed) {
+            // SAFETY: the engine's scene: its time, which of its parts and shots that is.
+            *SCENE.lock().unwrap() = unsafe { (rd(scene + 0x104), rd(scene + 0x108), rd(scene + 0x110)) };
+        }
+    }
+}
 host::ours! {
     heard: 0x482820, fn(usize) -> f32, heard;
+    goes_on(also): 0x3cd430, fn(usize), goes_on;
+}
+
+/// (`cuts on` in a script: what the frames around each cut are given.)
+static CUTS: AtomicBool = AtomicBool::new(false);
+/// The last scene's time, part and shot.
+static SCENE: Mutex<(f32, i32, i32)> = Mutex::new((0.0, 0, 0));
+/// The last frames' lines, where the camera was in the last one (its place, which way it looked, how wide it saw), and how many more are to be told.
+static LINES: Mutex<(std::collections::VecDeque<String>, [f64; 6], u32)> = Mutex::new((std::collections::VecDeque::new(), [0.0; 6], 0));
+pub fn cuts(on: bool) {
+    CUTS.store(on, Relaxed);
+}
+/// A frame is over, on the main thread.
+pub fn frame() {
+    /// The picture's effects as this frame had them: focus, its width, how much what is far is blurred, the blur by motion.
+    const EFFECTS: u32 = 0xe87b30;
+    /// How many lamps it had.
+    const LAMPS: u32 = 0xe17f90 + 0x154;
+    if !CUTS.load(Relaxed) {
+        return;
+    }
+    let (time, part, shot) = *SCENE.lock().unwrap();
+    let (c, wide, cut) = crate::graphics::between::seen().unwrap_or_default();
+    let [round, up] = crate::graphics::between::faces().unwrap_or_default();
+    // SAFETY: the engine's record and its clock, on its main thread.
+    let lamps = unsafe { rd::<i32>(host::at(LAMPS)) };
+    // SAFETY: as above.
+    let ([focus, width, far, blur], step) = unsafe { ([0xb0, 0xc4, 0xe4, 0xe8].map(|o| rd::<f32>(host::at(EFFECTS) + o)), rd::<f32>(host::at(STEP))) };
+    let line = format!(
+        "frame {} (picture {}, {:.2} ms): scene at {time:.4} part {part} shot {shot}; camera {:.1} {:.1} {:.1} faces {round:.2} {up:.2} wide {wide:.3} cut {cut}; focus {focus:.1} {width:.1} {far:.2} blur {blur:.3}; {lamps} lamps",
+        crate::display::SHOWN.load(Relaxed), crate::graphics::watching::latest(), step * 1e3, c[0], c[1], c[2]
+    );
+    let mut l = LINES.lock().unwrap();
+    let (lines, was, more) = &mut *l;
+    // (A cut: the camera is somewhere else, or looks another way, or closer.)
+    let is = [c[0], c[1], c[2], round, up, wide];
+    let off: Vec<f64> = is.iter().zip(&*was).map(|(a, b)| (a - b).abs()).collect();
+    if *more == 0 && (off[..3].iter().any(|d| *d > 50.0) || off[3] > 10.0 && off[3] < 350.0 || off[4] > 10.0 || off[5] > 0.1 * wide) {
+        crate::say!("a cut by {off:.1?}");
+        lines.drain(..).for_each(|x| crate::say!("  {x}"));
+        *more = 4;
+    }
+    *was = is;
+    if *more > 0 {
+        *more -= 1;
+        crate::say!("  {line}");
+        return;
+    }
+    lines.push_back(line);
+    if lines.len() > 2 {
+        lines.pop_front();
+    }
 }
 
 pub fn set(what: &str) -> Result<(), String> {

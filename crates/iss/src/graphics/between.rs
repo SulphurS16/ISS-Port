@@ -1279,8 +1279,16 @@ fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submissio
     let Some(before) = before else { return plain(lists) };
     let (mut l, drawn) = build(lists, &before);
     let took = timed(&mut l);
-    STATE.lock().unwrap().built = drawn.map(|d| (d, shown, took));
+    let old = std::mem::replace(&mut STATE.lock().unwrap().built, drawn.map(|d| (d, shown, took)));
+    let_go(old);
     l
+}
+/// A frame nothing will be made of. (Its commands could be run once more, so all that is dropped on the card waits for them. Until 2026-12-26 the frame in which pictures between were switched
+/// off stayed here for good; the owner's Bloodborne port lost 7 GB in a minute by the same, its db0dec4.)
+fn let_go(built: Option<(Drawn, u32, Took)>) {
+    if let Some((d, ..)) = built {
+        d.done();
+    }
 }
 /// The commands of the next frame are about to be handed in: from here on it is the newest.
 pub fn newest() {
@@ -1307,7 +1315,9 @@ fn drawn() {
 pub fn handed_over(submission: u64) {
     drawn();
     if !on() {
-        // (Switched off: nothing is kept any more.)
+        // (Switched off, maybe since this frame was built: nothing is kept any more.)
+        let built = STATE.lock().unwrap().built.take();
+        let_go(built);
         if core().keeping.load(Relaxed) && MARKED.lock().unwrap().is_none() && AGAIN.lock().unwrap().is_none() {
             core().keeping.store(false, Relaxed);
         }

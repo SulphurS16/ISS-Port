@@ -52,6 +52,8 @@ impl Held {
 /// What scripts hold. In a run of theirs that counts, and the player's devices are never looked at.
 static HELD: Mutex<Held> = Mutex::new(Held::NOTHING);
 pub static BY_SCRIPT: AtomicBool = AtomicBool::new(false);
+/// How often the game has read the controller.
+pub static READS: AtomicU32 = AtomicU32::new(0);
 pub static BY_HAND: AtomicBool = AtomicBool::new(false);
 pub fn hold(h: Held) {
     if h.buttons != 0 {
@@ -552,6 +554,7 @@ for_game! {
     }
     fn read(_pad: i32, to: *mut State) -> i32 {
         // (Scripts turn their controller themselves, unless one has given it out of the hand: `hand on`.)
+        READS.fetch_add(1, Relaxed);
         let (h, feels) = if BY_SCRIPT.load(Relaxed) { (*HELD.lock().unwrap(), !BY_HAND.load(Relaxed)) } else { controller() };
         let mut h = and_keyboard(h);
         if !feels {

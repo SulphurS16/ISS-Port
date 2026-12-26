@@ -133,11 +133,19 @@ impl Driver {
                 let b = buttons(w.first().ok_or("which button?")?)?;
                 self.buttons |= b;
                 self.show();
-                wait(number(1, Some(0.12))?);
+                // (Until the game has seen it, however long a frame takes. What a player presses between two frames is kept for the next: `pads`.)
+                let seen = |t: f32| {
+                    let (from, until) = (crate::pads::READS.load(Relaxed), Instant::now() + Duration::from_secs(5));
+                    wait(t);
+                    while crate::pads::READS.load(Relaxed).wrapping_sub(from) < 2 && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                };
+                seen(number(1, Some(0.12))?);
                 self.buttons &= !b;
                 self.show();
-                // (Long enough for the game to see that nothing is held.)
-                wait(0.12);
+                // (Long enough for it to see that nothing is held.)
+                seen(0.12);
             }
             "hold" => {
                 self.buttons |= buttons(w.first().ok_or("which button?")?)?;
@@ -305,7 +313,11 @@ impl Driver {
             // (As if the display took no pictures: `asleep on`.)
             "asleep" => crate::graphics::screen::ASLEEP.store(rest != "off", Relaxed),
             "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
-            "sounds" => crate::sounds::TELL.store(rest != "off", Relaxed),
+            "sounds" if rest == "places" => crate::sounds::check(true),
+            "sounds" => {
+                crate::sounds::check(false);
+                crate::sounds::TELL.store(rest != "off", Relaxed);
+            }
             "say" => {}
             "turn" => {
                 let a = [number(0, None)?, number(1, None)?, number(2, None)?];
@@ -413,6 +425,8 @@ impl Driver {
             "goto" => crate::probe::goto(w.first().ok_or("which place?")?, number(1, Some(200.0))? as f32, number(2, Some(0.0))? as f32, w.get(3).map(|r| r.parse()).transpose().map_err(|_| "from where?")?)?,
             "writes" => crate::probe::writes(w.first().ok_or("which place?")?, w.get(1) == Some(&"rise"))?,
             "track" => crate::probe::track(number(0, None)? as u32, w.get(1).unwrap_or(&""), w.get(2).unwrap_or(&"x"), number(3, Some(1.0))? as u32),
+            // (The script goes on meanwhile.)
+            "long" => long(w.first().ok_or("which name?")?, number(1, Some(10.0))?, number(2, Some(10.0))?, w.get(3..).unwrap_or_default()),
             "profile" => profile(w.first().ok_or("which name?")?, number(1, Some(5.0))?),
             "times" => done(&format!("times in {}", w.first().unwrap_or(&"")), 60, || {
                 // (`times <name> <frames> alone`: every compute program by itself.)
@@ -427,6 +441,7 @@ impl Driver {
             "cloth" => crate::cloth::set(rest)?,
             "rests" => crate::physics::set(rest)?,
             "scenes" => crate::scenes::set(rest)?,
+            "cuts" if matches!(rest, "told" | "untold") => crate::scenes::cuts(rest == "told"),
             "loads" => crate::packages::set(rest)?,
             // (`until 90 the way <name>` waits for its end.)
             "hero" if w.first() == Some(&"film") => crate::bodies::way(w.get(1).unwrap_or(&"hero"), number(2, Some(5.0))? as f32),
@@ -456,6 +471,8 @@ impl Driver {
             "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),
             "places" => crate::sounds::BY_BLOCKS.store(rest != "each", Relaxed),
             "looks" => crate::graphics::looks::KEEP.store(rest != "anew", Relaxed),
+            "share" => crate::jobs::SHARES.store(rest != "off", Relaxed),
+            "awake" => sync::awake_for(rest.trim().parse().map_err(|_| "so many microseconds a thread waits awake at most")?),
             "leave" => gnm::programs::LEAVE.store(rest.trim().parse().unwrap_or(2), Relaxed),
             "join" => gnm::tape::JOIN.store(rest != "off", Relaxed),
             "strands" => gnm::context::OWN_STRANDS.store(rest != "off", Relaxed),
@@ -512,6 +529,7 @@ impl Driver {
                 std::fs::write(crate::places::get().own.join(format!("{}.txt", w.first().unwrap_or(&"held"))), text).map_err(|e| e.to_string())?;
             }
             "mapped" => crate::probe::list_map(&crate::places::get().own.join(format!("{}.txt", w.first().unwrap_or(&"mapped"))))?,
+            "task" => crate::probe::set_task(w.first().ok_or("which task?")?, number(1, Some(2.0))? as u8)?,
             "tasks" => crate::probe::list_tasks(&crate::places::get().own.join(format!("{rest}.txt")))?,
             "follow" => crate::scripts::FOLLOW.store(number(0, None)? as u32, Relaxed),
             "bullets" => crate::scripts::BULLETS.store(rest == "on", Relaxed),
@@ -567,26 +585,61 @@ impl Driver {
 /// Looks where the threads are for so many seconds: a line for each way through the code, the places from the innermost out; the
 /// game's own as its offsets.
 fn profile(name: &str, seconds: f32) {
-    use std::collections::HashMap;
-    let code = (host::base() as u64, host::base() as u64 + 0x900_0000);
     let begin = display::SHOWN.load(Relaxed);
-    let (looks, found) = sys::sample::run(Duration::from_secs_f32(seconds), Duration::from_millis(1), &["Main", "JobWorker1"], code);
+    let (looks, found) = sys::sample::run(Duration::from_secs_f32(seconds), Duration::from_millis(1), &["Main", "JobWorker1"], code());
     let frames = display::SHOWN.load(Relaxed) - begin;
-    let mut names: HashMap<u64, String> = HashMap::new();
+    let mut names = Names::default();
     let mut out = format!("{looks} looks, {frames} frames, {seconds} s\n");
     for f in &found {
-        let mut l = vec![];
-        for (i, &p) in f.places.iter().enumerate() {
-            // (All but the innermost are places to go back to: what called is right before.)
-            let p = p - (i > 0) as u64;
-            l.push(names.entry(p).or_insert_with(|| if (code.0..code.1).contains(&p) { format!("g:{:x}", p - code.0) } else { sys::sample::called(p).unwrap_or(format!("?{p:x}")) }).replace(';', ","));
-        }
-        out += &format!("{}|{}|{}|{}\n", f.thread, if f.running { "runs" } else { "waits" }, f.times, l.join(";"));
+        out += &format!("{}|{}|{}|{}\n", f.thread, if f.running { "runs" } else { "waits" }, f.times, names.line(&f.places));
     }
     match std::fs::write(crate::places::get().own.join(format!("{name}.txt")), out) {
         Ok(()) => say!("{looks} looks at the threads in {name}, {frames} frames"),
         Err(e) => say!("{name} can't be written: {e}"),
     }
+}
+/// Where the game's code lies.
+fn code() -> (u64, u64) {
+    (host::base() as u64, host::base() as u64 + 0x900_0000)
+}
+/// Places in code by their names, each looked up once.
+#[derive(Default)]
+struct Names(std::collections::HashMap<u64, String>);
+impl Names {
+    /// A way through the code, from the innermost place out.
+    fn line(&mut self, places: &[u64]) -> String {
+        let code = code();
+        let mut l = vec![];
+        for (i, &p) in places.iter().enumerate() {
+            // (All but the innermost are places to go back to: what called is right before.)
+            let p = p - (i > 0) as u64;
+            l.push(self.0.entry(p).or_insert_with(|| if (code.0..code.1).contains(&p) { format!("g:{:x}", p - code.0) } else { sys::sample::called(p).unwrap_or(format!("?{p:x}")) }).replace(';', ","));
+        }
+        l.join(";")
+    }
+}
+/// What the main thread does (and others by their names) in frames in which it works longer than so many milliseconds, for so many seconds, from the script's side at once: `<name>-long.txt`, for `tools/longframes.py`.
+fn long(name: &str, ms: f32, seconds: f32, threads: &[&str]) {
+    let (name, mut threads) = (name.to_string(), threads.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+    threads.insert(0, "Main".into());
+    std::thread::spawn(move || {
+        sys::cores::mine(sys::cores::Side::Beside);
+        let t: Vec<&str> = threads.iter().map(String::as_str).collect();
+        let began = crate::log::seconds();
+        let l = sys::sample::frames(Duration::from_secs_f32(seconds), Duration::from_micros(200), Duration::from_secs_f32(ms / 1e3), &t, code(), &|| display::SHOWN.load(Relaxed) as u64);
+        let mut names = Names::default();
+        let mut out = String::new();
+        for f in &l {
+            out += &format!("== frame {} at {:.3} s, {:.2} ms, at work {:.2}\n", f.number, began + f.began.as_secs_f64(), f.took.as_secs_f64() * 1e3, f.ran.as_secs_f64() * 1e3);
+            for x in &f.looks {
+                out += &format!("{}|{}|{:.0}|{}\n", x.thread, if x.running { "runs" } else { "waits" }, x.at.as_secs_f64() * 1e6, names.line(&x.places));
+            }
+        }
+        match std::fs::write(crate::places::get().own.join(format!("{name}-long.txt")), out) {
+            Ok(()) => say!("long frames in {name}: {} with {ms} ms of work and more in {seconds} s", l.len()),
+            Err(e) => say!("{name}-long can't be written: {e}"),
+        }
+    });
 }
 
 /// Asks for something and waits for the log to say that it's there.

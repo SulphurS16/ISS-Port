@@ -64,7 +64,7 @@ impl<'a> Writer<'a> {
     /// Has a few instructions call ours instead (`Swap`).
     pub fn swap(&mut self, s: &Swap) -> Result<()> {
         let (at, len) = (s.at as usize, s.len as usize);
-        if len < 5 || self.image.get(at..at + len).is_none_or(|code| crate::sha256(code) != s.sha256) {
+        if len < 5 || self.image.get(at..at + len).is_none_or(|code| !s.sha256.is_empty() && crate::sha256(code) != s.sha256) {
             return broken(format!("the code at {at:#x} isn't what the port expects there"));
         }
         let hop = self.hop(s.ours)?;
@@ -191,8 +191,8 @@ impl<'a> Writer<'a> {
         self.put(&c)
     }
 
-    /// `mov <register>, fs:[0]` becomes `mov <register>, gs:[<our word>]`, in the same nine bytes.
-    pub fn thread_reads(&mut self, code: (usize, usize), known: usize) -> Result<()> {
+    /// `mov <register>, fs:[0]` becomes `mov <register>, gs:[<our word>]`, in the same nine bytes. `known`: how many there have to be, where that is known.
+    pub fn thread_reads(&mut self, code: (usize, usize), known: Option<usize>) -> Result<()> {
         let Some(place) = sys::thread::word_place() else { return broken("this system has no place for the threads' data") };
         let (mut n, mut i) = (0, code.0);
         while i + 9 <= code.1 {
@@ -206,7 +206,7 @@ impl<'a> Writer<'a> {
                 i += 1;
             }
         }
-        if n != known {
+        if let Some(known) = known.filter(|k| *k != n) {
             return broken(format!("{n} reads of the threads' data instead of {known}"));
         }
         Ok(())
@@ -647,9 +647,9 @@ mod tests {
         let mut near = [0; 16];
         let mut image = vec![0xCC; 0x1000];
         image[..12].copy_from_slice(&READ);
-        assert!(Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), 2).is_err());
+        assert!(Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), Some(2)).is_err());
         image[..12].copy_from_slice(&READ);
-        Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), 1).unwrap();
+        Writer::new(0, &mut image, &mut near).thread_reads((0, 0x1000), Some(1)).unwrap();
         // push r13 first, and pop it: it belongs to the caller.
         let c = [&[0x41, 0x55][..], &image[..12], &[0x41, 0x5D, 0xC3]].concat();
         sys::thread::set_word(0x1234);

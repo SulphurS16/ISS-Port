@@ -93,8 +93,9 @@ pub fn report() -> String {
     let (promised, used) = sys::memory::of_this_program().unwrap_or_default();
     let game = clib::heap::given_out() as u64;
     let (recordings, p) = (c.g.recordings(), c.programs);
+    let [waits, goes, unsent] = c.g.resting();
     format!(
-        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}",
+        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}; let go and waiting for {} recordings {}, for the card {}",
         mb(promised),
         mb(used),
         mb((given_out() as u64).saturating_sub(game)),
@@ -102,6 +103,9 @@ pub fn report() -> String {
         p.made.load(Relaxed),
         p.parts_kept(),
         crate::graphics::behind::held(),
-        crate::graphics::behind::side_holds().map_or(String::new(), |t| format!(", on the processor's side {t}"))
+        crate::graphics::behind::side_holds().map_or(String::new(), |t| format!(", on the processor's side {t}")),
+        unsent,
+        waits,
+        goes
     )
 }

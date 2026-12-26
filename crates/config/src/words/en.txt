@@ -255,15 +255,17 @@ Join the Discord
 Choose...
 Open
 The game's files are fine.
-Choose the folder that holds CUSA00004 and CUSA00004-patch.
-There is no CUSA00004 folder in it.
+Choose the folder that holds the game and its update.
+The game isn't in this folder.
 {} is missing.
 {} is still encrypted. The port needs decrypted files.
 {} is damaged.
 {} is missing or damaged.
-{} holds {}. The port needs the European release CUSA00004.
+{} holds {}, which is another game.
 The update is version {}. The port needs {}.
-The update {} is missing. It goes in a folder named CUSA00004-patch.
+The update {} is missing. It goes in a folder named {}.
+{} is untested but should play.
+The program of {} is new to the port and may not start.
 And {} more files.
 Check Files
 Checking the files, {} %

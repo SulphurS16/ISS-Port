@@ -91,11 +91,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-/// The game's program: European version, update 1.07.
+/// The game's program: the European release's, update 1.07. (`kin`: where every function and place of its lies, for another release's that was built a little differently; `docs/TESTING.md`,
+/// "Other releases".)
 const PROGRAM: host::Known = host::Known {
     identity: config::game::PROGRAM,
     thread_reads: 3616,
     sse4a: &[(0x88fd70, 0x891e90), (0x892a80, 0x894890)],
+    kin: include_bytes!("../../../data/program-1.07.bin"),
 };
 /// Where it lies in memory: always the same where that is free, so that addresses in reports mean the same.
 const PLACES: [usize; 4] = [0x10_0000_0000, 0x18_0000_0000, 0x60_0000_0000, 0x70_0000_0000];
@@ -355,8 +357,7 @@ fn main() {
     }
     let t = Instant::now();
     let parts = game::check(&folder, None).unwrap_or_default();
-    // (Beside the game where the folder is the game's own.)
-    let add_ons = places::find_add_ons(if folder.join("eboot.bin").is_file() { folder.parent().unwrap_or(&folder) } else { &folder });
+    let add_ons = game::add_ons(&folder);
     say!(
         "the game's files: {} folders; {}; add-ons: {} ({:.0} ms)",
         game.len(),

@@ -74,6 +74,19 @@ fn tasks() -> Result<String, String> {
     }
     Ok(out)
 }
+/// Another state for the task of that name (1 under way, 2 done): for what the story opens only at its end.
+pub fn set_task(name: &str, state: u8) -> Result<(), String> {
+    let l = there(tasks)??;
+    let number = format!("{:016x} ", number(name));
+    let mut n = 0;
+    for x in l.lines().filter(|x| x.trim_start().starts_with(&number)) {
+        let at = x.rsplit(" at ").next().and_then(|a| u64::from_str_radix(a, 16).ok()).ok_or("no place")?;
+        poke(&format!("{:x}", at + 0x10), "b", &[&format!("{state:x}")])?;
+        n += 1;
+    }
+    say!("{n} tasks called {name} in state {state} now");
+    if n == 0 { Err("there is no such task".into()) } else { Ok(()) }
+}
 pub fn list_tasks(file: &std::path::Path) -> Result<(), String> {
     let l = there(tasks)??;
     std::fs::write(file, &l).map_err(|e| e.to_string())?;
