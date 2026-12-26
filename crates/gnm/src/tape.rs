@@ -110,6 +110,10 @@ impl Step {
         self.pipeline.map_or(self.program.map_or(0, |p| p as *const Program as usize), |p| p as *const Pipeline as usize)
     }
     fn play(&self, c: &mut Commands, last: &mut usize, core: &Core) {
+        if let What::Write { shared: true, .. } = self.what {
+            // (The processor goes by this word: it has to see all that was written before by then. No barrier of the card's own promises that, whichever queue it is.)
+            c.buffers(Access::All, Access::Seen);
+        }
         c.barriers();
         let words = &self.words[..self.count as usize];
         if let What::Write { b, at, .. } = self.what {

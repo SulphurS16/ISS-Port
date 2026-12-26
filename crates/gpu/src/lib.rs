@@ -154,8 +154,11 @@ pub enum Access {
     Build,
     /// Rays are sent, by programs of any stage.
     Trace,
-    /// Everything: a full stop between all that comes before and all that comes after.
+    /// Everything on the card: a full stop between all that comes before and all that comes after.
     All,
+    /// The same, and the processor sees what was written before it is told of anything that comes after (a word in its memory, or that a submission is done). Vulkan shows it nothing unless a barrier
+    /// names it (`examples/seen.rs`).
+    Seen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

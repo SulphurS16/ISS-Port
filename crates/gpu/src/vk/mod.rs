@@ -79,6 +79,8 @@ pub struct Gpu {
     /// Recordings to be used again; those for the second queue where it is of a family of its own.
     pub(crate) stock: Mutex<commands::Stock>,
     pub(crate) stock_beside: Mutex<commands::Stock>,
+    /// (`seen`.)
+    seen: [std::sync::OnceLock<Option<vk::CommandBuffer>>; 2],
     /// The last submission on the second queue, and the last one drawing waited for.
     pub(crate) side_last: (AtomicU64, AtomicU64),
     /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
@@ -768,6 +770,7 @@ impl Gpu {
                 side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
                 stock: Default::default(),
                 stock_beside: Default::default(),
+                seen: Default::default(),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
                 uploads_last: AtomicU64::new(0),
                 finished: AtomicU64::new(0),

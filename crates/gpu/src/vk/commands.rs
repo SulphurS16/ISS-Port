@@ -138,6 +138,7 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
         Access::Build => (S::ACCELERATION_STRUCTURE_BUILD_KHR, A::ACCELERATION_STRUCTURE_READ_KHR | A::ACCELERATION_STRUCTURE_WRITE_KHR | A::SHADER_READ, L::GENERAL),
         Access::Trace => (shaders, A::ACCELERATION_STRUCTURE_READ_KHR, L::GENERAL),
         Access::All => (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE, L::GENERAL),
+        Access::Seen => (S::ALL_COMMANDS | S::HOST, A::MEMORY_READ | A::MEMORY_WRITE | A::HOST_READ, L::GENERAL),
     }
 }
 
@@ -349,8 +350,32 @@ impl Gpu {
     pub fn submit_to_window(&self, l: Vec<Submission>, signal: vk::Semaphore) -> Result<u64, String> {
         self.submit_as(l, &[], Some(signal), false)
     }
+    /// The last thing in each submission: the processor sees whatever was written by then. It goes by the device's count of what is done (`finished`, `wait`), and Vulkan promises of no such
+    /// count that what was written can be read: only a barrier that names the processor does. (After what the owner's Demon's Souls port found with the words its card writes, 7101b38f.) One for
+    /// each queue's family, recorded once.
+    fn seen(&self, beside: bool) -> Option<vk::CommandBuffer> {
+        *self.seen[beside as usize].get_or_init(|| {
+            let family = if beside { self.side_family } else { self.family };
+            let r = self.begin_as(None, family, vk::CommandBufferUsageFlags::SIMULTANEOUS_USE).inspect_err(|e| crate::say(2, e)).ok()?;
+            let b = [vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+                .dst_access_mask(vk::AccessFlags2::HOST_READ)];
+            // SAFETY: a recording just begun, which nobody else has.
+            unsafe {
+                self.dev.cmd_pipeline_barrier2(r.raw, &vk::DependencyInfo::default().memory_barriers(&b));
+                self.dev.end_command_buffer(r.raw).ok()?;
+            }
+            Some(r.raw)
+        })
+    }
+    fn infos(&self, l: &[Submission], beside: bool) -> Vec<vk::CommandBufferSubmitInfo<'static>> {
+        let seen = self.seen(beside).filter(|_| !l.is_empty());
+        l.iter().map(|s| s.raw()).chain(seen).map(|c| vk::CommandBufferSubmitInfo::default().command_buffer(c)).collect()
+    }
     fn submit_as(&self, l: Vec<Submission>, wait: &[vk::Semaphore], signal: Option<vk::Semaphore>, after_beside: bool) -> Result<u64, String> {
-        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
+        let infos = self.infos(&l, false);
         let all = vk::PipelineStageFlags2::ALL_COMMANDS;
         let mut waits: Vec<_> = wait.iter().map(|&s| vk::SemaphoreSubmitInfo::default().semaphore(s).stage_mask(all)).collect();
         let mut before = vec![];
@@ -411,7 +436,7 @@ impl Gpu {
         if l.iter().any(|s| s.held.compute_only != self.beside_compute_only()) {
             return Err("recordings for another queue beside drawing".into());
         }
-        let infos: Vec<_> = l.iter().map(|s| vk::CommandBufferSubmitInfo::default().command_buffer(s.raw())).collect();
+        let infos = self.infos(&l, true);
         let q = queue.lock();
         // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
         let uploads = self.uploads_last.load(Acquire);
