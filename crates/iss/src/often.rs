@@ -9,7 +9,8 @@
 //! **What people and enemies make up their minds to do** (0xae640, for each of them once a frame, from 0x2c810): their behaviours stand in a tree, and which one is the right one now is worked out from
 //! its top each time, with all that each asks for. What they are doing goes on in each frame apart from that (0xadc30 calls it right behind). At 240 frames a second they changed their minds up to 240
 //! times a second, for some 4 % of the main thread's time in a busy street. Here each does so 60 times a second, as on a PS4 at its fastest, not all in the same frame; one that does nothing yet is
-//! asked every time (2026-12-26).
+//! asked every time (2026-12-26). **What they are at has to be right in every frame all the same**: it goes on right behind the question and takes for granted what its conditions made sure of, an
+//! opponent that is there for one. Without that the first fight that was fought to its end ended the game (`local/run/win1`: whoever circled round Delsin had no group any more).
 //!
 //! `ISS_OFTEN=0`: once a frame, as the engine has it (to compare). (After the owner's First Light port, `crates/ifl/src/often.rs`, c48a7e5, which found it by counting who throws the
 //! game's dice: `dice.rs`.)
@@ -59,8 +60,35 @@ pub static TOLD: AtomicBool = AtomicBool::new(false);
 /// A sixtieth of a second in ticks, and the time of the clock slow motion doesn't slow.
 const MIND: i32 = 24;
 const PLAIN: u32 = 0xe162a4;
-/// Of a tree of behaviours: the one that is on now.
+/// Of a tree of behaviours: the one that is on now; whose it is, and what of them the conditions go by.
 const IS_ON: usize = 0x108;
+const WHOSE: usize = 0x118;
+const GOES_BY: usize = 0x360;
+/// Of a behaviour: the one it is part of.
+const PART_OF: usize = 0x40;
+host::theirs! {
+    // Whether a behaviour can be on now.
+    can_be: 0xac380, fn(usize, usize) -> u8;
+}
+/// Whether what is on can go on: everything it is part of first, from the top.
+fn still(tree: usize, is_on: usize) -> bool {
+    // SAFETY: the engine's own tree, on the thread its people think on.
+    let get = |at: usize| unsafe { *(at as *const usize) };
+    let whose = get(tree + WHOSE);
+    let by = if whose == 0 { 0 } else { whose + GOES_BY };
+    let mut way = [0usize; 32];
+    let mut n = 0;
+    let mut one = is_on;
+    while one != 0 {
+        if n == way.len() {
+            return false;
+        }
+        way[n] = one;
+        n += 1;
+        one = get(one + PART_OF);
+    }
+    way[..n].iter().rev().all(|b| theirs::can_be()(*b, by) != 0)
+}
 /// When each mind is to be made up next.
 #[derive(Default)]
 struct Minds {
@@ -105,7 +133,7 @@ host::for_game! {
         // SAFETY: the engine's tree and its clock, on the thread its people think on.
         let (is_on, now) = unsafe { (*((tree + IS_ON) as *const usize), *(host::at(PLAIN) as *const i32)) };
         let time = MINDS.with_borrow_mut(|m| m.now(tree, now));
-        let stays = is_on != 0 && !time && OURS.load(Relaxed);
+        let stays = is_on != 0 && !time && OURS.load(Relaxed) && still(tree, is_on);
         MADE_UP[stays as usize].fetch_add(1, Relaxed);
         if stays { is_on } else { own::mind()(tree) }
     }
