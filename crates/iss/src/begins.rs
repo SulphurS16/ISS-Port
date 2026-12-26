@@ -11,15 +11,70 @@
 //! - and just so early that its work comes to the card in time (`latency`): before the card is done with the frame before the last, or after it where the card is what holds the game up.
 //!
 //! Both only wait where the frame would have waited later on. (The setting: `display.low_latency`; how long it takes stands in the log's lines about frames.)
-//! (From the owner's First Light port, `crates/ifl/src/begins.rs`.)
+//! The makers' own ways, where the driver says when a frame begins, are a choice (`Way`): NVIDIA's Reflex and AMD's Anti-Lag 2, after the owner's Bloodborne port.
+//! (The port's own from his First Light port, `crates/ifl/src/begins.rs`.)
 
 use crate::graphics::{between, core, frame, screen};
 use crate::settings;
+use gnm::gpu::{LagStep, Mark};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
-pub static ON: AtomicBool = AtomicBool::new(false);
+/// How frames are begun late (`display.low_latency`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Off,
+    /// The port's own, for every card: as above.
+    Own,
+    /// NVIDIA's Reflex, where the driver itself says when; with the card's clock kept up.
+    Reflex,
+    Boost,
+    /// AMD's Anti-Lag 2: the same.
+    AntiLag,
+}
+static WAY: AtomicU8 = AtomicU8::new(Way::Off as u8);
+/// The player's choice, as the setting's word has it.
+pub fn choose(word: &str) {
+    let w = [("on", Way::Own), ("reflex", Way::Reflex), ("boost", Way::Boost), ("antilag", Way::AntiLag)].into_iter().find(|x| x.0 == word).map_or(Way::Off, |x| x.1);
+    let before = WAY.swap(w as u8, Relaxed);
+    let is = |x: u8, l: [Way; 2]| l.iter().any(|w| *w as u8 == x);
+    if before != w as u8 && (is(before, [Way::Reflex, Way::Boost]) || is(w as u8, [Way::Reflex, Way::Boost])) {
+        screen::reflex(match w {
+            Way::Reflex => Some(false),
+            Way::Boost => Some(true),
+            _ => None,
+        });
+    }
+    if before == Way::AntiLag as u8 && w != Way::AntiLag {
+        core().g.anti_lag(None);
+    }
+}
+/// How they are begun now. (What this card or driver can't do is the port's own; so are pictures between two frames, which need the next frame's camera early.)
+pub fn way() -> Way {
+    let caps = &core().g.caps;
+    match WAY.load(Relaxed) {
+        x if x == Way::Off as u8 => Way::Off,
+        x if x == Way::Reflex as u8 && caps.reflex && !between::on() => Way::Reflex,
+        x if x == Way::Boost as u8 && caps.reflex && !between::on() => Way::Boost,
+        x if x == Way::AntiLag as u8 && caps.anti_lag && !between::on() => Way::AntiLag,
+        _ => Way::Own,
+    }
+}
+/// The last frame Anti-Lag was told the beginning of.
+static TOLD: AtomicU64 = AtomicU64::new(0);
+/// A picture is about to be handed to the window. (One whose beginning Anti-Lag wasn't told of, because another way was on then, isn't told either.)
+pub fn presents(number: u64) {
+    if way() == Way::AntiLag && number <= TOLD.load(Relaxed) {
+        core().g.anti_lag(Some((LagStep::Present, number)));
+    }
+}
+/// Tells the maker's driver where a frame is.
+pub fn mark(frame: u64, at: Mark) {
+    if matches!(way(), Way::Reflex | Way::Boost) {
+        screen::mark(frame, at);
+    }
+}
 /// Whether a frame may begin before the card is done with the one before the last (`early on|off` in a script; `ISS_EARLY=0`).
 pub static EARLY: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(|| AtomicBool::new(std::env::var("ISS_EARLY").as_deref() != Ok("0")));
 
@@ -113,8 +168,19 @@ pub fn begin(number: u64) {
         }
     });
     let mut later = 0.0;
+    let way = way();
     // (While a place is loaded nobody plays, and nothing waits.)
-    if ON.load(Relaxed) && !crate::packages::hurries() {
+    if matches!(way, Way::Reflex | Way::Boost) && !crate::packages::hurries() {
+        let from = Instant::now();
+        screen::reflex_waits(Duration::from_millis(100));
+        WAITED[0].fetch_add(from.elapsed().as_micros() as u64, Relaxed);
+    } else if way == Way::AntiLag && !crate::packages::hurries() {
+        let from = Instant::now();
+        let n = screen::number_of((number, 0));
+        core().g.anti_lag(Some((LagStep::Input, n)));
+        TOLD.store(n, Relaxed);
+        WAITED[0].fetch_add(from.elapsed().as_micros() as u64, Relaxed);
+    } else if way == Way::Own && !crate::packages::hurries() {
         let from = Instant::now();
         let rate = settings::screen_rate();
         if rate > 0 {
@@ -155,6 +221,9 @@ pub fn begin(number: u64) {
         s.begun[number as usize % 64] = (number, Some(Instant::now()));
         s.learned.begins(number, sys::time::ticks(), later);
     });
+    // (The game reads the controls right behind.)
+    mark(number, Mark::Begin);
+    mark(number, Mark::Input);
 }
 
 host::for_game! {

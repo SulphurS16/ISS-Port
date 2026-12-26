@@ -213,6 +213,17 @@ pub fn place(text: &str) -> Result<usize, String> {
         at = near_people().iter().find(|p| p.1 == name).ok_or("nobody is called so")?.0;
         rest = &r[n..];
     } else
+    // (`thing:<class>:<number of a name>`: the nearest thing of the engine's of that class called so, as `tools/re/live.py of <class>` lists them.)
+    if let Some(r) = rest.strip_prefix("thing:") {
+        use crate::menus::{name_of, of_class};
+        let n = r.find(|c: char| !c.is_ascii_hexdigit() && c != ':').unwrap_or(r.len());
+        let hex = |t: &str| u64::from_str_radix(t, 16).ok();
+        let (class, name) = r[..n].split_once(':').and_then(|(c, m)| Some((hex(c)?, hex(m)?))).ok_or("thing:<class>:<number of its name>, both in hex")?;
+        let me = in_world(crate::scripts::hero() as usize)?;
+        let far = |o: usize| in_world(o).map_or(f32::MAX, |p| p.iter().zip(me).map(|(a, b)| (a - b) * (a - b)).sum());
+        at = of_class(class as usize).filter(|o| name_of(*o) == name).map(|o| (far(o), o)).min_by(|a, b| a.0.total_cmp(&b.0)).ok_or("there is no such thing")?.1;
+        rest = &r[n..];
+    } else
     // (`hero`: the hero's object, as the scripts know it. `player`: the object of the hero's states, as his recovery (0x20ab30) is handed it; the hero at
     // +0x38 of it. `reserve`: the power's reserve last spent from.)
     if let Some(r) = rest.strip_prefix("player") {

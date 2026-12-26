@@ -26,9 +26,11 @@ pub struct Surface {
 unsafe impl Send for Surface {}
 
 pub struct Swapchain {
-    gpu: &'static Gpu,
+    pub(super) gpu: &'static Gpu,
     surface: Surface,
-    raw: vk::SwapchainKHR,
+    pub(super) raw: vk::SwapchainKHR,
+    /// Whether the driver says when frames begin (`reflex`), and keeps the card's clock up.
+    pub(super) reflex: Option<bool>,
     pub images: Vec<Image>,
     /// Each to draw to.
     pub views: Vec<View>,
@@ -66,7 +68,7 @@ impl Gpu {
     pub fn swapchain(&'static self, surface: Surface, size: (u32, u32), mode: Present, hdr: bool) -> Result<Swapchain, String> {
         // SAFETY: a plain fence.
         let given = err("fence", unsafe { self.dev.create_fence(&Default::default(), None) })?;
-        let mut s = Swapchain { gpu: self, surface, raw: vk::SwapchainKHR::null(), images: vec![], views: vec![], hdr: None, ready: vec![], given, asked: None, version: 0, width: 0, height: 0, mode, more: 0 };
+        let mut s = Swapchain { gpu: self, surface, raw: vk::SwapchainKHR::null(), reflex: None, images: vec![], views: vec![], hdr: None, ready: vec![], given, asked: None, version: 0, width: 0, height: 0, mode, more: 0 };
         s.resize(size, mode, hdr)?;
         Ok(s)
     }
@@ -154,6 +156,8 @@ impl Swapchain {
                 .present_mode(pm)
                 .clipped(false)
                 .old_swapchain(self.raw);
+            let mut late = vk::SwapchainLatencyCreateInfoNV::default().latency_mode_enable(true);
+            let info = if g.caps.reflex { info.push_next(&mut late) } else { info };
             self.quiet();
             let made = err("swapchain", g.swap.create_swapchain(&info, None));
             // (Retired by the attempt, whether it came to anything or not.)
@@ -173,6 +177,9 @@ impl Swapchain {
             }
             (self.width, self.height, self.mode, self.hdr) = (e.width, e.height, mode, wide.map(|w| w.1));
             gpu_log!(0, "swapchain {}x{} {:?} {:?}, {} images, {pm:?}", e.width, e.height, f.format, f.color_space, self.images.len());
+            if self.reflex.is_some() {
+                self.reflex_again();
+            }
             Ok(true)
         }
     }

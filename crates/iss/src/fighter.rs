@@ -5,7 +5,8 @@
 //! follows is the game's. `alive`: hit points and the smoke's reserve are filled up each frame, so that a fight can go on for all its waves.
 //! `still`: he stays where he stands (a boss over lava). `close`: he runs up to them and strikes instead of firing. `hold`: he holds the trigger for the strong shot of overcharged
 //! smoke, from close by. Whoever is down gets the triangle ("Subdue", "Punish"), and what a prompt on the screen asks for is pressed. A height: so many centimetres above where they are he aims (25 as it is; who floats, more).
-//! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands.
+//! `shoot <x>,<y>,<z> [<seconds>]`: the same at a place, a camera on a wall or a drone, from where he stands; `shoot thing:<class>:<name's number> [<seconds>]` at the nearest thing
+//! of that class with that name, wherever it goes (`tools/re/live.py of` finds them).
 //! Where the game stands still for a word of the player's (a help text) it gets one.
 //! `weaken <points>`: nobody who is after him has more hit points than that, so that showdowns and bosses come to their ends sooner (`off`: as they are).
 //! `alive on` does that at any time, `people [<metres>]` lists who is about, `face <x>,<y>,<z>` looks at a place.
@@ -105,7 +106,7 @@ struct Fight {
     /// When the game's clock last went on.
     went: Instant,
     /// Nobody is aimed at, but this place.
-    place: Option<[f32; 3]>,
+    place: Option<Mark>,
     way: Way,
     /// So much above their place he aims; so long the trigger stays in for a shot.
     high: f64,
@@ -119,6 +120,12 @@ pub enum Way {
     Fires,
     Still,
     Close,
+}
+/// What is aimed at when it is nobody: a place, or a thing of the engine's (an object), wherever that goes.
+#[derive(Clone, Copy)]
+pub enum Mark {
+    Place([f32; 3]),
+    Thing(usize),
 }
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 static OVER: Condvar = Condvar::new();
@@ -175,11 +182,11 @@ pub fn face(place: [f32; 3], below: f32) -> Result<(), String> {
 pub fn fight(seconds: f32, alive: bool, way: Way, high: f64, hold: bool) {
     begin(seconds, alive, None, way, high, if hold { 1.6 } else { 0.1 });
 }
-/// Fires at a place for so long.
-pub fn shoot(place: [f32; 3], seconds: f32) {
-    begin(seconds, true, Some(place), Way::Still, 0.0, 0.1);
+/// Fires at a place or a thing for so long.
+pub fn shoot(at: Mark, seconds: f32) {
+    begin(seconds, true, Some(at), Way::Still, 0.0, 0.1);
 }
-fn begin(seconds: f32, alive: bool, place: Option<[f32; 3]>, way: Way, high: f64, holds: f32) {
+fn begin(seconds: f32, alive: bool, place: Option<Mark>, way: Way, high: f64, holds: f32) {
     let mut f = FIGHT.lock().unwrap();
     *f = Some(Fight { left: seconds, clock: clock(), alive, at: 0, on: 0.0, points: 0.0, shot: 0.0, side: 0.0, downs: 0, hits: 0, went: Instant::now(), place, way, high, holds, asks: 0.0 });
     let since = Instant::now();
@@ -242,7 +249,11 @@ pub fn frame() {
         return;
     }
     // (A place stands for somebody who takes no harm.)
-    let all = f.place.map_or_else(enemies, |p| vec![(1, p)]);
+    let all = match f.place {
+        None => enemies(),
+        Some(Mark::Place(p)) => vec![(1, p)],
+        Some(Mark::Thing(o)) => probe::in_world(o).map(|p| vec![(1, p)]).unwrap_or_default(),
+    };
     let Ok(me) = probe::in_world(hero) else { return };
     let far = |p: &[f32; 3]| p.iter().zip(me).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt() / 100.0;
     // The one that is aimed at: hit, or down, or for too long without either.

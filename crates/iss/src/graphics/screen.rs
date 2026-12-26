@@ -9,8 +9,8 @@
 
 use super::line::{Line, Place};
 use super::{bend, core, hdr};
-use crate::say;
-use gnm::gpu::{Access, Commands, Image, Present, Refusal, Region, Surface, Swapchain};
+use crate::{begins, say};
+use gnm::gpu::{Access, Commands, Image, Mark, Present, Refusal, Region, Surface, Swapchain};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -60,7 +60,8 @@ pub fn frame() -> u64 {
 
 pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
     let g = core().g;
-    let c = g.swapchain(s, size, mode, false)?;
+    let mut c = g.swapchain(s, size, mode, false)?;
+    c.reflex(*REFLEX.lock().unwrap());
     hdr::taken(c.offers_hdr10());
     sized(size.0, size.1);
     STALE.store(false, Relaxed);
@@ -83,6 +84,32 @@ pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
         std::thread::Builder::new().name("on the screen".into()).spawn(move || s.ask()).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+/// What NVIDIA's Reflex is to do (`begins`): nothing, say when frames begin, that with the card's clock kept up. For the window's images now and later.
+static REFLEX: Mutex<Option<bool>> = Mutex::new(None);
+pub fn reflex(mode: Option<bool>) {
+    *REFLEX.lock().unwrap() = mode;
+    if let Some(s) = SCREEN.get() {
+        s.images.lock().unwrap().reflex(mode);
+    }
+}
+/// The number a picture is handed to the window with: higher for each that comes after another.
+pub fn number_of((frame, between): Place) -> u64 {
+    frame * 16 + between as u64
+}
+/// Tells Reflex where a frame is.
+pub fn mark(frame: u64, at: Mark) {
+    if let Some(s) = SCREEN.get() {
+        s.images.lock().unwrap().reflex_mark(number_of((frame, 0)), at);
+    }
+}
+/// Until Reflex says that the next frame may begin, so long at most.
+pub fn reflex_waits(most: Duration) {
+    let asked = SCREEN.get().and_then(|s| s.images.lock().unwrap().reflex_asks());
+    // (The images are free again while it waits.)
+    if let Some(n) = asked {
+        core().g.reflex_waits(n, most);
+    }
 }
 /// How frames wait for the display.
 pub fn mode(m: Present) {
@@ -253,8 +280,17 @@ impl Screen {
                 if images.version != version {
                     continue;
                 }
-                number += 1;
-                match images.present(i, number) {
+                number = number_of(of).max(number + 1);
+                let reflex = matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost);
+                if reflex {
+                    images.reflex_mark(number, Mark::PresentBegin);
+                }
+                begins::presents(number);
+                let went = images.present(i, number);
+                if reflex {
+                    images.reflex_mark(number, Mark::PresentEnd);
+                }
+                match went {
                     Ok(()) if images.mode == Present::Wait => {
                         self.took.store(self.began.elapsed().as_micros() as u64, Relaxed);
                         if images.tells() {

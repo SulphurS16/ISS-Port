@@ -1,5 +1,6 @@
 //! The layer on Vulkan 1.3.
 
+mod anti_lag;
 mod binary;
 mod commands;
 mod fault;
@@ -8,11 +9,13 @@ mod open;
 mod pipeline;
 mod query;
 mod rays;
+mod reflex;
 mod resources;
 mod rest;
 mod spread;
 mod swapchain;
 
+pub use anti_lag::Step as LagStep;
 pub use commands::{Commands, Pass, Submission};
 pub use fault::TELL_MORE;
 pub use memory::{MappedRange, Memory, SPARING};
@@ -21,6 +24,7 @@ pub use query::{Query, Work};
 pub use rays::{Tree, TreeSize, Triangles, place};
 /// What one piece of work on the device signals and another waits for.
 pub type Semaphore = vk::Semaphore;
+pub use reflex::Mark;
 pub use resources::{Buffer, GLOBALS_BYTES, Image, SAMPLER_TWINS, Slots, View};
 pub use spread::Parts;
 pub use swapchain::{Present, Refusal, Surface, Swapchain};
@@ -54,6 +58,9 @@ pub struct Gpu {
     shows: Option<Mutex<vk::Queue>>,
     /// Says when a picture is on the screen (`Caps::present_wait`).
     pub(crate) on_screen: Option<khr::present_wait::Device>,
+    /// NVIDIA's and AMD's own ways of beginning a frame late (`Caps::reflex`, `Caps::anti_lag`).
+    pub(crate) reflex: Option<reflex::Reflex>,
+    pub(crate) anti_lag: Option<anti_lag::Update>,
     /// Relates the device's time to the system's (`Gpu::calibrated`).
     pub(crate) calibrated: Option<(khr::calibrated_timestamps::Device, Vec<vk::TimeDomainKHR>)>,
     pub(crate) family: u32,
@@ -350,6 +357,11 @@ impl Gpu {
             if present_wait {
                 f2 = f2.push_next(&mut f_numbers).push_next(&mut f_waits);
             }
+            let mut f_lag = anti_lag::Features::new(false);
+            let lag = dhas(anti_lag::NAME) && !without("anti_lag");
+            if lag {
+                f2 = f2.push_next(&mut f_lag);
+            }
             let corners = dhas(khr::fragment_shader_barycentric::NAME) && !without("corners");
             if corners {
                 f2 = f2.push_next(&mut f_corners);
@@ -478,6 +490,8 @@ impl Gpu {
                 counts: f.pipeline_statistics_query != 0,
                 parts: parts && f_parts.graphics_pipeline_library != 0 && p_parts.graphics_pipeline_library_fast_linking != 0 && p_parts.graphics_pipeline_library_independent_interpolation_decoration != 0,
                 present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
+                reflex: f_numbers.present_id != 0 && f_waits.present_wait != 0 && dhas(ash::nv::low_latency2::NAME) && !without("reflex"),
+                anti_lag: lag && f_lag.anti_lag != 0 || anti_lag::pretended(),
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
                 lanes: if f13.subgroup_size_control != 0 && p_sizes.required_subgroup_size_stages.contains(vk::ShaderStageFlags::COMPUTE) { (p_sizes.min_subgroup_size, p_sizes.max_subgroup_size) } else { (p_lanes.subgroup_size, p_lanes.subgroup_size) },
@@ -604,6 +618,14 @@ impl Gpu {
                 names.extend([khr::present_id::NAME.as_ptr(), khr::present_wait::NAME.as_ptr()]);
                 info = info.push_next(&mut w_numbers).push_next(&mut w_waits);
             }
+            if caps.reflex {
+                names.push(ash::nv::low_latency2::NAME.as_ptr());
+            }
+            let mut w_lag = anti_lag::Features::new(true);
+            if caps.anti_lag && !anti_lag::pretended() {
+                names.push(anti_lag::NAME.as_ptr());
+                info = info.push_next(&mut w_lag);
+            }
             let calibrated = dhas(khr::calibrated_timestamps::NAME);
             if calibrated {
                 names.push(khr::calibrated_timestamps::NAME.as_ptr());
@@ -698,6 +720,13 @@ impl Gpu {
             let queue = if pretended { vk::Queue::null() } else { dev.get_device_queue(family, 0) };
             let shows = shows.filter(|_| !pretended).map(|i| Mutex::new(dev.get_device_queue(family, i)));
             let on_screen = caps.present_wait.then(|| khr::present_wait::Device::new(&instance, &dev));
+            let reflex = caps.reflex.then(|| reflex::Reflex::new(ash::nv::low_latency2::Device::new(&instance, &dev)));
+            let anti_lag = if anti_lag::pretended() {
+                Some(anti_lag::stand_in as anti_lag::Update)
+            } else {
+                // (SAFETY: the extension's function by its name, with the type the registry gives it.)
+                instance.get_device_proc_addr(dev.handle(), c"vkAntiLagUpdateAMD".as_ptr()).filter(|_| caps.anti_lag).map(|f| std::mem::transmute::<unsafe extern "system" fn(), anti_lag::Update>(f))
+            };
             let calibrated = calibrated.then(|| {
                 let domains = khr::calibrated_timestamps::Instance::new(&entry, &instance).get_physical_device_calibrateable_time_domains(pdev).unwrap_or_default();
                 (khr::calibrated_timestamps::Device::new(&instance, &dev), domains)
@@ -754,6 +783,8 @@ impl Gpu {
                 queue: Mutex::new(queue),
                 shows,
                 on_screen,
+                reflex,
+                anti_lag,
                 calibrated,
                 family,
                 caps,

@@ -467,8 +467,11 @@ impl Driver {
             "fed" if w.first() == Some(&"tell") => crate::graphics::resolve::STRONG.store(number(1, None)? as u32, Relaxed),
             "fed" => crate::graphics::resolve::INSTEAD.store(match rest { "mask" => 1, "picture" => 2, _ => 0 }, Relaxed),
             "shoot" => {
-                let p: Vec<f32> = w.first().unwrap_or(&"").split(',').filter_map(|n| n.parse().ok()).collect();
-                crate::fighter::shoot(p.try_into().map_err(|_| "at which place? (x,y,z)")?, number(1, Some(4.0))?);
+                use crate::fighter::Mark;
+                let at = w.first().ok_or("at which place? (x,y,z)")?;
+                let p: Vec<f32> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+                let at = if at.contains(',') { Mark::Place(p.try_into().map_err(|_| "at which place? (x,y,z)")?) } else { Mark::Thing(crate::probe::place(at)?) };
+                crate::fighter::shoot(at, number(1, Some(4.0))?);
                 *self = Driver::default();
                 self.show();
             }

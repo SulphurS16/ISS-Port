@@ -91,6 +91,11 @@ impl config::shown::Here for Here {
     fn can(&self, key: &str, value: &str) -> bool {
         match key {
             "graphics.smoothing" => value == "game" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok()),
+            "display.low_latency" => match value {
+                "reflex" | "boost" => crate::graphics::core().g.caps.reflex,
+                "antilag" => crate::graphics::core().g.caps.anti_lag,
+                _ => true,
+            },
             "game.language" => value == "auto" || crate::system::has(value),
             _ => true,
         }

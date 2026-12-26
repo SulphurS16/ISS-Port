@@ -16,7 +16,7 @@ fn able(c: &Caps) -> &'static Can {
     CAN.get_or_init(|| {
         let is = |m| available(m).is_ok();
         // (NVIDIA's own file for DLSS isn't part of the download.)
-        Can { dlss: is(Method::Dlss), dlss_file: upscale::lacks_only_the_file(), fsr: is(Method::Fsr), xess: is(Method::Xess), rays: c.rays }
+        Can { dlss: is(Method::Dlss), dlss_file: upscale::lacks_only_the_file(), fsr: is(Method::Fsr), xess: is(Method::Xess), rays: c.rays, reflex: c.reflex, anti_lag: c.anti_lag }
     })
 }
 /// The launcher doesn't open the card: what it can do is written down for it.

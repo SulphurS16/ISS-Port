@@ -166,7 +166,7 @@ fn put(key: &str) {
             Ok(())
         }
         "display.low_latency" => {
-            crate::begins::ON.store(s.on(key), Relaxed);
+            crate::begins::choose(&s.get(key));
             Ok(())
         }
         "display.overlay" => {

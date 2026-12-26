@@ -3,6 +3,7 @@
 What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
+- Low Latency offers NVIDIA Reflex and AMD Anti-Lag 2 where your graphics driver has them. The port's own way stays the default, it keeps the frame rate higher.
 - Every release of the game can be played on its newest update: the European ones, the American, the Japanese and the Asian one. Only the European CUSA00004 could be tried, the port says so for the others. Copies with fewer languages work too.
 - The game's first hint, to look around, goes away once you move the mouse. It stayed for good, and every later hint waited behind it.
 - Where the story asks for a choice, the answer on the left is on the mouse's left button and the one on the right on its right button. It was the other way round.

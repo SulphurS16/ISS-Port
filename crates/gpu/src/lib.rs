@@ -12,7 +12,7 @@ mod vk;
 pub use format::{Format, FormatClass};
 pub use vk::{BINARIES, SPARING};
 pub use vk::{
-    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, SAMPLER_TWINS, MappedRange, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
+    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
 
 /// What a device can do beyond the base path.
@@ -44,6 +44,9 @@ pub struct Caps {
     pub parts: bool,
     /// It tells when a picture is on the screen (`Swapchain::on_screen`).
     pub present_wait: bool,
+    /// Its driver says when a frame is to begin: NVIDIA's Reflex (`Swapchain::reflex`), AMD's Anti-Lag 2 (`Gpu::anti_lag`).
+    pub reflex: bool,
+    pub anti_lag: bool,
     /// Whether depth is clamped instead of clipped is set while recording (`Commands::clamp_depth`), not in the pipeline.
     pub dynamic_clamp: bool,
     /// Pixel programs can read a triangle's three corners.

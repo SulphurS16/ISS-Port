@@ -2,7 +2,7 @@
 
 use super::{calls, core, pictures, screen};
 use crate::{display, places, say};
-use gnm::gpu::{Access, Buffer, Format, Image, ImageDesc, ImageKind, Region, Submission, usage};
+use gnm::gpu::{Access, Buffer, Format, Image, ImageDesc, ImageKind, Mark, Region, Submission, usage};
 use gnm::tape::{Frame, Tape};
 use gnm::{Context, Counts};
 use std::collections::VecDeque;
@@ -823,7 +823,9 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<
     let timing = if timed { super::between::timed(&mut l) } else { None };
     let submitted = sys::time::ticks();
     let s = sys::spans::span("submits", number);
+    crate::begins::mark(number, Mark::SubmitBegin);
     let n = c.submit(l, &[], None);
+    crate::begins::mark(number, Mark::SubmitEnd);
     drop(s);
     went(number, n);
     screen::show_frame(picture.as_deref());
@@ -1110,8 +1112,9 @@ fn hand_over_apart(i: u32) {
     super::between::passed_by();
     super::size::handed_over();
     super::behind::tidy();
-    let timed = crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped() || sys::spans::on();
+    let timed = crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || sys::spans::on();
     let number = handed_over();
+    crate::begins::mark(number, Mark::Ended);
     for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed, number });
     drop(s);
     before_the_next(number);
@@ -1160,13 +1163,18 @@ pub fn submit(shown: Option<u32>) {
     let card = shown.and_then(|_| card_copied(&mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     // (Where pictures between are made the frames are timed for them already.)
-    let timing = if (crate::meter::wants() || crate::begins::ON.load(Relaxed) || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
+    let timing = if (crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
     if shown.is_some() {
         super::between::newest();
     }
     let submitted = sys::time::ticks();
+    if shown.is_some() {
+        crate::begins::mark(handed_over(), Mark::Ended);
+        crate::begins::mark(handed_over(), Mark::SubmitBegin);
+    }
     let n = c.submit(l, &[], None);
     if let Some(i) = shown {
+        crate::begins::mark(handed_over(), Mark::SubmitEnd);
         went(handed_over(), n);
         screen::show_frame(picture(i).as_deref());
     }
