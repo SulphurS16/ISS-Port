@@ -26,7 +26,7 @@ If yours should work but doesn't, please [report it](report-a-bug.md).
 4. Choose your game folder. The launcher checks it and says what is missing.
 5. Click **Play**.
 
-The first start prepares the game for your graphics card and takes a minute or two. It happens again after an update of the graphics driver. You can play before it is done, but the game may stutter then.
+The first start prepares the game for your graphics card and takes a few minutes. It happens again after an update of the graphics driver. You can play before it is done, but the game may stutter then.
 
 Add-ons you own are found when their folder lies beside the game.
 

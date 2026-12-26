@@ -42,7 +42,7 @@ This is an early version.
 
 On the test PC (Ryzen 9 5900X, RTX 4090) at 2560x1440 without upscaling and without a limit the game runs at about 295 frames a second on average over 27 places from the whole game. That is with Frames In Between on Automatic.
 
-The first start prepares the game for your graphics card, once, for a minute or two.
+The first start prepares the game for your graphics card, once, for a few minutes. You can play while it does.
 
 ## Known issues
 

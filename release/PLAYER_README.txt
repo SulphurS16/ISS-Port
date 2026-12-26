@@ -14,8 +14,8 @@ the page you got it from. In a command prompt type
     certutil -hashfile ISS-Port-@VERSION@.zip SHA256
 
 The launcher prepares the game for your graphics card, once, and again after a
-new graphics driver. That takes a minute or two. You can play before it is
-done, but the game may stutter then.
+new graphics driver. That takes a few minutes. You can play before it is done,
+but the game may stutter then.
 
 
 THE GAME
