@@ -25,6 +25,7 @@ mod begins;
 mod blasts;
 mod bodies;
 mod boom;
+mod buttons;
 mod cloth;
 mod dialogs;
 mod dice;
@@ -118,8 +119,8 @@ impl Ours {
     fn of(tests: bool) -> Ours {
         let tests = if tests { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
         Ours {
-            table: [begins::table(), blasts::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect(),
-            calls: [graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect(),
+            table: [begins::table(), blasts::table(), boom::table(), buttons::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect(),
+            calls: [graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls(), scenes::calls()].into_iter().flatten().collect(),
             swaps: ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect(),
             sinces: ticks::sinces(),
             numbers: graphics::tiles::numbers(),
@@ -356,6 +357,8 @@ fn main() {
     }
     config::texts::read_in(language);
     let _ = config::caps::SIGN.set(window::sign);
+    // (No box of a test's, whatever is wrong with what it was given.)
+    settings::TEST.store(std::env::args().any(|a| matches!(a.as_str(), "--behind" | "--drive" | "--prepare")), Relaxed);
     let w = wishes().unwrap_or_else(|e| cant_start(exit::ARGUMENTS, &e));
     let test = w.behind || w.drive.is_some();
     settings::TEST.store(test, Relaxed);
@@ -616,7 +619,7 @@ impl Hands {
     fn look(&mut self, win: &window::Window) {
         if self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             self.asked = Some(Instant::now());
-            settings::rate(win.rate());
+            settings::rate(graphics::screen::pretended().unwrap_or_else(|| win.rate()));
             display::watched();
             graphics::hdr::system(win.hdr(), win.light());
             if !settings::TEST.load(Relaxed) {
@@ -664,9 +667,8 @@ fn open_window(size: (u32, u32), behind: bool) -> Result<window::Window, String>
     let w = window::Window::open(&window::Wish { title: config::NAME, size, behind })?;
     graphics::hdr::PLAIN.store(behind, Relaxed);
     graphics::hdr::system(w.hdr(), w.light());
-    let g = graphics::core().g;
-    let s = g.surface(w.surface(g.instance())?)?;
-    graphics::screen::open(s, w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;
+    let (g, its) = (graphics::core().g, w.surfaces());
+    graphics::screen::open(Box::new(move || g.surface(its.one(g.instance())?)), w.size(), if behind { gnm::gpu::Present::Immediate } else { gnm::gpu::Present::Wait })?;
     Ok(w)
 }
 

@@ -167,7 +167,7 @@ impl Line {
         let far = from.moves(mouse[0], mouse[1], size);
         // (By a point or two it doesn't matter.)
         let by_hand = far > 2.0;
-        if step <= 0.0 || step > if by_hand { 0.1 } else { 0.95 * SPAN } {
+        if step <= 0.0 || step > if by_hand { 0.5 } else { 0.95 * SPAN } {
             return None;
         }
         // (Leaps before this frame are taken out of the way: where it would have been, had they come before. One in this very frame isn't.)

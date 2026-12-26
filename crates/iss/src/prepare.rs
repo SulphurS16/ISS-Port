@@ -81,10 +81,13 @@ pub fn store() -> &'static (PathBuf, bool) {
     })
 }
 
-/// What a preparation holds for: the card, its driver, the port's translator.
+/// What a preparation holds for: the card, its driver, the port's translator, and the lists that say in which forms programs are used. (An update of the port that has learned of another form has it made
+/// before the game starts, not at the moment something is drawn with it.)
 fn holds_for() -> String {
     let c = &crate::graphics::core().g.caps;
-    format!("{} | {} | {:016x}\n", c.name, c.driver, gnm::shaders::VERSION)
+    // (Lines end in more than one way.)
+    let lists = crate::graphics::LISTS.iter().chain([&FIRST]).flat_map(|l| l.lines()).fold(0xcbf2_9ce4_8422_2325u64, |h, l| l.bytes().chain([10]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
+    format!("{} | {} | {:016x} | {lists:016x}\n", c.name, c.driver, gnm::shaders::VERSION)
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Which {

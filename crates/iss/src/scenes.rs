@@ -6,10 +6,20 @@
 //!
 //! So a scene goes on by the frame's own time here and is drawn towards the sound's: what they come apart by is gone in a quarter of a second, nobody hears it, and nothing jumps. Where
 //! the sound is somewhere else altogether (it stopped, or the PC did) it counts at once.
+//!
+//! **At a cut** the camera, its focus and the lamps switch one after the other within the last millisecond before a thirtieth of a second of the scene's time (measured in steps of 0.67 ms: the camera at
+//! 5.3662 s, the focus at 5.3668, the cut lies at 161 thirtieths). The console's times are whole milliseconds and a thirtieth, thirty a second, and hardly ever fall into that. The times here can be any: by
+//! the gap's length about one cut in ten at 165 frames a second had its first picture blurred by the focus and lit by the lamps of the shot before. So no scene is ever shown there: its time keeps clear of that gap, by
+//! 0.65 ms at most (`clear`). Found on 2026-12-27 by the picture check, which had seen it since the 25th.
+//!
+//! **Films** go by their sound as well (0x290ad0, a thread of their own, once for each frame that has gone out), and the same is done for them, but by the time itself: the game stands still behind a film,
+//! and a frame's step is nought there. (From 2026-12-25 until the 27th a film's clock went by that step: it stood still until it was 0.12 s behind and jumped, so that eight of a film's thirty pictures a
+//! second were seen, in the logos, the opening and every other one, however many frames the game showed. The owner saw it. The log says now how many are left out, `moments::Evenly`.)
 
 use crate::graphics::calls::rd;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Instant;
 
 /// Of a sound: the number it is played by, how far it is in seconds as the sound engine said last.
 const PLAYS: usize = 0x50;
@@ -87,8 +97,71 @@ host::for_game! {
                 }
             }
         }
-        if ON.load(Relaxed) || crate::steps::pretended().is_some() { h.at } else { h.said }
+        if ON.load(Relaxed) || crate::steps::pretended().is_some() { clear(h.at) } else { h.said }
     }
+}
+/// The gap before each thirtieth of a second of a scene's time in which not all of a cut has been made, and what lies safely behind it, in seconds.
+const GAP: (f64, f64) = (0.0011, 0.0002);
+/// How far from there a time is to go, forth or back.
+fn off_the_gap(time: f64) -> f64 {
+    let behind = time - (time * 30.0).round() / 30.0;
+    match behind {
+        b if b <= -GAP.0 || b >= GAP.1 => 0.0,
+        b if b < (GAP.1 - GAP.0) / 2.0 => -GAP.0 - b,
+        b => GAP.1 - b,
+    }
+}
+/// A sound's time, a thirtieth of a second behind the scene's, kept clear of that.
+fn clear(at: f32) -> f32 {
+    (at as f64 + off_the_gap(at as f64)).max(0.0) as f32
+}
+/// Of a scene: when it began by the game's clock, where it goes by that and not by a sound; the clock, 1440 a second.
+const BEGAN: usize = 0x130;
+const NEVER: i32 = -0x3840;
+const NOW: u32 = 0xe16294;
+host::for_game! {
+    /// Where a scene is: its time, its part, the time in that, its shot. (Without a sound it goes by the clock: a step of that further or back, where it would fall into the gap.)
+    fn where_it_is(scene: usize, time: *mut f32, part: *mut i32, within: *mut f32, shot: *mut i32) {
+        // SAFETY: the engine's scene and its clock, on the main thread.
+        let (began, now) = unsafe { (rd::<i32>(scene + BEGAN), rd::<i32>(host::at(NOW))) };
+        let by = if began == NEVER || !ON.load(Relaxed) { 0.0 } else { off_the_gap((now - began) as f64 / 1440.0) };
+        let put = |v: i32| {
+            // SAFETY: as above.
+            unsafe { ((scene + BEGAN) as *mut i32).write(v) }
+        };
+        if by != 0.0 {
+            put(began - if by > 0.0 { 1 } else { -1 });
+        }
+        own::where_it_is()(scene, time, part, within, shot);
+        if by != 0.0 {
+            put(began);
+        }
+    }
+}
+/// The sounds of the films under way (the city's TVs show some beside each other), and when each was asked last.
+static FILMS: Mutex<Vec<(Heard, Instant)>> = Mutex::new(Vec::new());
+host::for_game! {
+    /// How far a film's sound is, for the film's thread.
+    fn of_film(sound: usize) -> f32 {
+        // SAFETY: the engine's own sound, which the film holds.
+        let (said, plays) = unsafe { (rd::<f32>(sound + SAID), rd::<u32>(sound + PLAYS)) };
+        let now = Instant::now();
+        let mut l = FILMS.lock().unwrap();
+        l.retain(|f| now.saturating_duration_since(f.1).as_secs() < 5);
+        match l.iter_mut().find(|(h, _)| h.sound == sound && h.plays == plays) {
+            Some((h, asked)) => {
+                h.on(said, now.saturating_duration_since(std::mem::replace(asked, now)).as_secs_f32().min(1.0), true);
+                if ON.load(Relaxed) { h.at } else { said }
+            }
+            None => {
+                l.push((Heard { sound, plays, frame: 0, said, at: said, still: 0.0 }, now));
+                said
+            }
+        }
+    }
+}
+pub fn calls() -> Vec<host::Call> {
+    vec![host::Call { at: 0x290bc4, from: 0x482820, ours: of_film as *const () as usize }]
 }
 host::for_game! {
     /// A scene goes on, once a frame.
@@ -102,6 +175,7 @@ host::for_game! {
 }
 host::ours! {
     heard: 0x482820, fn(usize) -> f32, heard;
+    where_it_is(also): 0x3d1630, fn(usize, *mut f32, *mut i32, *mut f32, *mut i32), where_it_is;
     goes_on(also): 0x3cd430, fn(usize), goes_on;
 }
 
@@ -160,7 +234,8 @@ pub fn frame() {
     if *more == 0 && (off[..3].iter().any(|d| *d > 50.0) || off[3] > 10.0 && off[3] < 350.0 || off[4] > 10.0 || off[5] > 0.1 * wide) {
         crate::say!("a cut by {off:.1?}");
         lines.drain(..).for_each(|x| crate::say!("  {x}"));
-        *more = 4;
+        // (Where a test goes through a cut in the smallest steps, all of them.)
+        *more = if crate::steps::pretended().is_some_and(|r| r as f64 > 500.0) { 24 } else { 4 };
     }
     *was = is;
     if *more > 0 {
@@ -222,6 +297,29 @@ mod tests {
                 }
             }
             assert!(worst < 0.03 * step + 1e-4 && (rate < 100.0 || sounds > 0.7 * step.min(0.005)), "{rate}: {worst}, the sound's own {sounds}");
+        }
+    }
+    /// No time of a scene falls into the gap before a thirtieth, none is moved far, and none goes back.
+    #[test]
+    fn a_cut_is_whole_or_not_yet() {
+        for rate in [30.0f64, 60.0, 144.0, 165.0, 240.0, 450.0] {
+            let (mut last, mut moved) = (0.0f64, 0);
+            for i in 0..(rate as usize * 60) {
+                let at = i as f64 / rate + 0.0001 * (i % 7) as f64;
+                let to = clear(at as f32) as f64;
+                let behind = to - (to * 30.0).round() / 30.0;
+                assert!(behind <= -0.00105 || behind >= 0.00015, "{at}: {to}");
+                assert!((to - at).abs() < 0.0007 && to > last - 1e-9 || i == 0, "{at}: {to} after {last}");
+                moved += ((to - at).abs() > 1e-5) as usize;
+                last = to;
+            }
+            assert!(rate < 100.0 || moved < rate as usize * 60 / 15, "{rate}: {moved}");
+        }
+        // The clock's steps (0.69 ms): one more or less is enough.
+        for t in 0..14_400 {
+            let by = off_the_gap(t as f64 / 1440.0);
+            let to = (t + if by > 0.0 { 1 } else if by < 0.0 { -1 } else { 0 }) as f64 / 1440.0;
+            assert_eq!(off_the_gap(to), 0.0, "{t}");
         }
     }
     /// It stops: so does the scene, a tenth of a second later at most. It jumps: the scene goes there at once.

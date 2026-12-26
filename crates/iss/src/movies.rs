@@ -7,7 +7,7 @@ use host::for_game;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use video::{Decoder, Took};
 
 const FAILED: i32 = 0x80c1_0001u32 as i32;
@@ -197,6 +197,11 @@ fn instead(pair: [usize; 2]) -> [usize; 2] {
     let f = FORWARD.lock().unwrap();
     f.of.iter().find(|x| x.0 == pair).map_or(pair, |x| [copy(x.1) as usize, copy(x.1) as usize + size_of::<[u32; 8]>()])
 }
+/// This frame shows a film over the whole picture. (Asked once for each frame.)
+static COVERS: AtomicBool = AtomicBool::new(false);
+pub fn covers() -> bool {
+    COVERS.swap(false, Relaxed)
+}
 /// To bring the fault about (`ISS_MOVIE_LATE=<ms>`): the movies' thread hears so much later that a frame has gone out, as it does on a busy PC, and a frame takes so
 /// much longer between asking and drawing.
 static LATE: LazyLock<u64> = LazyLock::new(|| std::env::var("ISS_MOVIE_LATE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
@@ -237,6 +242,7 @@ for_game! {
         if *LATE > 0 {
             std::thread::sleep(std::time::Duration::from_millis(*LATE));
         }
+        COVERS.store(true, Relaxed);
         // SAFETY: the engine's own objects, on its main thread.
         unsafe { theirs::draw()(rd(host::at(FILMS)), rd(host::at(LIST)), pair[0], pair[1]) };
         theirs::dark()(0.0, host::at(DARK));

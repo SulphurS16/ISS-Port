@@ -49,9 +49,9 @@ pub(super) struct Evenly {
     last: Option<(Instant, Instant)>,
     /// How many, the sum of that in microseconds, how many were off by more than `SEEN`.
     count: [u64; 3],
-    /// The film on show and which of its pictures, since when; how many went by, their times in all, how many stayed more than a frame of 165 a second too long or too short.
+    /// The film on show and which of its pictures, since when; how many went by, their times in all, how many stayed more than a frame of 165 a second too long or too short, how many never came.
     film: Option<((usize, i64), Instant)>,
-    films: [u64; 3],
+    films: [u64; 4],
 }
 const SEEN: Duration = Duration::from_micros(2500);
 /// How long a film's picture lasts (29.97 a second).
@@ -72,10 +72,11 @@ impl Evenly {
         match (&mut self.film, film) {
             (Some((f, since)), Some(now)) if f.0 == now.0 && f.1 != now.1 => {
                 let stayed = at.saturating_duration_since(*since).as_secs_f64();
-                if now.1 == f.1 + 1 && stayed < 0.2 {
+                if now.1 > f.1 && stayed < 0.5 {
                     self.films[0] += 1;
                     self.films[1] += (stayed * 1e6) as u64;
                     self.films[2] += ((stayed - FILMS).abs() > 0.0065) as u64;
+                    self.films[3] += (now.1 - f.1 - 1) as u64;
                 }
                 self.film = Some((now, at));
             }
@@ -85,13 +86,13 @@ impl Evenly {
     }
     /// For the log, since this was last asked.
     pub fn told(&mut self) -> String {
-        let ([n, sum, seen], [films, long, off]) = (std::mem::take(&mut self.count), std::mem::take(&mut self.films));
+        let ([n, sum, seen], [films, long, off, out]) = (std::mem::take(&mut self.count), std::mem::take(&mut self.films));
         let mut s = String::new();
         if n > 0 {
             s = format!(", {:.2} ms off what they show from one to the next, {seen} of {n} by more than 2.5", sum as f64 / n as f64 / 1e3);
         }
         if films > 0 {
-            s += &format!("; {films} pictures of films, each on for {:.1} ms, {off} of them a step too long or too short", long as f64 / films as f64 / 1e3);
+            s += &format!("; {films} pictures of films, each on for {:.1} ms, {off} of them a step too long or too short, {out} left out", long as f64 / films as f64 / 1e3);
         }
         s
     }
@@ -138,5 +139,13 @@ mod tests {
         // Two close together, then none: as the logos were.
         (0..100).for_each(|i| e.picture(ms(1000.0 + 6.0 * i as f64), ms(1009.0 + 12.0 * (i / 2) as f64 + (i % 2) as f64), None));
         assert!(e.told().contains("99 of 99"));
+        // A film's thirty pictures a second at 165: five or six steps each. Then every fourth of them only, as from 2026-12-25 on.
+        let film = |e: &mut Evenly, from: f64, every: i64| (0..990).for_each(|i| { let at = from + i as f64 / 0.165; e.picture(ms(at), ms(at), Some((1, (at - from) as i64 * 30 / 1000 / every * every))) });
+        film(&mut e, 3000.0, 1);
+        let s = e.told();
+        assert!(s.contains("; 179 pictures of films, each on for 33.") && s.ends_with("0 of them a step too long or too short, 0 left out"), "{s}");
+        film(&mut e, 10_000.0, 4);
+        let s = e.told();
+        assert!(s.contains("; 44 pictures of films, each on for 13") && s.ends_with("44 of them a step too long or too short, 132 left out"), "{s}");
     }
 }

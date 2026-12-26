@@ -326,6 +326,7 @@ impl Driver {
             },
             // (As if the display took no pictures: `asleep on`.)
             "asleep" => crate::graphics::screen::ASLEEP.store(rest != "off", Relaxed),
+            "surface" => crate::graphics::screen::lose(),
             "letters" => crate::paper::TRIAL.store((rest != "off") as u32, Relaxed),
             "sounds" if rest == "places" => crate::sounds::check(true),
             "sounds" => {

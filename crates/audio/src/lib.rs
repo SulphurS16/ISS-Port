@@ -141,6 +141,50 @@ fn loudness(b: &mut [f32], channels: usize) {
     }
 }
 
+/// How the sound comes and goes where it would else break off, and keeps within what the device can play. (From the owner's First Light port, 34255c2, `crates/ifl/src/audio.rs`, who has it from
+/// their Bloodborne port. Until 2026-12-26 a gap broke the sound off from one sample to the next, which clicks, and many sounds at once were cut off at the top, which rattles.)
+struct Level {
+    /// What was heard last; whether there is something to be heard (1) or not (0), or on the way.
+    last: Frame,
+    there: f32,
+    /// What all is turned down by where it would be louder than the device can play.
+    held: f32,
+}
+static LEVEL: Mutex<Level> = Mutex::new(Level::NEW);
+/// Moments over which a sound comes or goes that would else break off: 2.7 ms.
+const FADE: f32 = 128.0;
+impl Level {
+    const NEW: Level = Level { last: [0.0; 8], there: 0.0, held: 1.0 };
+    /// The next moment, from what waits (nothing: what was heard last dies away).
+    fn next(&mut self, waits: Option<Frame>) -> Frame {
+        match waits {
+            Some(f) => (self.last, self.there) = (f, (self.there + 1.0 / FADE).min(1.0)),
+            None => self.there = (self.there - 1.0 / FADE).max(0.0),
+        }
+        self.last.map(|v| v * self.there)
+    }
+    /// Keeps the peaks of many sounds at once below what the device can play: turned down just before one, and back up over a fifth of a second.
+    fn keep(&mut self, out: &mut [f32], n: usize) {
+        const PART: usize = 32;
+        const MOST: f32 = 0.985;
+        let need: Vec<f32> = out.chunks(PART * n).map(|p| MOST / p.iter().fold(MOST, |m, v| m.max(v.abs()))).collect();
+        for (i, p) in out.chunks_mut(PART * n).enumerate() {
+            let next = need[i].min(need.get(i + 1).copied().unwrap_or(1.0));
+            let (from, to) = (self.held, next.min(self.held + PART as f32 / 9600.0).min(1.0));
+            self.held = to;
+            if from == 1.0 && to == 1.0 {
+                continue;
+            }
+            let k = (p.len() / n).max(1);
+            for (j, f) in p.chunks_exact_mut(n).enumerate() {
+                let g = from + (to - from) * (j + 1) as f32 / k as f32;
+                f.iter_mut().for_each(|v| *v *= g);
+            }
+        }
+        out.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
+    }
+}
+
 /// A port's number, from 1 on.
 pub fn open(layout: Layout) -> usize {
     let mut o = output();
@@ -225,16 +269,17 @@ pub fn play(blocks: &[(usize, &[f32])]) {
 fn take(frames: usize, to: &mut Vec<f32>) {
     let mut o = output();
     let channels = o.channels;
+    let mut level = LEVEL.lock().unwrap_or_else(|e| e.into_inner());
     for _ in 0..frames {
-        let mut f = [0.0; 8];
-        for p in o.ports.iter_mut().flatten() {
-            if let Some(g) = p.waiting.pop_front() {
-                f.iter_mut().zip(g).for_each(|(a, b)| *a += b);
-            }
+        let mut f: Option<Frame> = None;
+        for g in o.ports.iter_mut().flatten().filter_map(|p| p.waiting.pop_front()) {
+            f.get_or_insert([0.0; 8]).iter_mut().zip(g).for_each(|(a, b)| *a += b);
         }
-        mix(&f, channels, to);
+        mix(&level.next(f), channels, to);
     }
     drop(o);
+    loudness(to, channels);
+    level.keep(to, channels);
     TAKEN.notify_all();
 }
 
@@ -299,7 +344,6 @@ mod device {
         let channels = output().channels;
         let mut b = Vec::new();
         take((more.max(0) as usize).div_ceil(4 * channels), &mut b);
-        crate::loudness(&mut b, channels);
         // SAFETY: the stream that asks, and our samples.
         unsafe { SDL_PutAudioStreamData(s, b.as_ptr().cast(), (b.len() * 4) as c_int) };
     }
@@ -370,6 +414,19 @@ mod tests {
         assert_eq!(go(&Layout::Stereo.frame(&s), 2), [1.0, 2.0]);
         assert_eq!(go(&s, 8), s);
         assert_eq!(go(&[0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], 2), [THREE_DB, THREE_DB]);
+    }
+
+    #[test]
+    fn a_gap_comes_softly_and_peaks_stay_whole() {
+        let mut l = Level::NEW;
+        let mut run = |n: usize, there: bool| (0..n).map(|_| l.next(there.then_some([0.8; 8]))[0]).collect::<Vec<f32>>();
+        let step = |o: &[f32], from: f32| o.iter().fold((from, 0f32), |(b, m), v| (*v, m.max((v - b).abs()))).1;
+        let (begins, breaks) = (run(1000, true), run(1000, false));
+        assert!(step(&begins, 0.0) < 0.01 && begins[999] == 0.8 && step(&breaks, 0.8) < 0.01 && breaks[999] == 0.0);
+        // A peak twice as loud as can be played keeps its shape: nothing is cut off, and it is turned down before it comes.
+        let mut out: Vec<f32> = (0..2048).map(|i| ((i / 2) as f32 * 0.1).sin() * if (800..1200).contains(&i) { 2.0 } else { 0.4 }).collect();
+        l.keep(&mut out, 2);
+        assert!(out.iter().all(|v| v.abs() <= 0.986) && out.iter().filter(|v| v.abs() > 0.98).count() < 40);
     }
 
     /// Without a device blocks take as long as they would sound, and are written down.

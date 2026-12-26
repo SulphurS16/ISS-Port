@@ -599,10 +599,13 @@ impl Programs {
             sets.push(vec![]);
         }
         let mut new = false;
+        let light = self.uses.is_light(h);
         for f in &sets {
-            new |= self.make_form(source, h, Variant { images: images.clone(), ..Default::default() }, f)?;
-            for w in self.uses.ways(h) {
-                new |= self.make_form(source, h, variant_of(w, images.clone(), false), f)?;
+            for degamma in [false, true].into_iter().filter(|d| light || !d) {
+                new |= self.make_form(source, h, Variant { images: images.clone(), degamma, ..Default::default() }, f)?;
+                for w in self.uses.ways(h) {
+                    new |= self.make_form(source, h, variant_of(w, images.clone(), degamma), f)?;
+                }
             }
         }
         for v in self.others(source, h, &images) {
@@ -969,7 +972,9 @@ impl Programs {
         }
         if any {
             images.iter().for_each(|n| textures.twin(*n));
-            p.degamma.store(true, Relaxed);
+            if !p.degamma.swap(true, Relaxed) {
+                self.uses.light(p.hash);
+            }
         }
     }
 

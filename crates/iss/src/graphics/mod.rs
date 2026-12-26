@@ -111,9 +111,10 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
     // (What the port's own test runs learned of them comes with it: which are used, in which ways.)
-    c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
-    c.programs.uses.keep(&notes.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
-    c.programs.keep_formats(&notes.join("formats.txt"), include_str!("../../../../data/formats-in-use.txt"));
+    let [images, uses, formats, _] = LISTS;
+    c.programs.remember(notes.join("images.txt"), images);
+    c.programs.uses.keep(&notes.join("used.txt"), uses);
+    c.programs.keep_formats(&notes.join("formats.txt"), formats);
     c.programs.keep_pipelines(notes.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     if let Some(f) = cache {
@@ -125,6 +126,14 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     resolve::start();
     Ok(())
 }
+/// What the port's own test runs learned of the game's programs: which of them turned out to have other pictures than they say, which are used and in what ways, with what formats, and how their corners
+/// are fetched. All of it decides what is made before the game starts (`prepare`).
+pub const LISTS: [&str; 4] = [
+    include_str!("../../../../data/images-put-right.txt"),
+    include_str!("../../../../data/programs-in-use.txt"),
+    include_str!("../../../../data/formats-in-use.txt"),
+    include_str!("../../../../data/fetches.txt"),
+];
 /// The port's own small programs for the card, all of them made at once, whatever the settings are: with nothing kept by the driver yet each takes it up to some hundredths of a second, and the
 /// first picture between two frames, or the first moment an effect is switched on, would wait for that.
 pub fn own_ahead() {

@@ -31,7 +31,7 @@ pub fn key(p: &gnm::shaders::Program) -> u64 {
 pub fn remember(file: PathBuf) {
     let mut m: HashMap<u64, Vec<Vec<(u8, u8)>>> = HashMap::new();
     // (What many runs on this port's first PC saw, and this player's.)
-    for l in include_str!("../../../../data/fetches.txt").lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
+    for l in super::LISTS[3].lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
         let mut w = l.split_whitespace();
         let Some(k) = w.next().and_then(|k| u64::from_str_radix(k, 16).ok()) else { continue };
         let from: Option<Vec<(u8, u8)>> = w.map(|x| x.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).collect();

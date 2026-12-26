@@ -3,10 +3,11 @@
 //! port, gathered by going through the whole game, and the player's own, which every run adds to.
 //!
 //! A line of a list: `visit` (a run begins, or in a test another place; `visits <n>`: so many), or a program's key and what is known of it: how many visits used it
-//! (`x<n>`; once where nothing is said), and the special ways it is used in (`<n>,<n>,<n>,<n>`, with a fifth where that isn't 0).
+//! (`x<n>`; once where nothing is said), the special ways it is used in (`<n>,<n>,<n>,<n>`, with a fifth where that isn't 0), and `light` where one of its samplers turns display values into light
+//! (`Programs::light`: a form of its own. Until 2026-12-26 nobody noted that, and five such held up a new player's first minute with everything else prepared).
 
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering::*};
@@ -19,6 +20,7 @@ pub type Way = (u32, u8, u8, bool, bool);
 struct List {
     visits: u32,
     all: HashMap<u64, (u32, Vec<Way>)>,
+    light: HashSet<u64>,
 }
 impl List {
     fn read(&mut self, text: &str) {
@@ -33,7 +35,9 @@ impl List {
                     let mut once = true;
                     for t in w {
                         once = false;
-                        if let Some(n) = t.strip_prefix('x') {
+                        if t == "light" {
+                            self.light.insert(k);
+                        } else if let Some(n) = t.strip_prefix('x') {
                             e.0 += n.parse::<u32>().unwrap_or(0);
                         } else if let [m, f, r, two, ref cut @ ..] = t.split(',').filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>()[..] {
                             let way = (m, f as u8, r as u8, two != 0, cut.first().is_some_and(|c| *c != 0));
@@ -51,7 +55,7 @@ impl List {
     fn write(&self) -> String {
         let mut l: Vec<_> = self.all.iter().collect();
         l.sort_by_key(|x| (std::cmp::Reverse(x.1.0), *x.0));
-        let line = |(k, (n, ways)): (&u64, &(u32, Vec<Way>))| std::iter::once(format!("{k:016x} x{n}")).chain(ways.iter().map(text)).collect::<Vec<_>>().join(" ");
+        let line = |(k, (n, ways)): (&u64, &(u32, Vec<Way>))| std::iter::once(format!("{k:016x} x{n}")).chain(ways.iter().map(text)).chain(self.light.contains(k).then(|| "light".into())).collect::<Vec<_>>().join(" ");
         std::iter::once(format!("visits {}", self.visits)).chain(l.into_iter().map(line)).chain([String::new()]).collect::<Vec<_>>().join("\n")
     }
     fn common(&self, key: u64) -> bool {
@@ -123,6 +127,22 @@ impl Uses {
             let _ = writeln!(f, "{key:016x} {}", text(&way));
         }
     }
+    /// One of a program's samplers turns display values into light.
+    pub fn light(&self, key: u64) {
+        let mut b = self.l.lock();
+        let b = &mut *b;
+        if b.shipped.light.contains(&key) || !b.own.light.insert(key) {
+            return;
+        }
+        b.own.all.entry(key).or_default();
+        if let Some(f) = &mut b.file {
+            let _ = writeln!(f, "{key:016x} light");
+        }
+    }
+    pub fn is_light(&self, key: u64) -> bool {
+        let b = self.l.lock();
+        b.shipped.light.contains(&key) || b.own.light.contains(&key)
+    }
     /// 0: used nearly everywhere; 1: used somewhere; 2: nobody has seen it used.
     pub fn rarity(&self, key: u64) -> usize {
         let b = self.l.lock();
@@ -172,11 +192,13 @@ mod tests {
                 u.way(0xdd, (1, 0, 255, true, false));
                 u.way(0xdd, (0, 0, 255, false, true));
                 u.way(0xaa, (0, 0, 2, false, false));
+                (0..2).for_each(|_| u.light(0xaa));
             }
         }
         let u = Uses::default();
         u.keep(&file, shipped);
         assert_eq!([0xaa, 0xbb, 0xcc, 0xdd, 0xee].map(|k| u.rarity(k)), [0, 1, 0, 1, 2]);
+        assert_eq!([0xaa, 0xbb].map(|k| u.is_light(k)), [true, false]);
         assert_eq!((u.ways(0xdd), u.ways(0xaa), u.ways(0xee)), (vec![(1, 0, 255, true, false), (0, 0, 255, false, true)], vec![(0, 0, 2, false, false)], vec![]));
         // (Told together by now, but for the last runs.)
         let text = std::fs::read_to_string(&file).unwrap();

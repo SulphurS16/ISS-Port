@@ -75,6 +75,21 @@ impl Gpu {
 }
 
 impl Swapchain {
+    /// Another surface for the same window, after the driver has lost this one. (`resize` makes its images. From the owner's First Light port, 34255c2.)
+    pub fn resurface(&mut self, new: Surface) {
+        self.quiet();
+        self.let_go();
+        // SAFETY: nothing uses either any more; the surface was made for this device's instance and is nobody else's.
+        unsafe {
+            if self.raw != vk::SwapchainKHR::null() {
+                self.gpu.swap.destroy_swapchain(std::mem::take(&mut self.raw), None);
+            }
+            self.gpu.surface.destroy_surface(self.surface.raw, None);
+        }
+        self.surface = new;
+        self.version += 1;
+        (self.width, self.height) = (0, 0);
+    }
     /// Everything submitted and handed over so far is through: what the window's images were used for is over.
     fn quiet(&mut self) {
         let g = self.gpu;
@@ -135,6 +150,8 @@ impl Swapchain {
             let f = wide.map(|w| w.0).or(formats.iter().filter(plain).find(|f| f.format == vk::Format::B8G8R8A8_UNORM)).or(formats.iter().filter(plain).find(|f| f.format == vk::Format::R8G8B8A8_UNORM)).or(formats.first()).ok_or("the window has no format")?;
             let modes = g.surface.get_physical_device_surface_present_modes(g.pdev, self.surface.raw).unwrap_or_default();
             let want = match mode {
+                // (A pretended display takes its pictures by itself, whatever the real one does: `screen::PRETENDS`.)
+                Present::Wait if std::env::var_os("ISS_PRETENDS").is_some() => vk::PresentModeKHR::MAILBOX,
                 Present::Wait => vk::PresentModeKHR::FIFO,
                 Present::Newest => vk::PresentModeKHR::MAILBOX,
                 Present::Immediate => vk::PresentModeKHR::IMMEDIATE,
@@ -259,11 +276,14 @@ impl Swapchain {
 pub enum Refusal {
     /// It changed: `Swapchain::resize` first.
     Changed,
+    /// The driver has lost what stands for the window: `Swapchain::resurface` first.
+    Lost,
     Other(String),
 }
 fn refusal(e: vk::Result, what: &str) -> Refusal {
     match e {
-        vk::Result::ERROR_OUT_OF_DATE_KHR => Refusal::Changed,
+        vk::Result::ERROR_OUT_OF_DATE_KHR | vk::Result::ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT => Refusal::Changed,
+        vk::Result::ERROR_SURFACE_LOST_KHR => Refusal::Lost,
         e => Refusal::Other(format!("{what}: {e}")),
     }
 }

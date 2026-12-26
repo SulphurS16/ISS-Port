@@ -1123,8 +1123,9 @@ struct Handed {
     step: f32,
     plain: f32,
     took: Took,
-    /// Which of the two pictures for the display it was drawn to, its number, its submission.
+    /// Which of the two pictures for the display it was drawn to, and that one itself; its number, its submission.
     shown: u32,
+    picture: Arc<Image>,
     number: u64,
     submission: u64,
 }
@@ -1141,7 +1142,7 @@ struct Next {
 #[derive(Default)]
 struct State {
     /// Built, not handed over yet.
-    built: Option<(Drawn, u32, Took)>,
+    built: Option<(Drawn, u32, Arc<Image>, Took)>,
     frame: Option<Handed>,
     /// What is known of the next frame early, and which frame it is the next of.
     next: Option<(u64, Next)>,
@@ -1283,10 +1284,12 @@ fn close() {
 fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
     core().again.get_or_init(|| shaped);
     core().anew.get_or_init(|| skins);
+    // (Under a film that covers the picture the world may be drawn already: what lies between two such frames is the film's own picture again.)
+    let covered = crate::movies::covers();
     let before = {
         let mut s = STATE.lock().unwrap();
         s.kept = if core().keeping.swap(true, Relaxed) { s.kept + 1 } else { 0 };
-        let whole = s.kept >= 2;
+        let whole = s.kept >= 2 && !covered;
         let now = view().and_then(|v| Camera::of(&v));
         let last = std::mem::replace(&mut s.last, now);
         last.filter(|_| know_back(&lists) && whole)
@@ -1294,13 +1297,21 @@ fn kept(lists: Vec<Tape>, shown: u32, plain: impl Fn(Vec<Tape>) -> Vec<Submissio
     let Some(before) = before else { return plain(lists) };
     let (mut l, drawn) = build(lists, &before);
     let took = timed(&mut l);
-    let old = std::mem::replace(&mut STATE.lock().unwrap().built, drawn.map(|d| (d, shown, took)));
+    // (The one it is drawn to, whatever the engine has in its place by the time a picture between is made.)
+    let built = match (drawn, super::frame::picture(shown)) {
+        (Some(d), Some(p)) => Some((d, shown, p, took)),
+        (d, _) => {
+            d.into_iter().for_each(|d| d.done());
+            None
+        }
+    };
+    let old = std::mem::replace(&mut STATE.lock().unwrap().built, built);
     let_go(old);
     l
 }
 /// A frame nothing will be made of. (Its commands could be run once more, so all that is dropped on the card waits for them. Until 2026-12-26 the frame in which pictures between were switched
 /// off stayed here for good; the owner's Bloodborne port lost 7 GB in a minute by the same, its db0dec4.)
-fn let_go(built: Option<(Drawn, u32, Took)>) {
+fn let_go(built: Option<(Drawn, u32, Arc<Image>, Took)>) {
     if let Some((d, ..)) = built {
         d.done();
     }
@@ -1360,7 +1371,7 @@ pub fn handed_over(submission: u64) {
     s.number = super::screen::frame();
     let number = s.number;
     *NEWEST.lock().unwrap() = number;
-    s.frame = s.built.take().map(|(drawn, shown, took)| Handed { drawn, step: clock(), plain: plain_clock(), took, shown, number, submission });
+    s.frame = s.built.take().map(|(drawn, shown, picture, took)| Handed { drawn, step: clock(), plain: plain_clock(), took, shown, picture, number, submission });
     if s.frame.is_none() {
         // (There is nothing to wait for before the next one: `close`.)
         s.through = number;
@@ -1453,7 +1464,10 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, timed: &mut VecDequ
     let pace = if f.step > 0.0 { (next.step / f.step).clamp(0.0, 3.0) as f64 } else { 0.0 };
     // (Further than that in one frame, he was put somewhere else.)
     let went = d.hero.zip(next.hero).map(|(a, b)| std::array::from_fn::<f64, 3, _>(|k| b[k] - a[k])).filter(|w| w.iter().all(|x| x.abs() < APART.0));
-    if next.cut {
+    // (Another size since: nothing leads from the one to the other. Until 2026-12-27 such a picture was taken from the new target, into which nobody had drawn yet: noise for a moment, whenever the
+    // resolution was changed in play. Found by the tours with players' settings.)
+    let anew = super::frame::picture(f.shown).is_none_or(|p| !Arc::ptr_eq(&p, &f.picture));
+    if next.cut || anew {
         count(CUT, 1);
         return Ok(());
     }
@@ -1479,12 +1493,12 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, timed: &mut VecDequ
         }
         l.extend(d.again(&p)?);
         let check = Check::of(d, &mut l);
-        let picture = super::frame::picture(f.shown).ok_or("there is no picture")?;
-        let i = image(k as usize - 1, &picture)?;
+        let picture = &f.picture;
+        let i = image(k as usize - 1, picture)?;
         let mut c = core().g.commands()?;
         c.buffers(Access::All, Access::All);
         c.barriers();
-        copy(&mut c, &picture, &i);
+        copy(&mut c, picture, &i);
         c.buffers(Access::CopyTo, Access::All);
         l.push(c.finish());
         let film = super::frame::film_picture(&i, &mut l);

@@ -138,11 +138,9 @@ impl Window {
         }
     }
 
-    /// A surface of Vulkan's for it; both as plain numbers, an instance and what comes back.
-    pub fn surface(&self, instance: u64) -> Result<u64, String> {
-        let mut s: VkSurfaceKHR = unsafe { std::mem::zeroed() };
-        // SAFETY: the instance is the caller's, the window ours.
-        if unsafe { SDL_Vulkan_CreateSurface(self.raw, instance as usize as VkInstance, std::ptr::null(), &mut s) } { Ok(s as u64) } else { Err(error("no surface")) }
+    /// Makes more of them from any thread, for as long as the window is there.
+    pub fn surfaces(&self) -> Surfaces {
+        Surfaces(self.raw as usize)
     }
     pub fn size(&self) -> (u32, u32) {
         let (mut w, mut h) = (0, 0);
@@ -193,6 +191,17 @@ impl Window {
                 more = SDL_PollEvent(&mut e);
             }
         }
+    }
+}
+/// A window's surfaces of Vulkan's.
+#[derive(Clone, Copy)]
+pub struct Surfaces(usize);
+impl Surfaces {
+    /// Both as plain numbers, an instance and what comes back.
+    pub fn one(self, instance: u64) -> Result<u64, String> {
+        let mut s: VkSurfaceKHR = unsafe { std::mem::zeroed() };
+        // SAFETY: the instance is the caller's, the window ours. (SDL hands both on to the driver, with the system's own name of the window.)
+        if unsafe { SDL_Vulkan_CreateSurface(self.0 as *mut SDL_Window, instance as usize as VkInstance, std::ptr::null(), &mut s) } { Ok(s as u64) } else { Err(error("no surface")) }
     }
 }
 impl Drop for Window {

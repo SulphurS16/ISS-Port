@@ -2,9 +2,9 @@
 //! for who has no touchpad (`thumb`).
 //!
 //! Only the graffiti ask for how it is held. The PS4 has the controller laid on its side, shaken like a can, and pointed like one while R2 sprays. What is wanted the game's scripts
-//! say themselves, by what they ask the controller at every moment: which way its own second axis looks, as long as it is to be laid down and shaken (`GYRO_Y_AXIS`), and where it points, as
-//! long as he paints (`GYRO_RETICLE_POS`). Here the controller lies on its side by itself, the mouse moved fast or the attack button held shakes it, and the mouse (or the right stick)
-//! points it.
+//! say themselves, by what they ask the controller at every moment: which way its own second axis looks, as long as it is to be laid down (`GYRO_Y_AXIS`), whether it was shaken
+//! (`IS_BTNK_PRESSED`, 0x16), and where it points, as long as he paints (`GYRO_RETICLE_POS`). Here the controller lies on its side by itself, the mouse moved fast or the attack button held
+//! shakes it, and the mouse (or the right stick) points it.
 //!
 //! (Until 2026-12-26 the texts on the screen were the sign, as looked up while they are shown. After a new game's films each is looked up once and never again: whoever took longer than a second
 //! and a half, because they had left the window, could never shake the can. And whoever pressed a walking key while painting had it out of the hand for good.)
@@ -15,8 +15,8 @@ use host::{for_game, ours};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// The scripts ask with every tick: after so long without it, it isn't wanted any more, or the game is halted.
-const GONE: Duration = Duration::from_millis(500);
+/// The scripts ask with every tick: after so long without it, it isn't wanted any more, or the game is halted. (Long enough for a PC that manages five frames a second.)
+const GONE: Duration = Duration::from_millis(1000);
 /// Where the game keeps what counts as straight ahead for its own controller, sideways and up, in radians (0x24b790 drags it along when the controller points further than it looks).
 const MIDDLE: u32 = 0x1d1_c3f0 + 0x920;
 /// How long the hand takes to turn the controller, in seconds. (At once would count as a shake.)
@@ -28,8 +28,9 @@ const STICK: f32 = 45.0;
 const REACH: [f32; 2] = [20.054, 14.324];
 
 struct Hand {
-    /// When the game last asked how it lies, and where it points.
+    /// When the game last asked how it lies, whether it was shaken, and where it points.
     how: Option<Instant>,
+    shaken: Option<Instant>,
     whereto: Option<Instant>,
     /// How far on its side it lies, 0 to 1, and where it points, in degrees to the right and up.
     lies: f32,
@@ -65,15 +66,15 @@ fn held(lies: f32, points: [f32; 2]) -> [f32; 4] {
 }
 
 impl Hand {
-    const LEVEL: Hand = Hand { how: None, whereto: None, lies: 0.0, points: [0.0; 2], mouse: [0.0; 2], shakes: None, last: None };
+    const LEVEL: Hand = Hand { how: None, shaken: None, whereto: None, lies: 0.0, points: [0.0; 2], mouse: [0.0; 2], shakes: None, last: None };
     /// `h`: what is held, without anything that tells how.
     fn hold(&mut self, h: &mut Held, now: Instant) {
         let s = self.last.replace(now).map_or(0.0, |l| (now - l).as_secs_f32().min(0.1));
         let [mx, my] = std::mem::take(&mut self.mouse);
         let asked = |t: Option<Instant>| t.is_some_and(|t| now.saturating_duration_since(t) < GONE);
         let pointed = asked(self.whereto);
-        let shake = asked(self.how) && !pointed;
-        self.lies = (self.lies + if shake || pointed { s / TURNS } else { -s / TURNS }).clamp(0.0, 1.0);
+        let shake = asked(self.shaken) && !pointed;
+        self.lies = (self.lies + if asked(self.how) || shake || pointed { s / TURNS } else { -s / TURNS }).clamp(0.0, 1.0);
         if pointed {
             let by = [mx * COUNT + h.sticks[2] * STICK * s, -my * COUNT - h.sticks[3] * STICK * s];
             self.points = std::array::from_fn(|i| (self.points[i] + by[i]).clamp(-REACH[i], REACH[i]));
@@ -111,7 +112,17 @@ pub fn hold(h: &mut Held) {
         unsafe { (host::at(MIDDLE) as *mut [f32; 2]).write([0.0; 2]) };
     }
 }
+/// Which buttons each kind of them stands for, a word each (`IS_BTNK_PRESSED` and its like go by it), and those that stand for a shake: a strong pull, and one while it lies on its side.
+const KINDS: u32 = 0xe17220;
+const SHAKES: u32 = 0x180_0000;
 for_game! {
+    fn kind_pressed(within: f32, pad: usize, kind: i32) -> u64 {
+        // SAFETY: the engine's own table, as its function reads it.
+        if kind > 0 && unsafe { (host::at(KINDS) as *const u32).add(kind as usize).read() } & SHAKES != 0 {
+            HAND.lock().unwrap().shaken = Some(Instant::now());
+        }
+        own::kind_pressed()(within, pad, kind)
+    }
     #[allow(improper_ctypes_definitions)]
     fn second_axis(pad: usize) -> Four {
         HAND.lock().unwrap().how = Some(Instant::now());
@@ -307,6 +318,7 @@ for_game! {
 ours! {
     reticle(also): 0x24e020, fn(usize) -> Four, reticle;
     second_axis(also): 0x24e060, fn(usize) -> Four, second_axis;
+    kind_pressed(also): 0x24dde0, fn(f32, usize, i32) -> u64, kind_pressed;
     touches(also): 0x24dfe0, fn(usize) -> i32, touches;
     touch_x(also): 0x24df60, fn(usize) -> f32, touch_x;
     touch_y(also): 0x24df80, fn(usize) -> f32, touch_y;
@@ -426,23 +438,22 @@ mod tests {
         hand.how = Some(at(10));
         let l: Vec<f32> = (1..=40).map(|i| look(&mut hand, 10 + 10 * i, 0).pulled[0].abs()).collect();
         assert!(l[0] < 0.1 && l.windows(2).all(|w| w[1] >= w[0] - 1e-6 && w[1] - w[0] < 0.08) && (l[39] - 1.0).abs() < 1e-3, "{l:?}");
-        // Shaken by the button for as long as that goes on, also after minutes; never taken for a rest on its other side.
+        // Shaken by the button once that is asked for and as long as it is, also after minutes; never taken for a rest on its other side.
         let most = |hand: &mut Hand, from: u64, buttons: u32| {
             let l: Vec<Held> = (0..45).map(|i| look(hand, from + 10 * i, buttons)).collect();
             assert!(l.iter().all(|h| h.turning[0] > 0.05 || (h.pulled[0].abs() - 1.0).abs() < 1e-3));
             l.iter().map(|h| (h.pulled[0].abs() - 1.0).abs()).fold(0.0, f32::max)
         };
         hand.how = Some(at(420));
-        assert!(most(&mut hand, 421, 0) < 1e-3);
-        hand.how = Some(at(300_000));
-        look(&mut hand, 300_001, 0);
-        look(&mut hand, 300_400, 0);
-        hand.how = Some(at(300_400));
-        for i in 0..4 {
-            look(&mut hand, 300_410 + 100 * i, 0);
+        assert!(most(&mut hand, 421, button::R2) < 1e-3);
+        for i in 0..5 {
+            hand.shaken = Some(at(300_000 + 100 * i));
+            look(&mut hand, 300_001 + 100 * i, 0);
         }
-        hand.how = Some(at(300_800));
-        assert!(hand.lies == 1.0 && most(&mut hand, 300_801, button::R2) > 2.0);
+        hand.shaken = Some(at(300_800));
+        assert!(most(&mut hand, 300_801, 0) < 1e-3);
+        hand.shaken = Some(at(301_250));
+        assert!(hand.lies == 1.0 && most(&mut hand, 301_251, button::R2) > 2.0);
         // Pointed once a script asks where to: 200 counts to the right and 100 up are 6 and 3 degrees, whatever else is pressed. (How it lies is still asked now and then.)
         let point = |hand: &mut Hand, ms: u64, mouse: [f32; 2], sticks: [f32; 4]| {
             hand.whereto = Some(at(ms));
@@ -451,23 +462,23 @@ mod tests {
             hand.hold(&mut h, at(ms + 1));
             h.pulled[0]
         };
-        hand.how = Some(at(301_400));
-        assert!((point(&mut hand, 301_400, [200.0, -100.0], [0.0; 4]).abs() - 1.0).abs() < 1e-2);
+        hand.how = Some(at(301_700));
+        assert!((point(&mut hand, 301_700, [200.0, -100.0], [0.0; 4]).abs() - 1.0).abs() < 1e-2);
         assert!((hand.points[0] - 6.0).abs() < 1e-3 && (hand.points[1] - 3.0).abs() < 1e-3);
-        point(&mut hand, 301_410, [100.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+        point(&mut hand, 301_710, [100.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
         assert!((hand.points[0] - 9.0).abs() < 1e-3 && hand.lies == 1.0);
         // Halted for a while: back in the hand as it was, and afterwards where it pointed before.
-        for i in 0..100 {
-            look(&mut hand, 301_420 + 10 * i, 0);
+        for i in 0..200 {
+            look(&mut hand, 301_720 + 10 * i, 0);
         }
-        assert_eq!(look(&mut hand, 303_000, 0).turned, Held::NOTHING.turned);
+        assert_eq!(look(&mut hand, 304_000, 0).turned, Held::NOTHING.turned);
         for i in 0..40 {
-            point(&mut hand, 303_010 + 10 * i, [0.0; 2], [0.0; 4]);
+            point(&mut hand, 304_010 + 10 * i, [0.0; 2], [0.0; 4]);
         }
         assert!((hand.points[0] - 9.0).abs() < 1e-3 && hand.lies == 1.0);
         // The next colour: shaken again, and the spray begins in the middle.
-        hand.how = Some(at(304_000));
-        look(&mut hand, 304_010, 0);
+        hand.shaken = Some(at(306_000));
+        look(&mut hand, 306_010, 0);
         assert_eq!(hand.points, [0.0; 2]);
     }
 }
