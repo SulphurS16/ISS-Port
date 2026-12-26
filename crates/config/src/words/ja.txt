@@ -1,20 +1,23 @@
-Graphics	グラフィック
-Quality, ray tracing and the camera.	画質、レイトレーシング、カメラ
-Image	映像
-Anti-aliasing, upscaling, HDR, HUD and menus.	アンチエイリアス、アップスケーリング、HDR、HUDとメニュー
-Effects	エフェクト
-Blur, glow and other effects.	ブラー、輝きなどのエフェクト
-Display	表示
-Frame rate, resolution, screen and window.	フレームレート、解像度、画面とウィンドウ
-Controls	操作
-Mouse, button prompts, keys and buttons.	マウス、ボタン表示、キーとボタン
-General	全般
-Sound, language and more.	サウンド、言語など
-Saves	セーブ
-Save folder, backups and import.	セーブ先、バックアップ、取り込み
+PC Settings	PC設定
+Settings	設定
 Game	ゲーム
-Trophies	トロフィー
+Display	表示
+Graphics	グラフィック
+Image	映像
+Effects	エフェクト
+Controls	操作
 Keys and Buttons	キーとボタン
+General	全般
+Saves	セーブ
+Trophies	トロフィー
+Frame rate, resolution, screen and window.	フレームレート、解像度、画面とウィンドウ
+Quality, ray tracing and the camera.	画質、レイトレーシング、カメラ
+Anti-aliasing, upscaling, HUD and menus.	アンチエイリアス、アップスケーリング、HUDとメニュー
+Blur, glow and other effects.	ブラー、輝きなどのエフェクト
+Mouse, button prompts, keys and buttons.	マウス、ボタン表示、キーとボタン
+Sound, language and more.	サウンド、言語など
+Save folder, backups and PS4 saves.	セーブフォルダー、バックアップ、PS4のセーブ
+{} of {} trophies earned.	トロフィー {} / {} 獲得
 Window Mode	ウィンドウモード
 Alt+Enter switches between a window and the whole screen.	Alt+Enterでウィンドウと全画面を切り替えます
 Monitor	モニター
@@ -27,38 +30,49 @@ Frame Rate Limit	フレームレート上限
 The most frames per second.	毎秒の最大フレーム数
 V-Sync	V-Sync
 Stops tearing. Off has the least delay.	ティアリングを防ぎます。OFFは遅延が最小です
-HDR Brightness	HDRの輝度
-How bright white is in HDR.	HDRでの白の明るさ
 Low Latency	低遅延
 Starts each frame as late as possible for faster response.	各フレームの開始をできるだけ遅らせ、反応を速くします
 Frames In Between	中間フレーム
 Draws more frames for smoother motion when the card has time.	GPUに余裕があるとき、追加のフレームを描画して動きを滑らかにします
 Performance Overlay	パフォーマンス表示
 Shows the frame rate and more in the corner.	隅にフレームレートなどを表示します
-Render Scale	レンダースケール
-Lower is faster. Higher is smoother.	低いと高速、高いと滑らか
-Field of View	視野角
-How much you see at once.	一度に見える範囲
-Camera Distance	カメラ距離
-How far the camera stays behind Delsin.	カメラと主人公の距離
-Anti-Aliasing	アンチエイリアス
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	輪郭を滑らかにします。DLSS、FSR、XeSSは低いレンダースケールから拡大もします
-Sharpening	シャープネス
-Makes the picture crisper.	映像をくっきりさせます
+HDR Brightness	HDRの輝度
+How bright white is in HDR.	HDRでの白の明るさ
+Quality Preset	画質プリセット
+Sets filtering, shadows and detail together.	フィルタリング、影、細部をまとめて設定します
 Texture Filtering	テクスチャフィルタリング
 Keeps textures sharp at an angle.	斜めのテクスチャも鮮明に保ちます
 Texture Quality	テクスチャ品質
-Low needs less graphics memory.	低はビデオメモリの使用量を抑えます
+Low needs less graphics memory.	低はグラフィックメモリの使用が減ります
 Shadow Quality	影の品質
 How sharp shadows are.	影の鮮明さ
 Shadow Distance	影の描画距離
-How far shadows reach.	影が表示される距離
-Ray-Traced Shadows	レイトレースシャドウ
-Truer shadows of the sun.	太陽の影をより正確にします
-Ray-Traced AO	レイトレースAO
-Truer shading in corners.	隅の陰影をより正確にします
+How far shadows reach.	影が届く距離
 Detail Distance	ディテール距離
 How far away models keep their detail.	モデルが細部を保つ距離
+Ray-Traced AO	レイトレースAO
+Truer shading in corners.	隅の陰影がよりリアルになります
+Ray-Traced Shadows	レイトレースシャドウ
+Truer shadows of the sun.	太陽の影がよりリアルになります
+This graphics card has no ray tracing.	このグラフィックカードはレイトレーシングに対応していません
+Field of View	視野角
+How much you see at once.	一度に見える範囲
+Camera Distance	カメラ距離
+How far the camera stays behind you.	カメラが後ろに離れる距離
+Anti-Aliasing	アンチエイリアス
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	輪郭を滑らかにします。DLSS、FSR、XeSSは低いレンダースケールから拡大もします
+Render Scale	レンダースケール
+Lower is faster. Higher is smoother.	低いと高速、高いと滑らか
+Sharpening	シャープネス
+Makes the picture crisper.	映像をくっきりさせます
+HUD Size	HUDのサイズ
+The size of the HUD.	HUDの大きさ
+HUD Edge Distance	HUDの端からの距離
+How far the HUD stays from the screen's edges.	HUDを画面の端から離す量
+HUD Width	HUDの幅
+Where the HUD sits on wide screens.	横長の画面でのHUDの位置
+Menu Size	メニューのサイズ
+The size of the menus.	メニューの大きさ
 Motion Blur	モーションブラー
 Blurs fast movement.	速い動きをぼかします
 Depth of Field	被写界深度
@@ -66,7 +80,7 @@ Blurs what is out of focus.	ピントの外をぼかします
 Bloom	ブルーム
 A glow around bright lights.	明るい光のまわりの輝き
 Lens Flares	レンズフレア
-Reflections of bright lights in the camera's lens.	明るい光によるレンズの反射
+Reflections of bright lights in the lens.	明るい光がレンズに映る効果
 Vignette	ビネット
 Darker corners of the picture.	映像の四隅を暗くします
 Film Grain	フィルム粒子
@@ -79,75 +93,16 @@ Invert Mouse X	マウス左右反転
 Moving the mouse right looks left.	マウスを右に動かすと左を向きます
 Invert Mouse Y	マウス上下反転
 Moving the mouse forward looks down.	マウスを前に動かすと下を向きます
-Audio Device	音声デバイス
-The device that plays the sound.	音を出力する機器
-Speaker Setup	スピーカー構成
-Automatic follows the audio device.	自動は音声機器の設定に合わせます
-Volume	音量
-How loud the game is.	ゲームの音の大きさ
-Mute in Background	非アクティブ時に消音
-Mutes the game while another window is in front.	別のウィンドウが前面にある間はゲームを消音します
-Game Folder	ゲームのフォルダ
-The folder with the game.	ゲームがあるフォルダ
-Language	言語
-The language of voices and texts.	音声とテキストの言語
 Button Prompts	ボタン表示
-The buttons the menus show. Automatic follows the last device used.	メニューに表示するボタン。自動は最後に使った機器に合わせます
-Menu Size	メニューのサイズ
-The size of the menus.	メニューの大きさ
-HUD Size	HUDのサイズ
-The size of the HUD.	HUDの大きさ
-HUD Edge Distance	HUDの端からの距離
-How far the HUD stays from the screen's edges.	HUDを画面の端から離す量
-HUD Width	HUDの幅
-Where the HUD sits on wide screens.	横長の画面でのHUDの位置
-Skip Intro Logos	起動ロゴをスキップ
-Starts at the title screen.	タイトル画面から始めます
-Pause in Background	非アクティブ時に一時停止
-Pauses the game while another window is in front.	別のウィンドウが前面にある間はゲームを一時停止します
-Save Folder	セーブ先フォルダ
-The folder with your saves.	セーブデータがあるフォルダ
-Save Backups	セーブのバックアップ
-How many backups to keep.	残しておくバックアップの数
-Processor Cores	CPUコア
-The cores the game runs on.	ゲームが使うコア
-Log Controls	操作を記録
-Writes pressed keys and buttons to the log.	押したキーとボタンをログに書き込みます
-Quality Preset	画質プリセット
-Sets filtering, shadows and detail together.	フィルタリング、影、ディテールをまとめて設定します
-Takes effect at the next start.	次回の起動時に反映されます
-On	ON
-Off	OFF
-Low	低
-High	高
-Max	最高
-Full	フル
-Custom	カスタム
-Automatic	自動
-Default	標準
-Same	左右と同じ
-Same as Desktop	デスクトップと同じ
-Unlimited	無制限
-Display ({})	画面に合わせる（{}）
-Windowed	ウィンドウ
-Borderless	ボーダーレス
-Fullscreen	フルスクリーン
-Stereo	ステレオ
-Surround	サラウンド
-Fast	高速
-Near	近くのみ
-Everywhere	すべて
-All Cores	すべてのコア
-One Half	片側のコア
-Both Halves	両側のコア
-Keyboard & Mouse	キーボードとマウス
+The buttons the game shows. Automatic follows the last device used.	ゲームが表示するボタン。自動は最後に使った機器に合わせます
+Rebind Keys	キー設定の変更
+Choose an action, then press its new key or mouse button.	操作を選び、新しいキーかマウスボタンを押します
+Rebind Controller	コントローラ設定の変更
+Choose an action, then press its new controller button.	操作を選び、新しいコントローラーボタンを押してください
+Reset Bindings	操作設定の初期化
+Puts all keys and mouse buttons back to default.	すべてのキーとマウスボタンを初期設定に戻します
+Puts all controller buttons back to default.	すべてのコントローラーボタンを初期設定に戻します
 Controller	コントローラ
-{} % (Ultra Performance)	{} %（最高パフォーマンス）
-{} % (Performance)	{} %（パフォーマンス）
-{} % (Balanced)	{} %（バランス）
-{} % (Quality)	{} %（品質）
-{} % (Ultra Quality)	{} %（最高品質）
-{} % (Native)	{} %（ネイティブ）
 Move Forward	前進
 Move Back	後退
 Move Left	左移動
@@ -162,164 +117,270 @@ Melee	近接攻撃
 Karmic Actions	カルマアクション
 Interact	アクション
 Karmic Attack	カルマ攻撃
-Where to Go	目的地
+Ping	探知
 Pause Menu	ポーズメニュー
 D-pad Up	方向キー上
 D-pad Left	方向キー左
 D-pad Right	方向キー右
-Cross	×ボタン
-Circle	○ボタン
-Square	□ボタン
-Triangle	△ボタン
-Left Stick Press	左スティック押し込み
-Choose an action, then press its new key or mouse button.	操作を選び、新しいキーかマウスボタンを押します
-Choose an action, then press its new controller button.	操作を選び、コントローラの新しいボタンを押します
-Press the new key for {}. Escape keeps {}.	{}に割り当てる新しいキーを押してください。Escで{}のままにします
-Press the new button for {}. Escape keeps {}.	{}に割り当てる新しいボタンを押してください。Escで{}のままにします
-All keys and buttons are back to default.	すべてのキーとボタンを初期状態に戻しました
-Press a key	キーを押してください
-Press a button	ボタンを押してください
-Select	選択
-Back	戻る
-PC Settings	PC設定
-Settings	設定
-Restore	復元
-Puts back an older copy of your saves.	以前のセーブデータに戻します
-Import PS4 Save	PS4セーブを取り込む
-Put decrypted saves in the folder {}.	復号済みのセーブをフォルダ{}に入れてください
-There is no backup yet.	バックアップはまだありません
-There is no PS4 save in {}.	{}にPS4のセーブはありません
-There is no PS4 save in that folder.	そのフォルダにPS4のセーブはありません
+Left Stick (Press)	左スティック（押し込み）
+Walks, runs and climbs.	歩く、走る、登る
+Shoots where you aim.	狙った場所を撃ちます
+Aims closer while held.	押している間、拡大して狙います
+Fires a strong shot.	強力な一撃を放ちます
+Your power's special attack.	今のパワーの特殊攻撃
+Jumps. Hold it in the air to glide.	ジャンプ。空中で押し続けると滑空します
+Dashes. With neon, hold it for light speed.	ダッシュ。ネオンでは押し続けると光速になります
+Strikes who is near.	近くの相手を攻撃します
+Subdues or executes enemies who are down.	倒れた敵を拘束または処刑します
+Drains power and does the touchpad's part.	パワーを吸収し、タッチパッドの代わりもします
+The strongest attack once it is charged.	チャージ後に使える最強の攻撃
+Shows what is near and where to go.	近くにあるものと行き先を示します
+Map, upgrades and options.	マップ、アップグレード、オプション
+Used where the game asks for it.	ゲームが求めたときに使います
+Speaker Setup	スピーカー構成
+Automatic follows the audio device.	自動は音声機器の設定に合わせます
+Audio Device	音声デバイス
+The device that plays the sound.	音を出力する機器
+Volume	音量
+How loud the game is.	ゲームの音量
+Mute in Background	非アクティブ時に消音
+Mutes the game while another window is in front.	別のウィンドウが前面にある間はゲームを消音します
+Pause in Background	非アクティブ時に一時停止
+Pauses the game while another window is in front.	別のウィンドウが前面にある間はゲームを一時停止します
+Skip Intro Logos	起動ロゴをスキップ
+Starts at the title screen.	タイトル画面から始めます
+Language	言語
+The language of voices and texts.	音声とテキストの言語
+Processor Cores	CPUコア
+The cores the game runs on.	ゲームが使うコア
+Log Controls	操作を記録
+Writes pressed keys and buttons to the log.	押したキーとボタンをログに書き込みます
+Needs a restart.	再起動が必要です
+Save Folder	セーブ先フォルダ
+Where saves are kept.	セーブを保存する場所
+Save Backups	セーブのバックアップ
+How many backups to keep.	残すバックアップの数
+Restore a Backup	バックアップを復元
+Puts your saves back as they were.	セーブを以前の状態に戻します
 Restore this backup?	このバックアップを復元しますか？
-Your current saves are backed up first.	先に現在のセーブをバックアップします
+Your saves of now are backed up first.	現在のセーブは先にバックアップされます
 Restored the backup of {}.	{}のバックアップを復元しました
-{} is imported.	{}を取り込みました
-That didn't work. Nothing was changed.	失敗しました。何も変更していません
-It isn't a save of this game, or it is still encrypted.	このゲームのセーブではないか、暗号化されたままです
-All ten places for saves are taken.	10個のセーブ枠がすべて埋まっています
-Yes	はい
-No	いいえ
-OK	OK
-Cancel	キャンセル
-{} of {} Earned	{} / {} 獲得
-{} of {} trophies earned.	トロフィー {} / {} 獲得
-Trophy earned	トロフィー獲得
-Quit Game	ゲームの終了
-Ends the game. The last moments may not be saved.	ゲームを終了します。直前の内容は保存されないことがあります
-Keep Playing	ゲームを続ける
-Quit to Desktop	終了してデスクトップへ
+The backup can't be put back. Nothing was changed. {}	バックアップを復元できません。何も変更していません。{}
+There is no backup yet.	バックアップはまだありません
+Import PS4 Save	PS4セーブを取り込む
+Put decrypted PS4 saves in {}.	復号したPS4のセーブを{}に置いてください
+There is no PS4 save in {}.	{}にPS4のセーブはありません
+{} is imported.	{}を読み込みました
+{} saves are imported.	{}個のセーブを読み込みました
+The save can't be imported. {}	セーブを読み込めません。{}
+It is still encrypted or from another game.	まだ暗号化されているか、別のゲームのものです
+All ten save slots are full.	10個のセーブ枠がすべて埋まっています
 Save Game	ゲームをセーブ
 Load Game	ゲームをロード
-Delete Save	セーブを削除
-Save to	セーブ先
-New save	新しいセーブ
-Keeps all other saves as they are.	他のセーブはそのまま残ります
-There is no save yet.	セーブはまだありません
-Written by the game itself at a checkpoint.	チェックポイントで自動的に保存されたもの
-Written by you.	自分で保存したもの
-Message	メッセージ
-Error	エラー
-Something went wrong ({}).	エラーが発生しました（{}）
-Something went wrong with this save ({}).	このセーブでエラーが発生しました（{}）
-There are no saves.	セーブはありません
-Do you want to load this save?	このセーブをロードしますか？
-Do you want to delete this save?	このセーブを削除しますか？
-Do you want to save the game?	ゲームをセーブしますか？
-Do you want to overwrite this save?	このセーブに上書きしますか？
-There is not enough free space to save the game.	空き容量が足りないためセーブできません
-This save is damaged and can't be used.	このセーブは破損していて使えません
+Delete a Save	セーブを削除
+New Save	新しいセーブ
+Keeps the saves that are there.	今あるセーブを残します
+Saved by the game at a checkpoint.	チェックポイントでゲームが保存しました
+Saved by you.	あなたが保存しました
+There is no save.	セーブがありません
+Is this the one?	これでよろしいですか？
+Write over this save?	このセーブに上書きしますか？
+The disk is too full to save.	ディスクの空きが足りず保存できません
+This save is damaged.	このセーブは破損しています
+Something is wrong with the saves.	セーブに問題があります
 The game was loaded.	ロードしました
 The save was deleted.	セーブを削除しました
 The game was saved.	セーブしました
 Please wait.	お待ちください
-The game was started in a way it doesn't know.	ゲームが不明な方法で起動されました
-The graphics card stopped answering. A current driver may help.	グラフィックカードが応答しなくなりました。最新ドライバーをお試しください
-The game is already running.	ゲームはすでに実行中です
-The game's files aren't right.	ゲームのファイルが正しくありません
-The game couldn't start. A current graphics driver may help.	起動できませんでした。最新のグラフィックドライバーをお試しください
-The game can't write to its folder.	ゲームのフォルダに書き込めません
-Another program is in the way of the game. Close overlays and try again.	他のプログラムがゲームを妨げています。オーバーレイを閉じて再試行してください
-This PC's processor is too old for the game.	このPCのプロセッサは古すぎて、このゲームを動かせません
-The PC ran out of memory. Close other programs and try again.	メモリが不足しました。他のプログラムを閉じて再試行してください
-The game stopped because of a fault.	エラーによりゲームが停止しました
-The logs show what happened.	詳しくはログを確認してください
-There are no logs yet.	ログはまだありません
-Close	閉じる
+Message	メッセージ
+Error	エラー
+Something went wrong ({}).	エラーが発生しました（{}）
+Trophy Earned	トロフィー獲得
+{} of {}	{} / {}
+Quit Game	ゲームの終了
+Ends the game. The last moments may not be saved.	ゲームを終了します。直前の内容は保存されないことがあります
+Keep Playing	ゲームを続ける
+Quit to Desktop	終了してデスクトップへ
+Yes	はい
+No	いいえ
+OK	OK
+Select	決定
+Change	変更
+Back	戻る
+Default	標準
+Press a key	キーを押してください
+Press a button	ボタンを押してください
+The website closed in 2018. The next mission opens by itself.	ウェブサイトは2018年に閉鎖されました。次のミッションは自動で開きます
+On	ON
+Off	OFF
+Small	小
+Full	フル
+Fast	高速
+Low	低
+High	高
+Max	最高
+Near	近くのみ
+Everywhere	すべて
+All Cores	すべてのコア
+One Half	片側のコア
+Both Halves	両側のコア
+Custom	カスタム
+Custom...	指定...
+Enter a number from 20 to 1000.	20から1000の数値を入力してください
+{} (Custom)	{}（指定値）
+Same	左右と同じ
+Automatic	自動
+Automatic ({})	自動（{}）
+Unlimited	無制限
+Display ({})	画面に合わせる（{}）
+Windowed	ウィンドウ
+Borderless	ボーダーレス
+Fullscreen	フルスクリーン
+Same as Desktop	デスクトップと同じ
+Centred	中央
+Full Width	画面全幅
+{} (Ultrawide)	{}（ウルトラワイド）
+{} (Super Ultrawide)	{}（スーパーワイド）
+{} % (Supersampling)	{} %（スーパーサンプリング）
+{} % (Native)	{} %（ネイティブ）
+{} % (Ultra Quality)	{} %（最高品質）
+{} % (Quality)	{} %（品質）
+{} % (Balanced)	{} %（バランス）
+{} % (Performance)	{} %（パフォーマンス）
+{} % (Ultra Performance)	{} %（最高パフォーマンス）
+Game's Filter	ゲーム標準フィルター
+Keyboard & Mouse	キーボードとマウス
+Stereo	ステレオ
+Surround	サラウンド
+System Folder	システムフォルダー
 Play	プレイ
-Reset Settings	設定を初期化
-Reset	初期化
 Open Logs	ログを開く
+Join the Discord	Discordに参加
 Uninstall	アンインストール
+Uninstall...	アンインストール...
 Update	更新
 Undo Update	更新を取り消す
-Join the Discord	Discordに参加
+Reset	初期化
+Reset Settings...	設定をリセット...
+Game Folder	ゲームのフォルダ
+The folder that holds the game and its update.	ゲームとアップデートが入ったフォルダー
 Choose...	選択...
 Open	開く
+Check Files	ファイルを確認
+Stop	中止
+Checking the game's files, {} %	ゲームのファイルを確認中、{} %
+Every file is undamaged.	すべてのファイルは正常です
 The game's files are fine.	ゲームのファイルは正常です
-Choose the folder that holds the game and its update.	ゲームと更新データが入ったフォルダを選んでください
-The game isn't in this folder.	このフォルダにゲームはありません
+Choose the folder that holds the game and its update.	ゲームとアップデートが入ったフォルダーを選んでください
+The game isn't in this folder.	このフォルダーにゲームがありません
+The update {} is missing. It goes in a folder named {}.	アップデート{}がありません。{}という名前のフォルダーに入れてください
 {} is missing.	{}がありません
 {} is still encrypted. The port needs decrypted files.	{}は暗号化されたままです。移植版には復号済みファイルが必要です
 {} is damaged.	{}が破損しています
-{} is missing or damaged.	{}がないか破損しています
-{} holds {}, which is another game.	{}にあるのは別のゲーム（{}）です
-The update is version {}. The port needs {}.	更新データのバージョンは{}です。移植版には{}が必要です
-The update {} is missing. It goes in a folder named {}.	更新データ{}がありません。{}という名前のフォルダに入れてください
+{} files are missing.	{}個のファイルがありません
+{} files are damaged.	{}個のファイルが破損しています
+All of them are in the logs.	すべてログにあります
+It holds {}. The port needs inFAMOUS Second Son.	中身は{}です。inFAMOUS Second Sonが必要です
 {} is untested but should play.	{}は未検証ですが、動作するはずです
 The port doesn't know this release's program yet. Please report it.	この版のプログラムにはまだ対応していません。ご報告ください
-And {} more files.	他{}個のファイル
-Check Files	ファイルを確認
-Checking the files, {} %	ファイルを確認中、{} %
-Preparing the game, {} %	ゲームを準備中、{} %
-The settings suit this PC.	このPCに合わせて設定しました
-Every file is undamaged.	すべてのファイルは正常です
-Settings and saves came along from {}.	{}から設定とセーブを引き継ぎました
-Not all settings and saves came along. {}	一部の設定とセーブを引き継げませんでした。{}
-The game isn't prepared yet and may stutter. Play now?	準備が終わっていないため、カクつくことがあります。今すぐプレイしますか？
-The game starts when it is prepared.	準備が終わるとゲームが始まります
-Wait	待つ
-{} saves are imported.	{}個のセーブを取り込みました
-The shortcut can't be changed. {}	ショートカットを変更できません。{}
+The update is version {}. The port needs {}.	更新データのバージョンは{}です。移植版には{}が必要です
 Safe Mode	セーフモード
-Starts once with default graphics.	一度だけ標準のグラフィック設定で起動します
-Check for Updates	更新を確認
-Looks for a new version at every start.	起動のたびに新しい版を確認します
+Starts once in a window with default settings.	初期設定のウィンドウで一度だけ起動します
 Desktop Shortcut	デスクトップショートカット
 Start Menu Shortcut	スタートメニューに追加
 Menu Entry	メニュー項目
-No Backup	バックアップなし
+Check for Updates	更新を確認
+Looks for a new version at every start.	起動のたびに新しい版を確認します
+Restore	復元
+Cancel	キャンセル
+Close	閉じる
 Backup of {}	{}のバックアップ
-The save is in use. Nothing was changed. {}	セーブ使用中のため未変更です。{}
-The backup can't be put back. Nothing was changed. {}	バックアップを復元できません。何も変更していません。{}
-The settings can't be read. {}	設定を読み込めません。{}
+No Backup	バックアップなし
+There is no PS4 save in that folder.	そのフォルダにPS4のセーブはありません
+Press the new key for {}. Escape keeps {}.	{}に割り当てる新しいキーを押してください。Escで{}のままにします
+Press the new button for {}. Escape keeps {}.	{}に割り当てる新しいボタンを押してください。Escで{}のままにします
+All keys and buttons are back to default.	すべてのキーとボタンを初期状態に戻しました
+Put all settings back to default?	すべての設定を初期状態に戻しますか？
+All settings are back to default.	すべての設定を初期状態に戻しました
 The settings can't be read now.	今は設定を読み込めません
 The settings can't be written. {}	設定を保存できません。{}
-The game can't be started. {}	ゲームを起動できません。{}
-The game is running.	ゲームは実行中です
-The game didn't end properly last time. Safe Mode may help.	前回正常に終了しませんでした。セーフモードをお試しください
-Close the game first.	先にゲームを終了してください
+Remove the port from this PC? The game's files stay.	このPCから移植版を削除しますか？ゲームのファイルは残ります
+Delete saves too	セーブも削除
+The port is removed.	移植版を削除しました
+The port is removed. Delete what is left by hand. {}	移植版を削除しました。残りは手動で削除してください。{}
+Settings are chosen for {}.	{}向けの設定になっています
+Choosing settings for this PC...	このPC向けの設定を選んでいます...
+Preparing for your graphics card, {} %	グラフィックカード用に準備中、{} %
+Play now? The game may stutter until your graphics card is prepared.	今すぐ遊びますか？準備が終わるまで動きが途切れることがあります
+Play Now	今すぐプレイ
+Wait	待つ
+The game starts when your graphics card is prepared, {} %	グラフィックカードの準備が終わると始まります、{} %
+Settings and saves came along from {}.	{}から設定とセーブを引き継ぎました
+Settings and saves didn't all come along. {}	一部の設定とセーブを引き継げませんでした。{}
+The shortcut can't be changed. {}	ショートカットを変更できません。{}
 Version {} is out.	バージョン{}が公開されています
 Downloading version {}, {} %	バージョン{}をダウンロード中、{} %
 Installing...	インストールしています...
 Version {} is installed.	バージョン{}をインストールしました
 The update was interrupted. The old version is back.	更新が中断されました。元の版に戻しました
 The new version didn't start. The old one is back.	新しい版が起動しないため、元の版に戻しました
+Close the game first.	先にゲームを終了してください
 The download stopped. {}	ダウンロードが中断しました。{}
 The download isn't right. Nothing was changed.	ダウンロードが正しくありません。何も変更していません
 The disk can't take the update. {}	ディスクに更新を書き込めません。{}
-Put all settings back to default?	すべての設定を初期状態に戻しますか？
-All settings are back to default.	すべての設定を初期状態に戻しました
-Remove the port from this PC? The game's files stay.	このPCから移植版を削除しますか？ゲームのファイルは残ります
-Delete saves too	セーブも削除
-The port is removed.	移植版を削除しました
-The port is removed. Delete what is left by hand. {}	移植版を削除しました。残りは手動で削除してください。{}
 Download DLSS	DLSSをダウンロード
 Download	ダウンロード
-License	ライセンス
 Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	DLSSをNVIDIAからダウンロードしますか？これによりNVIDIAのライセンスに同意したことになります
+License	ライセンス
 Downloading DLSS, {} %	DLSSをダウンロード中、{} %
 DLSS is ready.	DLSSの準備ができました
-Enter a number from 20 to 1000.	20から1000の数値を入力してください
+There are no logs yet.	ログはまだありません
+The game is running.	ゲームは実行中です
+The game can't be started. {}	ゲームを起動できません。{}
+The game didn't end properly last time. Safe Mode may help.	前回正常に終了しませんでした。セーフモードをお試しください
+The game was ended from outside.	ゲームが外部から強制終了されました
+The game was started in a way it doesn't know.	ゲームが不明な方法で起動されました
+The graphics card stopped answering. A current driver may help.	グラフィックカードが応答しなくなりました。最新ドライバーをお試しください
+The game is already running.	ゲームはすでに実行中です
+The game's files weren't found.	ゲームのファイルが見つかりません
+The game's files aren't right.	ゲームのファイルが正しくありません
+The port needs inFAMOUS Second Son with update 1.07.	inFAMOUS Second Sonとアップデート1.07が必要です
+The game needs Vulkan 1.3. A current graphics driver may help.	Vulkan 1.3が必要です。最新のグラフィックドライバーで直ることがあります
+The port can't write to its folder. The disk may be full.	移植版のフォルダに書き込めません。ディスクの空き容量がない可能性があります。
+Another program is in the way of the game. Close overlays and try again.	他のプログラムがゲームを妨げています。オーバーレイを閉じて再試行してください
+This PC's processor is too old for the game.	このPCのプロセッサは古すぎて、このゲームを動かせません
+The PC ran out of memory. Close other programs and try again.	メモリが不足しました。他のプログラムを閉じて再試行してください
+The game couldn't start. The logs show what happened.	ゲームを起動できませんでした。ログに原因があります
+The game stopped because of a fault. The logs show what happened.	エラーでゲームが止まりました。ログに原因があります
+The game crashed. The logs show what happened.	ゲームがクラッシュしました。ログに原因があります
+Space	スペース
+Enter	Enter
+Backspace	Backspace
+Esc	Esc
+Caps Lock	Caps Lock
+Print Screen	Print Screen
+Scroll Lock	Scroll Lock
+Insert	Insert
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Right Arrow	右矢印キー
+Left Arrow	左矢印キー
+Down Arrow	下矢印キー
+Up Arrow	上矢印キー
+Num Lock	Num Lock
+Menu Key	メニューキー
+Left Ctrl	左Ctrl
+Left Shift	左Shift
+Left Alt	左Alt
+Right Ctrl	右Ctrl
+Right Shift	右Shift
+Right Alt	右Alt
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
 Left Mouse Button	マウス左ボタン
 Right Mouse Button	マウス右ボタン
 Middle Mouse Button	マウス中央ボタン
@@ -327,40 +388,14 @@ Mouse Button 4	マウスボタン4
 Mouse Button 5	マウスボタン5
 Wheel Up	ホイール上
 Wheel Down	ホイール下
-Left Shift	左Shift
-Right Shift	右Shift
-Left Ctrl	左Ctrl
-Right Ctrl	右Ctrl
-Left Alt	左Alt
-Right Alt	右Alt
-Up Arrow	上矢印キー
-Down Arrow	下矢印キー
-Left Arrow	左矢印キー
-Right Arrow	右矢印キー
-Space	スペース
-Enter	Enter
-Backspace	Backspace
-Insert	Insert
-Delete	Delete
-Home	Home
-End	End
-Page Up	Page Up
-Page Down	Page Down
-Caps Lock	Caps Lock
-Num Lock	Num Lock
-Print Screen	Print Screen
-Numpad {}	テンキー{}
-Shift	Shift
-Ctrl	Ctrl
-Alt	Alt
-Esc	Esc
-Scroll Lock	Scroll Lock
-Menu Key	メニューキー
 LMB	左クリック
 RMB	右クリック
 MMB	中クリック
-Move	移動
-Mouse	マウス
-Change	変更
+Numpad {}	テンキー{}
 D-pad Down	方向キー下
-The website closed in 2018. The next mission opens by itself.	ウェブサイトは2018年に閉鎖されました。次のミッションは自動で開きます
+Cross	×ボタン
+Circle	○ボタン
+Square	□ボタン
+Triangle	△ボタン
+Mouse	マウス
+Move	移動

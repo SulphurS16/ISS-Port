@@ -28,7 +28,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
-static SCALE: Own = Own::new("the finished picture scaled", include_bytes!("../../programs/scale.spv"));
+pub(super) static SCALE: Own = Own::new("the finished picture scaled", include_bytes!("../../programs/scale.spv"));
 
 /// What is shown, and what the scene is drawn as.
 pub type Sizes = ((u32, u32), (u32, u32));

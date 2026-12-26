@@ -225,9 +225,18 @@ unsafe fn without_loader(file: &std::ffi::OsStr) -> Result<ash::Entry, String> {
         Ok(ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr: *get }))
     }
 }
-/// Extras this run does without (`GPU_WITHOUT=geometry,robust,...`), to try the fallbacks on a device that has them.
+/// Extras this run does without (`GPU_WITHOUT=robust,parts,...`; between the names a comma, a plus or a space), to try the fallbacks on a device that has them. `all`: whatever a card that is there to
+/// buy or stands in players' PCs may lack, at once, as on the barest one the port takes (`all,-parts`: all but that one).
 fn without(what: &str) -> bool {
-    std::env::var("GPU_WITHOUT").is_ok_and(|v| v.split(',').any(|x| x.trim() == what))
+    std::env::var("GPU_WITHOUT").is_ok_and(|v| left_out(&v, what))
+}
+/// These every maker's cards have whose driver does Vulkan 1.3 (LunarG's desktop baseline of 2024, made of the reports players sent in): `all` leaves them on, and they are off only when named.
+/// Without `import` there is no port; without `nan` programs that count on numbers that are none go wrong, far trees at night among them.
+const ALL_HAVE: [&str; 6] = ["import", "nan", "quads", "dual_source", "exact", "wide_fill"];
+fn left_out(list: &str, what: &str) -> bool {
+    let names = || list.split([',', '+', ' ']);
+    let has = |w: &str| names().any(|x| x == w);
+    has(what) || has("all") && !ALL_HAVE.contains(&what) && !names().any(|x| x.strip_prefix('-') == Some(what))
 }
 
 impl Gpu {
@@ -354,7 +363,7 @@ impl Gpu {
             }
             // (Taken by the upscalers' programs where it is there; the same structure under its first name.)
             const SLOPES: &CStr = c"VK_KHR_compute_shader_derivatives";
-            let slopes = dhas(SLOPES);
+            let slopes = dhas(SLOPES) && !without("slopes");
             if slopes {
                 f2 = f2.push_next(&mut f_slopes);
             }
@@ -459,7 +468,6 @@ impl Gpu {
                 ("the base instance in programs", f11.shader_draw_parameters),
                 ("block-compressed textures", f.texture_compression_bc),
                 ("writes to images of any format", f.shader_storage_image_write_without_format),
-                ("reads of written images of any format", f.shader_storage_image_read_without_format),
                 ("64-bit integers in shaders", f.shader_int64),
                 ("clip distances", f.shader_clip_distance),
             ]
@@ -477,10 +485,10 @@ impl Gpu {
                 driver: format!("{} {}", p_driver.driver_name_as_c_str().unwrap_or(c"?").to_string_lossy(), p_driver.driver_info_as_c_str().unwrap_or(c"?").to_string_lossy()),
                 name,
                 dual_source: f.dual_src_blend != 0 && !without("dual_source"),
-                wide_fill: f.fill_mode_non_solid != 0,
+                wide_fill: f.fill_mode_non_solid != 0 && !without("wide_fill"),
                 anisotropy: if f.sampler_anisotropy != 0 { limits.max_sampler_anisotropy } else { 1.0 },
                 storage_read_any: f.shader_storage_image_read_without_format != 0,
-                flush_denormals: p_float.shader_denorm_flush_to_zero_float32 != 0,
+                flush_denormals: p_float.shader_denorm_flush_to_zero_float32 != 0 && !without("denormals"),
                 keeps_nan: p_float.shader_signed_zero_inf_nan_preserve_float32 != 0 && !without("nan"),
                 quads: p_lanes.supported_operations.contains(vk::SubgroupFeatureFlags::QUAD) && p_lanes.supported_stages.contains(vk::ShaderStageFlags::FRAGMENT) && !without("quads"),
                 custom_border: f_border.custom_border_color_without_format != 0 && f_border.custom_border_colors != 0 && !without("border"),
@@ -491,8 +499,8 @@ impl Gpu {
                 video_memory: mem_props.memory_heaps_as_slice().iter().filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).map(|h| h.size).max().unwrap_or(0),
                 discrete: instance.get_physical_device_properties(pdev).device_type == vk::PhysicalDeviceType::DISCRETE_GPU,
                 timestamps_ns: limits.timestamp_period as f64,
-                exact_samples: f.occlusion_query_precise != 0,
-                counts: f.pipeline_statistics_query != 0,
+                exact_samples: f.occlusion_query_precise != 0 && !without("exact"),
+                counts: f.pipeline_statistics_query != 0 && !without("counts"),
                 parts: parts && f_parts.graphics_pipeline_library != 0 && p_parts.graphics_pipeline_library_fast_linking != 0 && p_parts.graphics_pipeline_library_independent_interpolation_decoration != 0,
                 present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
                 reflex: f_numbers.present_id != 0 && f_waits.present_wait != 0 && dhas(ash::nv::low_latency2::NAME) && !without("reflex"),
@@ -502,7 +510,8 @@ impl Gpu {
                 lanes: if f13.subgroup_size_control != 0 && p_sizes.required_subgroup_size_stages.contains(vk::ShaderStageFlags::COMPUTE) { (p_sizes.min_subgroup_size, p_sizes.max_subgroup_size) } else { (p_lanes.subgroup_size, p_lanes.subgroup_size) },
                 usual_lanes: p_lanes.subgroup_size,
                 reconverge: f_meet.on != 0,
-                group_memory: limits.max_compute_shared_memory_size,
+                // (NVIDIA's cards have 48 KB of it, AMD's 32, as the least Vulkan 1.3 asks for is 16.)
+                group_memory: limits.max_compute_shared_memory_size.min(if without("group_memory") { 32 << 10 } else { u32::MAX }),
                 import: if host { p_host.min_imported_host_pointer_alignment } else { 0 },
                 one_layout: f_layout.on != 0,
                 loops: loops && f_loops.attachment_feedback_loop_layout != 0,
@@ -595,6 +604,7 @@ impl Gpu {
             let second = (families[family as usize].queue_count >= 2).then_some(family);
             let side_family = match std::env::var("ISS_SIDE").unwrap_or_default().as_str() {
                 "0" => None,
+                "" if without("beside") => None,
                 "same" => second,
                 _ => alone.or(second),
             };
@@ -631,7 +641,7 @@ impl Gpu {
                 names.push(anti_lag::NAME.as_ptr());
                 info = info.push_next(&mut w_lag);
             }
-            let calibrated = dhas(khr::calibrated_timestamps::NAME);
+            let calibrated = dhas(khr::calibrated_timestamps::NAME) && !without("clocks");
             if calibrated {
                 names.push(khr::calibrated_timestamps::NAME.as_ptr());
             }
@@ -770,6 +780,18 @@ impl Gpu {
                 Err(_) => err("pipeline cache", dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None))?,
             };
             gpu_log!(0, "{} ({}), {} MiB, {} MiB written directly", caps.name, caps.driver, caps.video_memory >> 20, caps.direct_memory >> 20);
+            // (Which way it is served, for reports from cards nobody here has. After the owner's SOTC port, 6750128.)
+            let yes = |b: bool| if b { "yes" } else { "no" };
+            gpu_log!(
+                0,
+                "  a triangle's corners {}, pipelines joined {}, kept as binaries {}, lanes {} to {} ({} usually), brought together {}, group memory {} KB, empty descriptors {}, buffers with empty parts {}, borders of any colour {}, numbers that are none kept {}",
+                yes(caps.barycentric), yes(caps.parts), yes(binaries.is_some()), caps.lanes.0, caps.lanes.1, caps.usual_lanes, yes(caps.reconverge), caps.group_memory >> 10, yes(caps.robust), yes(sparse), yes(caps.custom_border), yes(caps.keeps_nan)
+            );
+            gpu_log!(
+                0,
+                "  one layout {}, read while drawn to {}, told for each draw {}, a second queue {}, the PC's memory read in place {}, told when shown {}, Reflex {}, Anti-Lag 2 {}, the card's clock {}, rays {}",
+                yes(caps.one_layout), yes(caps.loops), yes(caps.loops_told), yes(side.is_some()), yes(caps.import != 0), yes(caps.present_wait), yes(caps.reflex), yes(caps.anti_lag), yes(calibrated.is_some()), yes(caps.rays)
+            );
             let g: &'static Gpu = Box::leak(Box::new(Gpu {
                 swap: khr::swapchain::Device::new(&instance, &dev),
                 host_memory: if host { instance.get_device_proc_addr(dev.handle(), c"vkGetMemoryHostPointerPropertiesEXT".as_ptr()).map(|f| HostMemory { device: dev.handle(), get: std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkGetMemoryHostPointerPropertiesEXT>(f) }) } else { None },
@@ -1084,5 +1106,16 @@ impl Gpu {
 
     pub fn validating(&self) -> bool {
         self.debug.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::left_out;
+    #[test]
+    fn what_a_run_does_without() {
+        assert!(left_out("robust, parts", "parts") && left_out("nan+robust", "robust") && !left_out("robust,parts", "rays") && !left_out("", "rays"));
+        assert!(left_out("all", "rays") && left_out("all,-parts", "rays") && !left_out("all, -parts", "parts"));
+        assert!(!left_out("all", "import") && left_out("all,import", "import") && !left_out("all", "nan"));
     }
 }

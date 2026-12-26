@@ -2,9 +2,19 @@
 
 [Back to the main page](../README.md)
 
-1. Install Rust with rustup, the Visual Studio Build Tools with the C++ workload, CMake, NASM, GNU Make and Git Bash.
-2. Download the source of FFmpeg 9.1 and run `FFMPEG_SOURCE=<file> tools/video/build.sh`. It builds a small library with FFmpeg's H.264 decoder and nothing else.
-3. Put AMD's and Intel's upscaler libraries with their licenses into `local/upscalers`. Their names are in `tools/release/package.py`. The port runs without them too.
-4. Run `python tools/release/package.py`. It builds both programs and writes `local/package/ISS-Port-<version>.zip`.
+You need Windows, [Rust](https://rustup.rs) 1.96 or newer, CMake and the C++ build tools of Visual Studio 2022.
 
-`cargo build --release -p iss -p iss-launcher` builds the programs without packaging them. The game itself is never part of the build. The programs read it from the folder you choose in the launcher.
+```
+cargo build --release -p iss -p iss-launcher
+```
+
+The programs are then in `target/release`. They also need these files beside them. Take them from the [latest release](https://github.com/SulphurS16/ISS-Port/releases/latest) or build them yourself.
+
+| File | What it is |
+| --- | --- |
+| `h264.dll` | FFmpeg's H.264 decoder alone, built with `tools/video/build.sh` |
+| `upscalers` | AMD's and Intel's libraries for FSR and XeSS |
+
+`python tools/release/package.py` puts the whole download together.
+
+No game files, game code or keys are in the sources or needed to build them.

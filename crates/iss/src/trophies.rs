@@ -19,7 +19,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "trophies.txt";
-/// Of the game's object: it can't be used; the console knows of it; the flags, a byte each; the flags were looked at anew.
+/// Where the one object of that layer stands (0xeb1f0 to 0xeb220 hand it on).
+const OBJECT: u32 = 0x7f79258;
+/// Of it: it can't be used; the console knows of it; the flags, a byte each; the flags were looked at anew.
 const FAILED: usize = 0;
 const READY: usize = 0x78;
 const FLAGS: usize = 0x84;
@@ -139,7 +141,7 @@ fn earn(n: u32) {
         l.insert(n, now);
         let name = crate::menus::named(&texts(n as usize)[0]);
         say!("trophy {n} ({}) is earned, {} of {}", name.as_deref().unwrap_or("without a name"), l.len(), NAMES.len());
-        NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {} Earned", &[&l.len().to_string(), &NAMES.len().to_string()])));
+        NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {}", &[&l.len().to_string(), &NAMES.len().to_string()])));
     }
     let file = places::get().own.join(FILE);
     // (What a file holds that couldn't be read at the start goes along, or nothing is written over it.)
@@ -175,22 +177,25 @@ host::for_game! {
         }
     }
     /// What the engine's thread was asked for: 1, a trophy is earned (else only to look at them again, or to end).
-    fn ask(o: *mut u8, what: u64, which: u64) {
+    ///
+    /// (`_o` isn't the object: the engine's own never looks at it, so who calls leaves whatever is there, for a trophy what our lock left. Until 2026-12-26 the flags were set by it: bytes
+    /// somewhere else in the engine's data, and in another build the end of the game at the first trophy, as in the owner's First Light port, f13e480. `tools/re/unread.py` finds such.)
+    fn ask(_o: usize, what: u64, which: u64) {
         if what as u32 == 1 {
             earn(which as u32);
-            // SAFETY: as above.
-            unsafe { flags(o) };
+            // SAFETY: there is one such object, and this is where it stands.
+            unsafe { flags(host::at(OBJECT) as *mut u8) };
         }
     }
     fn end(_o: *mut u8) {}
     /// For a list of steps: as if a script had given it, by the engine's own function.
     fn given(n: u32) {
-        theirs::give()(host::at(0x7f79258), n);
+        theirs::give()(host::at(OBJECT), n);
     }
 }
 host::ours! {
     start: 0x55b1c0, fn(*mut u8), start;
-    ask: 0x55b290, fn(*mut u8, u64, u64), ask;
+    ask: 0x55b290, fn(usize, u64, u64), ask;
     end: 0x55b380, fn(*mut u8), end;
 }
 host::theirs! {
@@ -216,7 +221,7 @@ pub fn draw() -> Vec<Draw> {
     drop(l);
     let strength = (t.as_secs_f32() / COMES).min((STANDS - t).as_secs_f32() / COMES).clamp(0.0, 1.0);
     let (title, body) = (Style { font: 1, size: 44.0 }, Style { font: 0, size: 34.0 });
-    let head = upper(words("Trophy earned"));
+    let head = upper(words("Trophy Earned"));
     let letters = crate::paper::Theirs;
     let wide = letters.width(title, &head).max(letters.width(body, &text)) + 56.0;
     // (It slides in from the side.)

@@ -22,6 +22,7 @@
 #![allow(non_snake_case)]
 
 mod begins;
+mod blasts;
 mod bodies;
 mod boom;
 mod cloth;
@@ -37,6 +38,7 @@ mod first;
 mod graphics;
 mod hand;
 mod heap;
+mod hitches;
 mod hud;
 mod jobs;
 mod keeping;
@@ -116,7 +118,7 @@ impl Ours {
     fn of(tests: bool) -> Ours {
         let tests = if tests { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
         Ours {
-            table: [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect(),
+            table: [begins::table(), blasts::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hand::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect(),
             calls: [graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect(),
             swaps: ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect(),
             sinces: ticks::sinces(),
@@ -216,6 +218,8 @@ static TOLD_BY_OTHERS: AtomicBool = AtomicBool::new(false);
 /// It ended other than the player wished: the port's launcher says what happened and what to do, unless somebody else does. (Also from a fault: nothing of this
 /// program's state is needed.)
 pub fn tell_the_player(code: u8) {
+    // (However it ends, it wasn't cut off.)
+    runs(false);
     if code == exit::FINE || TOLD_BY_OTHERS.load(Relaxed) || settings::TEST.load(Relaxed) {
         return;
     }
@@ -246,30 +250,45 @@ fn language() -> usize {
         // SAFETY: the engine's word for it.
         _ => unsafe { *(host::at(0xe17178) as *const i32) },
     };
-    let name = match usize::try_from(n).ok().and_then(|n| system::LANGUAGES.get(n)).copied().unwrap_or_default() {
-        "british" => "english",
-        "quebecois" => "french",
-        "latino" => "spanish",
-        "brazilian" => "portuguese",
-        name => name,
-    };
+    let name = usize::try_from(n).ok().and_then(|n| system::LANGUAGES.get(n)).copied().unwrap_or_default();
     config::texts::number(name).filter(|n| letters::can(*n)).unwrap_or(0)
 }
 
+/// Whoever has the programs made (the launcher, `ISS_UNTIL_CLOSED`) may end that at any time by closing its standard input: what is made by then is kept, and what the driver is at just then
+/// doesn't count as something it crashed in. (After the owner's First Light port.)
+fn until_closed() {
+    if std::env::var_os("ISS_UNTIL_CLOSED").is_none() {
+        return;
+    }
+    println!("listens");
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        graphics::core().g.ended();
+        sys::leave(exit::FINE as i32)
+    });
+}
 /// Where the renderer notes what it learns of the game's programs.
 fn notes(paths: &Paths) -> PathBuf {
     if paths.how == config::paths::How::OneFolder { paths.made.clone() } else { paths.made.join("programs") }
 }
 /// One at a time in a folder of settings and saves: whoever is at it holds a file there for as long as it lives. None: the disk knows no such thing, and it goes
 /// without. Else why it can't be.
+static HELD: OnceLock<Option<std::fs::File>> = OnceLock::new();
 fn one_at_a_time(paths: &Paths) -> Result<Option<std::fs::File>, (u8, String)> {
     let cant = |e: std::io::Error| (exit::FOLDER, format!("The port's own folder can't be written: {e}"));
     std::fs::create_dir_all(&paths.user).and_then(|_| std::fs::create_dir_all(&paths.made)).map_err(cant)?;
-    let f = std::fs::File::create(paths.user.join("running.lock")).map_err(cant)?;
+    let f = std::fs::File::options().write(true).create(true).truncate(false).open(paths.user.join(config::paths::LOCK)).map_err(cant)?;
     match f.try_lock() {
         Err(std::fs::TryLockError::WouldBlock) => Err((exit::RUNNING, "The game is running already.".into())),
         Err(_) => Ok(None),
         Ok(()) => Ok(Some(f)),
+    }
+}
+/// From now on the file that is held says that the game runs, or no more: the launcher sees by it whether the last run was cut off. (After the owner's First Light port, `crates/ifl/src/main.rs`.)
+pub fn runs(on: bool) {
+    use std::io::{Seek, Write};
+    if let Some(Some(mut f)) = HELD.get().map(Option::as_ref) {
+        let _ = f.set_len(0).and_then(|()| f.rewind()).and_then(|()| if on { f.write_all(config::paths::RUNNING.as_bytes()) } else { Ok(()) });
     }
 }
 /// What is asked on the command line instead of playing: answered, and the code to end with.
@@ -282,6 +301,7 @@ fn asked() -> Option<u8> {
             let l = game::check(Path::new(folder), (a.len() == 3).then_some(&|_, _| true)).unwrap_or_default();
             println!("{}", game::line(&l));
             game::problems(&l).iter().skip(1).for_each(|p| println!("{p}"));
+            game::wrong(&l).iter().flat_map(|w| &w.files).for_each(|f| println!("  {f}"));
             return Some(game::code(&l));
         }
         ["--probe-hardware"] | ["--probe-hardware", _] => {
@@ -317,7 +337,7 @@ fn asked() -> Option<u8> {
             unsafe { prepare::driver_cache(&paths.made) };
             let notes = notes(&paths);
             places::set(places::Places { game, add_ons: Vec::new(), own: paths.user, made: paths.made.clone(), notes: notes.clone() });
-            if let Err(e) = graphics::start(&paths.made, &notes, false).and_then(|_| prepare::run()) {
+            if let Err(e) = graphics::start(&paths.made, &notes, false).map(|_| until_closed()).and_then(|_| prepare::run()) {
                 println!("{e}");
                 return Some(exit::GRAPHICS);
             }
@@ -379,8 +399,8 @@ fn main() {
     if !lacks.is_empty() {
         cant_start(exit::PROCESSOR, &format!("the processor has no {}", lacks.join(", ")));
     }
-    static HELD: OnceLock<Option<std::fs::File>> = OnceLock::new();
     let _ = HELD.set(one_at_a_time(&paths).unwrap_or_else(|(code, e)| cant_start(code, &e)));
+    runs(true);
     heap::begin();
     settings::LIMIT_SET.store(w.limit.is_some(), Relaxed);
     settings::open(&paths, w.safe);
@@ -550,6 +570,9 @@ pub fn quit() {
     QUIT.store(true, Relaxed);
 }
 
+/// For test runs (`front on|off`, `by hand ...` in a script): what the system would tell the window, in order: who comes and goes in front of it, the mouse, its buttons, keys. All of it goes the way a
+/// player's does, but for the system's own pointer.
+pub static AS_TOLD: std::sync::Mutex<Vec<window::Event>> = std::sync::Mutex::new(Vec::new());
 /// What the player does with the window: keyboard, mouse, controllers. (Never in test runs: nothing of the kind is told then.)
 #[derive(Default)]
 struct Hands {
@@ -601,10 +624,18 @@ impl Hands {
             }
         }
         if settings::TEST.load(Relaxed) {
+            for e in std::mem::take(&mut *AS_TOLD.lock().unwrap()) {
+                self.turns = self.front && !menus::open() && !pages::open();
+                self.tell(e);
+            }
             return;
         }
         screens::place(win);
         screens::rests();
+        // (Who comes and goes is told as it happens; should one such word ever get lost, the window itself knows.)
+        if win.in_front() != self.front {
+            self.tell(window::Event::Front(!self.front));
+        }
         // (While in front, the mouse turns the game's camera; in a menu it points.)
         let turns = self.front && !menus::open() && !pages::open();
         if turns != self.turns {

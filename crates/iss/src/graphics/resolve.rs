@@ -34,6 +34,7 @@ use std::thread::JoinHandle;
 pub use upscale::Method;
 use upscale::{Backend, Frame, Img, Key};
 
+pub(super) static OWN: [&Own; 5] = [&INPUTS, &MASK, &HOLD, &LAY, &OVER];
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
 static MASK: Own = Own::new("what the upscalers are to look at anew", include_bytes!("../../programs/mask.spv"));
 static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));

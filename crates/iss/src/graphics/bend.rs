@@ -16,7 +16,7 @@ use gnm::own::Own;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-static BEND: Own = Own::new("the display's gamma", include_bytes!("../../programs/bend.spv"));
+pub(super) static BEND: Own = Own::new("the display's gamma", include_bytes!("../../programs/bend.spv"));
 static GAMMA: AtomicU32 = AtomicU32::new(0x3f80_0000);
 pub fn set(gamma: f32) {
     if gamma.is_finite() && gamma > 0.0 {

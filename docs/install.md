@@ -4,40 +4,42 @@
 
 ## What you need
 
-- Windows 10 or 11.
-- A graphics card with Vulkan 1.3 and at least 4 GB, with a current driver. See [System requirements](requirements.md).
-- Your own copy of inFAMOUS Second Son for PS4 with its update 1.07, dumped and decrypted. It is about 31 GB. The update can be in the game's folder or in a folder beside it.
+- Windows 10 or 11, 64-bit.
+- A graphics card with Vulkan 1.3 and a current driver. See [System requirements](requirements.md).
+- Your own copy of inFAMOUS Second Son for PS4 with update 1.07, with its files decrypted. It is about 31 GB.
+- About 1 GB of free disk space for prepared shaders, saves and backups.
 
-| Region | Number | |
-| --- | --- | --- |
-| Europe | CUSA00004 | Tested |
-| Europe | CUSA00263 | Should work |
-| USA | CUSA00223 | Should work |
-| Japan | CUSA00305 | Should work |
-| Asia | CUSA00309 | Should work |
+Every release of the game works in the same way.
 
-If yours should work but doesn't, please [report it](report-a-bug.md).
+| Release | Number |
+| --- | --- |
+| Europe | CUSA00004, CUSA00263 |
+| America | CUSA00223 |
+| Japan | CUSA00305 |
+| Asia | CUSA00309 |
+
+The update can be merged into the game's folder or lie beside it in a folder of its own, such as `CUSA00004-patch`. Add-ons you own are found in the same place.
 
 ## Install
 
 1. Download `ISS-Port-<version>.zip` from the [latest release](https://github.com/SulphurS16/ISS-Port/releases/latest).
-2. Unzip it into a folder of its own, not into Program Files.
-3. Start `iss-launcher.exe`. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+2. Unzip it into a folder of its own, for example `C:\Games\Second Son`.
+3. Start `iss-launcher.exe`. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. The programs are not signed.
 4. Choose your game folder. The launcher checks it and says what is missing.
-5. Click **Play**.
+5. Click **Play**. The launcher first prepares the game's shaders for your graphics card. You can start before it is done.
 
-The first start prepares the game for your graphics card and takes a few minutes. It happens again after an update of the graphics driver. You can play before it is done, but the game may stutter then.
-
-Add-ons you own are found when their folder lies beside the game.
+DLSS needs a file from NVIDIA. The launcher downloads it for you on the **Image** page.
 
 ## Update
 
-The launcher says when a new version is out and installs it when you say so. By hand, unzip the new version over the old one. Settings and saves stay.
+The launcher offers a new version when there is one. You can also unzip the new version over the old one. Settings and saves stay.
 
 ## Uninstall
 
-**Uninstall** in the launcher removes everything the port put on your PC and asks about your saves. Your game stays.
+Click **Uninstall** in the launcher. It asks what to keep. Your game is never touched.
 
-## Portable
+## Where things are
 
-With an empty file named `portable.txt` beside `iss.exe`, settings, saves and logs stay in the folder `user` there.
+Settings, saves and their backups are in `%APPDATA%\ISS`. Prepared shaders and logs are in `%LOCALAPPDATA%\ISS`.
+
+To keep everything in one place, put an empty file named `portable.txt` beside `iss.exe`. All of it then goes into the folder `user` there.

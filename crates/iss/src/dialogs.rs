@@ -98,16 +98,16 @@ pub fn page() -> Page {
     match &SCREEN.lock().unwrap().asked {
         Some(Asked::Saves { saving, names, new }) => {
             let title = if *saving { "Save Game" } else { "Load Game" };
-            let mut rows = vec![Row::heading(&upper(words(if *saving { "Save to" } else { "Saves" })))];
+            let mut rows = vec![Row::heading(&upper(words("Saves")))];
             if *new {
-                rows.push(press("new", "New save", String::new(), "Keeps all other saves as they are."));
+                rows.push(press("new", "New Save", String::new(), "Keeps the saves that are there."));
             }
             for n in names {
                 let a = saves::about(n);
                 rows.push(press(&format!("save {n}"), &a.title, a.when.clone(), &format!("{}\n{}\n{}", a.detail, words(&a.kind), a.when)));
             }
             if rows.len() == 1 {
-                rows.push(press("back", "Back", String::new(), "There is no save yet."));
+                rows.push(press("back", "Back", String::new(), "There is no save."));
             }
             Page { name: "dialog".into(), title: words(title).into(), rows }
         }
@@ -183,13 +183,11 @@ fn answers(kind: i32) -> Vec<(&'static str, i32)> {
 /// The system's own messages about saves, by their number; `what`: 1 saving, 2 loading, 3 deleting.
 fn systems(number: i32, what: i32) -> (&'static str, bool) {
     match (number, what) {
-        (1, _) => ("There are no saves.", false),
-        (2, 2) => ("Do you want to load this save?", true),
-        (2, 3) => ("Do you want to delete this save?", true),
-        (2, _) => ("Do you want to save the game?", true),
-        (3, _) => ("Do you want to overwrite this save?", true),
-        (4 | 8, _) => ("There is not enough free space to save the game.", false),
-        (6, _) => ("This save is damaged and can't be used.", false),
+        (1, _) => ("There is no save.", false),
+        (2, _) => ("Is this the one?", true),
+        (3, _) => ("Write over this save?", true),
+        (4 | 8, _) => ("The disk is too full to save.", false),
+        (6, _) => ("This save is damaged.", false),
         (7, 2) => ("The game was loaded.", false),
         (7, 3) => ("The save was deleted.", false),
         (7, _) => ("The game was saved.", false),
@@ -199,7 +197,7 @@ fn systems(number: i32, what: i32) -> (&'static str, bool) {
 /// What a description of a screen for saves asks.
 fn asked(p: usize) -> (i32, Asked) {
     let (kind, what): (i32, i32) = (at(p, 0x34), at(p, 0x38));
-    let title = ["Saves", "Save Game", "Load Game", "Delete Save"][what.clamp(0, 3) as usize];
+    let title = ["Saves", "Save Game", "Load Game", "Delete a Save"][what.clamp(0, 3) as usize];
     let title = words(title).to_string();
     let part = |by: usize| -> usize { at(p, by) };
     let message = |text: String, answers: Vec<(&'static str, i32)>| Asked::Message { title: title.clone(), text, answers };
@@ -221,7 +219,7 @@ fn asked(p: usize) -> (i32, Asked) {
         }
         _ => {
             let m = part(0x60);
-            message(fill("Something went wrong with this save ({}).", &[&format!("0x{:08X}", if m == 0 { 0 } else { at::<u32>(m, 0) })]), answers(0))
+            message(format!("{} (0x{:08X})", words("Something is wrong with the saves."), if m == 0 { 0 } else { at::<u32>(m, 0) }), answers(0))
         }
     };
     (if (LIST..=FAILED).contains(&kind) { kind } else { MESSAGE }, a)

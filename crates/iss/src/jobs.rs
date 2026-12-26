@@ -159,6 +159,7 @@ fn run(job: usize) {
         let (f, with) = (*((job + 8) as *const usize), *((job + 0x10) as *const usize));
         let from = sys::spans::now();
         std::mem::transmute::<usize, host::game_fn!(fn(usize))>(f)(with);
+        host::rest_wide();
         if from != 0 {
             let what = which(host::known(f) as u64, with);
             sys::spans::over("job", what | many_draws(what, with) << 48, from);

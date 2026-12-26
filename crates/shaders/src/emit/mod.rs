@@ -1365,7 +1365,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
     let wave = force_wave || wave_mode_needed(code, spec);
     let mut b = Builder::new();
     b.set_version(1, 5);
-    for c in [Capability::Shader, Capability::Int64, Capability::PhysicalStorageBufferAddresses, Capability::RuntimeDescriptorArray, Capability::ImageQuery, Capability::StorageImageWriteWithoutFormat, Capability::StorageImageReadWithoutFormat, Capability::ImageGatherExtended] {
+    for c in [Capability::Shader, Capability::Int64, Capability::PhysicalStorageBufferAddresses, Capability::RuntimeDescriptorArray, Capability::ImageQuery, Capability::StorageImageWriteWithoutFormat, Capability::ImageGatherExtended] {
         b.capability(c);
     }
     let glsl = b.ext_inst_import("GLSL.std.450");
@@ -1659,6 +1659,11 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
     }
     let wave64 = (tr.lds_hazards_nested > 0 || (!tr.ballot_vars.is_empty() && !tr.ballot_wg && n_local > 32)) && !tr.wave;
     let mut module = tr.b.module();
+    // (Read without a format named for it only where the program does so: Intel's integrated graphics can't, and no program of the game does. Until 2026-12-26 every module asked for it, and such
+    // cards were turned away.)
+    if module.functions.iter().flat_map(|f| f.all_inst_iter()).any(|i| i.class.opcode == spirv::Op::ImageRead) {
+        module.capabilities.push(rspirv::dr::Instruction::new(spirv::Op::Capability, None, None, vec![Operand::Capability(Capability::StorageImageReadWithoutFormat)]));
+    }
     if spec.stage == Stage::Vertex {
         no_contraction(&mut module);
     }

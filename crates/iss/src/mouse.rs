@@ -33,6 +33,11 @@ const RADIANS_A_COUNT: f64 = 0.0012;
 pub fn sensitivity(shares: [f64; 2]) {
     *RADIANS.lock().unwrap() = shares.map(|s| s * RADIANS_A_COUNT);
 }
+/// How far the mouse has turned the camera since the start: its heading (to the left is more) and how far up it looks, in radians. (For how far that is blurred: `graphics::shutter`.)
+static TURNED: Mutex<[f64; 2]> = Mutex::new([0.0; 2]);
+pub fn turned() -> [f64; 2] {
+    *TURNED.lock().unwrap()
+}
 /// The pitch the game's camera reaches with the stick, in radians of its own angle (+0x334 of its object: less looks up). (First Light's, -83.2 to 87.5
 /// degrees; held against this game's own by `local/run/pitch.txt`.)
 const PITCH: [f32; 2] = [-1.4526, 1.5277];
@@ -50,6 +55,39 @@ static EVEN: Mutex<Option<[f64; 5]>> = Mutex::new(None);
 /// `mouse even <x> <y> <seconds> [<times a second>]`: so many counts a second.
 pub fn even(x: f64, y: f64, seconds: f64, often: f64) {
     *EVEN.lock().unwrap() = Some([x, y, seconds, often.max(1.0), 0.0]);
+}
+/// `mouse hand <seconds> [<how wildly>]`, for test runs: a mouse as a hand moves it, beside whatever else the script does: it drifts, stops, is thrown round by up to a few thousand counts and
+/// caught again, and tells its way about a thousand times a second, now and then a few reports late. The same each time.
+pub fn by_hand(seconds: f32, wild: f32) {
+    std::thread::spawn(move || {
+        let mut seed = 0x9e37_79b9u32;
+        let mut any = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as f64 / (1u32 << 24) as f64
+        };
+        let (begin, mut last) = (Instant::now(), Instant::now());
+        // Where the hand is going at how many counts a second, how fast it is now, until when.
+        let (mut to, mut now, mut until) = ([0.0f64; 2], [0.0f64; 2], begin);
+        while begin.elapsed().as_secs_f32() < seconds {
+            let t = Instant::now();
+            if t >= until {
+                let kind = any();
+                let (fast, long) = if kind < 0.25 { (0.0, 0.1 + 0.4 * any()) } else if kind < 0.7 { (900.0 * any(), 0.2 + 0.5 * any()) } else { (3000.0 + 9000.0 * any(), 0.05 + 0.13 * any()) };
+                let way = if any() < 0.5 { -1.0 } else { 1.0 };
+                to = [way * fast * wild as f64, (any() - 0.5) * 0.35 * fast * wild as f64];
+                until = t + Duration::from_secs_f64(long);
+            }
+            std::thread::sleep(Duration::from_micros(if any() < 0.03 { 6000 } else { 1000 }));
+            let step = last.elapsed().as_secs_f64();
+            last = Instant::now();
+            // (A hand has weight: it takes some hundredths of a second to be as fast as it means to be.)
+            let share = 1.0 - (-step / 0.025).exp();
+            now = std::array::from_fn(|i| now[i] + (to[i] - now[i]) * share);
+            moved((now[0] * step).round(), (now[1] * step).round());
+        }
+    });
 }
 fn goes_evenly() {
     let mut l = EVEN.lock().unwrap();
@@ -132,8 +170,11 @@ fn turn(camera: u64, a: u64, b: u64, c: u64, angles: *mut [f32; 2], speeds: *mut
     // SAFETY: where the one caller of 0x14d6f0 takes the angles from, just written by the game's own function.
     let a = unsafe { &mut *angles };
     // (Right turns the heading down, as the stick does; up, less on the mouse's axis, looks up, less on the camera's.)
+    let before = a[1];
     a[0] = ((a[0] as f64 - dx * sideways + PI).rem_euclid(TAU) - PI) as f32;
     a[1] = pitched(a[1], (dy * up) as f32);
+    let mut t = TURNED.lock().unwrap();
+    *t = [t[0] - dx * sideways, t[1] - (a[1] - before) as f64];
 }
 /// The pitch moved by the mouse: never past the camera's limits by it, nor pulled back from beyond them where the game put it.
 fn pitched(p: f32, by: f32) -> f32 {

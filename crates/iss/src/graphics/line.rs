@@ -1,28 +1,36 @@
 //! Pictures in line for the display, and what a frame waits for with V-Sync before it begins.
 //!
 //! Where a game makes pictures faster than the display takes them, each stands behind three or four others, and what the player does is seen as
-//! many of the display's steps later: 70 ms at 60 a second. So a frame begins only once the one two before it is on the screen: its work and
+//! many of the display's steps later: 70 ms at 60 a second. So a frame begins only once no more than one picture, the one before it, isn't on the screen yet: its work and
 //! the display's step have two steps, and one picture stands ready. Where there are pictures between two frames, it begins once the one before it is
 //! on the screen: they lie on the way to its camera, so it has to begin before the first of them.
 //!
-//! Where that is too tight (a slower PC; a window that the desktop puts together with others, which takes a step more) pictures would come late:
-//! then a frame begins one picture earlier, until there is room again. And where the pictures don't come at the display's pace at all, because the game or the
-//! card takes longer than that, none stand in line and nothing waits: a frame that waited for the one before it would only come later.
+//! Where that is too tight (a slower PC; a window that the desktop puts together with others, which takes a step more) pictures would come late, and each late one is a
+//! picture shown twice: then a frame begins one picture earlier, and another, until they come in time; and later again after a while in which none was late.
 //!
-//! (From the owner's First Light port, `crates/screen/src/line.rs`, there after their Bloodborne port.)
+//! But never earlier than there are so many in line (`most`). Where the display itself is what is slow (a desktop on a card that others keep busy took 65 a second on a screen of 165), waiting for nothing
+//! let the line grow to all of the window's pictures, 110 ms behind the player's hand. (In the owner's log of 2026-12-26. Until then nobody waited once pictures came late all the time.)
+//!
+//! (After the owner's First Light port, `crates/screen/src/line.rs`, there after their Bloodborne port.)
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// A picture's place among all that are shown: its frame; 0 for the frame itself, 1 and so on for those between it and the next.
 pub type Place = (u64, u32);
+/// One handed to the display: its number there, its place, when it was handed over, the moment it shows, the film's picture in it.
+pub(crate) struct Handed {
+    pub number: u64,
+    pub of: Place,
+    pub at: Instant,
+    pub moment: Instant,
+    pub film: Option<(usize, i64)>,
+}
 
 #[derive(Default)]
 pub(crate) struct Line {
-    /// Handed to the display and not yet known to be on the screen: each one's number there, its place, when it was handed over.
-    pub on_the_way: VecDeque<(u64, Place, Instant)>,
-    /// The last one that came onto the screen, and when.
-    pub seen: Place,
+    /// Handed to the display and not yet known to be on the screen.
+    pub on_the_way: VecDeque<Handed>,
     at: Option<Instant>,
     /// Somebody waited and nothing came: nobody waits until something does.
     pub quiet: bool,
@@ -35,15 +43,17 @@ struct Pace {
     /// Of the last ones, so many, and those that came more than a step and a half after the one before.
     of: u32,
     late: u32,
-    /// A frame begins one picture earlier, since then; for how many seconds at least the next time.
-    early: Option<Instant>,
+    /// Frames begin so many pictures earlier; since when; for how many seconds at least before that is less again.
+    early: u32,
+    since: Option<Instant>,
     hold: u32,
-    /// Half of them come late even so: nothing waits.
-    slower: bool,
 }
+/// Looked at after so many; so many late ones are too many.
+const OF: u32 = 180;
+const TOO_MANY: u32 = 3;
 impl Default for Pace {
     fn default() -> Pace {
-        Pace { of: 0, late: 0, early: None, hold: 5, slower: false }
+        Pace { of: 0, late: 0, early: 0, since: None, hold: 5 }
     }
 }
 impl Pace {
@@ -56,59 +66,51 @@ impl Pace {
         }
         self.of += 1;
         self.late += (apart > step.mul_f32(1.5)) as u32;
-        if self.of < 60 {
-            return;
-        }
-        let late = self.late;
-        (self.of, self.late) = (0, 0);
-        self.slower = self.early.is_some() && late >= if self.slower { 6 } else { 30 };
-        match self.early {
-            // One in ten late: earlier. Tried again without after a while, a longer one each time that it doesn't do.
-            None if late >= 6 => {
-                self.early = Some(now);
+        let since = self.since.map_or(Duration::MAX, |t| now.saturating_duration_since(t));
+        if self.late >= TOO_MANY {
+            // (Less was tried a moment ago and doesn't do: longer until the next time.)
+            if self.early == 0 || since < Duration::from_secs(5) {
                 self.hold = (self.hold * 2).min(120);
             }
-            None if late <= 1 => self.hold = (self.hold / 2).max(5),
-            // (They don't come at each step either way: there is nothing to win by waiting.)
-            Some(_) if late >= 6 => self.early = Some(now),
-            Some(t) if now.saturating_duration_since(t) >= Duration::from_secs(self.hold as u64) => self.early = None,
-            _ => {}
+            (self.early, self.since) = ((self.early + 1).min(EARLIEST), Some(now));
+            (self.of, self.late) = (0, 0);
+        } else if self.of >= OF {
+            (self.of, self.late) = (0, 0);
+            if self.early > 0 && since >= Duration::from_secs(self.hold as u64) {
+                (self.early, self.since) = (self.early - 1, Some(now));
+            } else if self.early == 0 {
+                self.hold = (self.hold / 2).max(5);
+            }
         }
     }
 }
+/// No frame begins more pictures earlier than that.
+const EARLIEST: u32 = 4;
 
 impl Line {
     pub fn new() -> Line {
         Line { quiet: true, ..Line::default() }
     }
     /// The first of those on the way came onto the screen.
-    pub fn came(&mut self, now: Instant, step: Duration) {
-        let Some((_, place, _)) = self.on_the_way.pop_front() else { return };
-        self.seen = place;
+    pub fn came(&mut self, now: Instant, step: Duration) -> Option<Handed> {
+        let h = self.on_the_way.pop_front()?;
         self.quiet = false;
-        if place.1 == 0 && self.came.len() < 1000 {
-            self.came.push((place.0, now));
+        if h.of.1 == 0 && self.came.len() < 1000 {
+            self.came.push((h.of.0, now));
         }
         if let Some(t) = self.at.replace(now) {
             self.pace.picture(now, now.saturating_duration_since(t), step);
         }
+        Some(h)
     }
     /// None of them did, for long: the display takes nothing, or says nothing.
     pub fn given_up(&mut self) {
         self.on_the_way.clear();
         (self.quiet, self.at) = (true, None);
     }
-    /// The picture that has to be on the screen before `frame` begins; `pictures`: shown from one frame to the next.
-    pub fn before(&self, frame: u64, pictures: u32) -> Place {
-        if self.pace.slower {
-            return (0, 0);
-        }
-        match (pictures > 1, self.pace.early.is_some()) {
-            (false, false) => (frame.saturating_sub(2), 0),
-            (false, true) => (frame.saturating_sub(3), 0),
-            (true, false) => (frame.saturating_sub(1), 0),
-            (true, true) => (frame.saturating_sub(2), pictures - 1),
-        }
+    /// So many pictures may stand in line when a frame begins; `pictures`: shown from one frame to the next.
+    pub fn most(&self, pictures: u32) -> usize {
+        ((pictures <= 1) as u32 + self.pace.early.min(pictures + 1)) as usize
     }
 }
 
@@ -125,34 +127,31 @@ mod tests {
             for i in 0..many {
                 now += step * each(i);
                 n += 1;
-                l.on_the_way.push_back((n, (n, 0), now));
-                l.came(now, step);
+                l.on_the_way.push_back(Handed { number: n, of: (n, 0), at: now, moment: now, film: None });
+                assert!(l.came(now, step).is_some_and(|h| h.number == n));
             }
         };
-        // One at each step: the frame two before. (Looked at after every sixty.)
+        // One at each step: one in line, none where pictures lie between.
         run(&mut l, 181, &|_| 1);
-        assert_eq!((l.before(10, 1), l.before(10, 2), l.seen), ((8, 0), (9, 0), (181, 0)));
-        // One in six at the second step: one picture earlier, for as long as that goes on.
-        run(&mut l, 6000, &|i| 1 + (i % 6 == 0) as u32);
-        assert_eq!((l.before(10, 1), l.before(10, 2), l.before(10, 3)), ((7, 0), (8, 1), (8, 2)));
-        // All at the second step: a slower game; it waits for none, until they come at each step again (looked at after sixty).
-        run(&mut l, 120, &|_| 2);
-        assert_eq!((l.before(10, 1), l.before(10, 3)), ((0, 0), (0, 0)));
-        run(&mut l, 60, &|_| 1);
-        assert_eq!(l.before(10, 1), (7, 0));
-        // At each step again: ten seconds later the frame two before.
-        run(&mut l, 480, &|_| 1);
-        assert_eq!(l.before(10, 1), (7, 0));
-        run(&mut l, 60, &|_| 1);
-        assert_eq!((l.before(10, 1), l.pace.hold), ((8, 0), 10));
-        // It doesn't do at once: twice as long this time. Then it does, and what was learned fades.
-        run(&mut l, 60, &|_| 2);
-        run(&mut l, 1140, &|_| 1);
-        assert_eq!((l.before(10, 1), l.pace.hold), ((7, 0), 20));
-        run(&mut l, 240, &|_| 1);
-        assert_eq!((l.before(10, 1), l.pace.hold), ((8, 0), 5));
+        assert_eq!((l.most(1), l.most(2)), (1, 0));
+        // One in twenty at the second step: one picture earlier, for as long as that goes on; and one more.
+        run(&mut l, 80, &|i| 1 + (i % 20 == 0) as u32);
+        assert_eq!((l.most(1), l.most(2), l.most(3)), (2, 1, 1));
+        run(&mut l, 80, &|i| 1 + (i % 20 == 0) as u32);
+        assert_eq!((l.most(1), l.most(2)), (3, 2));
+        // All at the second step: a slower game. It never waits for less than the line may be long, but that long it may never get.
+        run(&mut l, 6000, &|_| 2);
+        assert_eq!((l.most(1), l.most(2), l.most(3)), (3, 3, 4));
+        // At each step again: after a while one picture less, and so on.
+        run(&mut l, 180, &|_| 1);
+        assert_eq!(l.most(1), 3);
+        run(&mut l, 60 * 900, &|_| 1);
+        assert_eq!((l.most(1), l.most(2), l.pace.hold), (1, 0, 5));
         // A loading screen between two frames is no late one.
         run(&mut l, 590, &|i| if i % 5 == 0 { 400 } else { 1 });
-        assert_eq!(l.before(10, 1), (8, 0));
+        assert_eq!(l.most(1), 1);
+        // One late picture now and then changes nothing.
+        run(&mut l, 1800, &|i| 1 + (i % 100 == 0) as u32);
+        assert_eq!(l.most(1), 1);
     }
 }

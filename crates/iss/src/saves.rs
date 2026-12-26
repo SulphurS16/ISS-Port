@@ -86,7 +86,7 @@ pub fn about(name: &str) -> About {
     let text = std::fs::read_to_string(at.join("about.txt")).unwrap_or_default();
     let mut lines = text.lines().map(|l| l.trim().to_string());
     let (title, detail) = (lines.next().unwrap_or_default(), lines.filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"));
-    let kind = if name.contains("Auto") { "Saved by the game itself" } else { "Saved by you" };
+    let kind = if name.contains("Auto") { "Saved by the game at a checkpoint." } else { "Saved by you." };
     let when = std::fs::metadata(at.join("dis.dat")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
     // (Year, month, day: the same everywhere.)
     let when = when.map(|t| sys::local_time(t.as_secs() as i64)).map_or(String::new(), |[y, m, d, h, n]| format!("{y}-{m:02}-{d:02}, {h:02}:{n:02}"));

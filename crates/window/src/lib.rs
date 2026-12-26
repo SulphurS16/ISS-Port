@@ -151,6 +151,11 @@ impl Window {
         (w.max(0) as u32, h.max(0) as u32)
     }
 
+    /// Whether what the player types is for this window. (Test runs' windows never are in front.)
+    pub fn in_front(&self) -> bool {
+        // SAFETY: our window.
+        !self.behind && unsafe { SDL_GetWindowFlags(self.raw) }.0 & SDL_WINDOW_INPUT_FOCUS.0 != 0
+    }
     /// The mouse is this window's alone, stays where it is and tells its bare movement; or is the system's pointer again.
     pub fn raw_mouse(&self, on: bool) {
         // SAFETY: our window.

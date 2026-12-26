@@ -38,27 +38,36 @@ pub const CRASH: u8 = 101;
 /// The game's program gave up by itself.
 pub const GAVE_UP: u8 = 102;
 
-/// What a player is told (it passes through the texts' table, as everything that is shown). None: a good end, or one the player brought about.
-pub fn said(code: u32) -> Option<&'static str> {
-    Some(match u8::try_from(code).unwrap_or(255) {
-        FINE | ENDED => return None,
+/// What a player is told: what happened, and what may help. (It passes through the texts' table, as everything that is shown. Worded as in the owner's First Light port.)
+pub fn says(code: u32) -> &'static str {
+    match u8::try_from(code).unwrap_or(255) {
+        FINE => "",
+        ENDED => "The game was ended from outside.",
         ARGUMENTS => "The game was started in a way it doesn't know.",
         CARD_LOST => "The graphics card stopped answering. A current driver may help.",
         RUNNING => "The game is already running.",
-        NO_GAME | GAME_UNUSABLE | GAME_VERSION => "The game's files aren't right.",
-        GRAPHICS => "The game couldn't start. A current graphics driver may help.",
-        FOLDER => "The game can't write to its folder.",
+        NO_GAME => "The game's files weren't found.",
+        GAME_UNUSABLE => "The game's files aren't right.",
+        GAME_VERSION => "The port needs inFAMOUS Second Son with update 1.07.",
+        GRAPHICS => "The game needs Vulkan 1.3. A current graphics driver may help.",
+        FOLDER => "The port can't write to its folder. The disk may be full.",
         ADDRESSES => "Another program is in the way of the game. Close overlays and try again.",
         PROCESSOR => "This PC's processor is too old for the game.",
         NO_MEMORY => "The PC ran out of memory. Close other programs and try again.",
+        START => "The game couldn't start. The logs show what happened.",
         OTHER_PROGRAM => "The port doesn't know this release's program yet. Please report it.",
-        // (A fault of the game's or the port's, and numbers of the system's own.)
-        _ => "The game stopped because of a fault.",
-    })
+        CRASH => "The game crashed. The logs show what happened.",
+        // (What it noticed itself, and numbers of the system's own.)
+        _ => "The game stopped because of a fault. The logs show what happened.",
+    }
+}
+/// The same; none for a good end.
+pub fn said(code: u32) -> Option<&'static str> {
+    Some(says(code)).filter(|t| !t.is_empty())
 }
 /// Whether the logs may say more about it.
 pub fn in_the_logs(code: u32) -> bool {
-    said(code).is_some() && !matches!(u8::try_from(code).unwrap_or(255), ARGUMENTS | RUNNING | NO_GAME | GAME_UNUSABLE | GAME_VERSION | FOLDER | PROCESSOR | NO_MEMORY)
+    matches!(u8::try_from(code).unwrap_or(255), CARD_LOST | START | OTHER_PROGRAM | CRASH | GAVE_UP | 255)
 }
 
 /// All there are.
@@ -68,9 +77,10 @@ pub const ALL: [u8; 17] = [FINE, ENDED, ARGUMENTS, CARD_LOST, RUNNING, NO_GAME, 
 mod tests {
     use super::*;
     #[test]
-    fn every_reason_has_words() {
+    fn every_reason_has_words_of_its_own() {
         for c in ALL {
-            assert_eq!(said(c as u32).is_none(), matches!(c, FINE | ENDED), "{c}");
+            assert_eq!(said(c as u32).is_none(), c == FINE, "{c}");
+            assert_eq!(ALL.iter().filter(|o| says(**o as u32) == says(c as u32)).count(), 1, "{c}");
         }
         assert!(said(0xC000_0005).is_some() && in_the_logs(0xC000_0005) && !in_the_logs(NO_GAME as u32));
     }

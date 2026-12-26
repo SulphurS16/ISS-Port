@@ -1,10 +1,13 @@
 //! Pictures between the game's own frames, and what they are made of: a frame drawn once more from another camera. The steps kept from the
 //! first time (`gnm::Kept`) are handed in again; in front of them what the programs are given is made anew for that camera (`camera`).
 //!
-//! The card is done with a frame long before the game has made the next one, and where the camera goes on to is known early: the game works
-//! it out after the world's update, before anything of the next frame is drawn (`view_set`). So a picture lies exactly between two real ones,
-//! nothing of the camera is guessed, and no frame of the game's comes later for it. A thread of its own (`run`) takes each frame when it was
-//! handed over, waits for that camera, has the pictures drawn, and shows each at its moment.
+//! Where the camera goes on to is known early: the game works it out after the world's update, before anything of the next frame is drawn
+//! (`view_set`). So a picture lies exactly between two real ones, and nothing of the camera is guessed. A thread of its own (`run`) takes each frame when it was
+//! handed over, waits for that camera and hands the pictures to the card, always in front of the next frame: that one waits until they are on their way (`close`),
+//! mostly for nothing, as the game still makes its lists meanwhile. When each is seen, the window decides (`moments`).
+//!
+//! (Until 2026-12-26 the thread waited for the card to be done with the frame first, and a frame the game handed over before that had none: on a card that others kept busy, or with V-Sync,
+//! every second one, now this, now that. The owner saw it as pictures that came choppily though there were more of them.)
 //!
 //! What moves by itself goes that part of the way from where this frame has it to where the next one has it (`poses`): a figure by its bones, a thing by
 //! its place. Which things move, the step says that draws how far everything moved: it is given where each was (all its other steps have the same matrix, to
@@ -481,7 +484,7 @@ fn parts(lists: Vec<Tape>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<
 /// The hero's object, and where it stands in the world.
 const HERO: u32 = 0x1d0cfd8;
 const PLACE: usize = 0x120;
-fn hero() -> Option<camera::V3> {
+pub(super) fn hero() -> Option<camera::V3> {
     // SAFETY: the engine's pointer: set when he is made, cleared when he goes.
     unsafe {
         let h = rd::<usize>(host::at(HERO));
@@ -968,8 +971,8 @@ pub fn on() -> bool {
 #[derive(Default)]
 struct Room {
     /// For each of the last frames: when it was over, the milliseconds the card had worked on frames and on pictures between them by then, how many
-    /// of these there were.
-    past: VecDeque<(Instant, f64, f64, u64)>,
+    /// of these there were, and the microseconds the game's frames had been held by the display, a limit or the card.
+    past: VecDeque<(Instant, f64, f64, u64, u64)>,
     done: (f64, f64, u64),
     /// So many now, and since when another number would have been right.
     number: u32,
@@ -989,7 +992,7 @@ impl Room {
     }
     /// A frame is over: how many pictures after it, at most `limit` a second in all.
     fn frame(&mut self, limit: f64) -> u32 {
-        let now = (Instant::now(), self.done.0, self.done.1, self.done.2);
+        let now = (Instant::now(), self.done.0, self.done.1, self.done.2, crate::display::held_so_far());
         // (Something was loaded, or it stood still: counted anew.)
         if self.past.back().is_some_and(|p| now.0 - p.0 > Duration::from_millis(100)) {
             self.past.clear();
@@ -1005,27 +1008,17 @@ impl Room {
         // (Where none was made lately: as long as a frame takes.)
         let made = now.3 - old.3;
         let more = if made > 4 { (now.2 - old.2) / made as f64 } else { card };
-        self.own = own_time(self.own, card + (now.2 - old.2) / n, each);
+        // (What the game needs is what wasn't waited for anything.)
+        self.own = (each - (now.4 - old.4) as f64 / 1e3 / n).max(0.5);
         self.work = (card, more);
         let right = room(self.number, self.own, self.work, limit);
         // (Soon fewer, more only after a while: the number is to stay the same while the player looks about.)
         if right == self.number {
             self.other = None;
-        } else if self.other.get_or_insert(now.0).elapsed().as_millis() >= if right > self.number { 500 } else { 150 } {
+        } else if self.other.get_or_insert(now.0).elapsed().as_millis() >= if right > self.number { 700 } else { 400 } {
             (self.number, self.other) = (right, None);
         }
         self.number
-    }
-}
-/// What the game takes for a frame by itself, from what was held for it so far: a frame came every `each` milliseconds with the card at work for
-/// `busy` of them. Told only while the card has room to spare: near its limit it is what holds the frames up, and the pictures between with it.
-fn own_time(own: f64, busy: f64, each: f64) -> f64 {
-    if own == 0.0 {
-        each
-    } else if busy < 0.7 * each {
-        own * 0.9 + each * 0.1
-    } else {
-        own.min(each)
     }
 }
 /// How many pictures to put in between. The game takes `own` milliseconds for a frame by itself, the card `work` for it and for each one between,
@@ -1048,6 +1041,17 @@ fn room(now: u32, own: f64, work: (f64, f64), limit: f64) -> u32 {
 static SHARE: AtomicU32 = AtomicU32::new(1);
 pub fn share() -> u32 {
     SHARE.load(Relaxed)
+}
+/// How many frames in a row none was made behind.
+static WITHOUT: AtomicU32 = AtomicU32::new(0);
+/// A frame has pictures behind it, or has none (a film, a screen without a view of the world). With none for a while the frames get the limit for themselves. (Until 2026-12-26 a film kept
+/// the share of the scene before it: a frame of the game's for every fourth of the display's steps, 41 a second, in which its 30 pictures came anything but evenly.)
+fn has_some(some: bool) {
+    if some {
+        WITHOUT.store(0, Relaxed);
+    } else if WITHOUT.fetch_add(1, Relaxed) >= 2 {
+        SHARE.store(1, Relaxed);
+    }
 }
 /// Pictures shown from one of the game's frames to the next, that one among them.
 pub fn pictures() -> u32 {
@@ -1143,15 +1147,16 @@ struct State {
     next: Option<(u64, Next)>,
     /// The camera of the frame before.
     last: Option<Camera>,
-    /// Frames handed over, the last one no pictures are made of any more, and since how many of them lists are kept.
+    /// Frames handed over, the last one no pictures are made of any more, the last one the thread is through with (`run`), and since how many of them lists are kept.
     number: u64,
     closed: u64,
+    through: u64,
     kept: u32,
     /// When the last frame was handed over, the time from one to the next.
     at: Option<Instant>,
     each: Duration,
 }
-static STATE: Mutex<State> = Mutex::new(State { built: None, frame: None, next: None, last: None, number: 0, closed: 0, kept: 0, at: None, each: Duration::ZERO });
+static STATE: Mutex<State> = Mutex::new(State { built: None, frame: None, next: None, last: None, number: 0, closed: 0, through: 0, kept: 0, at: None, each: Duration::ZERO });
 static WAKE: Condvar = Condvar::new();
 /// Held while a frame's memory is read for its pictures.
 static MAKING: Mutex<()> = Mutex::new(());
@@ -1182,7 +1187,7 @@ const MAKING_US: usize = 7;
 const KNOWN_US: usize = 8;
 const FOUND_US: usize = 9;
 const BLOCKS_US: usize = 10;
-/// How often the game had to wait until the card had drawn them, and how long.
+/// How often the game had to wait until they were on their way, and how long.
 const HELD: usize = 11;
 const HELD_US: usize = 12;
 /// Figures that stood between two known poses, those that went on as they went; the same of things that moved.
@@ -1251,10 +1256,20 @@ host::ours! {
 }
 
 /// The next frame is about to be handed over: no more pictures of the last. (They come before this frame on the card, or not at all; and what is read
-/// for them is written anew from the next one on.)
+/// for them is written anew from the next one on.) Those that are under way are waited for: with one missing now and then nothing comes evenly.
 fn close() {
+    /// Longer than they ever take.
+    const LONG: Duration = Duration::from_millis(60);
     let none = {
         let mut s = STATE.lock().unwrap();
+        let coming = |s: &mut State| s.through < s.number && s.next.as_ref().is_some_and(|x| x.0 == s.number);
+        if on() && coming(&mut s) {
+            let t = Instant::now();
+            s = WAKE.wait_timeout_while(s, LONG, coming).unwrap().0;
+            count(HELD, 1);
+            count(HELD_US, t.elapsed().as_micros() as u64);
+            crate::display::held(t);
+        }
         s.closed = s.number;
         s.frame.take()
     };
@@ -1307,8 +1322,7 @@ fn drawn() {
     if last > 0 && g.finished() < last {
         let t = Instant::now();
         g.wait(last);
-        count(HELD, 1);
-        count(HELD_US, t.elapsed().as_micros() as u64);
+        crate::display::held(t);
     }
 }
 /// They were handed in as this submission.
@@ -1347,17 +1361,22 @@ pub fn handed_over(submission: u64) {
     let number = s.number;
     *NEWEST.lock().unwrap() = number;
     s.frame = s.built.take().map(|(drawn, shown, took)| Handed { drawn, step: clock(), plain: plain_clock(), took, shown, number, submission });
+    if s.frame.is_none() {
+        // (There is nothing to wait for before the next one: `close`.)
+        s.through = number;
+        has_some(false);
+    }
     drop(s);
     WAKE.notify_all();
 }
 
-/// The thread that makes them and shows them.
+/// The thread that makes them.
 fn run() {
     let mut room = Room::default();
-    // (Pictures handed in: what the card took for each is known once the next frame is done.)
-    let mut pictures: Vec<Took> = vec![];
+    // (What was handed in, the game's frames and pictures between: what the card took for each is known once it is through.)
+    let mut timed: VecDeque<(u64, Took, bool)> = VecDeque::new();
     loop {
-        let (frame, each) = {
+        let (mut f, each) = {
             let mut s = STATE.lock().unwrap();
             loop {
                 if let Some(f) = s.frame.take() {
@@ -1366,69 +1385,69 @@ fn run() {
                 s = WAKE.wait(s).unwrap();
             }
         };
-        let n = frame.number;
-        let l = {
-            let mut f = frame;
+        let n = f.number;
+        timed.push_back((f.submission, f.took.take(), false));
+        while let Some((_, t, between)) = timed.pop_front_if(|x| core().g.is_done(x.0)) {
+            let ms = took(t);
+            if between { room.worked(None, ms.or(Some(0.0))) } else { room.worked(ms, None) }
+        }
+        let limit = match crate::display::LIMIT.load(Relaxed) {
+            0 => f64::MAX,
+            l => l as f64,
+        };
+        // (With V-Sync no more are shown than the display takes.)
+        let limit = if super::screen::paces() { limit.min(crate::settings::screen_rate() as f64 / 1e3) } else { limit };
+        let fits = room.frame(limit);
+        let many = match MODE.load(Relaxed) {
+            AUTO => fits,
+            m => m,
+        };
+        if WITHOUT.load(Relaxed) < 3 {
+            SHARE.store(if MODE.load(Relaxed) == AUTO { 1 + many } else { 1 }, Relaxed);
+        }
+        if many > 0 {
             // (Whoever hands the next frame over waits for this: until then this one's memory is as it was.)
             let making = MAKING.lock().unwrap();
-            // (While there is no room for any, nothing is made ready: the first come a frame later.)
-            let ready = STATE.lock().unwrap().closed < n && (MODE.load(Relaxed) != AUTO || room.number > 0);
-            if ready {
+            if STATE.lock().unwrap().closed < n {
                 let t = Instant::now();
                 f.drawn.prepare();
                 count(FOUND_US, t.elapsed().as_micros() as u64);
             }
             drop(making);
-            core().g.wait(f.submission);
-            let done = Instant::now();
-            room.worked(took(f.took.take()), None);
-            pictures.drain(..).for_each(|t| room.worked(None, took(t).or(Some(0.0))));
-            let limit = match crate::display::LIMIT.load(Relaxed) {
-                0 => f64::MAX,
-                l => l as f64,
-            };
-            let fits = room.frame(limit);
-            let many = match MODE.load(Relaxed) {
-                AUTO => fits,
-                m => m,
-            };
-            SHARE.store(if MODE.load(Relaxed) == AUTO { 1 + many } else { 1 }, Relaxed);
-            let many = if ready { many } else { 0 };
             let next = {
                 let s = STATE.lock().unwrap();
                 let s = WAKE.wait_while(s, |s| s.closed < n && s.next.as_ref().is_none_or(|x| x.0 != n)).unwrap();
                 s.next.clone().filter(|x| x.0 == n)
             };
-            if many > 0 && next.as_ref().is_some_and(|x| !x.1.cut) {
+            if next.as_ref().is_some_and(|x| !x.1.cut) {
                 poses::wait(n);
             }
             let making = MAKING.lock().unwrap();
             let open = STATE.lock().unwrap().closed < n;
             let t = Instant::now();
-            let l = match next.filter(|_| open) {
-                Some((_, next)) if many > 0 => make(&mut f, &next, many, each, &mut pictures).unwrap_or_else(|e| {
+            has_some(next.is_some());
+            if let Some((_, next)) = next.filter(|_| open) {
+                make(&mut f, &next, many, each, &mut timed).unwrap_or_else(|e| {
                     if COUNTS[FAULT].fetch_add(1, Relaxed) < 8 {
                         say!("no pictures between two frames: {e}");
                     }
-                    vec![]
-                }),
-                _ => vec![],
-            };
+                });
+            }
             count(MAKING_US, t.elapsed().as_micros() as u64);
             f.drawn.done();
             drop(making);
-            let share = |k: usize, of: usize| done + each.mul_f64((k + 1) as f64 / (of + 1) as f64);
-            let of = l.len();
-            l.into_iter().enumerate().map(|(k, i)| (i, share(k, of))).collect::<Vec<_>>()
-        };
-        for (k, (i, when)) in l.into_iter().enumerate() {
-            show(&i, n, k as u32 + 1, when);
+        } else {
+            let making = MAKING.lock().unwrap();
+            f.drawn.done();
+            drop(making);
         }
+        STATE.lock().unwrap().through = n;
+        WAKE.notify_all();
     }
 }
 
-/// The pictures between a frame and the next one, handed to the card: each as an image of its own. (`each`: the time from frame to frame.)
-fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<Took>) -> Result<Vec<Arc<Image>>, String> {
+/// The pictures between a frame and the next one, handed to the card and on to the window. (`each`: the time from frame to frame.)
+fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, timed: &mut VecDeque<(u64, Took, bool)>) -> Result<(), String> {
     let d = &mut f.drawn;
     // How the next step goes to the last: things go on by that.
     let pace = if f.step > 0.0 { (next.step / f.step).clamp(0.0, 3.0) as f64 } else { 0.0 };
@@ -1436,8 +1455,10 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
     let went = d.hero.zip(next.hero).map(|(a, b)| std::array::from_fn::<f64, 3, _>(|k| b[k] - a[k])).filter(|w| w.iter().all(|x| x.abs() < APART.0));
     if next.cut {
         count(CUT, 1);
-        return Ok(vec![]);
+        return Ok(());
     }
+    // (What each shows: so far on from the frame's moment to the next one's.)
+    let moments = crate::even::time_of(f.number).zip(crate::even::time_of(f.number + 1)).filter(|(a, b)| b > a);
     // (By the plain clock: where slow motion sets in or ends, the game's steps say nothing of how fast the camera goes. By those the pictures between were smeared
     // while a choice waits and time almost stands still.)
     let faster = if f.plain > 0.0 { (next.plain / f.plain).clamp(0.1, 10.0) as f64 } else { 1.0 };
@@ -1445,7 +1466,6 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
     let goes = if d.fresh { 0.0 } else { pace };
     d.towards(f.number, &next.camera, goes);
     let (first, mut before) = (d.camera.clone(), d.camera.clone());
-    let mut out = vec![];
     for k in 1..=n {
         let part = k as f64 / (n + 1) as f64;
         // (The picture's shift goes the other way each time, as from frame to frame.)
@@ -1472,8 +1492,9 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
         if k == n {
             l.push(aside(true)?);
         }
-        pictures.push(timed(&mut l));
+        let took = self::timed(&mut l);
         let sent = core().submit_apart(l);
+        timed.push_back((sent, took, true));
         if let Some(s) = shot {
             std::thread::spawn(move || s(sent));
         }
@@ -1483,7 +1504,7 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
             if k > 1 && k < n + 1 {
                 core().submit_apart(vec![aside(true)?]);
             }
-            return Ok(out);
+            return Ok(());
         }
         if let Some(c) = check {
             std::thread::spawn(move || c.look(sent));
@@ -1496,10 +1517,10 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
         if let Some(l) = LINE.lock().unwrap().as_mut() {
             (l.0, l.1) = (p.from.clone(), part);
         }
-        out.push(i);
+        show(&i, f.number, k, moments.map_or_else(Instant::now, |(a, b)| a + (b - a).mul_f64(part)));
         before = p.from;
     }
-    Ok(out)
+    Ok(())
 }
 /// An image for the k-th of them, like the picture for the display.
 fn image(k: usize, like_: &Image) -> Result<Arc<Image>, String> {
@@ -1514,13 +1535,12 @@ fn image(k: usize, like_: &Image) -> Result<Arc<Image>, String> {
     Ok(l[k].clone())
 }
 
-/// Gives the window a picture for its moment, if no newer frame is there yet. (`k`: the how manieth between the two frames, from 1 on.)
-fn show(i: &Image, frame: u64, k: u32, when: Instant) {
-    let newest = NEWEST.lock().unwrap();
-    if *newest != frame {
+/// Gives the window a picture, if no newer frame is there yet. (`k`: the how manieth between the two frames, from 1 on; `moment`: the one it shows.)
+fn show(i: &Image, frame: u64, k: u32, moment: Instant) {
+    if *NEWEST.lock().unwrap() != frame {
         return count(LATE, 1);
     }
-    count(if super::screen::show(i, when, (frame, k)) { SHOWN } else { NO_IMAGE }, 1);
+    count(if super::screen::show(i, moment, (frame, k)) { SHOWN } else { NO_IMAGE }, 1);
 }
 
 /// What there was of them since this was last asked, for the log.
@@ -1531,7 +1551,7 @@ pub fn report() -> Option<String> {
     }
     let ms = |us: u64, n: u64| us as f64 / 1e3 / n.max(1) as f64;
     Some(format!(
-        "  between {} frames: {} pictures made ({:.2} ms for each frame's, {:.2} of them for the blocks, and {:.2} before that to find out what follows), {} shown at their moment, {} too late, {} without an image of the window's, {} cuts, {} faults; the next camera known after {:.2} ms; the game waited for them {} times, {:.2} ms each; {} figures and {} things went to where the next frame has them, {} and {} on as they went; {} signs' letters along",
+        "  between {} frames: {} pictures made ({:.2} ms for each frame's, {:.2} of them for the blocks, and {:.2} before that to find out what follows), {} shown, {} too late, {} without an image of the window's, {} cuts, {} faults; the next camera known after {:.2} ms; the game waited for them {} times, {:.2} ms each; {} figures and {} things went to where the next frame has them, {} and {} on as they went; {} signs' letters along",
         c[KNOWN], c[MADE], ms(c[MAKING_US], c[KNOWN]), ms(c[BLOCKS_US], c[KNOWN]), ms(c[FOUND_US], c[KNOWN]), c[SHOWN], c[LATE], c[NO_IMAGE], c[CUT], c[FAULT], ms(c[KNOWN_US], c[KNOWN]), c[HELD], ms(c[HELD_US], c[HELD]), c[FIGURES], c[THINGS], c[FIGURES_ON], c[THINGS_ON], c[SIGNS]
     ))
 }
@@ -1818,7 +1838,7 @@ fn draw_again(d: &mut Drawn, shown: u32, p: &Picture, name: &str) -> Result<u64,
 
 #[cfg(test)]
 mod tests {
-    use super::{is_cut, own_time, room, shaped_like, wider};
+    use super::{is_cut, room, shaped_like, wider};
 
     #[test]
     fn only_what_there_is_room_for() {
@@ -1834,20 +1854,6 @@ mod tests {
         assert_eq!(room(0, 8.0, (4.0, 3.0), 120.0), 0);
         // What there is stays where it wouldn't come.
         assert_eq!([0, 1].map(|now| room(now, 15.0, (9.0, 8.2), none)), [0, 1]);
-    }
-    #[test]
-    fn pictures_between_dont_make_room_for_more() {
-        // Beside other ports: the game takes 34 ms by itself, the card 16.4 for a frame and 16.3 for a picture between.
-        let (mut own, mut n) = (0.0, 0);
-        for _ in 0..200 {
-            let busy = 16.4 + n as f64 * 16.3;
-            own = own_time(own, busy, 34f64.max(busy * 1.15));
-            n = room(n, own, (16.4, 16.3), 165.0);
-        }
-        assert!(n == 1 && (own - 34.0).abs() < 1.0, "{n} {own}");
-        // A game that gets slower by itself is seen to.
-        (0..60).for_each(|_| own = own_time(own, 30.0, 60.0));
-        assert!((own - 60.0).abs() < 1.0);
     }
     #[test]
     fn a_wider_view_while_it_turns() {

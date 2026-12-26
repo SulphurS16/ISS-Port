@@ -452,6 +452,14 @@ pub fn window_behind(handle: usize) {
     let _ = handle;
 }
 
+/// Lets another program put its window in front: one this program started while its own window was. (Windows alone asks for that; without it the new window comes up behind.)
+pub fn let_in_front(process: u32) {
+    #[cfg(windows)]
+    own::let_in_front(process);
+    #[cfg(unix)]
+    let _ = process;
+}
+
 /// A window's frame as light as what is in it, whatever the player's own colours for windows are. (Windows; elsewhere the frame is the system's.)
 pub fn light_frame(handle: usize) {
     #[cfg(windows)]

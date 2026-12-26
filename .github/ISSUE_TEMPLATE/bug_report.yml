@@ -18,29 +18,28 @@ body:
     id: version
     attributes:
       label: Version of the port
-      description: The launcher shows it.
+      description: It stands in the launcher's title.
       placeholder: "0.1.0"
     validations:
       required: true
   - type: input
-    id: game
+    id: release
     attributes:
-      label: Your release of the game
-      description: Its number, such as CUSA00004.
-    validations:
-      required: true
+      label: Release of the game
+      description: Its number.
+      placeholder: "CUSA00004"
   - type: textarea
     id: pc
     attributes:
       label: Your PC
-      description: Windows version, processor, graphics card, driver version and memory.
+      description: Windows version, processor, graphics card with its driver version, and memory.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Logs
-      description: In the launcher, click Open Logs, zip the newest file and drag the zip here.
+      description: In the launcher, click Open Logs, zip the newest log and drag the zip here.
   - type: markdown
     attributes:
       value: Please don't share game files, keys, decrypted files or download links.

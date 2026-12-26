@@ -1087,7 +1087,9 @@ pub fn done_with(frame: u64) {
 /// A frame was handed over: the engine goes on once the card is done with the one before, or at once, where the next one waits for that on its way (`begins`).
 fn before_the_next(frame: u64) {
     if AHEAD.load(Relaxed) && !crate::begins::handed(frame) {
+        let from = Instant::now();
         done_with(frame - 1);
+        crate::display::held(from);
     }
 }
 host::for_game! {

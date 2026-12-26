@@ -265,6 +265,18 @@ impl Driver {
                 wait(number(1, Some(0.1))?);
                 crate::pads::mouse_button(n, false);
             }
+            // (What the system would tell the window: that it is in front or not, the mouse's movement (as `mouse`), its left button.)
+            "front" => crate::AS_TOLD.lock().unwrap().push(window::Event::Front(rest != "off")),
+            "told" if w.first() == Some(&"mouse") => {
+                let (x, y, s) = (number(1, None)?, number(2, Some(0.0))?, number(3, Some(0.1))?);
+                let n = (s * 60.0).max(1.0) as u32;
+                for _ in 0..n {
+                    crate::AS_TOLD.lock().unwrap().push(window::Event::Mouse { at: (0.0, 0.0), by: (x as f32 / n as f32, y as f32 / n as f32) });
+                    wait(s / n as f32);
+                }
+            }
+            "told" => crate::AS_TOLD.lock().unwrap().push(window::Event::Button { number: 1, down: rest != "up" }),
+            "mouse" if w.first() == Some(&"hand") => crate::mouse::by_hand(number(1, Some(5.0))?, number(2, Some(1.0))?),
             "mouse" if w.first() == Some(&"even") => {
                 crate::mouse::even(number(1, None)? as f64, number(2, None)? as f64, number(3, None)? as f64, number(4, Some(125.0))? as f64)
             }
@@ -445,6 +457,8 @@ impl Driver {
             "cloth" if w.first() == Some(&"film") => crate::cloth::film(w.get(1).unwrap_or(&"cloth"), number(2, Some(5.0))? as f32, w.get(3).and_then(|s| u32::from_str_radix(s, 16).ok())),
             "cloth" => crate::cloth::set(rest)?,
             "rests" => crate::physics::set(rest)?,
+            // (Whether every solid thing near can say where its faces look, and what blasts found so far.)
+            "solids" => crate::blasts::solids(),
             "scenes" => crate::scenes::set(rest)?,
             "cuts" if matches!(rest, "told" | "untold") => crate::scenes::cuts(rest == "told"),
             "loads" => crate::packages::set(rest)?,

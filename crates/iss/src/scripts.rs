@@ -578,7 +578,7 @@ for_game! {
     }
     /// A character's move for the frame (its object first in the block it is given); for the hero, what the block holds afterwards,
     /// and what its animation handed over (0x620 of the object at 0x3f0: the move in the character's own frame, 0x630 to 0x650 after it).
-    fn movement(block: u64, how: u64) {
+    fn movement(block: u64, how: u32) {
         // SAFETY: the block on the caller's stack and its object, about to be used.
         let o = unsafe { word(block) };
         let follow = FOLLOW.load(Relaxed) != 0 && o == WHO.load(Relaxed) && o != 0;
@@ -661,7 +661,7 @@ for_game! {
             }
             drop(seen);
             let mut l = UNSWEPT.lock().unwrap();
-            let e = l.get_or_insert_with(HashMap::new).entry((class, how, held, [by, 0])).or_default();
+            let e = l.get_or_insert_with(HashMap::new).entry((class, how as u64, held, [by, 0])).or_default();
             e.0 += 1;
             e.1.insert(o);
             if moved > 0.0 {
@@ -789,7 +789,7 @@ ours! {
     event(also): 0x796010, fn(usize, u64), event;
     physics(also): 0x3a9770, fn(u64), physics;
     body_sync(also): 0x5b30b0, fn(u64), body_sync;
-    movement(also): 0x4f1ac0, fn(u64, u64), movement;
+    movement(also): 0x4f1ac0, fn(u64, u32), movement;
     full_health(also): 0x4f4650, fn(u64), full_health;
     recovery(also): 0x20ab30, fn(u64), recovery;
     expiry(also): 0x266d90, fn(u64), expiry;

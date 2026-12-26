@@ -24,6 +24,8 @@ impl Own {
     }
 }
 
+/// Those of this crate, for whoever has all made at the start (`iss::graphics`).
+pub static ALL: [&Own; 5] = [&QUADS, &WAYS, &GATHER, &LAMPS, &STRANDS];
 /// The arguments of an indirect draw of quads -> those of an indexed one of triangles.
 pub static QUADS: Own = Own::new("quads", include_bytes!("../programs/quads.spv"));
 /// Records taken a part further of the way their things went (`shaders::Moves`).

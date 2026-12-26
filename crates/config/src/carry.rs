@@ -14,7 +14,7 @@ use std::time::SystemTime;
 /// The programs whose folder is a copy of the port.
 const PROGRAMS: [&str; 2] = ["iss", "iss-launcher"];
 /// What isn't taken along: the port makes it anew.
-const ITS_OWN: [&str; 6] = ["programs", "driver-cache", "ngx", "logs", "prepare.log", "running.lock"];
+const ITS_OWN: [&str; 6] = ["programs", "driver-cache", "ngx", "logs", "prepare.log", crate::paths::LOCK];
 /// But for these, which it learned from play.
 const LEARNED: [&str; 5] = ["used.txt", "formats.txt", "images.txt", "fetches.txt", "pipelines.txt"];
 

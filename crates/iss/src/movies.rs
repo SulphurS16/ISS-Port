@@ -87,11 +87,20 @@ pub fn has_got(at: u64, id: u32) -> bool {
     let Some(now) = r.iter().find(|r| r.1.start == at).map(|r| (r.0, r.2)) else { return false };
     GOT.lock().unwrap().iter().any(|g| (g.0, g.1) == (at, id) && (g.2, g.3) == now)
 }
+/// The film over the whole picture that was put forward last, and which of its pictures. None: none for a while. (For the log, how evenly films come to the screen.)
+static FORWARDED: Mutex<Option<(usize, i64, std::time::Instant)>> = Mutex::new(None);
+pub fn on_the_screen() -> Option<(usize, i64)> {
+    FORWARDED.lock().unwrap().filter(|f| f.2.elapsed() < std::time::Duration::from_millis(200)).map(|f| (f.0, f.1))
+}
 /// A movie's pixels are taken there for a texture of the card. Says so when an earlier picture comes after a later one.
 pub fn taken(at: u64, id: u32) {
     static LAST: Mutex<Vec<(usize, i64)>> = Mutex::new(Vec::new());
     static BACK: AtomicU32 = AtomicU32::new(0);
     let Some((movie, number, long)) = ROOMS.lock().unwrap().iter().find(|r| r.1.start == at).map(|r| (r.0, r.2, r.1.end - at)) else { return };
+    // (The cutscenes and logos: 1920x1080. The TVs of the city have a third of that.)
+    if long > 2_000_000 {
+        *FORWARDED.lock().unwrap() = Some((movie, number, std::time::Instant::now()));
+    }
     {
         let mut g = GOT.lock().unwrap();
         g.retain(|g| (g.0, g.1) != (at, id));

@@ -9,7 +9,7 @@ use crate::paper::Theirs;
 use crate::screens::Here;
 use crate::{dialogs, keeping, menus, say, settings, sounds};
 use ::pages::{Book, Done, Draw, Input, Letters, Look, Page, Rect, Row, Style, What};
-use ::settings::{Kind, Setting};
+use ::settings::Setting;
 use config::list;
 use config::texts::{fill, say as words, upper};
 use std::sync::Mutex;
@@ -231,41 +231,39 @@ fn page(name: &'static str) -> Page {
     let heading = |t: &str| Row::heading(&upper(words(t)));
     let press = |id: &str, label: &str, help: &str| Row::new(id, words(label), help, What::Press(String::new()));
     let to = |id: &str, label: &str, help: &str| press(&format!("page {id}"), label, words(help));
-    // (Rays only where the card can.)
-    let there = |k: &str| !k.starts_with("graphics.ray_traced") || crate::graphics::rays::can();
     let one = |k: &str| if k == list::QUALITY_PRESET { Some(config::shown::quality_row(settings::get())) } else { settings::get().about(k).map(row) };
-    let of = |p: &'static list::Page| -> Vec<Row> { std::iter::once(heading(p.name)).chain(p.keys.iter().filter(|k| there(k)).filter_map(|k| one(k))).collect() };
+    let of = |p: &'static list::Page| -> Vec<Row> { std::iter::once(heading(p.name)).chain(p.keys.iter().filter_map(|k| one(k))).collect() };
     let section = |s: &str| settings::get().list().iter().filter(|x| x.key.split_once('.').is_some_and(|k| k.0 == s)).map(row).collect::<Vec<_>>();
     if let Some(p) = list::PAGES.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
         let mut rows = of(p);
         match name {
             "controls" => rows.extend([
-                to("keys", "Keyboard & Mouse", "Choose an action, then press its new key or mouse button."),
-                to("controller", "Controller", "Choose an action, then press its new controller button."),
+                to("keys", "Rebind Keys", "Choose an action, then press its new key or mouse button."),
+                to("controller", "Rebind Controller", "Choose an action, then press its new controller button."),
             ]),
             "saves" => rows.extend([
-                to("backups", "Restore", "Puts back an older copy of your saves."),
-                press("page import", "Import PS4 Save", &fill("Put decrypted saves in the folder {}.", &[config::keeping::IMPORT])),
+                to("backups", "Restore a Backup", "Puts your saves back as they were."),
+                press("page import", "Import PS4 Save", &fill("Put decrypted PS4 saves in {}.", &[config::keeping::IMPORT])),
             ]),
             _ => {}
         }
         return whole(name, words(p.name), rows);
     }
     let (title, rows) = match name {
-        "keys" => ("Keyboard & Mouse", [vec![heading("Keyboard & Mouse")], section("keys")].concat()),
-        "controller" => ("Controller", [vec![heading("Controller")], section("controller")].concat()),
-        "backups" => ("Save Backups", listed("Save Backups", "bring", keeping::backups(), words("There is no backup yet."))),
+        "keys" => ("Rebind Keys", [vec![heading("Rebind Keys")], section("keys"), vec![all_default("keys", "Puts all keys and mouse buttons back to default.")]].concat()),
+        "controller" => ("Rebind Controller", [vec![heading("Rebind Controller")], section("controller"), vec![all_default("controller", "Puts all controller buttons back to default.")]].concat()),
+        "backups" => ("Restore a Backup", listed("Restore a Backup", "bring", keeping::backups(), words("There is no backup yet."))),
         "import" => ("Import PS4 Save", listed("Import PS4 Save", "take", keeping::others(), &fill("There is no PS4 save in {}.", &[config::keeping::IMPORT]))),
         "bring" => {
             let c = keeping::chosen();
-            let help = format!("{}\n\n{}\n{}", words("Your current saves are backed up first."), c.label, c.help);
-            ("Save Backups", vec![heading("Restore this backup?"), press("back", "No", ""), press("restore", "Yes", &help)])
+            let help = format!("{}\n{}\n\n{}", c.label, c.help, words("Your saves of now are backed up first."));
+            ("Restore a Backup", vec![heading("Restore this backup?"), press("back", "No", ""), press("restore", "Yes", &help)])
         }
         "told" => ("Saves", vec![heading("Saves"), press("back", "OK", &keeping::said())]),
         "trophies" => {
             let l = crate::trophies::all();
             let earned = l.iter().filter(|t| t.when.is_some()).count();
-            let mut rows = vec![Row::heading(&upper(&fill("{} of {} Earned", &[&earned.to_string(), &l.len().to_string()])))];
+            let mut rows = vec![Row::heading(&format!("{}  {earned}/{}", upper(words("Trophies")), l.len()))];
             rows.extend(l.into_iter().enumerate().map(|(i, t)| Row::new(&format!("trophy {i}"), &t.name, &t.asks, What::Press(t.when.unwrap_or_default()))));
             ("Trophies", rows)
         }
@@ -285,6 +283,10 @@ fn page(name: &'static str) -> Page {
         }
     };
     whole(name, words(title), rows)
+}
+/// A row that sets a whole page back (its settings: a part of their names).
+fn all_default(part: &str, help: &str) -> Row {
+    Row::new(&format!("default {part}"), words("Reset Bindings"), words(help), What::Press(String::new()))
 }
 /// A page of these rows; a heading that only says its title again is left out.
 fn whole(name: &str, title: &str, mut rows: Vec<Row>) -> Page {
@@ -312,12 +314,7 @@ fn turn_quality(by: Option<i32>) {
     }
 }
 fn row(s: &Setting) -> Row {
-    let mut r = config::shown::row(s, settings::get().get(s.key), &Here);
-    if matches!(s.kind, Kind::Checked(_)) {
-        let how = if s.key.starts_with("controller.") { "Choose an action, then press its new controller button." } else { "Choose an action, then press its new key or mouse button." };
-        r.help = words(how).into();
-    }
-    r
+    config::shown::row(s, settings::get().get(s.key), &Here)
 }
 fn turned(s: &Setting, by: i32) -> String {
     config::shown::turned(s, settings::get().get(s.key), by, &Here)
@@ -537,6 +534,10 @@ fn drawn(size: f32) -> Vec<Draw> {
                 if let Some(x) = of(id) {
                     set(id, x.default.into());
                 }
+            }
+            Done::Press(id) if id.starts_with("default ") => {
+                let l: Vec<_> = settings::get().list().iter().filter(|x| x.key.split('.').next() == id.strip_prefix("default ")).map(|x| (x.key, x.default)).collect();
+                l.into_iter().for_each(|(key, first)| set(key, first.into()));
             }
             Done::Press(id) if id == "quit" => crate::quit(),
             Done::Press(id) if id == "back" => drop(s.open.pop()),

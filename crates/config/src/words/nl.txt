@@ -1,20 +1,23 @@
-Graphics	Grafisch
-Quality, ray tracing and the camera.	Kwaliteit, raytracing en camera.
-Image	Beeld
-Anti-aliasing, upscaling, HDR, HUD and menus.	Anti-aliasing, upscaling, HDR, HUD en menu's.
-Effects	Effecten
-Blur, glow and other effects.	Onscherpte, gloed en andere effecten.
-Display	Scherm
-Frame rate, resolution, screen and window.	Beeldsnelheid, resolutie, scherm en venster.
-Controls	Besturing
-Mouse, button prompts, keys and buttons.	Muis, knoppenpictogrammen, toetsen en knoppen.
-General	Algemeen
-Sound, language and more.	Geluid, taal en meer.
-Saves	Opslag
-Save folder, backups and import.	Opslagmap, back-ups en import.
+PC Settings	Pc-instellingen
+Settings	Instellingen
 Game	Game
-Trophies	Trofeeën
+Display	Scherm
+Graphics	Grafisch
+Image	Beeld
+Effects	Effecten
+Controls	Besturing
 Keys and Buttons	Toetsen en knoppen
+General	Algemeen
+Saves	Opslag
+Trophies	Trofeeën
+Frame rate, resolution, screen and window.	Beeldsnelheid, resolutie, scherm en venster.
+Quality, ray tracing and the camera.	Kwaliteit, raytracing en camera.
+Anti-aliasing, upscaling, HUD and menus.	Anti-aliasing, upscaling, HUD en menu's.
+Blur, glow and other effects.	Onscherpte, gloed en andere effecten.
+Mouse, button prompts, keys and buttons.	Muis, knoppenpictogrammen, toetsen en knoppen.
+Sound, language and more.	Geluid, taal en meer.
+Save folder, backups and PS4 saves.	Opslagmap, back-ups en PS4-saves.
+{} of {} trophies earned.	{} van {} trofeeën verdiend.
 Window Mode	Venstermodus
 Alt+Enter switches between a window and the whole screen.	Alt+Enter wisselt tussen venster en volledig scherm.
 Monitor	Monitor
@@ -27,24 +30,16 @@ Frame Rate Limit	Beeldsnelheidslimiet
 The most frames per second.	Maximaal aantal beelden per seconde.
 V-Sync	V-Sync
 Stops tearing. Off has the least delay.	Stopt tearing. Uit heeft de minste vertraging.
-HDR Brightness	HDR-helderheid
-How bright white is in HDR.	Hoe helder wit is in HDR.
 Low Latency	Lage latentie
 Starts each frame as late as possible for faster response.	Begint elk beeld zo laat mogelijk voor snellere reactie.
 Frames In Between	Tussenbeelden
 Draws more frames for smoother motion when the card has time.	Tekent extra beelden voor vloeiender beweging als de kaart tijd heeft.
 Performance Overlay	Prestatie-overlay
 Shows the frame rate and more in the corner.	Toont beeldsnelheid en meer in de hoek.
-Render Scale	Renderschaal
-Lower is faster. Higher is smoother.	Lager is sneller. Hoger is gladder.
-Field of View	Gezichtsveld
-How much you see at once.	Hoeveel je tegelijk ziet.
-Camera Distance	Camera-afstand
-How far the camera stays behind Delsin.	Hoe ver de camera achter Delsin blijft.
-Anti-Aliasing	Anti-aliasing
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Maakt randen glad. DLSS, FSR en XeSS schalen ook op bij een lagere renderschaal.
-Sharpening	Verscherping
-Makes the picture crisper.	Maakt het beeld scherper.
+HDR Brightness	HDR-helderheid
+How bright white is in HDR.	Hoe helder wit is in HDR.
+Quality Preset	Kwaliteitsvoorinstelling
+Sets filtering, shadows and detail together.	Stelt filtering, schaduwen en detail samen in.
 Texture Filtering	Textuurfiltering
 Keeps textures sharp at an angle.	Houdt schuin geziene texturen scherp.
 Texture Quality	Textuurkwaliteit
@@ -53,12 +48,31 @@ Shadow Quality	Schaduwkwaliteit
 How sharp shadows are.	Hoe scherp schaduwen zijn.
 Shadow Distance	Schaduwafstand
 How far shadows reach.	Hoe ver schaduwen reiken.
-Ray-Traced Shadows	Raytraced schaduwen
-Truer shadows of the sun.	Echtere schaduwen van de zon.
-Ray-Traced AO	Raytraced AO
-Truer shading in corners.	Echtere schaduw in hoeken.
 Detail Distance	Detailafstand
 How far away models keep their detail.	Hoe ver modellen hun detail houden.
+Ray-Traced AO	Raytraced AO
+Truer shading in corners.	Echtere schaduw in hoeken.
+Ray-Traced Shadows	Raytraced schaduwen
+Truer shadows of the sun.	Echtere schaduwen van de zon.
+This graphics card has no ray tracing.	Deze videokaart heeft geen raytracing.
+Field of View	Gezichtsveld
+How much you see at once.	Hoeveel je tegelijk ziet.
+Camera Distance	Camera-afstand
+How far the camera stays behind you.	Hoe ver de camera achter je blijft.
+Anti-Aliasing	Anti-aliasing
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Maakt randen glad. DLSS, FSR en XeSS schalen ook op bij een lagere renderschaal.
+Render Scale	Renderschaal
+Lower is faster. Higher is smoother.	Lager is sneller. Hoger is gladder.
+Sharpening	Verscherping
+Makes the picture crisper.	Maakt het beeld scherper.
+HUD Size	HUD-grootte
+The size of the HUD.	De grootte van de HUD.
+HUD Edge Distance	HUD-randafstand
+How far the HUD stays from the screen's edges.	Hoe ver de HUD van de schermranden blijft.
+HUD Width	HUD-breedte
+Where the HUD sits on wide screens.	Waar de HUD staat op brede schermen.
+Menu Size	Menugrootte
+The size of the menus.	De grootte van de menu's.
 Motion Blur	Bewegingsonscherpte
 Blurs fast movement.	Vervaagt snelle bewegingen.
 Depth of Field	Scherptediepte
@@ -66,7 +80,7 @@ Blurs what is out of focus.	Vervaagt wat buiten de focus ligt.
 Bloom	Bloom
 A glow around bright lights.	Een gloed rond felle lichten.
 Lens Flares	Lensflares
-Reflections of bright lights in the camera's lens.	Weerspiegelingen van heldere lichten in de lens van de camera.
+Reflections of bright lights in the lens.	Weerspiegelingen van felle lichten in de lens.
 Vignette	Vignettering
 Darker corners of the picture.	Donkerdere hoeken van het beeld.
 Film Grain	Filmkorrel
@@ -79,75 +93,16 @@ Invert Mouse X	Muis X omkeren
 Moving the mouse right looks left.	Muis naar rechts kijkt naar links.
 Invert Mouse Y	Muis Y omkeren
 Moving the mouse forward looks down.	Muis naar voren kijkt omlaag.
-Audio Device	Audioapparaat
-The device that plays the sound.	Het apparaat dat het geluid afspeelt.
-Speaker Setup	Luidsprekers
-Automatic follows the audio device.	Automatisch volgt het audioapparaat.
-Volume	Volume
-How loud the game is.	Hoe hard het spel klinkt.
-Mute in Background	Dempen op de achtergrond
-Mutes the game while another window is in front.	Geen geluid als een ander venster vooraan staat.
-Game Folder	Gamemap
-The folder with the game.	De map van het spel.
-Language	Taal
-The language of voices and texts.	De taal van stemmen en teksten.
 Button Prompts	Knoppenpictogrammen
-The buttons the menus show. Automatic follows the last device used.	De knoppen in de menu's. Automatisch volgt het laatst gebruikte apparaat.
-Menu Size	Menugrootte
-The size of the menus.	De grootte van de menu's.
-HUD Size	HUD-grootte
-The size of the HUD.	De grootte van de HUD.
-HUD Edge Distance	HUD-randafstand
-How far the HUD stays from the screen's edges.	Hoe ver de HUD van de schermranden blijft.
-HUD Width	HUD-breedte
-Where the HUD sits on wide screens.	Waar de HUD staat op brede schermen.
-Skip Intro Logos	Intrologo's overslaan
-Starts at the title screen.	Start bij het titelscherm.
-Pause in Background	Pauze op de achtergrond
-Pauses the game while another window is in front.	Pauzeert als een ander venster vooraan staat.
-Save Folder	Opslagmap
-The folder with your saves.	De map met je opslag.
-Save Backups	Back-ups van opslag
-How many backups to keep.	Hoeveel back-ups er bewaard worden.
-Processor Cores	Processorkernen
-The cores the game runs on.	De kernen waarop het spel draait.
-Log Controls	Invoer loggen
-Writes pressed keys and buttons to the log.	Schrijft ingedrukte toetsen in het logboek.
-Quality Preset	Kwaliteitsvoorinstelling
-Sets filtering, shadows and detail together.	Stelt filtering, schaduwen en detail samen in.
-Takes effect at the next start.	Geldt vanaf de volgende start.
-On	Aan
-Off	Uit
-Low	Laag
-High	Hoog
-Max	Maximaal
-Full	Volledig
-Custom	Aangepast
-Automatic	Automatisch
-Default	Standaard
-Same	Gelijk
-Same as Desktop	Als het bureaublad
-Unlimited	Onbeperkt
-Display ({})	Scherm ({})
-Windowed	In venster
-Borderless	Randloos
-Fullscreen	Volledig scherm
-Stereo	Stereo
-Surround	Surround
-Fast	Snel
-Near	Dichtbij
-Everywhere	Overal
-All Cores	Alle kernen
-One Half	Eén helft
-Both Halves	Beide helften
-Keyboard & Mouse	Toetsenbord en muis
+The buttons the game shows. Automatic follows the last device used.	De knoppen die het spel toont. Automatisch volgt het laatst gebruikte apparaat.
+Rebind Keys	Toetsen instellen
+Choose an action, then press its new key or mouse button.	Kies een actie en druk op de nieuwe toets of muisknop.
+Rebind Controller	Controller instellen
+Choose an action, then press its new controller button.	Kies een actie en druk op de nieuwe controllerknop.
+Reset Bindings	Indeling herstellen
+Puts all keys and mouse buttons back to default.	Zet alle toetsen en muisknoppen terug naar standaard.
+Puts all controller buttons back to default.	Zet alle controllerknoppen terug naar standaard.
 Controller	Controller
-{} % (Ultra Performance)	{} % (ultraprestaties)
-{} % (Performance)	{} % (prestaties)
-{} % (Balanced)	{} % (gebalanceerd)
-{} % (Quality)	{} % (kwaliteit)
-{} % (Ultra Quality)	{} % (ultrakwaliteit)
-{} % (Native)	{} % (native)
 Move Forward	Vooruit
 Move Back	Achteruit
 Move Left	Naar links
@@ -162,164 +117,270 @@ Melee	Melee
 Karmic Actions	Karma-acties
 Interact	Gebruiken
 Karmic Attack	Karma-aanval
-Where to Go	Waarheen
+Ping	Peiling
 Pause Menu	Pauzemenu
 D-pad Up	D-pad omhoog
 D-pad Left	D-pad links
 D-pad Right	D-pad rechts
-Cross	Kruisje
-Circle	Rondje
-Square	Vierkantje
-Triangle	Driehoekje
-Left Stick Press	Linkerstick ingedrukt
-Choose an action, then press its new key or mouse button.	Kies een actie en druk op de nieuwe toets of muisknop.
-Choose an action, then press its new controller button.	Kies een actie en druk op de nieuwe controllerknop.
-Press the new key for {}. Escape keeps {}.	Druk op de nieuwe toets voor {}. Escape houdt {}.
-Press the new button for {}. Escape keeps {}.	Druk op de nieuwe knop voor {}. Escape houdt {}.
-All keys and buttons are back to default.	Alle toetsen en knoppen staan weer op standaard.
-Press a key	Druk op een toets
-Press a button	Druk op een knop
-Select	Kiezen
-Back	Terug
-PC Settings	Pc-instellingen
-Settings	Instellingen
-Restore	Terugzetten
-Puts back an older copy of your saves.	Zet een oudere kopie van je opslag terug.
-Import PS4 Save	PS4-opslag importeren
-Put decrypted saves in the folder {}.	Zet ontsleutelde opslag in de map {}.
-There is no backup yet.	Er is nog geen back-up.
-There is no PS4 save in {}.	Er is geen PS4-opslag in {}.
-There is no PS4 save in that folder.	Er staat geen PS4-opslag in die map.
+Left Stick (Press)	Linkerstick (indrukken)
+Walks, runs and climbs.	Loopt, rent en klimt.
+Shoots where you aim.	Schiet waar je op richt.
+Aims closer while held.	Richt dichterbij zolang je vasthoudt.
+Fires a strong shot.	Vuurt een sterk schot af.
+Your power's special attack.	De speciale aanval van je kracht.
+Jumps. Hold it in the air to glide.	Springt. Houd in de lucht vast om te zweven.
+Dashes. With neon, hold it for light speed.	Sprint. Houd met neon vast voor lichtsnelheid.
+Strikes who is near.	Slaat wie dichtbij is.
+Subdues or executes enemies who are down.	Overmeestert of executeert vijanden die neer zijn.
+Drains power and does the touchpad's part.	Neemt kracht op en doet het werk van het touchpad.
+The strongest attack once it is charged.	De sterkste aanval zodra die geladen is.
+Shows what is near and where to go.	Toont wat dichtbij is en waar je heen moet.
+Map, upgrades and options.	Kaart, upgrades en opties.
+Used where the game asks for it.	Gebruikt waar het spel erom vraagt.
+Speaker Setup	Luidsprekers
+Automatic follows the audio device.	Automatisch volgt het audioapparaat.
+Audio Device	Audioapparaat
+The device that plays the sound.	Het apparaat dat het geluid afspeelt.
+Volume	Volume
+How loud the game is.	Hoe hard het spel klinkt.
+Mute in Background	Dempen op de achtergrond
+Mutes the game while another window is in front.	Geen geluid als een ander venster vooraan staat.
+Pause in Background	Pauze op de achtergrond
+Pauses the game while another window is in front.	Pauzeert als een ander venster vooraan staat.
+Skip Intro Logos	Intrologo's overslaan
+Starts at the title screen.	Start bij het titelscherm.
+Language	Taal
+The language of voices and texts.	De taal van stemmen en teksten.
+Processor Cores	Processorkernen
+The cores the game runs on.	De kernen waarop het spel draait.
+Log Controls	Invoer loggen
+Writes pressed keys and buttons to the log.	Schrijft ingedrukte toetsen in het logboek.
+Needs a restart.	Herstart nodig.
+Save Folder	Opslagmap
+Where saves are kept.	Waar saves worden bewaard.
+Save Backups	Back-ups van opslag
+How many backups to keep.	Hoeveel back-ups er bewaard worden.
+Restore a Backup	Een back-up terugzetten
+Puts your saves back as they were.	Zet je saves terug zoals ze waren.
 Restore this backup?	Deze back-up terugzetten?
-Your current saves are backed up first.	Van je huidige opslag komt eerst een back-up.
+Your saves of now are backed up first.	Van je huidige saves wordt eerst een back-up gemaakt.
 Restored the backup of {}.	Back-up van {} teruggezet.
+The backup can't be put back. Nothing was changed. {}	De back-up kan niet worden teruggezet. Niets is gewijzigd. {}
+There is no backup yet.	Er is nog geen back-up.
+Import PS4 Save	PS4-opslag importeren
+Put decrypted PS4 saves in {}.	Zet ontsleutelde PS4-saves in {}.
+There is no PS4 save in {}.	Er is geen PS4-opslag in {}.
 {} is imported.	{} is geïmporteerd.
-That didn't work. Nothing was changed.	Dat is niet gelukt. Er is niets veranderd.
-It isn't a save of this game, or it is still encrypted.	Dit is geen opgeslagen spel van dit spel, of het is nog versleuteld.
-All ten places for saves are taken.	Alle tien plaatsen voor opgeslagen spellen zijn bezet.
-Yes	Ja
-No	Nee
-OK	OK
-Cancel	Annuleren
-{} of {} Earned	{} van {} verdiend
-{} of {} trophies earned.	{} van {} trofeeën verdiend.
-Trophy earned	Trofee behaald
-Quit Game	Game afsluiten
-Ends the game. The last moments may not be saved.	Sluit de game. De laatste momenten worden misschien niet opgeslagen.
-Keep Playing	Verder spelen
-Quit to Desktop	Afsluiten naar bureaublad
+{} saves are imported.	{} opslagbestanden zijn geïmporteerd.
+The save can't be imported. {}	De save kan niet worden geïmporteerd. {}
+It is still encrypted or from another game.	Hij is nog versleuteld of van een ander spel.
+All ten save slots are full.	Alle tien opslagplaatsen zijn vol.
 Save Game	Spel opslaan
 Load Game	Spel laden
-Delete Save	Opgeslagen spel verwijderen
-Save to	Opslaan in
-New save	Nieuw opgeslagen spel
-Keeps all other saves as they are.	Laat alle andere opgeslagen spellen zoals ze zijn.
-There is no save yet.	Er is nog geen opgeslagen spel.
-Written by the game itself at a checkpoint.	Geschreven door het spel zelf bij een controlepunt.
-Written by you.	Geschreven door jou.
-Message	Bericht
-Error	Fout
-Something went wrong ({}).	Er is iets misgegaan ({}).
-Something went wrong with this save ({}).	Er is iets misgegaan met dit opgeslagen spel ({}).
-There are no saves.	Er zijn geen opgeslagen spellen.
-Do you want to load this save?	Wil je dit opgeslagen spel laden?
-Do you want to delete this save?	Wil je dit opgeslagen spel verwijderen?
-Do you want to save the game?	Wil je het spel opslaan?
-Do you want to overwrite this save?	Wil je dit opgeslagen spel overschrijven?
-There is not enough free space to save the game.	Er is niet genoeg vrije ruimte om het spel op te slaan.
-This save is damaged and can't be used.	Dit opgeslagen spel is beschadigd en kan niet gebruikt worden.
+Delete a Save	Een save verwijderen
+New Save	Nieuwe save
+Keeps the saves that are there.	Behoudt de saves die er zijn.
+Saved by the game at a checkpoint.	Door het spel opgeslagen bij een checkpoint.
+Saved by you.	Door jou opgeslagen.
+There is no save.	Er is geen save.
+Is this the one?	Is dit de juiste?
+Write over this save?	Deze save overschrijven?
+The disk is too full to save.	De schijf is te vol om op te slaan.
+This save is damaged.	Deze save is beschadigd.
+Something is wrong with the saves.	Er is iets mis met de saves.
 The game was loaded.	Het spel is geladen.
 The save was deleted.	Het opgeslagen spel is verwijderd.
 The game was saved.	Het spel is opgeslagen.
 Please wait.	Even geduld.
-The game was started in a way it doesn't know.	De game is op een onbekende manier gestart.
-The graphics card stopped answering. A current driver may help.	De videokaart reageert niet meer. Een nieuw stuurprogramma kan helpen.
-The game is already running.	De game draait al.
-The game's files aren't right.	De gamebestanden kloppen niet.
-The game couldn't start. A current graphics driver may help.	De game kon niet starten. Een nieuw grafisch stuurprogramma kan helpen.
-The game can't write to its folder.	Het spel kan niet in zijn map schrijven.
-Another program is in the way of the game. Close overlays and try again.	Een ander programma zit de game in de weg. Sluit overlays en probeer opnieuw.
-This PC's processor is too old for the game.	De processor van deze pc is te oud voor de game.
-The PC ran out of memory. Close other programs and try again.	De pc heeft geen geheugen meer. Sluit andere programma's en probeer opnieuw.
-The game stopped because of a fault.	De game is gestopt door een fout.
-The logs show what happened.	De logboeken tonen wat er is gebeurd.
-There are no logs yet.	Er zijn nog geen logboeken.
-Close	Sluiten
+Message	Bericht
+Error	Fout
+Something went wrong ({}).	Er is iets misgegaan ({}).
+Trophy Earned	Trofee verdiend
+{} of {}	{} van {}
+Quit Game	Game afsluiten
+Ends the game. The last moments may not be saved.	Sluit de game. De laatste momenten worden misschien niet opgeslagen.
+Keep Playing	Verder spelen
+Quit to Desktop	Afsluiten naar bureaublad
+Yes	Ja
+No	Nee
+OK	OK
+Select	Kiezen
+Change	Wijzigen
+Back	Terug
+Default	Standaard
+Press a key	Druk op een toets
+Press a button	Druk op een knop
+The website closed in 2018. The next mission opens by itself.	De website is in 2018 gesloten. De volgende missie opent vanzelf.
+On	Aan
+Off	Uit
+Small	Klein
+Full	Volledig
+Fast	Snel
+Low	Laag
+High	Hoog
+Max	Maximaal
+Near	Dichtbij
+Everywhere	Overal
+All Cores	Alle kernen
+One Half	Eén helft
+Both Halves	Beide helften
+Custom	Aangepast
+Custom...	Aangepast ...
+Enter a number from 20 to 1000.	Voer een getal van 20 tot 1000 in.
+{} (Custom)	{} (aangepast)
+Same	Gelijk
+Automatic	Automatisch
+Automatic ({})	Automatisch ({})
+Unlimited	Onbeperkt
+Display ({})	Scherm ({})
+Windowed	In venster
+Borderless	Randloos
+Fullscreen	Volledig scherm
+Same as Desktop	Als het bureaublad
+Centred	Gecentreerd
+Full Width	Volle breedte
+{} (Ultrawide)	{} (ultrabreed)
+{} (Super Ultrawide)	{} (superultrabreed)
+{} % (Supersampling)	{} % (supersampling)
+{} % (Native)	{} % (native)
+{} % (Ultra Quality)	{} % (ultrakwaliteit)
+{} % (Quality)	{} % (kwaliteit)
+{} % (Balanced)	{} % (gebalanceerd)
+{} % (Performance)	{} % (prestaties)
+{} % (Ultra Performance)	{} % (ultraprestaties)
+Game's Filter	Filter van de game
+Keyboard & Mouse	Toetsenbord en muis
+Stereo	Stereo
+Surround	Surround
+System Folder	Systeemmap
 Play	Spelen
-Reset Settings	Instellingen herstellen
-Reset	Herstellen
 Open Logs	Logboeken openen
+Join the Discord	Naar de Discord
 Uninstall	Verwijderen
+Uninstall...	Verwijderen...
 Update	Bijwerken
 Undo Update	Update terugdraaien
-Join the Discord	Naar de Discord
+Reset	Herstellen
+Reset Settings...	Instellingen herstellen...
+Game Folder	Gamemap
+The folder that holds the game and its update.	De map met het spel en de update.
 Choose...	Kiezen ...
 Open	Openen
+Check Files	Bestanden controleren
+Stop	Stoppen
+Checking the game's files, {} %	Gamebestanden controleren, {} %
+Every file is undamaged.	Geen enkel bestand is beschadigd.
 The game's files are fine.	De gamebestanden zijn in orde.
 Choose the folder that holds the game and its update.	Kies de map met het spel en de update.
 The game isn't in this folder.	Het spel staat niet in deze map.
+The update {} is missing. It goes in a folder named {}.	De update {} ontbreekt. Die hoort in een map {}.
 {} is missing.	{} ontbreekt.
 {} is still encrypted. The port needs decrypted files.	{} is nog versleuteld. De port heeft ontsleutelde bestanden nodig.
 {} is damaged.	{} is beschadigd.
-{} is missing or damaged.	{} ontbreekt of is beschadigd.
-{} holds {}, which is another game.	{} bevat {}, dat is een ander spel.
-The update is version {}. The port needs {}.	De update is versie {}. De port heeft {} nodig.
-The update {} is missing. It goes in a folder named {}.	De update {} ontbreekt. Die hoort in een map {}.
+{} files are missing.	{} bestanden ontbreken.
+{} files are damaged.	{} bestanden zijn beschadigd.
+All of them are in the logs.	Ze staan allemaal in de logboeken.
+It holds {}. The port needs inFAMOUS Second Son.	Er staat {} in. De port heeft inFAMOUS Second Son nodig.
 {} is untested but should play.	{} is niet getest, maar zou moeten werken.
 The port doesn't know this release's program yet. Please report it.	De port kent het programma van deze uitgave nog niet. Meld het alsjeblieft.
-And {} more files.	En nog {} bestanden.
-Check Files	Bestanden controleren
-Checking the files, {} %	Bestanden controleren, {} %
-Preparing the game, {} %	Spel voorbereiden, {} %
-The settings suit this PC.	De instellingen passen bij deze pc.
-Every file is undamaged.	Geen enkel bestand is beschadigd.
-Settings and saves came along from {}.	Instellingen en opslag komen uit {}.
-Not all settings and saves came along. {}	Niet alle instellingen en opslag kwamen mee. {}
-The game isn't prepared yet and may stutter. Play now?	Het spel is nog niet voorbereid en kan haperen. Nu spelen?
-The game starts when it is prepared.	Het spel start zodra het is voorbereid.
-Wait	Wachten
-{} saves are imported.	{} opslagbestanden zijn geïmporteerd.
-The shortcut can't be changed. {}	De snelkoppeling kan niet worden gewijzigd. {}
+The update is version {}. The port needs {}.	De update is versie {}. De port heeft {} nodig.
 Safe Mode	Veilige modus
-Starts once with default graphics.	Start eenmalig met standaardbeeld.
-Check for Updates	Controleren op updates
-Looks for a new version at every start.	Zoekt bij elke start naar een nieuwe versie.
+Starts once in a window with default settings.	Start eenmaal in een venster met standaardinstellingen.
 Desktop Shortcut	Snelkoppeling bureaublad
 Start Menu Shortcut	Snelkoppeling Startmenu
 Menu Entry	Menu-item
-No Backup	Geen back-up
+Check for Updates	Controleren op updates
+Looks for a new version at every start.	Zoekt bij elke start naar een nieuwe versie.
+Restore	Terugzetten
+Cancel	Annuleren
+Close	Sluiten
 Backup of {}	Back-up van {}
-The save is in use. Nothing was changed. {}	Opslag bezet. Niet gewijzigd. {}
-The backup can't be put back. Nothing was changed. {}	De back-up kan niet worden teruggezet. Niets is gewijzigd. {}
-The settings can't be read. {}	Instellingen niet leesbaar. {}
+No Backup	Geen back-up
+There is no PS4 save in that folder.	Er staat geen PS4-opslag in die map.
+Press the new key for {}. Escape keeps {}.	Druk op de nieuwe toets voor {}. Escape houdt {}.
+Press the new button for {}. Escape keeps {}.	Druk op de nieuwe knop voor {}. Escape houdt {}.
+All keys and buttons are back to default.	Alle toetsen en knoppen staan weer op standaard.
+Put all settings back to default?	Alle instellingen terug naar standaard?
+All settings are back to default.	Alle instellingen staan weer op standaard.
 The settings can't be read now.	De instellingen zijn nu niet te lezen.
 The settings can't be written. {}	Instellingen niet op te slaan. {}
-The game can't be started. {}	De game kan niet starten. {}
-The game is running.	De game draait.
-The game didn't end properly last time. Safe Mode may help.	De game sloot de vorige keer niet goed af. Veilige modus kan helpen.
-Close the game first.	Sluit eerst de game.
+Remove the port from this PC? The game's files stay.	De port van deze pc verwijderen? De gamebestanden blijven.
+Delete saves too	Ook opslag wissen
+The port is removed.	De port is verwijderd.
+The port is removed. Delete what is left by hand. {}	De port is verwijderd. Wis de rest met de hand. {}
+Settings are chosen for {}.	De instellingen zijn gekozen voor {}.
+Choosing settings for this PC...	Instellingen voor deze pc worden gekozen...
+Preparing for your graphics card, {} %	Je videokaart wordt voorbereid, {} %
+Play now? The game may stutter until your graphics card is prepared.	Nu spelen? Het spel kan haperen tot je videokaart is voorbereid.
+Play Now	Nu spelen
+Wait	Wachten
+The game starts when your graphics card is prepared, {} %	Het spel start zodra je videokaart is voorbereid, {} %
+Settings and saves came along from {}.	Instellingen en opslag komen uit {}.
+Settings and saves didn't all come along. {}	Niet alle instellingen en saves zijn meegekomen. {}
+The shortcut can't be changed. {}	De snelkoppeling kan niet worden gewijzigd. {}
 Version {} is out.	Versie {} is uit.
 Downloading version {}, {} %	Versie {} downloaden, {} %
 Installing...	Installeren ...
 Version {} is installed.	Versie {} is geïnstalleerd.
 The update was interrupted. The old version is back.	De update is onderbroken. De oude versie is terug.
 The new version didn't start. The old one is back.	De nieuwe versie startte niet. De oude is terug.
+Close the game first.	Sluit eerst de game.
 The download stopped. {}	Het downloaden is gestopt. {}
 The download isn't right. Nothing was changed.	De download klopt niet. Er is niets gewijzigd.
 The disk can't take the update. {}	De schijf weigert de update. {}
-Put all settings back to default?	Alle instellingen terug naar standaard?
-All settings are back to default.	Alle instellingen staan weer op standaard.
-Remove the port from this PC? The game's files stay.	De port van deze pc verwijderen? De gamebestanden blijven.
-Delete saves too	Ook opslag wissen
-The port is removed.	De port is verwijderd.
-The port is removed. Delete what is left by hand. {}	De port is verwijderd. Wis de rest met de hand. {}
 Download DLSS	DLSS downloaden
 Download	Downloaden
-License	Licentie
 Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	DLSS van NVIDIA downloaden? Daarmee accepteer je de licentie van NVIDIA.
+License	Licentie
 Downloading DLSS, {} %	DLSS downloaden, {} %
 DLSS is ready.	DLSS is klaar.
-Enter a number from 20 to 1000.	Voer een getal van 20 tot 1000 in.
+There are no logs yet.	Er zijn nog geen logboeken.
+The game is running.	De game draait.
+The game can't be started. {}	De game kan niet starten. {}
+The game didn't end properly last time. Safe Mode may help.	De game sloot de vorige keer niet goed af. Veilige modus kan helpen.
+The game was ended from outside.	De game is van buitenaf beëindigd.
+The game was started in a way it doesn't know.	De game is op een onbekende manier gestart.
+The graphics card stopped answering. A current driver may help.	De videokaart reageert niet meer. Een nieuw stuurprogramma kan helpen.
+The game is already running.	De game draait al.
+The game's files weren't found.	De gamebestanden zijn niet gevonden.
+The game's files aren't right.	De gamebestanden kloppen niet.
+The port needs inFAMOUS Second Son with update 1.07.	De port heeft inFAMOUS Second Son met update 1.07 nodig.
+The game needs Vulkan 1.3. A current graphics driver may help.	Het spel heeft Vulkan 1.3 nodig. Een actuele grafische driver kan helpen.
+The port can't write to its folder. The disk may be full.	De port kan niet in zijn map schrijven. Misschien is de schijf vol.
+Another program is in the way of the game. Close overlays and try again.	Een ander programma zit de game in de weg. Sluit overlays en probeer opnieuw.
+This PC's processor is too old for the game.	De processor van deze pc is te oud voor de game.
+The PC ran out of memory. Close other programs and try again.	De pc heeft geen geheugen meer. Sluit andere programma's en probeer opnieuw.
+The game couldn't start. The logs show what happened.	Het spel kon niet starten. De logs tonen wat er gebeurde.
+The game stopped because of a fault. The logs show what happened.	Het spel stopte door een fout. De logs tonen wat er gebeurde.
+The game crashed. The logs show what happened.	Het spel is gecrasht. De logs tonen wat er gebeurde.
+Space	Spatie
+Enter	Enter
+Backspace	Backspace
+Esc	Esc
+Caps Lock	Caps Lock
+Print Screen	Print Screen
+Scroll Lock	Scroll Lock
+Insert	Insert
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Right Arrow	Pijl rechts
+Left Arrow	Pijl links
+Down Arrow	Pijl omlaag
+Up Arrow	Pijl omhoog
+Num Lock	Num Lock
+Menu Key	Menutoets
+Left Ctrl	Linker Ctrl
+Left Shift	Linker Shift
+Left Alt	Linker Alt
+Right Ctrl	Rechter Ctrl
+Right Shift	Rechter Shift
+Right Alt	Rechter Alt
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
 Left Mouse Button	Linkermuisknop
 Right Mouse Button	Rechtermuisknop
 Middle Mouse Button	Middelste muisknop
@@ -327,40 +388,14 @@ Mouse Button 4	Muisknop 4
 Mouse Button 5	Muisknop 5
 Wheel Up	Muiswiel omhoog
 Wheel Down	Muiswiel omlaag
-Left Shift	Linker Shift
-Right Shift	Rechter Shift
-Left Ctrl	Linker Ctrl
-Right Ctrl	Rechter Ctrl
-Left Alt	Linker Alt
-Right Alt	Rechter Alt
-Up Arrow	Pijl omhoog
-Down Arrow	Pijl omlaag
-Left Arrow	Pijl links
-Right Arrow	Pijl rechts
-Space	Spatie
-Enter	Enter
-Backspace	Backspace
-Insert	Insert
-Delete	Delete
-Home	Home
-End	End
-Page Up	Page Up
-Page Down	Page Down
-Caps Lock	Caps Lock
-Num Lock	Num Lock
-Print Screen	Print Screen
-Numpad {}	Numeriek {}
-Shift	Shift
-Ctrl	Ctrl
-Alt	Alt
-Esc	Esc
-Scroll Lock	Scroll Lock
-Menu Key	Menutoets
 LMB	LMK
 RMB	RMK
 MMB	MMK
-Move	Bewegen
-Mouse	Muis
-Change	Wijzigen
+Numpad {}	Numeriek {}
 D-pad Down	D-pad omlaag
-The website closed in 2018. The next mission opens by itself.	De website is in 2018 gesloten. De volgende missie opent vanzelf.
+Cross	Kruisje
+Circle	Rondje
+Square	Vierkantje
+Triangle	Driehoekje
+Mouse	Muis
+Move	Bewegen

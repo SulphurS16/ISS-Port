@@ -30,8 +30,9 @@ pub enum Told {
     Checking(f32),
     /// The game's program looked at this PC: settings that suit it, and what the card is called. (What the card can do it wrote down: `config::device`.)
     Measured(Result<(Vec<(String, String)>, String), String>),
-    /// So much of what the graphics driver has to make is there (0 to 1), and: all of it, or as much as there will be, with the code that ended with.
+    /// So much of what the graphics driver has to make for play is there (0 to 1); all of that; and: it has ended, with this code.
     Preparing(f32),
+    Ready,
     Prepared(u32),
     /// The game has ended, with this code.
     Ended(u32),
@@ -62,8 +63,9 @@ pub struct Work {
     from: Receiver<Told>,
     /// The files needn't be read any further.
     stop: Arc<AtomicBool>,
-    /// The game's program while it prepares.
+    /// The game's program while it prepares, and whether it ends by itself once its standard input is closed.
     prepares: Arc<Mutex<Option<Child>>>,
+    listens: Arc<AtomicBool>,
     /// Nobody sits in front of it: the game is only started where it is told to stay out of the way (`ISS_LAUNCHER_ARGS` with `--test`).
     pub test: bool,
 }
@@ -79,7 +81,7 @@ fn start(program: &Path) -> Command {
 impl Work {
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Work {
         let (to, from) = channel();
-        Work { tell: Tell { to, wake }, from, stop: Arc::default(), prepares: Arc::default(), test: false }
+        Work { tell: Tell { to, wake }, from, stop: Arc::default(), prepares: Arc::default(), listens: Arc::default(), test: false }
     }
     pub fn next(&self) -> Option<Told> {
         self.from.try_recv().ok()
@@ -132,13 +134,16 @@ impl Work {
             }))
         });
     }
-    /// Has the game's program get everything ready for this graphics card (`iss --prepare`), unless it is at it already. With everything there that is over in a moment.
+    /// Has the game's program get everything ready for this graphics card (`iss --prepare`), unless it is at it already. With everything there that is over in a moment. Once it says so it goes on
+    /// with what play was never seen to need, and is left at that until the game begins or the launcher ends.
     pub fn prepare(&self, program: &Path) {
         let mut l = self.prepares.lock().unwrap();
         if l.is_some() {
             return;
         }
-        let Ok(mut c) = start(program).arg("--prepare").stdout(Stdio::piped()).spawn() else { return };
+        let Ok(mut c) = start(program).arg("--prepare").env("ISS_UNTIL_CLOSED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else { return };
+        self.listens.store(false, Relaxed);
+        let listens = self.listens.clone();
         let out = c.stdout.take();
         *l = Some(c);
         drop(l);
@@ -146,7 +151,11 @@ impl Work {
         self.on(move |t| {
             use std::io::BufRead;
             for l in out.into_iter().flat_map(|o| std::io::BufReader::new(o).lines()).map_while(Result::ok) {
-                if let Some((n, of)) = l.split_once(' ').and_then(|(n, of)| Some((n.parse::<f32>().ok()?, of.trim().parse::<f32>().ok()?))) {
+                if l.trim() == "listens" {
+                    listens.store(true, Relaxed);
+                } else if l.trim() == "ready" {
+                    t.tell(Told::Ready);
+                } else if let Some((n, of)) = l.split_once(' ').and_then(|(n, of)| Some((n.parse::<f32>().ok()?, of.trim().parse::<f32>().ok()?))) {
                     t.tell(Told::Preparing(n / of.max(1.0)));
                 }
             }
@@ -156,9 +165,17 @@ impl Work {
             }
         });
     }
-    /// Ends that, if it goes on: what it has made by then is kept.
+    /// Ends that, if it goes on: what it has made by then is kept. (In order, by closing its standard input, where it says that it listens: what the graphics driver is at just then would count as
+    /// something it crashed in. After the owner's First Light port. Without a launcher it ends the same way.)
     fn leave_it(&self) {
         if let Some(mut c) = self.prepares.lock().unwrap().take() {
+            drop(c.stdin.take());
+            for _ in 0..if self.listens.load(Relaxed) { 500 } else { 0 } {
+                if !matches!(c.try_wait(), Ok(None)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -173,8 +190,19 @@ impl Work {
             return Ok(());
         }
         let mut c = start(program).arg("--launcher").args(safe.then_some("--safe-mode")).args(more).spawn().map_err(|e| e.to_string())?;
+        sys::let_in_front(c.id());
         self.on(move |t| t.tell(Told::Ended(c.wait().ok().and_then(|s| s.code()).map_or(exit::CRASH as u32, |c| c as u32))));
         Ok(())
+    }
+
+    /// The game runs already: `Ended` comes when it has.
+    pub fn watch(&self, user: PathBuf) {
+        self.on(move |t| {
+            while config::paths::last_run(&user).0 {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            t.tell(Told::Ended(exit::FINE as u32));
+        });
     }
 
     pub fn release(&self) {

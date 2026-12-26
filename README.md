@@ -1,4 +1,4 @@
-<h1 align="center">inFAMOUS Second Son PC Port</h1>
+<h1 align="center">inFAMOUS Second Son Port</h1>
 
 <p align="center">
   <a href="https://discord.gg/rSr5JhxxtZ"><img src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" height="48"></a>
@@ -10,58 +10,58 @@
 
 <p align="center"><b><a href="https://discord.gg/rSr5JhxxtZ">Join the Discord</a></b> for news, help and more ports. <b><a href="https://github.com/SulphurS16/ISS-Port/releases/latest">Download the latest release</a></b> to play.</p>
 
-An unofficial PC port of inFAMOUS Second Son, the PS4 game from 2014, for Windows. It runs the game's own program from your copy of the game, natively and without an emulator. A renderer made for PC graphics cards draws it with Vulkan.
+An unofficial native PC port of inFAMOUS Second Son (PS4) for Windows. The game's own code runs directly on your processor, and a renderer made for PC graphics cards draws it with Vulkan. There is no emulator in it.
 
-**You need your own copy of the game.** The port contains no game data, no game code and no keys, and it doesn't decrypt your copy. It needs the PS4 game with its update 1.07, dumped and decrypted. Every region should work, so far only the European one was tested. See the [install guide](docs/install.md).
+**You need your own copy of the game.** The port contains no game files, no game code and no keys, and it decrypts nothing. It takes every release of the game with update 1.07, with its files decrypted. See the [install guide](docs/install.md).
 
 Not affiliated with, endorsed or sponsored by Sony Interactive Entertainment, Sucker Punch Productions or any other rights holder. inFAMOUS is a trademark of Sony Interactive Entertainment.
 
-This is an early version.
-
 ## Features
 
-- Any frame rate, with the game at its right speed. Limits from 30 to 240, your screen's rate, or none.
-- Frames in between for smoother motion when the graphics card has time.
-- Every option is in the game's own menus and in the launcher, and nearly all act at once.
-- Windowed, borderless or fullscreen, up to 4K and beyond.
-- 16:9, 16:10, 21:9 and 32:9 without stretching. A wider screen shows more.
-- NVIDIA DLSS, AMD FSR and Intel XeSS, for more speed or as anti-aliasing.
+- As many frames as your PC can make, or any limit you like. The game keeps its normal speed at every frame rate.
+- Extra frames in between the game's own for smoother motion, on every graphics card.
+- All PC settings in the game's own menus and in the launcher. Nearly all take effect at once.
+- Windowed, borderless or exclusive fullscreen with a choice of monitor, resolution and refresh rate.
+- Any screen shape without stretching, ultrawide ones included. You choose where the HUD sits, how large it is and how large the menus are.
+- NVIDIA DLSS, AMD FSR and Intel XeSS for upscaling or as anti-aliasing at full size.
 - Ray-traced sun shadows and ambient occlusion.
+- Sharper shadows and textures, farther detail, field of view and camera distance. Motion blur, depth of field, bloom, lens flares, vignette and film grain can be turned down or off.
 - HDR through the game's own HDR mode.
-- Sharper shadows, detail farther away, field of view and camera distance.
-- Keyboard and mouse with raw mouse look, a pointer in all menus, and prompts for your own keys. Graffiti and everything else made for the touchpad work without one.
-- Xbox and PlayStation controllers with their own prompts. Every key and button can be changed.
-- NVIDIA Reflex and AMD Anti-Lag 2, or a low latency mode for every card.
-- The Paper Trail missions can be played without their website, which closed in 2018.
+- Keyboard and mouse with raw mouse look and a pointer in every menu. Every key can be changed, and the game shows your own keys.
+- Xbox and PlayStation controllers by cable or Bluetooth, with vibration, motion, touchpad and light bar where they have them.
+- Graffiti with the mouse, a stick or by motion. Everything made for the touchpad works without one.
+- Low latency of the port's own, NVIDIA Reflex and AMD Anti-Lag 2.
+- The Paper Trail missions without their website, which closed in 2018.
 - Add-ons you own, such as Cole's Legacy.
-- Every language your copy holds.
-- Trophies as achievements, with their names.
-- A launcher that checks your files, sets everything up, backs up and imports saves, and updates the port.
+- Trophies as achievements with a pop-up and a list.
+- Automatic backups of your saves, and import of saves from elsewhere.
+- Every language of your copy. The port's own menus and launcher speak 20.
+- A launcher that checks your game, prepares it for your graphics card and updates the port when you choose.
 
 ## Performance
 
 On the test PC (Ryzen 9 5900X, RTX 4090) at 2560x1440 without upscaling and without a limit the game runs at about 295 frames a second on average over 27 places from the whole game. That is with Frames In Between on Automatic.
 
-The first start prepares the game for your graphics card, once, for a few minutes. You can play while it does.
+The first start prepares the game's shaders on your PC, once. This takes a few minutes on a fast PC and longer on others. You can play before it is done, but the game may stutter then. A new graphics driver makes it start again.
 
 ## Known issues
 
-- It was tested on one PC with an NVIDIA card. AMD and Intel cards, small cards, HDR screens and real controllers still need testing.
-- Nobody has played it from start to end yet.
-- A place seen for the first time can pause briefly.
+- Nobody has played the port from start to finish yet. It was tested by scripts on one PC.
+- AMD and Intel graphics cards, HDR screens and real controllers have not been tested.
+- Only the European release CUSA00004 of the game was tested. All others should work.
 
 See [all known issues](docs/known-issues.md). Found a bug? Here is [how to report it](docs/report-a-bug.md).
 
 ## Roadmap
 
-Goals, roughly in order. They are aims, not promises.
+Goals, roughly in order. They are aims, not promises or dates.
 
-- Fixes for what you report.
-- AMD, Intel and small graphics cards tested and tuned with your help.
-- Higher frame rates in the busiest streets, and on modest PCs most of all.
-- A native Linux version, the Steam Deck included.
-- Mods in a folder of their own, so your game files stay as they are.
-- A native version for Macs with Apple's processors.
+- Fix what players find first, above all on graphics cards nobody has tested yet.
+- Higher frame rates in the busiest streets, and a steady 60 on smaller PCs.
+- A shorter first start.
+- A native Linux version that also runs on the Steam Deck.
+- A native macOS version for Apple silicon.
+- Mod support that never changes your game files.
 
 ## More
 
@@ -69,9 +69,9 @@ Goals, roughly in order. They are aims, not promises.
 - [Controls](docs/controls.md)
 - [Settings and saves](docs/settings.md)
 - [System requirements](docs/requirements.md)
+- [Known issues](docs/known-issues.md)
 - [How it works](docs/how-it-works.md)
 - [Building from source](docs/building.md)
-- [License](docs/license.md)
 
 The port is free software under the [GNU General Public License](LICENSE), version 3 or later, with an [added permission](docs/license.md) for DLSS and XeSS. That covers its own code, not the game. The licenses of what it is built with are in [THIRD_PARTY.md](THIRD_PARTY.md).
 

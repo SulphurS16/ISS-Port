@@ -180,6 +180,15 @@ impl Planned {
             }
         }
         let t = std::time::Instant::now();
+        let slow = |t: std::time::Instant| {
+            static TOLD: AtomicUsize = AtomicUsize::new(0);
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            if in_frame() && ms > 4.0 && TOLD.fetch_add(1, Relaxed) < 100 {
+                // SAFETY: programs are never freed; the key was made from references to them.
+                let (v, p) = unsafe { (&*(self.key.vertex as *const Program), (self.key.pixel as *const Program).as_ref()) };
+                gpu::say(0, &format!("a frame waited {ms:.0} ms for {} with {}", v.name, p.map_or("no pixel program", |p| &p.name)));
+            }
+        };
         let r = self
             .made
             .get_or_init(|| {
@@ -190,6 +199,7 @@ impl Planned {
             })
             .as_ref();
         p.note(t);
+        slow(t);
         r
     }
 }
@@ -237,6 +247,8 @@ pub struct Programs {
     pub plain: AtomicUsize,
     /// Pipelines made while something waited for them, and the time that took (us).
     pub waited: (AtomicUsize, AtomicU64),
+    /// The same since the start.
+    pub waited_all: (AtomicUsize, AtomicU64),
     pub made: AtomicUsize,
     /// Parts of pipelines by form, kind (`PIXEL_PART`, `FRONT_PART`, `LINES_PART`) and formats (`Key::formats`), by topology, by targets and blending.
     parts: RwLock<HashMap<(usize, u8, u16), Arc<Part>>>,
@@ -292,6 +304,22 @@ const CORNERS_KIND: u8 = 4;
 fn variant_of((missing, flip, record, two, cut): Way, images: Vec<(u32, Shape, Class)>, degamma: bool) -> Variant {
     Variant { missing_inputs: missing, flip_targets: flip, two_colors: two, cut, degamma, images, record: (record != NO_RECORD).then_some(record), ..Default::default() }
 }
+/// What a program's images may be instead of what its code suggests: one taken for a body flat (a program that asks for a picture by three numbers can't tell, and two in three of those play uses get a
+/// flat one from their draws), one taken for a cube an array of flat ones; each by itself, and all of them. Only what is other than its code says, in the order the program has them, as play names them.
+fn other_shapes(l: Vec<(u32, Shape, Class)>) -> Vec<Vec<(u32, Shape, Class)>> {
+    let flat = |s| match s {
+        Shape::D3 => Some(Shape::D2),
+        Shape::Cube => Some(Shape::D2Array),
+        _ => None,
+    };
+    let other: Vec<(u32, Shape, Class)> = l.into_iter().filter_map(|(r, s, c)| Some((r, flat(s)?, c))).collect();
+    // (Many with many such: all of them, and the first few by themselves.)
+    let mut out: Vec<_> = other.iter().take(4).map(|x| vec![*x]).collect();
+    if other.len() > 1 {
+        out.push(other);
+    }
+    out
+}
 /// What is made of a program ahead of its first draw.
 fn kind_of(s: Stage) -> u8 {
     match s {
@@ -345,6 +373,7 @@ impl Programs {
             sets: Sets::default(),
             plain: AtomicUsize::new(0),
             waited: Default::default(),
+            waited_all: Default::default(),
             made: AtomicUsize::new(0),
             parts: RwLock::default(),
             inputs: Mutex::default(),
@@ -576,11 +605,33 @@ impl Programs {
                 new |= self.make_form(source, h, variant_of(w, images.clone(), false), f)?;
             }
         }
-        // (What play is known to use was put right where it needed that: `remember`.)
-        if images.is_empty() && self.uses.rarity(h) > 1 {
-            new |= self.make_flat(source, h)?;
+        for v in self.others(source, h, &images) {
+            new |= self.make_form(source, h, v, &[])?;
         }
         Ok(new)
+    }
+    /// What else a program may turn out to be once something is drawn with it, which nothing in its package says: a vertex program cut by a plane; a pixel program with two outputs that blends with the
+    /// second; one whose pictures aren't of the shape its code suggests, a compute program too. (The owner's First Light port found on 2026-12-26 that a first session with every program made
+    /// beforehand still met 57 such forms in eight places, some of which held a frame up by 20 to 300 ms. Its `keep_others`.)
+    fn others(&self, source: &shaders::Program, h: u64, images: &[(u32, Shape, Class)]) -> Vec<Variant> {
+        // (What play is known to use was put right where it needed that: `remember`. The others may be as their code says or not.)
+        let mut shapes = vec![images.to_vec()];
+        let mut targets = 0;
+        if let Some(s) = self.store_made.said(h) {
+            targets = s.targets;
+            if images.is_empty() {
+                shapes.extend(other_shapes(s.sources.iter().map(|x| (x.image.resource, x.image.shape, x.image.class)).collect()));
+            }
+        }
+        let form = |images: &Vec<(u32, Shape, Class)>| Variant { images: images.clone(), ..Default::default() };
+        match source.stage {
+            Stage::Compute => shapes[1..].iter().map(form).collect(),
+            Stage::Pixel => {
+                let two = shapes.iter().filter(|_| targets == 3).map(|l| Variant { two_colors: true, ..form(l) });
+                shapes[1..].iter().map(form).chain(two).collect()
+            }
+            _ => vec![Variant { cut: true, ..form(&shapes[0]) }],
+        }
     }
     /// The form for flat pictures of a program that asks for a picture by three numbers without saying of what kind it is. A program can't tell then whether that is a body or a flat one, and it is taken
     /// for a body; two in three of those play uses get a flat one from their draws (the third number is left over), and would be made once more at the first of them (`settle`).
@@ -985,7 +1036,7 @@ impl Programs {
                     self.in_frame.0.fetch_add(1, Relaxed);
                 }
                 let known = self.store_made.name(key).and_then(|n| self.g.compute_known(&n, lanes));
-                let x = known.map_or_else(|| self.words(f).and_then(|w| self.g.compute(&self.g.module(&w)?, lanes)).inspect(|x| self.store_made.put_name(key, x.name())), Ok).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
+                let x = known.map_or_else(|| { self.unprepared(f, &[]); self.words(f) }.and_then(|w| self.g.compute(&self.g.module(&w)?, lanes)).inspect(|x| self.store_made.put_name(key, x.name())), Ok).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
                 self.g.call_pipeline(&x, || p.name.clone());
                 Some(x)
             })
@@ -1034,8 +1085,11 @@ impl Programs {
     }
 
     pub(crate) fn note(&self, t: std::time::Instant) {
-        self.waited.0.fetch_add(1, Relaxed);
-        self.waited.1.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+        let us = t.elapsed().as_micros() as u64;
+        for w in [&self.waited, &self.waited_all] {
+            w.0.fetch_add(1, Relaxed);
+            w.1.fetch_add(us, Relaxed);
+        }
     }
 
     /// A translation. Slow ones are told. (They took 17 ms on average while every one waited for the process heap's lock; 2 since.)
@@ -1136,6 +1190,7 @@ impl Programs {
         let kept = sets::key(kind_key(f.key, kind), words);
         let known = self.store_made.name(kept).and_then(|n| self.g.part_known(&n, &d, pixel));
         let compiled = || {
+            self.unprepared(f, words);
             let m = self.g.module(&self.words(f)?)?;
             if pixel { self.g.part_pixel(&PipelineDesc { pixel: Some(&m), ..d }) } else { self.g.part_front(&PipelineDesc { vertex: Some(&m), ..d }) }.inspect(|p| self.store_made.put_name(kept, p.name()))
         };
@@ -1143,6 +1198,27 @@ impl Programs {
         Some(self.parts.write().entry(key).or_insert(p).clone())
     }
 
+    /// Something is compiled in play that no preparation made: for the log, so that it can be made beforehand the next time.
+    fn unprepared(&self, f: &Form, formats: &[u32]) {
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        if self.played.load(Relaxed) > 0 && TOLD.fetch_add(1, Relaxed) < 200 {
+            let v = &f.variant;
+            let how: Vec<String> = [
+                (v.missing_inputs != 0).then(|| format!("without inputs {:x}", v.missing_inputs)),
+                (v.flip_targets != 0).then(|| format!("targets of another kind {:x}", v.flip_targets)),
+                v.record.map(|r| format!("a pointer in {r}")),
+                v.two_colors.then(|| "two colours".into()),
+                v.cut.then(|| "cut".into()),
+                v.degamma.then(|| "light".into()),
+                (!v.images.is_empty()).then(|| format!("images {:?}", v.images)),
+                (!formats.is_empty()).then(|| format!("{} formats", formats.len())),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            gpu::say(0, &format!("not prepared: {} ({:016x}, {}){}", f.program.name, f.program.hash, ["used everywhere", "used somewhere", "never seen used"][self.uses.rarity(f.program.hash).min(2)], if how.is_empty() { String::new() } else { format!(": {}", how.join(", ")) }));
+        }
+    }
     /// A draw's pipeline joined from parts; None: one of them can't be had.
     fn join(&self, d: &PipelineDesc, vertex: &'static Form, pixel: Option<&'static Form>, formats: [u16; 2]) -> Result<Pipeline, String> {
         let input = {

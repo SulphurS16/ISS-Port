@@ -27,11 +27,16 @@
 use crate::say;
 use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// A load holds the game: its picture is covered, and nothing is played.
 pub static HOLDS: AtomicBool = AtomicBool::new(false);
+/// Since when nothing has been under way in a load that holds the game (milliseconds of the program's time; 0: something is).
+static RESTS: AtomicU64 = AtomicU64::new(0);
+fn milliseconds() -> u64 {
+    clib::time::running().as_millis() as u64 + 1
+}
 /// `ISS_LOADS=0`, or `loads off` in a script: as the game has it, to compare.
 static THEIRS: LazyLock<AtomicBool> = LazyLock::new(|| AtomicBool::new(std::env::var("ISS_LOADS").is_ok_and(|v| v == "0")));
 fn as_it_was() -> bool {
@@ -46,9 +51,13 @@ pub fn set(what: &str) -> Result<(), String> {
     say!("loads: {}", if what == "on" { "nothing waits for the limit or the display" } else { "as the game has them" });
     Ok(())
 }
-/// Whether frames go on without waiting for a limit or the display now.
+/// Microseconds the main thread spent on packages since the start.
+pub static WORKED: AtomicU64 = AtomicU64::new(0);
+/// Whether frames go on without waiting for a limit or the display now: a load holds the game and goes on. (Under the logos everything is there after a tenth of a second and nothing is under way
+/// until their film ends. Until 2026-12-26 frames hurried on all that time, 800 a second, and the display got whichever were ready when it had room: two close together, then none. The owner saw
+/// it, and that their First Light port, which has this rule since 2026-12-25, is smooth there.)
 pub fn hurries() -> bool {
-    HOLDS.load(Relaxed) && !as_it_was()
+    HOLDS.load(Relaxed) && !as_it_was() && matches!(RESTS.load(Relaxed), t if t == 0 || milliseconds() < t + 500)
 }
 /// How long the main thread works on a load that holds the game before a frame comes through: as long as the rest of the last frame took, so that at least half the
 /// time goes to the load, within these. (A card that is slow, or busy with others, holds each frame up. With 4 ms always, a load took 27 s beside four other programs,
@@ -236,6 +245,12 @@ host::for_game! {
         }
         put(l + under_way::UNTIL, 0);
         SPENT.set(now.elapsed());
+        WORKED.fetch_add(now.elapsed().as_micros() as u64, Relaxed);
+        if any || !held {
+            RESTS.store(0, Relaxed);
+        } else if RESTS.load(Relaxed) == 0 {
+            RESTS.store(milliseconds(), Relaxed);
+        }
         match (held, LOAD.get()) {
             (true, x) => {
                 let mut x = x.unwrap_or(Load { began: now, worked: Duration::ZERO, waited: Duration::ZERO, frames: 0, busy_until: now });

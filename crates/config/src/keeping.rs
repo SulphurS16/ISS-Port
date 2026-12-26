@@ -70,11 +70,11 @@ pub fn open(save: &Path) -> bool {
 /// A save from elsewhere goes to the first place of the player's own that is free; none is written over. What is wrong is said in English (`texts::say`).
 pub fn taken(from: &Path, to: &Path) -> Result<(), String> {
     if !open(from) {
-        return Err("It isn't a save of this game, or it is still encrypted.".into());
+        return Err("It is still encrypted or from another game.".into());
     }
     let data = std::fs::read(from.join(FILE)).map_err(|e| e.to_string())?;
     // (Ten places are the player's: `infamousssUser0` to `9`.)
-    let free = (0..10).map(|n| to.join(format!("infamousssUser{n}"))).find(|p| !p.join(FILE).is_file()).ok_or("All ten places for saves are taken.")?;
+    let free = (0..10).map(|n| to.join(format!("infamousssUser{n}"))).find(|p| !p.join(FILE).is_file()).ok_or("All ten save slots are full.")?;
     let mut about = called(from);
     if about.is_empty() {
         about.push(from.file_name().unwrap_or_default().to_string_lossy().into_owned());

@@ -8,8 +8,20 @@ pub struct Replace {
     pub at: u32,
     pub name: &'static str,
     pub ours: usize,
-    /// Where the program's own can still be called; None: replaced for good.
-    pub own: Option<&'static AtomicUsize>,
+    /// Where the program's own can still be called, and how many words of what it is given may lie on the stack (`on_the_stack`); None: replaced for good.
+    pub own: Option<(&'static AtomicUsize, usize)>,
+}
+/// How many words of what a function is given lie on the stack at most, by the program's calling convention: `given` are the sizes of all of it, `back` of what it gives back. (Six words go in
+/// registers whatever they are; numbers with a point have eight more of their own, which nobody can tell by a size. What is larger than two words lies on the stack, what is given back so
+/// large needs a word that says where to.)
+pub const fn on_the_stack(given: &[usize], back: usize) -> usize {
+    let (mut small, mut large, mut i) = ((back > 16) as usize, 0, 0);
+    while i < given.len() {
+        let words = given[i].div_ceil(8);
+        *(if words > 2 { &mut large } else { &mut small }) += words;
+        i += 1;
+    }
+    large + small.saturating_sub(6)
 }
 
 /// One call in the program's code that goes to a function of ours instead.
@@ -123,7 +135,7 @@ macro_rules! ours {
                 at: $at,
                 name: stringify!($name),
                 ours: $ours as $crate::game_fn!(fn($($t),*) $(-> $r)?) as usize,
-                own: $crate::ours_place!([$($also)?] $name),
+                own: $crate::ours_place!([$($also)?] $name [$(::core::mem::size_of::<$t>()),*] $crate::size_back!($($r)?)),
             }),*]
         }
     };
@@ -144,8 +156,14 @@ macro_rules! ours_own {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! ours_place {
-    ([] $name:ident) => { None };
-    ([also] $name:ident) => { Some(&own::at::$name) };
+    ([] $name:ident $given:tt $back:expr) => { None };
+    ([also] $name:ident $given:tt $back:expr) => { Some((&own::at::$name, const { $crate::on_the_stack(&$given, $back) })) };
+}
+#[doc(hidden)]
+#[macro_export]
+macro_rules! size_back {
+    () => { 0 };
+    ($r:ty) => { ::core::mem::size_of::<$r>() };
 }
 
 /// Functions of the program that ours call: `name: offset, fn(types) -> type;`. Each becomes `theirs::<name>()`.
@@ -157,9 +175,10 @@ macro_rules! theirs {
             use super::*;
             $($(#[$m])* #[inline]
             pub fn $name() -> $crate::game_fn!(fn($($t),*) $(-> $r)?) {
-                debug_assert!($crate::base() != 0, "not loaded yet");
+                static WAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                let a = $crate::way(&WAY, $at, const { $crate::on_the_stack(&[$(::core::mem::size_of::<$t>()),*], $crate::size_back!($($r)?)) });
                 // SAFETY: a function of the program, with the arguments read from its code.
-                unsafe { std::mem::transmute::<usize, $crate::game_fn!(fn($($t),*) $(-> $r)?)>($crate::at($at)) }
+                unsafe { std::mem::transmute::<usize, $crate::game_fn!(fn($($t),*) $(-> $r)?)>(a) }
             })*
         }
     };
@@ -191,4 +210,17 @@ macro_rules! for_game {
     ($($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $b:block)*) => {
         $($(#[$m])* #[allow(clippy::not_unsafe_ptr_arg_deref)] $v extern "C" fn $name($($a: $t),*) $(-> $r)? $b)*
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_the_stack;
+    #[test]
+    fn what_lies_on_the_stack() {
+        assert_eq!(on_the_stack(&[], 0), 0);
+        assert_eq!(on_the_stack(&[8, 4, 4, 1, 8, 8], 16), 0);
+        // One more, a place for what comes back, something large.
+        assert_eq!((on_the_stack(&[8; 7], 0), on_the_stack(&[8; 6], 24), on_the_stack(&[8, 32], 0)), (1, 1, 4));
+        assert_eq!(on_the_stack(&[4, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8], 0), 7);
+    }
 }

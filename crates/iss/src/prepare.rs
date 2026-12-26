@@ -7,6 +7,10 @@
 //! went through the game with (`uses`: three in five; its standard output says how far that is, a line each time: `<done> <all>`, then `ready`), then the rest, for which nobody waits. What isn't
 //! there when the game starts is made while it runs (`behind`), after what the game has loaded itself.
 //!
+//! **Ready means all of them** (since 2026-12-26, the owner's word: a new player never gets a stutter, from the first logo to the end). Nobody has gone every way through the game that players will,
+//! and the first use of a program no test run ever met holds the picture up for a tenth of a second. In play only those that are known to be used are made: the others, which nobody asks for, held up
+//! the ones that were needed (found by the owner's First Light port the same day, its c97c69f).
+//!
 //! **Which programs there are is found in the player's own packages** (`gnm::shaders::package::find`), the likely ones first (`FIRST`). Of those nobody has seen used what draws comes first, for its
 //! lack is seen at once, and in that what most packages have.
 
@@ -111,13 +115,16 @@ struct Work {
     read: AtomicUsize,
     reading: AtomicUsize,
     found: Mutex<Found>,
-    /// Programs the game is known to use: how many there are, once the first packages are read, and how many of them aren't made yet.
+    /// How many programs were found, once the first packages are read; those the game is known to use: how many there are, and how many of them aren't made yet.
+    all: AtomicUsize,
     in_use: AtomicUsize,
     wanted: AtomicUsize,
     made: AtomicUsize,
     there: AtomicUsize,
     failed: AtomicUsize,
     begin: Instant,
+    /// The game runs: only what it is known to use is made.
+    in_play: bool,
 }
 #[derive(Default)]
 struct Found {
@@ -131,14 +138,14 @@ struct Found {
 /// So many packages are read at a time: a quick disk has more to give than one, a slow one isn't sent to and fro much.
 const READERS: usize = 4;
 impl Work {
-    fn new() -> Result<Work, String> {
+    fn new(in_play: bool) -> Result<Work, String> {
         let (files, first) = packages();
         if files.is_empty() {
             return Err("none of the game's packages is there".into());
         }
         let n = || AtomicUsize::new(0);
         let upto = AtomicUsize::new(if first == 0 { files.len() } else { first });
-        Ok(Work { files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now() })
+        Ok(Work { files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), all: n(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now(), in_play })
     }
     /// Reads a package, or makes a program: first those that are used most, so that whoever begins to play early has them. False: nothing is left.
     fn piece(&self) -> bool {
@@ -195,6 +202,10 @@ impl Work {
         l.sort_by(|a, b| (b.0, b.1, b.2, b.3).cmp(&(a.0, a.1, a.2, a.3)));
         let used = l.iter().filter(|x| x.0 < 2).count();
         say!("{} programs found in {} packages in {:.1} s, {used} of them known to be used", l.len(), self.read.load(Relaxed), self.begin.elapsed().as_secs_f64());
+        if self.in_play {
+            l.retain(|x| x.0 < 2);
+        }
+        self.all.fetch_add(l.len(), Relaxed);
         self.in_use.fetch_add(used, Relaxed);
         self.wanted.fetch_add(used, AcqRel);
         *order = Some(l.into_iter().map(|x| (x.4, x.0 < 2)).collect());
@@ -228,15 +239,21 @@ impl Work {
         }
         true
     }
-    /// How far what the game is known to use is: done of how many, packages read and programs made.
+    /// How far it is: done of how many, packages read and programs made. (How many there will be isn't known before the packages are read: as many as the release that was tried has.)
     fn far(&self) -> (usize, usize) {
-        let (read, all) = (self.read.load(Relaxed), self.in_use.load(Relaxed));
-        let first = self.upto.load(Relaxed);
-        if all == 0 { (read, first + crate::graphics::core().programs.uses.count()) } else { (first + all - self.wanted.load(Relaxed), first + all) }
+        const THERE: usize = 10_400;
+        let (read, first) = (self.read.load(Relaxed), self.upto.load(Relaxed));
+        let done = self.made.load(Relaxed) + self.there.load(Relaxed) + self.failed.load(Relaxed);
+        let all = first + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
+        ((read + done).min(all), all)
     }
     fn end(&self, how: &str) {
         let (made, there, bad) = (self.made.load(Relaxed), self.there.load(Relaxed), self.failed.load(Relaxed));
-        say!("all programs are there{how}: {made} made in {:.0} s, {there} were, {bad} can't be made; {} packages", self.begin.elapsed().as_secs_f64(), self.files.len());
+        let which = if self.in_play { "that the game is known to use " } else { "" };
+        say!("all programs {which}are there{how}: {made} made in {:.0} s, {there} were, {bad} can't be made; {} packages", self.begin.elapsed().as_secs_f64(), self.files.len());
+        if self.in_play {
+            return;
+        }
         // (Each was asked for: what is left of older versions of the port goes.)
         if bad == 0 {
             let n = crate::graphics::core().g.settled();
@@ -248,19 +265,15 @@ impl Work {
     }
 }
 
-/// What the game is known to use at once, for whoever waits for it (`--prepare`), and then the rest: with two thirds of the processor, behind everything else, so that the PC stays its owner's.
+/// All of them, for whoever waits for it (`--prepare`), what the game is known to use first: with two thirds of the processor, behind everything else, so that the PC stays its owner's.
 /// (Whoever has it done may end it at any time: what it has made by then is kept.)
 pub fn run() -> Result<(), String> {
+    crate::graphics::own_ahead();
     if done(Which::All) {
         println!("ready");
         return Ok(());
     }
-    let mut ready = done(Which::InUse);
-    if ready {
-        println!("1 1\nready");
-        let _ = std::io::stdout().flush();
-    }
-    let w = Work::new()?;
+    let w = Work::new(false)?;
     let threads = std::env::var("ISS_PREPARE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| (std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3).clamp(1, 12));
     std::thread::scope(|s| {
         let work = || {
@@ -272,39 +285,38 @@ pub fn run() -> Result<(), String> {
         while l.iter().flatten().any(|t| !t.is_finished()) {
             std::thread::sleep(Duration::from_millis(200));
             let (n, all) = w.far();
-            if !ready {
-                println!("{n} {all}");
-                ready = done(Which::InUse);
-                if ready {
-                    println!("1 1\nready");
-                }
-                let _ = std::io::stdout().flush();
-            }
+            println!("{n} {all}");
+            let _ = std::io::stdout().flush();
             if told.elapsed() > Duration::from_secs(10) {
                 told = Instant::now();
                 let made = w.made.load(Relaxed) + w.there.load(Relaxed) + w.failed.load(Relaxed);
-                say!("prepared: {n} of {all}, packages and programs in use; {made} programs in all");
+                say!("prepared: {n} of {all}, packages and programs; {made} programs by now");
             }
         }
     });
     w.end("");
     crate::graphics::stop();
-    println!("all");
+    println!("ready");
     Ok(())
 }
 
 /// What isn't there yet, while the game runs: by threads behind all others, few of them in play, and only while nothing the game has loaded itself waits to
 /// be made.
 pub fn behind() {
-    let g = crate::graphics::core().g;
-    if done(Which::All) && !g.unsettled() || !store().1 || std::env::var("ISS_AHEAD").is_ok_and(|v| v == "0") {
+    // (The port's own: none of them at the first moment it is needed.)
+    let own = || {
+        sys::thread::set_rank(sys::thread::Rank::Behind);
+        crate::graphics::own_ahead();
+    };
+    let _ = std::thread::Builder::new().name("own programs".into()).spawn(own);
+    if done(Which::All) || done(Which::InUse) || !store().1 || std::env::var("ISS_AHEAD").is_ok_and(|v| v == "0") {
         return;
     }
-    let w: &'static Work = match Work::new() {
+    let w: &'static Work = match Work::new(true) {
         Ok(w) => Box::leak(Box::new(w)),
         Err(e) => return say!("{e}"),
     };
-    say!("the game's shader programs aren't all made for this card, driver and port yet: the rest is made while it runs");
+    say!("the shader programs the game uses aren't all made for this card, driver and port yet: the rest is made while it runs");
     let n = std::thread::available_parallelism().map_or(4, |n| n.get());
     let n = std::env::var("ISS_PREPARE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(n / 2).max(1);
     static LEFT: AtomicUsize = AtomicUsize::new(0);

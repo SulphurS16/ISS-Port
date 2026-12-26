@@ -388,6 +388,24 @@ impl Camera {
         let scale = [0, 1].map(|i| 1.0 / ((1.0 - f) / self.scale[i] + f / b.scale[i]));
         Camera { own: [own[0], own[1], own[2], mix(self.own[3], b.own[3])], right, up, ahead, place: mix(self.place, b.place), scale, shift, depth: self.depth }
     }
+    /// The same, swung round a place: so much further to the left about the axis up, and so much further up, in radians.
+    pub fn swung(&self, round: V3, left: f64, up: f64) -> Camera {
+        // (First up, about its own right; then about the axis that points up.)
+        let t = dots(&about(self.right, up), &about([0.0, 0.0, 1.0], left));
+        let turn = |v: V3| across(v, &t);
+        let place = |p: V3| plus(round, turn(plus(p, round, -1.0)), 1.0);
+        Camera { own: [turn(self.own[0]), turn(self.own[1]), turn(self.own[2]), place(self.own[3])], right: turn(self.right), up: turn(self.up), ahead: turn(self.ahead), place: place(self.place), ..self.clone() }
+    }
+    /// The place ahead that lies as far off as this one does, along the way it looks.
+    pub fn ahead_at(&self, of: V3) -> V3 {
+        let far = dot(plus(of, self.place, -1.0), self.ahead).clamp(0.0, 1000.0);
+        plus(self.place, self.ahead, far)
+    }
+    /// How many points of a picture so large a turn to the left and one upwards move its middle.
+    pub fn moves(&self, left: f64, up: f64, size: (u32, u32)) -> f64 {
+        let level = (1.0 - self.ahead[2] * self.ahead[2]).max(0.0).sqrt();
+        (left * level * self.scale[0] * size.0 as f64 / 2.0).hypot(up * self.scale[1] * size.1 as f64 / 2.0)
+    }
     /// From a place less the camera's into the picture.
     fn matrix(&self, shift: [f64; 2]) -> M4 {
         std::array::from_fn(|r| {
@@ -655,15 +673,8 @@ impl Follow {
                 put(v, 0, &[q[0], q[1], q[2], -q[3]]);
             }),
             Kind::Light => self.light(v),
-            Kind::Shadow => {
-                let turn: M3 = std::array::from_fn(|r| row(v, 0x20 + 4 * r));
-                let way = row(v, 0x2c);
-                if !some(&v[0x20..0x2c]) {
-                    return false;
-                }
-                put(v, 0x2c, &plus(way, across(self.d, &turn), 1.0));
-                true
-            }
+            // (One map's way in, the sun's round or a lamp's; and the four lamps' behind it.)
+            Kind::Shadow => [0x80, 0x1b0, 0x1f0, 0x230, 0x270].into_iter().fold(false, |did, at| did | self.into_map(v, at / 4)),
             Kind::Own => self.own(v),
             Kind::Corners => entries(v, 3, &|v| self.less(v, 0, 1.0)),
             // (How far a point of the picture is from it stays, seen from the new one. The mirrored camera's way from picture to picture is the
@@ -680,6 +691,18 @@ impl Follow {
     fn less(&self, v: &mut [f32], at: usize, up: f64) {
         let d = [self.d[0], self.d[1], self.d[2] * up];
         put(v, at, &plus(row(v, at), d, -1.0));
+    }
+    /// From places less the camera's into a map of shadows: four rows, the last one the way. A lamp's map is seen from where it stands, so the way has all four
+    /// numbers. (The fourth was left out until 2026-12-26: right for the sun's, but whatever a lamp shines on fell into its own shadow as soon as the camera rose
+    /// or sank by some centimetres in a picture between. The owner saw a floor go dark.)
+    fn into_map(&self, v: &mut [f32], at: usize) -> bool {
+        if !some(&v[at..at + 12]) {
+            return false;
+        }
+        let m = matrix(v, at);
+        let way: [f64; 4] = std::array::from_fn(|c| m[3][c] + (0..3).map(|r| self.d[r] * m[r][c]).sum::<f64>());
+        put(v, at + 12, &way);
+        true
     }
     /// The way of a turn that takes a place less the camera's: longer by what the camera moved.
     fn onward(&self, v: &mut [f32], turn: usize, way: usize) {
@@ -1140,6 +1163,44 @@ mod tests {
         let mut new = v.as_flattened().to_vec();
         assert!(!f.block(Kind::Own, &mut new));
         assert_eq!(new, v.as_flattened());
+    }
+    #[test]
+    fn a_camera_swings_round_a_place() {
+        let round = [100.0, 50.0, 180.0];
+        // (Four metres from it, seven degrees down, as `camera` makes one.)
+        let stands = |turned: f64, pitch: f64| {
+            let c = camera(turned, pitch, [0.0; 3], [0.0; 2]);
+            Camera { place: plus(round, c.ahead, -400.0), own: [c.own[0], c.own[1], c.own[2], plus(plus(round, c.ahead, -400.0), c.up, -1.0)], ..c }
+        };
+        let (a, b) = (stands(0.4, -0.12), stands(0.9, -0.3));
+        let c = a.swung(round, 0.5, -0.18);
+        for (x, y) in [(c.ahead, b.ahead), (c.right, b.right), (c.up, b.up), (c.own[1], b.own[1])] {
+            close(&x, &y, 1e-9);
+        }
+        close(&c.place, &b.place, 1e-6);
+        close(&c.own[3], &b.own[3], 1e-6);
+        close(&a.ahead_at(plus(round, a.right, 40.0)), &round, 1e-6);
+        // (A turn by a tenth of a degree of 70 degrees' width, level.)
+        let p = camera(0.0, 0.0, [0.0; 3], [0.0; 2]).moves(0.1f64.to_radians(), 0.0, (2560, 1440));
+        assert!((p - 0.1f64.to_radians() * 1.429 * 1280.0).abs() < 1e-9);
+    }
+    #[test]
+    fn a_place_stays_where_it_is_in_a_lamps_map() {
+        // A lamp four metres above the floor that looks down, its map seen from where it stands; the camera rises and turns.
+        let (a, b) = two();
+        let f = Follow::new(&a, &b, None, (1920, 1080));
+        let lamp = plus(a.place, [120.0, -300.0, 395.6], 1.0);
+        let into: M4 = [[-0.41955, 0.0, 0.0, 0.0], [0.0, 0.41955, 0.0, 0.0], [-0.5, -0.5, 0.020408, -1.0], [0.0, 0.0, 24.4898, 0.0]];
+        let floor = plus(lamp, [150.0, 90.0, -430.0], 1.0);
+        let less = |c: &Camera| times(&moved(plus(c.place, lamp, -1.0)), &into);
+        let should = through(plus(floor, a.place, -1.0), &less(&a));
+        let mut v = [0f32; 0x330 / 4];
+        [0x80, 0x1b0, 0x270].iter().for_each(|at| put_matrix(&mut v, at / 4, &less(&a)));
+        assert!(f.block(Kind::Shadow, &mut v));
+        for at in [0x80, 0x1b0, 0x270] {
+            close(&through(plus(floor, b.place, -1.0), &matrix(&v, at / 4)), &should, 1e-5);
+        }
+        assert!(v[0x1f0 / 4..0x270 / 4].iter().all(|x| *x == 0.0));
     }
     #[test]
     fn the_view_is_read_from_memory() {

@@ -145,6 +145,8 @@ static UNPACKED: Condvar = Condvar::new();
 const HELPERS: usize = 4;
 /// Textures the helpers unpacked, and microseconds others waited for them, since this was last asked.
 pub static UNPACK_COUNTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// The second since the start.
+pub static UNPACK_WAITED: AtomicU64 = AtomicU64::new(0);
 fn unpack_ahead() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !std::env::var("ISS_UNPACK_AHEAD").is_ok_and(|v| v == "0"))
@@ -227,7 +229,9 @@ pub fn unpacked() {
     while u.open > 0 {
         u = UNPACKED.wait(u).unwrap_or_else(|e| e.into_inner());
     }
-    UNPACK_COUNTS[1].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+    let us = t.elapsed().as_micros() as u64;
+    UNPACK_COUNTS[1].fetch_add(us, Relaxed);
+    UNPACK_WAITED.fetch_add(us, Relaxed);
 }
 pub static SENT: AtomicU64 = AtomicU64::new(0);
 pub static LOST: AtomicU32 = AtomicU32::new(0);

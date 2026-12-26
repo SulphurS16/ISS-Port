@@ -10,8 +10,10 @@ const fn now(key: &'static str, label: &'static str, kind: Kind, default: &'stat
 const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'static str, help: &'static str) -> Setting {
     Setting { next_start: true, ..now(key, label, kind, default, help) }
 }
+// (Labels and help are short, without colons and semicolons (the owner, 2026-12-24), and called as the same settings of the owner's First Light port are (2026-12-26);
+// in the player's language they come from `words/`.)
 static ALL: [Setting; 49] = [
-    now("display.window", "Window Mode", Kind::Choice(&["borderless", "windowed", "exclusive"]), "borderless", "Alt+Enter switches between a window and the whole screen."),
+    now("display.window", "Window Mode", Kind::Choice(&["windowed", "borderless", "exclusive"]), "borderless", "Alt+Enter switches between a window and the whole screen."),
     now("display.monitor", "Monitor", Kind::Text, "", "The screen the game is on."),
     now("display.resolution", "Resolution", Kind::Size(&["display"]), "display", "The size of the picture."),
     now("display.refresh_rate", "Refresh Rate", Kind::Number(&["display"], 24, 1000), "display", "The screen's rate in fullscreen."),
@@ -23,7 +25,7 @@ static ALL: [Setting; 49] = [
     now("display.overlay", "Performance Overlay", Kind::Choice(&["off", "rate", "all"]), "off", "Shows the frame rate and more in the corner."),
     now("graphics.render_scale", "Render Scale", Kind::Number(&[], 25, 200), "100", "Lower is faster. Higher is smoother."),
     now("graphics.field_of_view", "Field of View", Kind::Number(&[], 60, 110), "70", "How much you see at once."),
-    now("graphics.camera_distance", "Camera Distance", Kind::Number(&[], 50, 200), "100", "How far the camera stays behind Delsin."),
+    now("graphics.camera_distance", "Camera Distance", Kind::Number(&[], 50, 200), "100", "How far the camera stays behind you."),
     now("graphics.smoothing", "Anti-Aliasing", Kind::Choice(&["game", "dlss", "fsr", "xess"]), "game", "Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale."),
     now("graphics.sharpening", "Sharpening", Kind::Number(&[], 0, 100), "0", "Makes the picture crisper."),
     now("graphics.texture_filtering", "Texture Filtering", Kind::Choice(&["game", "4x", "8x", "16x"]), "game", "Keeps textures sharp at an angle."),
@@ -36,7 +38,7 @@ static ALL: [Setting; 49] = [
     now("graphics.motion_blur", "Motion Blur", Kind::Number(&[], 0, 100), "100", "Blurs fast movement."),
     now("graphics.depth_of_field", "Depth of Field", Kind::Number(&[], 0, 100), "100", "Blurs what is out of focus."),
     now("graphics.bloom", "Bloom", Kind::Number(&[], 0, 150), "100", "A glow around bright lights."),
-    now("graphics.lens_flares", "Lens Flares", Kind::Number(&[], 0, 100), "100", "Reflections of bright lights in the camera's lens."),
+    now("graphics.lens_flares", "Lens Flares", Kind::Number(&[], 0, 100), "100", "Reflections of bright lights in the lens."),
     now("graphics.vignette", "Vignette", Kind::Number(&[], 0, 100), "100", "Darker corners of the picture."),
     now("graphics.film_grain", "Film Grain", Kind::Number(&[], 0, 100), "100", "Fine noise over the picture."),
     now("controls.mouse_sensitivity", "Mouse Sensitivity", Kind::Number(&[], 1, 500), "100", "How fast the mouse turns the camera."),
@@ -47,33 +49,33 @@ static ALL: [Setting; 49] = [
     now("sound.speakers", "Speaker Setup", Kind::Choice(&["auto", "stereo", "surround"]), "auto", "Automatic follows the audio device."),
     now("sound.volume", "Volume", Kind::Number(&[], 0, 100), "100", "How loud the game is."),
     now("sound.mute_behind", "Mute in Background", Kind::Switch, "on", "Mutes the game while another window is in front."),
-    later("game.folder", "Game Folder", Kind::Text, "", "The folder with the game."),
+    later("game.folder", "Game Folder", Kind::Text, "", "The folder that holds the game and its update."),
     later(
         "game.language",
         "Language",
         Kind::Choice(&[
             // (Whatever a release of the game may have. Those the player's copy hasn't got aren't offered.)
-            "auto", "english", "british", "danish", "dutch", "finnish", "french", "quebecois", "german", "italian", "norwegian", "polish", "portuguese", "brazilian", "russian", "spanish",
-            "latino", "swedish", "turkish", "japanese", "korean", "chinese", "chinese_s",
+            "auto", "english", "british", "french", "quebecois", "german", "italian", "spanish", "latino", "portuguese", "brazilian", "dutch", "danish", "finnish", "norwegian", "swedish",
+            "polish", "russian", "turkish", "japanese", "korean", "chinese", "chinese_s",
         ]),
         "auto",
         "The language of voices and texts.",
     ),
-    now("game.prompts", "Button Prompts", Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]), "auto", "The buttons the menus show. Automatic follows the last device used."),
+    now("game.prompts", "Button Prompts", Kind::Choice(&["auto", "keyboard", "xbox", "playstation"]), "auto", "The buttons the game shows. Automatic follows the last device used."),
     now("game.menu_size", "Menu Size", Kind::Number(&[], 70, 100), "100", "The size of the menus."),
     now("game.hud_size", "HUD Size", Kind::Number(&[], 50, 150), "100", "The size of the HUD."),
     now("game.hud_edges", "HUD Edge Distance", Kind::Number(&[], 0, 20), "0", "How far the HUD stays from the screen's edges."),
     now("game.hud_width", "HUD Width", Kind::Number(&[], 0, 100), "100", "Where the HUD sits on wide screens."),
     now("game.skip_logos", "Skip Intro Logos", Kind::Switch, "off", "Starts at the title screen."),
     now("game.hold_behind", "Pause in Background", Kind::Switch, "off", "Pauses the game while another window is in front."),
-    now("saves.folder", "Save Folder", Kind::Text, "", "The folder with your saves."),
+    now("saves.folder", "Save Folder", Kind::Text, "", "Where saves are kept."),
     now("saves.backups", "Save Backups", Kind::Number(&["none"], 1, 200), "20", "How many backups to keep."),
     later("system.processor", "Processor Cores", Kind::Choice(&["all", "home", "split"]), "home", "The cores the game runs on."),
     now("system.log_keys", "Log Controls", Kind::Switch, "off", "Writes pressed keys and buttons to the log."),
 ];
 
-/// The pages the settings stand on, in the game and in the launcher: a page's name, its settings in their order, what it is for. (As the owner's Bloodborne port has
-/// them. `QUALITY_PRESET`: the graphics' quality at one stroke.)
+/// The pages the settings stand on, in the game and in the launcher: a page's name, its settings in their order, what it is for. (As the owner's First Light port has
+/// them, by way of their Bloodborne port. `QUALITY_PRESET`: the graphics' quality at one stroke.)
 pub struct Page {
     pub name: &'static str,
     pub help: &'static str,
@@ -85,20 +87,20 @@ pub static PAGES: [Page; 7] = [
         name: "Display",
         help: "Frame rate, resolution, screen and window.",
         keys: &[
-            "display.window", "display.monitor", "display.resolution", "display.refresh_rate", "display.frame_limit", "display.v_sync", "display.low_latency", "display.pictures_between", "display.overlay",
+            "display.frame_limit", "display.v_sync", "display.low_latency", "display.pictures_between", "display.resolution", "display.window", "display.monitor", "display.refresh_rate", "display.overlay",
         ],
     },
     Page {
         name: "Graphics",
         help: "Quality, ray tracing and the camera.",
         keys: &[
-            QUALITY_PRESET, "graphics.texture_filtering", "graphics.texture_detail", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance", "graphics.ray_traced_shadows",
-            "graphics.ray_traced_occlusion", "graphics.field_of_view", "graphics.camera_distance",
+            QUALITY_PRESET, "graphics.texture_filtering", "graphics.texture_detail", "graphics.shadows", "graphics.shadow_distance", "graphics.detail_distance", "graphics.ray_traced_occlusion",
+            "graphics.ray_traced_shadows", "graphics.field_of_view", "graphics.camera_distance",
         ],
     },
     Page {
         name: "Image",
-        help: "Anti-aliasing, upscaling, HDR, HUD and menus.",
+        help: "Anti-aliasing, upscaling, HUD and menus.",
         keys: &["graphics.smoothing", "graphics.render_scale", "graphics.sharpening", "display.hdr_brightness", "game.hud_size", "game.hud_edges", "game.hud_width", "game.menu_size"],
     },
     Page {
@@ -114,11 +116,12 @@ pub static PAGES: [Page; 7] = [
     Page {
         name: "General",
         help: "Sound, language and more.",
+        // (The last two are this port's alone.)
         keys: &[
-            "game.language", "sound.device", "sound.speakers", "sound.volume", "sound.mute_behind", "game.hold_behind", "game.skip_logos", "system.processor", "system.log_keys",
+            "sound.speakers", "sound.device", "sound.volume", "sound.mute_behind", "game.hold_behind", "game.skip_logos", "game.language", "system.processor", "system.log_keys",
         ],
     },
-    Page { name: "Saves", help: "Save folder, backups and import.", keys: &["saves.folder", "saves.backups"] },
+    Page { name: "Saves", help: "Save folder, backups and PS4 saves.", keys: &["saves.folder", "saves.backups"] },
 ];
 pub fn page(name: &str) -> &'static Page {
     PAGES.iter().find(|p| p.name == name).expect("one of the pages")
@@ -128,20 +131,19 @@ pub fn page(name: &str) -> &'static Page {
 const NOTES: [(&str, &str); 2] = [
     (
         "keys",
-        "Keys and mouse buttons, several between commas. Keys have their American names, such as W, 1, Space, Enter, Shift, Up, F1 or Numpad0.
-The mouse has Mouse1 to Mouse5, WheelUp and WheelDown. Shift+, Ctrl+ or Alt+ in front needs that key held.",
+        "Keyboard and mouse. Names such as W, Space, F1, Mouse1 or WheelUp, also after Shift+, Ctrl+ or Alt+, separated by commas.",
     ),
     (
         "controller",
-        "Controller buttons by their Xbox names, A, B, X, Y, LB, RB, LT, RT, LS, RS, Up, Down, Left, Right, Start, Back, Guide, Share, Touchpad and
-Paddle1 to Paddle4.",
+        "Controller, by the places of an Xbox controller's buttons. A, B, X, Y, LB, RB, LT, RT, LS, RS, Up, Down, Left, Right, Start, Back, Guide, Share,
+Touchpad, Paddle1 to Paddle4.",
     ),
 ];
 /// All of them: those above, and a control's keys and buttons each (`controls::CONTROLS`).
 pub fn all() -> &'static [Setting] {
     let one = |section: &str, c: &crate::controls::Control, fits: fn(&str) -> Result<String, String>, default| Setting {
         key: format!("{section}.{}", c.name).leak(),
-        ..now("", c.label, Kind::Checked(fits), default, "")
+        ..now("", c.label, Kind::Checked(fits), default, c.help)
     };
     let keys = crate::controls::CONTROLS.iter().map(|c| one("keys", c, keys::fit, c.keys));
     let buttons = crate::controls::CONTROLS.iter().filter(|c| !c.pad.is_empty()).map(|c| one("controller", c, keys::fit_pad, c.pad));
@@ -160,9 +162,10 @@ pub fn quality(s: &Settings) -> Option<usize> {
     QUALITY.iter().position(|q| q.1.iter().all(|(k, v)| s.get(k) == *v))
 }
 
-/// A render scale's share. (The makers' own ratios for 67, 58 and 33.)
+/// A render scale's share. (The makers' own ratios for 77, 67, 58 and 33.)
 pub fn scale(percent: i32) -> f64 {
     match percent {
+        77 => 1.0 / 1.3,
         67 => 1.0 / 1.5,
         58 => 1.0 / 1.724,
         33 => 1.0 / 3.0,
@@ -172,7 +175,7 @@ pub fn scale(percent: i32) -> f64 {
 
 /// The settings in this file, with what was wrong in it.
 pub fn open(file: &Path) -> (Settings, Vec<String>) {
-    Settings::open(all(), "The PC settings of inFAMOUS Second Son. Changes count at once.", &NOTES, file)
+    Settings::open(all(), "inFAMOUS Second Son's PC settings. Changes apply at once.", &NOTES, file)
 }
 /// What isn't a matter of taste: a reset leaves these as they are.
 pub const KEPT: [&str; 3] = ["game.folder", "game.language", "saves.folder"];
@@ -190,9 +193,7 @@ mod tests {
         let all = all();
         for s in all {
             assert_eq!(settings::fit(s, s.default).as_deref(), Ok(s.default), "{}", s.key);
-            let section = s.key.split('.').next().unwrap();
-            assert!(s.key.split('.').count() == 2 && !s.label.is_empty(), "{}", s.key);
-            assert!(s.help.ends_with('.') || s.help.is_empty() && NOTES.iter().any(|n| n.0 == section), "{}", s.key);
+            assert!(s.key.split('.').count() == 2 && !s.label.is_empty() && s.help.ends_with('.'), "{}", s.key);
             assert_eq!(all.iter().filter(|o| o.key == s.key).count(), 1, "{}", s.key);
         }
         // (Each stands on one page, but for the game's folder, which the launcher asks for, and the controls, which have pages of their own.)
@@ -207,6 +208,19 @@ mod tests {
             assert!(seen.last() == Some(&s) || !seen.contains(&s), "{s} stands in two places");
             seen.push(s);
         }
+    }
+    /// The file the player finds: short remarks, none with a colon or a semicolon.
+    #[test]
+    fn the_file_is_plain() {
+        let f = std::env::temp_dir().join(format!("iss-list-{}.ini", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        open(&f).0.keep().unwrap();
+        let t = std::fs::read_to_string(&f).unwrap();
+        for l in t.lines() {
+            assert!(!l.contains([':', ';']), "{l}");
+        }
+        assert!(t.contains("The most frames per second.") && t.contains("frame_limit = display\n"), "{t}");
+        std::fs::remove_file(&f).unwrap();
     }
     #[test]
     fn a_smaller_scene_has_whole_pairs_of_points() {

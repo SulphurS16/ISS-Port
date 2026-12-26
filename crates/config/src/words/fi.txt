@@ -1,20 +1,23 @@
-Graphics	Grafiikka
-Quality, ray tracing and the camera.	Laatu, säteenseuranta ja kamera.
-Image	Kuva
-Anti-aliasing, upscaling, HDR, HUD and menus.	Reunanpehmennys, skaalaus, HDR, HUD ja valikot.
-Effects	Tehosteet
-Blur, glow and other effects.	Sumennus, hehku ja muut tehosteet.
-Display	Näyttö
-Frame rate, resolution, screen and window.	Kuvataajuus, resoluutio, näyttö ja ikkuna.
-Controls	Ohjaus
-Mouse, button prompts, keys and buttons.	Hiiri, painikemerkit, näppäimet ja painikkeet.
-General	Yleiset
-Sound, language and more.	Ääni, kieli ja muuta.
-Saves	Tallennukset
-Save folder, backups and import.	Tallennuskansio, varmuuskopiot ja tuonti.
+PC Settings	PC-asetukset
+Settings	Asetukset
 Game	Peli
-Trophies	Pokaalit
+Display	Näyttö
+Graphics	Grafiikka
+Image	Kuva
+Effects	Tehosteet
+Controls	Ohjaus
 Keys and Buttons	Näppäimet ja painikkeet
+General	Yleiset
+Saves	Tallennukset
+Trophies	Pokaalit
+Frame rate, resolution, screen and window.	Kuvataajuus, resoluutio, näyttö ja ikkuna.
+Quality, ray tracing and the camera.	Laatu, säteenseuranta ja kamera.
+Anti-aliasing, upscaling, HUD and menus.	Reunanpehmennys, skaalaus, HUD ja valikot.
+Blur, glow and other effects.	Sumennus, hehku ja muut tehosteet.
+Mouse, button prompts, keys and buttons.	Hiiri, painikemerkit, näppäimet ja painikkeet.
+Sound, language and more.	Ääni, kieli ja muuta.
+Save folder, backups and PS4 saves.	Tallennuskansio, varmuuskopiot ja PS4-tallennukset.
+{} of {} trophies earned.	{}/{} pokaalia ansaittu.
 Window Mode	Ikkunatila
 Alt+Enter switches between a window and the whole screen.	Alt+Enter vaihtaa ikkunan ja koko näytön välillä.
 Monitor	Näyttö
@@ -27,24 +30,16 @@ Frame Rate Limit	Kuvataajuuden rajoitus
 The most frames per second.	Kuvia sekunnissa enintään.
 V-Sync	V-Sync
 Stops tearing. Off has the least delay.	Estää repeilyn. Pois antaa pienimmän viiveen.
-HDR Brightness	HDR-kirkkaus
-How bright white is in HDR.	Kuinka kirkas valkoinen on HDR-tilassa.
 Low Latency	Pieni viive
 Starts each frame as late as possible for faster response.	Aloittaa kuvat mahdollisimman myöhään, jotta vaste on nopeampi.
 Frames In Between	Välikuvat
 Draws more frames for smoother motion when the card has time.	Piirtää lisäkuvia sulavampaan liikkeeseen, kun näytönohjain ehtii.
 Performance Overlay	Suorituskykynäyttö
 Shows the frame rate and more in the corner.	Näyttää kuvataajuuden ja muuta kulmassa.
-Render Scale	Renderöintiskaala
-Lower is faster. Higher is smoother.	Pienempi on nopeampi. Suurempi on tasaisempi.
-Field of View	Näkökenttä
-How much you see at once.	Kuinka paljon näet kerralla.
-Camera Distance	Kameran etäisyys
-How far the camera stays behind Delsin.	Kuinka kaukana kamera pysyy Delsinin takana.
-Anti-Aliasing	Reunanpehmennys
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Pehmentää reunat. DLSS, FSR ja XeSS myös skaalaavat pienemmällä renderöintiskaalalla.
-Sharpening	Terävöinti
-Makes the picture crisper.	Terävöittää kuvaa.
+HDR Brightness	HDR-kirkkaus
+How bright white is in HDR.	Kuinka kirkas valkoinen on HDR-tilassa.
+Quality Preset	Laatuasetus
+Sets filtering, shadows and detail together.	Asettaa suodatuksen, varjot ja yksityiskohdat kerralla.
 Texture Filtering	Tekstuurisuodatus
 Keeps textures sharp at an angle.	Pitää tekstuurit terävinä viistosti katsottuina.
 Texture Quality	Tekstuurien laatu
@@ -53,12 +48,31 @@ Shadow Quality	Varjojen laatu
 How sharp shadows are.	Kuinka teräviä varjot ovat.
 Shadow Distance	Varjojen etäisyys
 How far shadows reach.	Kuinka kauas varjot ulottuvat.
-Ray-Traced Shadows	Säteenseuratut varjot
-Truer shadows of the sun.	Aidommat auringon varjot.
-Ray-Traced AO	Säteenseurattu AO
-Truer shading in corners.	Aidompi varjostus kulmissa.
 Detail Distance	Yksityiskohtien etäisyys
 How far away models keep their detail.	Kuinka kaukana mallit pysyvät tarkkoina.
+Ray-Traced AO	Säteenseurattu AO
+Truer shading in corners.	Aidompi varjostus kulmissa.
+Ray-Traced Shadows	Säteenseuratut varjot
+Truer shadows of the sun.	Aidommat auringon varjot.
+This graphics card has no ray tracing.	Tämä näytönohjain ei tue säteenseurantaa.
+Field of View	Näkökenttä
+How much you see at once.	Kuinka paljon näet kerralla.
+Camera Distance	Kameran etäisyys
+How far the camera stays behind you.	Kuinka kaukana takanasi kamera pysyy.
+Anti-Aliasing	Reunanpehmennys
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Pehmentää reunat. DLSS, FSR ja XeSS myös skaalaavat pienemmällä renderöintiskaalalla.
+Render Scale	Renderöintiskaala
+Lower is faster. Higher is smoother.	Pienempi on nopeampi. Suurempi on tasaisempi.
+Sharpening	Terävöinti
+Makes the picture crisper.	Terävöittää kuvaa.
+HUD Size	HUD-näytön koko
+The size of the HUD.	HUD-näytön koko.
+HUD Edge Distance	HUD-reunaväli
+How far the HUD stays from the screen's edges.	Kuinka kaukana HUD pysyy näytön reunoista.
+HUD Width	HUD-leveys
+Where the HUD sits on wide screens.	Missä HUD on leveillä näytöillä.
+Menu Size	Valikoiden koko
+The size of the menus.	Valikoiden koko.
 Motion Blur	Liike-epäterävyys
 Blurs fast movement.	Sumentaa nopean liikkeen.
 Depth of Field	Syväterävyys
@@ -66,7 +80,7 @@ Blurs what is out of focus.	Sumentaa sen, mikä ei ole tarkennettuna.
 Bloom	Bloom
 A glow around bright lights.	Hehku kirkkaiden valojen ympärillä.
 Lens Flares	Linssiheijastukset
-Reflections of bright lights in the camera's lens.	Kirkkaiden valojen heijastukset kameran linssissä.
+Reflections of bright lights in the lens.	Kirkkaiden valojen heijastukset linssissä.
 Vignette	Vinjetointi
 Darker corners of the picture.	Kuvan kulmat tummempina.
 Film Grain	Filmin rakeisuus
@@ -79,75 +93,16 @@ Invert Mouse X	Käänteinen hiiri X
 Moving the mouse right looks left.	Hiiri oikealle katsoo vasemmalle.
 Invert Mouse Y	Käänteinen hiiri Y
 Moving the mouse forward looks down.	Hiiri eteenpäin katsoo alas.
-Audio Device	Äänilaite
-The device that plays the sound.	Ääntä toistava laite.
-Speaker Setup	Kaiuttimien asettelu
-Automatic follows the audio device.	Automaattinen seuraa äänilaitetta.
-Volume	Äänenvoimakkuus
-How loud the game is.	Pelin äänenvoimakkuus.
-Mute in Background	Mykistä taustalla
-Mutes the game while another window is in front.	Mykistää pelin, kun toinen ikkuna on etualalla.
-Game Folder	Pelikansio
-The folder with the game.	Pelin kansio.
-Language	Kieli
-The language of voices and texts.	Äänien ja tekstien kieli.
 Button Prompts	Painikkeiden merkit
-The buttons the menus show. Automatic follows the last device used.	Valikoiden painikkeet. Automaattinen seuraa viimeksi käytettyä laitetta.
-Menu Size	Valikoiden koko
-The size of the menus.	Valikoiden koko.
-HUD Size	HUD-näytön koko
-The size of the HUD.	HUD-näytön koko.
-HUD Edge Distance	HUD-reunaväli
-How far the HUD stays from the screen's edges.	Kuinka kaukana HUD pysyy näytön reunoista.
-HUD Width	HUD-leveys
-Where the HUD sits on wide screens.	Missä HUD on leveillä näytöillä.
-Skip Intro Logos	Ohita alkulogot
-Starts at the title screen.	Aloittaa aloitusnäytöstä.
-Pause in Background	Tauko taustalla
-Pauses the game while another window is in front.	Pysäyttää pelin, kun toinen ikkuna on etualalla.
-Save Folder	Tallennuskansio
-The folder with your saves.	Tallennusten kansio.
-Save Backups	Varmuuskopiot
-How many backups to keep.	Montako varmuuskopiota säilytetään.
-Processor Cores	Suorittimen ytimet
-The cores the game runs on.	Ytimet, joilla peli toimii.
-Log Controls	Kirjaa ohjaus lokiin
-Writes pressed keys and buttons to the log.	Kirjoittaa painetut näppäimet lokiin.
-Quality Preset	Laatuasetus
-Sets filtering, shadows and detail together.	Asettaa suodatuksen, varjot ja yksityiskohdat kerralla.
-Takes effect at the next start.	Voimassa seuraavasta käynnistyksestä.
-On	Päällä
-Off	Pois
-Low	Matala
-High	Korkea
-Max	Suurin
-Full	Täysi
-Custom	Mukautettu
-Automatic	Automaattinen
-Default	Oletus
-Same	Sama
-Same as Desktop	Sama kuin työpöytä
-Unlimited	Rajoittamaton
-Display ({})	Näytön ({})
-Windowed	Ikkunassa
-Borderless	Reunaton
-Fullscreen	Koko näyttö
-Stereo	Stereo
-Surround	Tilaääni
-Fast	Nopea
-Near	Lähellä
-Everywhere	Kaikkialla
-All Cores	Kaikki ytimet
-One Half	Toinen puolikas
-Both Halves	Molemmat puolikkaat
-Keyboard & Mouse	Näppäimistö ja hiiri
+The buttons the game shows. Automatic follows the last device used.	Painikkeet, jotka peli näyttää. Automaattinen seuraa viimeksi käytettyä laitetta.
+Rebind Keys	Vaihda näppäimet
+Choose an action, then press its new key or mouse button.	Valitse toiminto ja paina sen uutta näppäintä tai hiiren painiketta.
+Rebind Controller	Vaihda ohjaimen painikkeet
+Choose an action, then press its new controller button.	Valitse toiminto ja paina ohjaimen uutta painiketta.
+Reset Bindings	Palauta näppäinasetukset
+Puts all keys and mouse buttons back to default.	Palauttaa kaikki näppäimet ja hiiren painikkeet oletuksiin.
+Puts all controller buttons back to default.	Palauttaa kaikki ohjaimen painikkeet oletuksiin.
 Controller	Ohjain
-{} % (Ultra Performance)	{} % (huippusuorituskyky)
-{} % (Performance)	{} % (suorituskyky)
-{} % (Balanced)	{} % (tasapainoinen)
-{} % (Quality)	{} % (laatu)
-{} % (Ultra Quality)	{} % (huippulaatu)
-{} % (Native)	{} % (natiivi)
 Move Forward	Liiku eteen
 Move Back	Liiku taakse
 Move Left	Liiku vasemmalle
@@ -162,164 +117,270 @@ Melee	Lähitaistelu
 Karmic Actions	Karmateot
 Interact	Käytä
 Karmic Attack	Karmahyökkäys
-Where to Go	Minne mennä
+Ping	Paikannus
 Pause Menu	Taukovalikko
 D-pad Up	Suuntapainike ylös
 D-pad Left	Suuntapainike vasemmalle
 D-pad Right	Suuntapainike oikealle
-Cross	Risti
-Circle	Ympyrä
-Square	Neliö
-Triangle	Kolmio
-Left Stick Press	Vasen sauva painettuna
-Choose an action, then press its new key or mouse button.	Valitse toiminto ja paina sen uutta näppäintä tai hiiren painiketta.
-Choose an action, then press its new controller button.	Valitse toiminto ja paina ohjaimen uutta painiketta.
-Press the new key for {}. Escape keeps {}.	Paina uusi näppäin toiminnolle {}. Escape säilyttää näppäimen {}.
-Press the new button for {}. Escape keeps {}.	Paina uusi painike toiminnolle {}. Escape säilyttää painikkeen {}.
-All keys and buttons are back to default.	Kaikki näppäimet ja painikkeet on palautettu oletuksiin.
-Press a key	Paina näppäintä
-Press a button	Paina painiketta
-Select	Valitse
-Back	Takaisin
-PC Settings	PC-asetukset
-Settings	Asetukset
-Restore	Palauta
-Puts back an older copy of your saves.	Palauttaa vanhemman kopion tallennuksista.
-Import PS4 Save	Tuo PS4-tallennus
-Put decrypted saves in the folder {}.	Laita salaamattomat tallennukset kansioon {}.
-There is no backup yet.	Varmuuskopiota ei ole vielä.
-There is no PS4 save in {}.	Ei PS4-tallennusta kansiossa {}.
-There is no PS4 save in that folder.	Siinä kansiossa ei ole PS4-tallennusta.
+Left Stick (Press)	Vasen sauva (paina)
+Walks, runs and climbs.	Kävelee, juoksee ja kiipeää.
+Shoots where you aim.	Ampuu sinne, mihin tähtäät.
+Aims closer while held.	Tähtää lähempää, kun pidetään.
+Fires a strong shot.	Ampuu voimakkaan laukauksen.
+Your power's special attack.	Voimasi erikoishyökkäys.
+Jumps. Hold it in the air to glide.	Hyppää. Pidä ilmassa, niin leijut.
+Dashes. With neon, hold it for light speed.	Syöksyy. Neonilla pidä, niin kuljet valonnopeudella.
+Strikes who is near.	Lyö lähellä olevia.
+Subdues or executes enemies who are down.	Taltuttaa tai teloittaa kaatuneet viholliset.
+Drains power and does the touchpad's part.	Imee voimaa ja korvaa kosketuslevyn.
+The strongest attack once it is charged.	Vahvin hyökkäys, kun se on ladattu.
+Shows what is near and where to go.	Näyttää, mitä on lähellä ja minne mennä.
+Map, upgrades and options.	Kartta, päivitykset ja asetukset.
+Used where the game asks for it.	Käytetään, kun peli pyytää.
+Speaker Setup	Kaiuttimien asettelu
+Automatic follows the audio device.	Automaattinen seuraa äänilaitetta.
+Audio Device	Äänilaite
+The device that plays the sound.	Ääntä toistava laite.
+Volume	Äänenvoimakkuus
+How loud the game is.	Pelin äänenvoimakkuus.
+Mute in Background	Mykistä taustalla
+Mutes the game while another window is in front.	Mykistää pelin, kun toinen ikkuna on etualalla.
+Pause in Background	Tauko taustalla
+Pauses the game while another window is in front.	Pysäyttää pelin, kun toinen ikkuna on etualalla.
+Skip Intro Logos	Ohita alkulogot
+Starts at the title screen.	Aloittaa aloitusnäytöstä.
+Language	Kieli
+The language of voices and texts.	Äänien ja tekstien kieli.
+Processor Cores	Suorittimen ytimet
+The cores the game runs on.	Ytimet, joilla peli toimii.
+Log Controls	Kirjaa ohjaus lokiin
+Writes pressed keys and buttons to the log.	Kirjoittaa painetut näppäimet lokiin.
+Needs a restart.	Vaatii uudelleenkäynnistyksen.
+Save Folder	Tallennuskansio
+Where saves are kept.	Missä tallennukset ovat.
+Save Backups	Varmuuskopiot
+How many backups to keep.	Montako varmuuskopiota säilytetään.
+Restore a Backup	Palauta varmuuskopio
+Puts your saves back as they were.	Palauttaa tallennukset ennalleen.
 Restore this backup?	Palautetaanko tämä varmuuskopio?
-Your current saves are backed up first.	Nykyiset tallennukset varmuuskopioidaan ensin.
+Your saves of now are backed up first.	Nykyiset tallennukset varmuuskopioidaan ensin.
 Restored the backup of {}.	Varmuuskopio {} palautettiin.
+The backup can't be put back. Nothing was changed. {}	Varmuuskopiota ei voi palauttaa. Mitään ei muutettu. {}
+There is no backup yet.	Varmuuskopiota ei ole vielä.
+Import PS4 Save	Tuo PS4-tallennus
+Put decrypted PS4 saves in {}.	Laita puretut PS4-tallennukset kansioon {}.
+There is no PS4 save in {}.	Ei PS4-tallennusta kansiossa {}.
 {} is imported.	{} tuotiin.
-That didn't work. Nothing was changed.	Se ei onnistunut. Mitään ei muutettu.
-It isn't a save of this game, or it is still encrypted.	Se ei ole tämän pelin tallennus, tai se on vielä salattu.
-All ten places for saves are taken.	Kaikki kymmenen tallennuspaikkaa ovat käytössä.
-Yes	Kyllä
-No	Ei
-OK	OK
-Cancel	Peruuta
-{} of {} Earned	{}/{} ansaittu
-{} of {} trophies earned.	{}/{} pokaalia ansaittu.
-Trophy earned	Trophy ansaittu
-Quit Game	Lopeta peli
-Ends the game. The last moments may not be saved.	Lopettaa pelin. Viime hetket eivät ehkä tallennu.
-Keep Playing	Jatka pelaamista
-Quit to Desktop	Poistu työpöydälle
+{} saves are imported.	{} tallennusta on tuotu.
+The save can't be imported. {}	Tallennusta ei voi tuoda. {}
+It is still encrypted or from another game.	Se on yhä salattu tai toisesta pelistä.
+All ten save slots are full.	Kaikki kymmenen tallennuspaikkaa ovat täynnä.
 Save Game	Tallenna peli
 Load Game	Lataa peli
-Delete Save	Poista tallennus
-Save to	Tallenna paikkaan
-New save	Uusi tallennus
-Keeps all other saves as they are.	Jättää kaikki muut tallennukset ennalleen.
-There is no save yet.	Tallennuksia ei ole vielä.
-Written by the game itself at a checkpoint.	Pelin itsensä kirjoittama tarkistuspisteessä.
-Written by you.	Sinun kirjoittamasi.
-Message	Viesti
-Error	Virhe
-Something went wrong ({}).	Jokin meni vikaan ({}).
-Something went wrong with this save ({}).	Tämän tallennuksen kanssa meni jokin vikaan ({}).
-There are no saves.	Tallennuksia ei ole.
-Do you want to load this save?	Haluatko ladata tämän tallennuksen?
-Do you want to delete this save?	Haluatko poistaa tämän tallennuksen?
-Do you want to save the game?	Haluatko tallentaa pelin?
-Do you want to overwrite this save?	Haluatko korvata tämän tallennuksen?
-There is not enough free space to save the game.	Pelin tallentamiseen ei ole tarpeeksi vapaata tilaa.
-This save is damaged and can't be used.	Tämä tallennus on vioittunut, eikä sitä voi käyttää.
+Delete a Save	Poista tallennus
+New Save	Uusi tallennus
+Keeps the saves that are there.	Säilyttää olemassa olevat tallennukset.
+Saved by the game at a checkpoint.	Pelin tallentama tarkistuspisteessä.
+Saved by you.	Sinun tallentamasi.
+There is no save.	Tallennusta ei ole.
+Is this the one?	Onko se tämä?
+Write over this save?	Korvataanko tämä tallennus?
+The disk is too full to save.	Levy on liian täynnä tallentamiseen.
+This save is damaged.	Tämä tallennus on vioittunut.
+Something is wrong with the saves.	Tallennuksissa on jotain vikaa.
 The game was loaded.	Peli on ladattu.
 The save was deleted.	Tallennus on poistettu.
 The game was saved.	Peli on tallennettu.
 Please wait.	Odota hetki.
-The game was started in a way it doesn't know.	Peli käynnistettiin tavalla, jota se ei tunne.
-The graphics card stopped answering. A current driver may help.	Näytönohjain lakkasi vastaamasta. Ajantasainen ajuri voi auttaa.
-The game is already running.	Peli on jo käynnissä.
-The game's files aren't right.	Pelin tiedostot eivät ole kunnossa.
-The game couldn't start. A current graphics driver may help.	Peli ei käynnistynyt. Ajantasainen näytönohjaimen ajuri voi auttaa.
-The game can't write to its folder.	Peli ei voi kirjoittaa kansioonsa.
-Another program is in the way of the game. Close overlays and try again.	Toinen ohjelma häiritsee peliä. Sulje peittokuvat ja yritä uudelleen.
-This PC's processor is too old for the game.	Tämän PC-koneen suoritin on liian vanha peliin.
-The PC ran out of memory. Close other programs and try again.	PC-koneelta loppui muisti. Sulje muita ohjelmia ja yritä uudelleen.
-The game stopped because of a fault.	Peli pysähtyi vian takia.
-The logs show what happened.	Lokeista näkee, mitä tapahtui.
-There are no logs yet.	Lokeja ei ole vielä.
-Close	Sulje
+Message	Viesti
+Error	Virhe
+Something went wrong ({}).	Jokin meni vikaan ({}).
+Trophy Earned	Pokaali ansaittu
+{} of {}	{} / {}
+Quit Game	Lopeta peli
+Ends the game. The last moments may not be saved.	Lopettaa pelin. Viime hetket eivät ehkä tallennu.
+Keep Playing	Jatka pelaamista
+Quit to Desktop	Poistu työpöydälle
+Yes	Kyllä
+No	Ei
+OK	OK
+Select	Valitse
+Change	Vaihda
+Back	Takaisin
+Default	Oletus
+Press a key	Paina näppäintä
+Press a button	Paina painiketta
+The website closed in 2018. The next mission opens by itself.	Sivusto suljettiin vuonna 2018. Seuraava tehtävä avautuu itsestään.
+On	Päällä
+Off	Pois
+Small	Pieni
+Full	Täysi
+Fast	Nopea
+Low	Matala
+High	Korkea
+Max	Suurin
+Near	Lähellä
+Everywhere	Kaikkialla
+All Cores	Kaikki ytimet
+One Half	Toinen puolikas
+Both Halves	Molemmat puolikkaat
+Custom	Mukautettu
+Custom...	Mukautettu...
+Enter a number from 20 to 1000.	Anna luku väliltä 20-1000.
+{} (Custom)	{} (mukautettu)
+Same	Sama
+Automatic	Automaattinen
+Automatic ({})	Automaattinen ({})
+Unlimited	Rajoittamaton
+Display ({})	Näytön ({})
+Windowed	Ikkunassa
+Borderless	Reunaton
+Fullscreen	Koko näyttö
+Same as Desktop	Sama kuin työpöytä
+Centred	Keskitetty
+Full Width	Koko leveys
+{} (Ultrawide)	{} (ultraleveä)
+{} (Super Ultrawide)	{} (superultraleveä)
+{} % (Supersampling)	{} % (ylinäytteistys)
+{} % (Native)	{} % (natiivi)
+{} % (Ultra Quality)	{} % (huippulaatu)
+{} % (Quality)	{} % (laatu)
+{} % (Balanced)	{} % (tasapainoinen)
+{} % (Performance)	{} % (suorituskyky)
+{} % (Ultra Performance)	{} % (huippusuorituskyky)
+Game's Filter	Pelin suodatin
+Keyboard & Mouse	Näppäimistö ja hiiri
+Stereo	Stereo
+Surround	Tilaääni
+System Folder	Järjestelmän kansio
 Play	Pelaa
-Reset Settings	Palauta asetukset
-Reset	Palauta
 Open Logs	Avaa lokit
+Join the Discord	Liity Discordiin
 Uninstall	Poista asennus
+Uninstall...	Poista asennus...
 Update	Päivitä
 Undo Update	Kumoa päivitys
-Join the Discord	Liity Discordiin
+Reset	Palauta
+Reset Settings...	Palauta asetukset...
+Game Folder	Pelikansio
+The folder that holds the game and its update.	Kansio, jossa ovat peli ja sen päivitys.
 Choose...	Valitse...
 Open	Avaa
+Check Files	Tarkista tiedostot
+Stop	Pysäytä
+Checking the game's files, {} %	Tarkistetaan pelitiedostoja, {} %
+Every file is undamaged.	Yksikään tiedosto ei ole vioittunut.
 The game's files are fine.	Pelin tiedostot ovat kunnossa.
 Choose the folder that holds the game and its update.	Valitse kansio, jossa ovat peli ja sen päivitys.
 The game isn't in this folder.	Peli ei ole tässä kansiossa.
+The update {} is missing. It goes in a folder named {}.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä {}.
 {} is missing.	{} puuttuu.
 {} is still encrypted. The port needs decrypted files.	{} on yhä salattu. Portti tarvitsee puretut tiedostot.
 {} is damaged.	{} on vioittunut.
-{} is missing or damaged.	{} puuttuu tai on vioittunut.
-{} holds {}, which is another game.	{} sisältää pelin {}, joka on eri peli.
-The update is version {}. The port needs {}.	Päivitys on versio {}. Portti vaatii version {}.
-The update {} is missing. It goes in a folder named {}.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä {}.
+{} files are missing.	{} tiedostoa puuttuu.
+{} files are damaged.	{} tiedostoa on vioittunut.
+All of them are in the logs.	Kaikki ovat lokeissa.
+It holds {}. The port needs inFAMOUS Second Son.	Siinä on {}. Portti tarvitsee pelin inFAMOUS Second Son.
 {} is untested but should play.	Versiota {} ei ole testattu, mutta sen pitäisi toimia.
 The port doesn't know this release's program yet. Please report it.	Portti ei vielä tunne tämän julkaisun ohjelmaa. Ilmoita siitä.
-And {} more files.	Ja {} muuta tiedostoa.
-Check Files	Tarkista tiedostot
-Checking the files, {} %	Tarkistetaan tiedostoja, {} %
-Preparing the game, {} %	Valmistellaan peliä, {} %
-The settings suit this PC.	Asetukset sopivat tälle PC-koneelle.
-Every file is undamaged.	Yksikään tiedosto ei ole vioittunut.
-Settings and saves came along from {}.	Asetukset ja tallennukset tulivat kansiosta {}.
-Not all settings and saves came along. {}	Kaikki asetukset ja tallennukset eivät siirtyneet. {}
-The game isn't prepared yet and may stutter. Play now?	Peliä ei ole vielä valmisteltu ja se voi nykiä. Pelataanko nyt?
-The game starts when it is prepared.	Peli käynnistyy, kun se on valmisteltu.
-Wait	Odota
-{} saves are imported.	{} tallennusta on tuotu.
-The shortcut can't be changed. {}	Pikakuvaketta ei voi muuttaa. {}
+The update is version {}. The port needs {}.	Päivitys on versio {}. Portti vaatii version {}.
 Safe Mode	Vikasietotila
-Starts once with default graphics.	Käynnistää kerran oletusgrafiikalla.
-Check for Updates	Tarkista päivitykset
-Looks for a new version at every start.	Etsii uutta versiota joka käynnistyksessä.
+Starts once in a window with default settings.	Käynnistyy kerran ikkunassa oletusasetuksilla.
 Desktop Shortcut	Työpöydän pikakuvake
 Start Menu Shortcut	Käynnistä-pikakuvake
 Menu Entry	Valikkomerkintä
-No Backup	Ei kopiota
+Check for Updates	Tarkista päivitykset
+Looks for a new version at every start.	Etsii uutta versiota joka käynnistyksessä.
+Restore	Palauta
+Cancel	Peruuta
+Close	Sulje
 Backup of {}	Varmuuskopio {}
-The save is in use. Nothing was changed. {}	Tallennus varattu. Ei muutettu. {}
-The backup can't be put back. Nothing was changed. {}	Varmuuskopiota ei voi palauttaa. Mitään ei muutettu. {}
-The settings can't be read. {}	Asetuksia ei voi lukea. {}
+No Backup	Ei kopiota
+There is no PS4 save in that folder.	Siinä kansiossa ei ole PS4-tallennusta.
+Press the new key for {}. Escape keeps {}.	Paina uusi näppäin toiminnolle {}. Escape säilyttää näppäimen {}.
+Press the new button for {}. Escape keeps {}.	Paina uusi painike toiminnolle {}. Escape säilyttää painikkeen {}.
+All keys and buttons are back to default.	Kaikki näppäimet ja painikkeet on palautettu oletuksiin.
+Put all settings back to default?	Palautetaanko kaikki asetukset oletuksiin?
+All settings are back to default.	Kaikki asetukset on palautettu oletuksiin.
 The settings can't be read now.	Asetuksia ei voi nyt lukea.
 The settings can't be written. {}	Asetuksia ei voi kirjoittaa. {}
-The game can't be started. {}	Peliä ei voi käynnistää. {}
-The game is running.	Peli on käynnissä.
-The game didn't end properly last time. Safe Mode may help.	Peli ei sulkeutunut viimeksi kunnolla. Vikasietotila voi auttaa.
-Close the game first.	Sulje ensin peli.
+Remove the port from this PC? The game's files stay.	Poistetaanko portti tältä PC-koneelta? Pelin tiedostot säilyvät.
+Delete saves too	Poista myös tallennukset
+The port is removed.	Portti on poistettu.
+The port is removed. Delete what is left by hand. {}	Portti on poistettu. Poista loput käsin. {}
+Settings are chosen for {}.	Asetukset on valittu laitteelle {}.
+Choosing settings for this PC...	Valitaan asetuksia tälle tietokoneelle...
+Preparing for your graphics card, {} %	Valmistellaan näytönohjaintasi, {} %
+Play now? The game may stutter until your graphics card is prepared.	Pelataanko nyt? Peli voi nykiä, kunnes näytönohjain on valmisteltu.
+Play Now	Pelaa nyt
+Wait	Odota
+The game starts when your graphics card is prepared, {} %	Peli käynnistyy, kun näytönohjain on valmisteltu, {} %
+Settings and saves came along from {}.	Asetukset ja tallennukset tulivat kansiosta {}.
+Settings and saves didn't all come along. {}	Kaikki asetukset ja tallennukset eivät siirtyneet. {}
+The shortcut can't be changed. {}	Pikakuvaketta ei voi muuttaa. {}
 Version {} is out.	Versio {} on julkaistu.
 Downloading version {}, {} %	Ladataan versiota {}, {} %
 Installing...	Asennetaan...
 Version {} is installed.	Versio {} on asennettu.
 The update was interrupted. The old version is back.	Päivitys keskeytyi. Vanha versio on palautettu.
 The new version didn't start. The old one is back.	Uusi versio ei käynnistynyt. Vanha on palautettu.
+Close the game first.	Sulje ensin peli.
 The download stopped. {}	Lataus pysähtyi. {}
 The download isn't right. Nothing was changed.	Lataus ei ole kunnollinen. Mitään ei muutettu.
 The disk can't take the update. {}	Levy ei ota päivitystä vastaan. {}
-Put all settings back to default?	Palautetaanko kaikki asetukset oletuksiin?
-All settings are back to default.	Kaikki asetukset on palautettu oletuksiin.
-Remove the port from this PC? The game's files stay.	Poistetaanko portti tältä PC-koneelta? Pelin tiedostot säilyvät.
-Delete saves too	Poista myös tallennukset
-The port is removed.	Portti on poistettu.
-The port is removed. Delete what is left by hand. {}	Portti on poistettu. Poista loput käsin. {}
 Download DLSS	Lataa DLSS
 Download	Lataa
-License	Lisenssi
 Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladataanko DLSS NVIDIAlta? Samalla hyväksyt NVIDIAn lisenssin.
+License	Lisenssi
 Downloading DLSS, {} %	Ladataan DLSS, {} %
 DLSS is ready.	DLSS on valmis.
-Enter a number from 20 to 1000.	Anna luku väliltä 20-1000.
+There are no logs yet.	Lokeja ei ole vielä.
+The game is running.	Peli on käynnissä.
+The game can't be started. {}	Peliä ei voi käynnistää. {}
+The game didn't end properly last time. Safe Mode may help.	Peli ei sulkeutunut viimeksi kunnolla. Vikasietotila voi auttaa.
+The game was ended from outside.	Peli suljettiin ulkopuolelta.
+The game was started in a way it doesn't know.	Peli käynnistettiin tavalla, jota se ei tunne.
+The graphics card stopped answering. A current driver may help.	Näytönohjain lakkasi vastaamasta. Ajantasainen ajuri voi auttaa.
+The game is already running.	Peli on jo käynnissä.
+The game's files weren't found.	Pelin tiedostoja ei löytynyt.
+The game's files aren't right.	Pelin tiedostot eivät ole kunnossa.
+The port needs inFAMOUS Second Son with update 1.07.	Portti tarvitsee pelin inFAMOUS Second Son ja päivityksen 1.07.
+The game needs Vulkan 1.3. A current graphics driver may help.	Peli tarvitsee Vulkan-version 1.3. Uusi näytönohjaimen ajuri voi auttaa.
+The port can't write to its folder. The disk may be full.	Portti ei voi kirjoittaa kansioonsa. Levy voi olla täynnä.
+Another program is in the way of the game. Close overlays and try again.	Toinen ohjelma häiritsee peliä. Sulje peittokuvat ja yritä uudelleen.
+This PC's processor is too old for the game.	Tämän PC-koneen suoritin on liian vanha peliin.
+The PC ran out of memory. Close other programs and try again.	PC-koneelta loppui muisti. Sulje muita ohjelmia ja yritä uudelleen.
+The game couldn't start. The logs show what happened.	Peli ei voinut käynnistyä. Lokit näyttävät, mitä tapahtui.
+The game stopped because of a fault. The logs show what happened.	Peli pysähtyi virheeseen. Lokit näyttävät, mitä tapahtui.
+The game crashed. The logs show what happened.	Peli kaatui. Lokit näyttävät, mitä tapahtui.
+Space	Välilyönti
+Enter	Enter
+Backspace	Askelpalautin
+Esc	Esc
+Caps Lock	Caps Lock
+Print Screen	Print Screen
+Scroll Lock	Scroll Lock
+Insert	Insert
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Right Arrow	Nuoli oikealle
+Left Arrow	Nuoli vasemmalle
+Down Arrow	Nuoli alas
+Up Arrow	Nuoli ylös
+Num Lock	Num Lock
+Menu Key	Valikkonäppäin
+Left Ctrl	Vasen Ctrl
+Left Shift	Vasen Shift
+Left Alt	Vasen Alt
+Right Ctrl	Oikea Ctrl
+Right Shift	Oikea Shift
+Right Alt	Oikea Alt
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
 Left Mouse Button	Hiiren vasen painike
 Right Mouse Button	Hiiren oikea painike
 Middle Mouse Button	Hiiren keskipainike
@@ -327,40 +388,14 @@ Mouse Button 4	Hiiren painike 4
 Mouse Button 5	Hiiren painike 5
 Wheel Up	Hiiren rulla ylös
 Wheel Down	Hiiren rulla alas
-Left Shift	Vasen Shift
-Right Shift	Oikea Shift
-Left Ctrl	Vasen Ctrl
-Right Ctrl	Oikea Ctrl
-Left Alt	Vasen Alt
-Right Alt	Oikea Alt
-Up Arrow	Nuoli ylös
-Down Arrow	Nuoli alas
-Left Arrow	Nuoli vasemmalle
-Right Arrow	Nuoli oikealle
-Space	Välilyönti
-Enter	Enter
-Backspace	Askelpalautin
-Insert	Insert
-Delete	Delete
-Home	Home
-End	End
-Page Up	Page Up
-Page Down	Page Down
-Caps Lock	Caps Lock
-Num Lock	Num Lock
-Print Screen	Print Screen
-Numpad {}	Numeronäppäin {}
-Shift	Shift
-Ctrl	Ctrl
-Alt	Alt
-Esc	Esc
-Scroll Lock	Scroll Lock
-Menu Key	Valikkonäppäin
 LMB	Vasen klikkaus
 RMB	Oikea klikkaus
 MMB	Keskiklikkaus
-Move	Liiku
-Mouse	Hiiri
-Change	Vaihda
+Numpad {}	Numeronäppäin {}
 D-pad Down	Suuntapainike alas
-The website closed in 2018. The next mission opens by itself.	Sivusto suljettiin vuonna 2018. Seuraava tehtävä avautuu itsestään.
+Cross	Risti
+Circle	Ympyrä
+Square	Neliö
+Triangle	Kolmio
+Mouse	Hiiri
+Move	Liiku

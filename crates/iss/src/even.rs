@@ -11,6 +11,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 /// The last reading of the counter the clock's object keeps: its step is the distance from there.
 const READ: usize = 0x1b0;
@@ -30,6 +31,13 @@ struct Even {
     before: [f32; 2],
 }
 static STEPS: Mutex<Even> = Mutex::new(Even::new());
+/// When each of the last frames is, on the clock the game steps by: its beginning, less what wasn't stepped yet. What a frame shows belongs to that moment, and pictures come as evenly as the
+/// steps when each is shown the same time after its own (`graphics::moments`).
+static MOMENTS: Mutex<[(u64, Option<Instant>); 64]> = Mutex::new([(0, None); 64]);
+pub fn time_of(frame: u64) -> Option<Instant> {
+    let (n, at) = MOMENTS.lock().unwrap()[frame as usize % 64];
+    at.filter(|_| n == frame)
+}
 
 impl Even {
     const fn new() -> Even {
@@ -72,6 +80,11 @@ pub fn begun(clock: *mut u8) {
     let d = (now.wrapping_sub(last) as f64 / second) as f32;
     let step = if ON.load(Relaxed) { s.step(d) } else { None };
     s.note(d, step.unwrap_or(d));
+    let (owed, begun) = (if step.is_some() { s.owed } else { 0.0 }, Instant::now());
+    let apart = Duration::from_secs_f32(owed.abs().min(0.05));
+    let at = if owed > 0.0 { begun.checked_sub(apart) } else { begun.checked_add(apart) };
+    let next = crate::graphics::frame::handed_over() + 1;
+    MOMENTS.lock().unwrap()[next as usize % 64] = (next, at);
     if let Some(step) = step {
         // SAFETY: the clock's own object, which the game's update is handed each frame.
         unsafe { (clock.add(READ) as *mut u64).write(now.wrapping_sub((step as f64 * second) as u64)) };

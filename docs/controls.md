@@ -2,36 +2,34 @@
 
 [Back to the main page](../README.md)
 
-Every key and button can be changed in the game's options or in the launcher. Prompts follow the device you use.
+Every key and button can be changed in the game and in the launcher.
 
-## Keyboard and mouse
+| Action | Keyboard and mouse | Xbox controller |
+| --- | --- | --- |
+| Move | W A S D | Left stick |
+| Camera | Mouse | Right stick |
+| Main attack | Left button | RT |
+| Zoom | Right button | LT |
+| Heavy attack | R or middle button | RB |
+| Special power | Q | LB |
+| Jump, held to glide | Space | A |
+| Dash, with neon held for light speed | Shift | B |
+| Melee | F | X |
+| Karmic actions | T | Y |
+| Drain power, interact | E | View |
+| Karmic attack | X or Down | D-pad down |
+| Ping | Tab | Right stick pressed |
+| D-pad | Arrow keys | D-pad |
+| Pause menu | Esc | Menu |
 
-| Action | Keys |
-| --- | --- |
-| Move | W A S D |
-| Camera | Mouse |
-| Main attack | Left click |
-| Zoom | Right click |
-| Heavy attack | R or middle click |
-| Special power | Q |
-| Jump | Space |
-| Dash | Shift |
-| Melee | F |
-| Karmic actions | T |
-| Interact, drain | E |
-| Karmic attack | X or Down |
-| Where to go | Tab |
-| D-pad | Arrow keys |
-| Pause, back | Escape |
-| Settings of the port, in the options | F1 |
-| Fullscreen | Alt+Enter |
+PlayStation controllers keep the game's own layout.
 
-In menus the pointer selects what it points at, the left button confirms, the right one goes back and the wheel scrolls.
+In menus the mouse is a pointer. Click to choose, right click to go back, and use the wheel to scroll or to zoom the map. Enter, Esc and the arrow keys work too.
 
-Graffiti follow the mouse. Move it fast to shake the can, then hold the left button to spray.
+**Graffiti.** Move the mouse fast to shake the can, then hold the left button and spray. On a controller the right stick paints. One with motion paints as on the PS4.
 
-## Controllers
+**Touchpad.** On controllers without one the View button takes its place. Hold it where the game wants a finger drawn over the pad.
 
-Xbox and PlayStation controllers and many others work over USB and Bluetooth, without other programs. Connect them any time.
+**PC settings.** Press F1 on the title screen or in the options. On a controller that is Y or triangle.
 
-On controllers without a touchpad the View button takes its place. Hold it where the game wants a finger drawn over the pad. Graffiti are painted with the right stick there.
+**Window.** Alt+Enter switches between a window and the whole screen.

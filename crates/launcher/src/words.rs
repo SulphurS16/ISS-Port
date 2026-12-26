@@ -89,9 +89,5 @@ static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 pub fn choose(setting: &str) {
     texts::read_in(|| LANGUAGE.load(Relaxed));
     let _ = config::caps::SIGN.set(sdl::sign);
-    let one = match setting {
-        "british" => Some(0),
-        l => texts::number(l),
-    };
-    LANGUAGE.store(one.or_else(|| sdl::languages().iter().find_map(|l| texts::of_system(l))).unwrap_or(0), Relaxed);
+    LANGUAGE.store(texts::number(setting).or_else(|| sdl::languages().iter().find_map(|l| texts::of_system(l))).unwrap_or(0), Relaxed);
 }

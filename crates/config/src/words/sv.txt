@@ -1,20 +1,23 @@
-Graphics	Grafik
-Quality, ray tracing and the camera.	Kvalitet, strålspårning och kamera.
-Image	Bild
-Anti-aliasing, upscaling, HDR, HUD and menus.	Kantutjämning, uppskalning, HDR, HUD och menyer.
-Effects	Effekter
-Blur, glow and other effects.	Oskärpa, sken och andra effekter.
-Display	Visning
-Frame rate, resolution, screen and window.	Bildfrekvens, upplösning, skärm och fönster.
-Controls	Kontroller
-Mouse, button prompts, keys and buttons.	Mus, knappsymboler, tangenter och knappar.
-General	Allmänt
-Sound, language and more.	Ljud, språk och mer.
-Saves	Sparfiler
-Save folder, backups and import.	Sparmapp, säkerhetskopior och import.
+PC Settings	PC-inställningar
+Settings	Inställningar
 Game	Spel
-Trophies	Troféer
+Display	Visning
+Graphics	Grafik
+Image	Bild
+Effects	Effekter
+Controls	Kontroller
 Keys and Buttons	Tangenter och knappar
+General	Allmänt
+Saves	Sparfiler
+Trophies	Troféer
+Frame rate, resolution, screen and window.	Bildfrekvens, upplösning, skärm och fönster.
+Quality, ray tracing and the camera.	Kvalitet, strålspårning och kamera.
+Anti-aliasing, upscaling, HUD and menus.	Kantutjämning, uppskalning, HUD och menyer.
+Blur, glow and other effects.	Oskärpa, sken och andra effekter.
+Mouse, button prompts, keys and buttons.	Mus, knappsymboler, tangenter och knappar.
+Sound, language and more.	Ljud, språk och mer.
+Save folder, backups and PS4 saves.	Sparmapp, säkerhetskopior och PS4-sparningar.
+{} of {} trophies earned.	{} av {} troféer vunna.
 Window Mode	Fönsterläge
 Alt+Enter switches between a window and the whole screen.	Alt+Enter växlar mellan fönster och helskärm.
 Monitor	Skärm
@@ -27,24 +30,16 @@ Frame Rate Limit	Gräns för bildfrekvens
 The most frames per second.	Högsta antal bilder per sekund.
 V-Sync	V-Sync
 Stops tearing. Off has the least delay.	Stoppar bildrivning. Av ger minst fördröjning.
-HDR Brightness	HDR-ljusstyrka
-How bright white is in HDR.	Hur ljust vitt är i HDR.
 Low Latency	Låg latens
 Starts each frame as late as possible for faster response.	Börjar varje bild så sent som möjligt för snabbare respons.
 Frames In Between	Mellanbilder
 Draws more frames for smoother motion when the card has time.	Ritar fler bilder för mjukare rörelser när kortet hinner.
 Performance Overlay	Prestandaöverlägg
 Shows the frame rate and more in the corner.	Visar bildfrekvens med mera i hörnet.
-Render Scale	Renderingsskala
-Lower is faster. Higher is smoother.	Lägre är snabbare. Högre är mjukare.
-Field of View	Synfält
-How much you see at once.	Hur mycket du ser på en gång.
-Camera Distance	Kameraavstånd
-How far the camera stays behind Delsin.	Hur långt kameran håller sig bakom Delsin.
-Anti-Aliasing	Kantutjämning
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Jämnar kanter. DLSS, FSR och XeSS skalar även upp vid lägre renderingsskala.
-Sharpening	Skärpning
-Makes the picture crisper.	Gör bilden skarpare.
+HDR Brightness	HDR-ljusstyrka
+How bright white is in HDR.	Hur ljust vitt är i HDR.
+Quality Preset	Kvalitetsförval
+Sets filtering, shadows and detail together.	Ställer in filtrering, skuggor och detaljer ihop.
 Texture Filtering	Texturfiltrering
 Keeps textures sharp at an angle.	Håller texturer skarpa i vinkel.
 Texture Quality	Texturkvalitet
@@ -53,12 +48,31 @@ Shadow Quality	Skuggkvalitet
 How sharp shadows are.	Hur skarpa skuggorna är.
 Shadow Distance	Skuggavstånd
 How far shadows reach.	Hur långt skuggorna når.
-Ray-Traced Shadows	Strålspårade skuggor
-Truer shadows of the sun.	Verkligare skuggor från solen.
-Ray-Traced AO	Strålspårad AO
-Truer shading in corners.	Verkligare skuggning i hörn.
 Detail Distance	Detaljavstånd
 How far away models keep their detail.	Hur långt bort modeller behåller detaljer.
+Ray-Traced AO	Strålspårad AO
+Truer shading in corners.	Verkligare skuggning i hörn.
+Ray-Traced Shadows	Strålspårade skuggor
+Truer shadows of the sun.	Verkligare skuggor från solen.
+This graphics card has no ray tracing.	Det här grafikkortet saknar strålspårning.
+Field of View	Synfält
+How much you see at once.	Hur mycket du ser på en gång.
+Camera Distance	Kameraavstånd
+How far the camera stays behind you.	Hur långt bakom dig kameran håller sig.
+Anti-Aliasing	Kantutjämning
+Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Jämnar kanter. DLSS, FSR och XeSS skalar även upp vid lägre renderingsskala.
+Render Scale	Renderingsskala
+Lower is faster. Higher is smoother.	Lägre är snabbare. Högre är mjukare.
+Sharpening	Skärpning
+Makes the picture crisper.	Gör bilden skarpare.
+HUD Size	HUD-storlek
+The size of the HUD.	Storleken på HUD.
+HUD Edge Distance	HUD-kantavstånd
+How far the HUD stays from the screen's edges.	Hur långt HUD hålls från skärmens kanter.
+HUD Width	HUD-bredd
+Where the HUD sits on wide screens.	Var HUD ligger på breda skärmar.
+Menu Size	Menystorlek
+The size of the menus.	Menyernas storlek.
 Motion Blur	Rörelseoskärpa
 Blurs fast movement.	Gör snabba rörelser oskarpa.
 Depth of Field	Skärpedjup
@@ -66,7 +80,7 @@ Blurs what is out of focus.	Gör det som är ur fokus oskarpt.
 Bloom	Bloom
 A glow around bright lights.	Ett sken kring starka ljus.
 Lens Flares	Linsöverstrålning
-Reflections of bright lights in the camera's lens.	Speglingar av starkt ljus i kamerans lins.
+Reflections of bright lights in the lens.	Reflexer av starka ljus i linsen.
 Vignette	Vinjettering
 Darker corners of the picture.	Mörkare hörn i bilden.
 Film Grain	Filmkorn
@@ -79,75 +93,16 @@ Invert Mouse X	Invertera mus X
 Moving the mouse right looks left.	Musen åt höger tittar åt vänster.
 Invert Mouse Y	Invertera mus Y
 Moving the mouse forward looks down.	Musen framåt tittar neråt.
-Audio Device	Ljudenhet
-The device that plays the sound.	Enheten som spelar upp ljudet.
-Speaker Setup	Högtalaruppsättning
-Automatic follows the audio device.	Automatiskt följer ljudenheten.
-Volume	Volym
-How loud the game is.	Hur högt spelet låter.
-Mute in Background	Tyst i bakgrunden
-Mutes the game while another window is in front.	Tyst när ett annat fönster är överst.
-Game Folder	Spelmapp
-The folder with the game.	Mappen med spelet.
-Language	Språk
-The language of voices and texts.	Språket för röster och texter.
 Button Prompts	Knappsymboler
-The buttons the menus show. Automatic follows the last device used.	Knapparna i menyerna. Automatiskt följer den senast använda enheten.
-Menu Size	Menystorlek
-The size of the menus.	Menyernas storlek.
-HUD Size	HUD-storlek
-The size of the HUD.	Storleken på HUD.
-HUD Edge Distance	HUD-kantavstånd
-How far the HUD stays from the screen's edges.	Hur långt HUD hålls från skärmens kanter.
-HUD Width	HUD-bredd
-Where the HUD sits on wide screens.	Var HUD ligger på breda skärmar.
-Skip Intro Logos	Hoppa över introloggor
-Starts at the title screen.	Startar vid titelskärmen.
-Pause in Background	Pausa i bakgrunden
-Pauses the game while another window is in front.	Pausar när ett annat fönster är överst.
-Save Folder	Sparmapp
-The folder with your saves.	Mappen med sparfiler.
-Save Backups	Säkerhetskopior av sparfiler
-How many backups to keep.	Hur många säkerhetskopior som behålls.
-Processor Cores	Processorkärnor
-The cores the game runs on.	Kärnorna spelet körs på.
-Log Controls	Logga styrning
-Writes pressed keys and buttons to the log.	Skriver tryckta tangenter i loggen.
-Quality Preset	Kvalitetsförval
-Sets filtering, shadows and detail together.	Ställer in filtrering, skuggor och detaljer ihop.
-Takes effect at the next start.	Gäller från nästa start.
-On	På
-Off	Av
-Low	Låg
-High	Hög
-Max	Max
-Full	Fullständig
-Custom	Anpassad
-Automatic	Automatiskt
-Default	Standard
-Same	Samma
-Same as Desktop	Som skrivbordet
-Unlimited	Obegränsad
-Display ({})	Skärmens ({})
-Windowed	I fönster
-Borderless	Kantlöst
-Fullscreen	Helskärm
-Stereo	Stereo
-Surround	Surround
-Fast	Snabb
-Near	Nära
-Everywhere	Överallt
-All Cores	Alla kärnor
-One Half	Ena halvan
-Both Halves	Båda halvorna
-Keyboard & Mouse	Tangentbord och mus
+The buttons the game shows. Automatic follows the last device used.	Knapparna som spelet visar. Automatiskt följer den senast använda enheten.
+Rebind Keys	Byt tangenter
+Choose an action, then press its new key or mouse button.	Välj en handling och tryck på ny tangent eller musknapp.
+Rebind Controller	Byt knappar på kontrollen
+Choose an action, then press its new controller button.	Välj en handling och tryck på ny knapp på kontrollen.
+Reset Bindings	Återställ tilldelningar
+Puts all keys and mouse buttons back to default.	Återställer alla tangenter och musknappar.
+Puts all controller buttons back to default.	Återställer alla kontrollknappar.
 Controller	Handkontroll
-{} % (Ultra Performance)	{} % (ultraprestanda)
-{} % (Performance)	{} % (prestanda)
-{} % (Balanced)	{} % (balanserad)
-{} % (Quality)	{} % (kvalitet)
-{} % (Ultra Quality)	{} % (ultrakvalitet)
-{} % (Native)	{} % (inbyggd)
 Move Forward	Gå framåt
 Move Back	Gå bakåt
 Move Left	Gå åt vänster
@@ -162,164 +117,270 @@ Melee	Närstrid
 Karmic Actions	Karmahandlingar
 Interact	Använd
 Karmic Attack	Karmaattack
-Where to Go	Vart du ska
+Ping	Pejling
 Pause Menu	Pausmeny
 D-pad Up	Styrkors upp
 D-pad Left	Styrkors vänster
 D-pad Right	Styrkors höger
-Cross	Kryss
-Circle	Cirkel
-Square	Fyrkant
-Triangle	Triangel
-Left Stick Press	Vänster spak intryckt
-Choose an action, then press its new key or mouse button.	Välj en handling och tryck på ny tangent eller musknapp.
-Choose an action, then press its new controller button.	Välj en handling och tryck på ny knapp på kontrollen.
-Press the new key for {}. Escape keeps {}.	Tryck på ny tangent för {}. Escape behåller {}.
-Press the new button for {}. Escape keeps {}.	Tryck på ny knapp för {}. Escape behåller {}.
-All keys and buttons are back to default.	Alla tangenter och knappar är återställda.
-Press a key	Tryck på en tangent
-Press a button	Tryck på en knapp
-Select	Välj
-Back	Tillbaka
-PC Settings	PC-inställningar
-Settings	Inställningar
-Restore	Återställ
-Puts back an older copy of your saves.	Återställer en äldre kopia av sparfilerna.
-Import PS4 Save	Importera PS4-sparfil
-Put decrypted saves in the folder {}.	Lägg dekrypterade sparfiler i mappen {}.
-There is no backup yet.	Det finns ingen säkerhetskopia än.
-There is no PS4 save in {}.	Det finns ingen PS4-sparfil i {}.
-There is no PS4 save in that folder.	Det finns ingen PS4-sparfil i den mappen.
+Left Stick (Press)	Vänster spak (tryck)
+Walks, runs and climbs.	Går, springer och klättrar.
+Shoots where you aim.	Skjuter dit du siktar.
+Aims closer while held.	Siktar närmare medan den hålls.
+Fires a strong shot.	Avlossar ett kraftigt skott.
+Your power's special attack.	Din krafts specialattack.
+Jumps. Hold it in the air to glide.	Hoppar. Håll den i luften för att sväva.
+Dashes. With neon, hold it for light speed.	Rusar. Med neon, håll den för ljusets hastighet.
+Strikes who is near.	Slår den som är nära.
+Subdues or executes enemies who are down.	Övermannar eller avrättar fiender som ligger ner.
+Drains power and does the touchpad's part.	Dränerar kraft och gör pekplattans jobb.
+The strongest attack once it is charged.	Den starkaste attacken när den är laddad.
+Shows what is near and where to go.	Visar vad som är nära och vart du ska.
+Map, upgrades and options.	Karta, uppgraderingar och alternativ.
+Used where the game asks for it.	Används där spelet ber om det.
+Speaker Setup	Högtalaruppsättning
+Automatic follows the audio device.	Automatiskt följer ljudenheten.
+Audio Device	Ljudenhet
+The device that plays the sound.	Enheten som spelar upp ljudet.
+Volume	Volym
+How loud the game is.	Hur högt spelet låter.
+Mute in Background	Tyst i bakgrunden
+Mutes the game while another window is in front.	Tyst när ett annat fönster är överst.
+Pause in Background	Pausa i bakgrunden
+Pauses the game while another window is in front.	Pausar när ett annat fönster är överst.
+Skip Intro Logos	Hoppa över introloggor
+Starts at the title screen.	Startar vid titelskärmen.
+Language	Språk
+The language of voices and texts.	Språket för röster och texter.
+Processor Cores	Processorkärnor
+The cores the game runs on.	Kärnorna spelet körs på.
+Log Controls	Logga styrning
+Writes pressed keys and buttons to the log.	Skriver tryckta tangenter i loggen.
+Needs a restart.	Kräver omstart.
+Save Folder	Sparmapp
+Where saves are kept.	Var sparningarna finns.
+Save Backups	Säkerhetskopior av sparfiler
+How many backups to keep.	Hur många säkerhetskopior som behålls.
+Restore a Backup	Återställ en säkerhetskopia
+Puts your saves back as they were.	Återställer dina sparningar som de var.
 Restore this backup?	Återställa den här säkerhetskopian?
-Your current saves are backed up first.	Dina nuvarande sparfiler kopieras först.
+Your saves of now are backed up first.	Dina nuvarande sparningar kopieras först.
 Restored the backup of {}.	Säkerhetskopian från {} återställd.
+The backup can't be put back. Nothing was changed. {}	Säkerhetskopian kan inte återställas. Inget ändrades. {}
+There is no backup yet.	Det finns ingen säkerhetskopia än.
+Import PS4 Save	Importera PS4-sparfil
+Put decrypted PS4 saves in {}.	Lägg dekrypterade PS4-sparningar i {}.
+There is no PS4 save in {}.	Det finns ingen PS4-sparfil i {}.
 {} is imported.	{} har importerats.
-That didn't work. Nothing was changed.	Det gick inte. Ingenting ändrades.
-It isn't a save of this game, or it is still encrypted.	Det är inte ett sparat spel från det här spelet, eller så är det fortfarande krypterat.
-All ten places for saves are taken.	Alla tio platser för sparade spel är upptagna.
-Yes	Ja
-No	Nej
-OK	OK
-Cancel	Avbryt
-{} of {} Earned	{} av {} vunna
-{} of {} trophies earned.	{} av {} troféer vunna.
-Trophy earned	Trofé erhållen
-Quit Game	Avsluta spelet
-Ends the game. The last moments may not be saved.	Avslutar spelet. De sista ögonblicken sparas kanske inte.
-Keep Playing	Fortsätt spela
-Quit to Desktop	Avsluta till skrivbordet
+{} saves are imported.	{} sparfiler är importerade.
+The save can't be imported. {}	Sparningen kan inte importeras. {}
+It is still encrypted or from another game.	Den är fortfarande krypterad eller från ett annat spel.
+All ten save slots are full.	Alla tio sparplatser är fulla.
 Save Game	Spara spel
 Load Game	Ladda spel
-Delete Save	Radera sparat spel
-Save to	Spara i
-New save	Nytt sparat spel
-Keeps all other saves as they are.	Låter alla andra sparade spel vara som de är.
-There is no save yet.	Det finns inget sparat spel än.
-Written by the game itself at a checkpoint.	Skrivet av spelet självt vid en kontrollpunkt.
-Written by you.	Skrivet av dig.
-Message	Meddelande
-Error	Fel
-Something went wrong ({}).	Något gick fel ({}).
-Something went wrong with this save ({}).	Något gick fel med det här sparade spelet ({}).
-There are no saves.	Det finns inga sparade spel.
-Do you want to load this save?	Vill du ladda det här sparade spelet?
-Do you want to delete this save?	Vill du radera det här sparade spelet?
-Do you want to save the game?	Vill du spara spelet?
-Do you want to overwrite this save?	Vill du skriva över det här sparade spelet?
-There is not enough free space to save the game.	Det finns inte nog med ledigt utrymme för att spara spelet.
-This save is damaged and can't be used.	Det här sparade spelet är skadat och kan inte användas.
+Delete a Save	Ta bort en sparning
+New Save	Ny sparning
+Keeps the saves that are there.	Behåller sparningarna som finns.
+Saved by the game at a checkpoint.	Sparat av spelet vid en kontrollpunkt.
+Saved by you.	Sparat av dig.
+There is no save.	Det finns ingen sparning.
+Is this the one?	Är det den här?
+Write over this save?	Skriva över den här sparningen?
+The disk is too full to save.	Disken är för full för att spara.
+This save is damaged.	Den här sparningen är skadad.
+Something is wrong with the saves.	Något är fel med sparningarna.
 The game was loaded.	Spelet har laddats.
 The save was deleted.	Det sparade spelet har raderats.
 The game was saved.	Spelet har sparats.
 Please wait.	Vänta.
-The game was started in a way it doesn't know.	Spelet startades på ett okänt sätt.
-The graphics card stopped answering. A current driver may help.	Grafikkortet slutade svara. En aktuell drivrutin kan hjälpa.
-The game is already running.	Spelet körs redan.
-The game's files aren't right.	Spelets filer stämmer inte.
-The game couldn't start. A current graphics driver may help.	Spelet kunde inte starta. En aktuell grafikdrivrutin kan hjälpa.
-The game can't write to its folder.	Spelet kan inte skriva i sin mapp.
-Another program is in the way of the game. Close overlays and try again.	Ett annat program är i vägen. Stäng överlägg och försök igen.
-This PC's processor is too old for the game.	Datorns processor är för gammal för spelet.
-The PC ran out of memory. Close other programs and try again.	Datorn fick slut på minne. Stäng andra program och försök igen.
-The game stopped because of a fault.	Spelet stoppade på grund av ett fel.
-The logs show what happened.	Loggarna visar vad som hände.
-There are no logs yet.	Det finns inga loggar än.
-Close	Stäng
+Message	Meddelande
+Error	Fel
+Something went wrong ({}).	Något gick fel ({}).
+Trophy Earned	Trofé vunnen
+{} of {}	{} av {}
+Quit Game	Avsluta spelet
+Ends the game. The last moments may not be saved.	Avslutar spelet. De sista ögonblicken sparas kanske inte.
+Keep Playing	Fortsätt spela
+Quit to Desktop	Avsluta till skrivbordet
+Yes	Ja
+No	Nej
+OK	OK
+Select	Välj
+Change	Ändra
+Back	Tillbaka
+Default	Standard
+Press a key	Tryck på en tangent
+Press a button	Tryck på en knapp
+The website closed in 2018. The next mission opens by itself.	Webbplatsen stängdes 2018. Nästa uppdrag öppnas av sig självt.
+On	På
+Off	Av
+Small	Liten
+Full	Fullständig
+Fast	Snabb
+Low	Låg
+High	Hög
+Max	Max
+Near	Nära
+Everywhere	Överallt
+All Cores	Alla kärnor
+One Half	Ena halvan
+Both Halves	Båda halvorna
+Custom	Anpassad
+Custom...	Anpassad ...
+Enter a number from 20 to 1000.	Ange ett tal från 20 till 1000.
+{} (Custom)	{} (anpassad)
+Same	Samma
+Automatic	Automatiskt
+Automatic ({})	Automatiskt ({})
+Unlimited	Obegränsad
+Display ({})	Skärmens ({})
+Windowed	I fönster
+Borderless	Kantlöst
+Fullscreen	Helskärm
+Same as Desktop	Som skrivbordet
+Centred	Centrerad
+Full Width	Full bredd
+{} (Ultrawide)	{} (ultrabred)
+{} (Super Ultrawide)	{} (superultrabred)
+{} % (Supersampling)	{} % (supersampling)
+{} % (Native)	{} % (inbyggd)
+{} % (Ultra Quality)	{} % (ultrakvalitet)
+{} % (Quality)	{} % (kvalitet)
+{} % (Balanced)	{} % (balanserad)
+{} % (Performance)	{} % (prestanda)
+{} % (Ultra Performance)	{} % (ultraprestanda)
+Game's Filter	Spelets filter
+Keyboard & Mouse	Tangentbord och mus
+Stereo	Stereo
+Surround	Surround
+System Folder	Systemmapp
 Play	Spela
-Reset Settings	Återställ inställningar
-Reset	Återställ
 Open Logs	Öppna loggar
+Join the Discord	Gå med i Discord
 Uninstall	Avinstallera
+Uninstall...	Avinstallera...
 Update	Uppdatera
 Undo Update	Ångra uppdatering
-Join the Discord	Gå med i Discord
+Reset	Återställ
+Reset Settings...	Återställ inställningar...
+Game Folder	Spelmapp
+The folder that holds the game and its update.	Mappen med spelet och dess uppdatering.
 Choose...	Välj ...
 Open	Öppna
+Check Files	Kontrollera filer
+Stop	Stoppa
+Checking the game's files, {} %	Kontrollerar spelets filer, {} %
+Every file is undamaged.	Inga filer är skadade.
 The game's files are fine.	Spelets filer är i ordning.
 Choose the folder that holds the game and its update.	Välj mappen med spelet och dess uppdatering.
 The game isn't in this folder.	Spelet finns inte i den här mappen.
+The update {} is missing. It goes in a folder named {}.	Uppdateringen {} saknas. Den ska ligga i en mapp {}.
 {} is missing.	{} saknas.
 {} is still encrypted. The port needs decrypted files.	{} är fortfarande krypterad. Porten kräver dekrypterade filer.
 {} is damaged.	{} är skadad.
-{} is missing or damaged.	{} saknas eller är skadad.
-{} holds {}, which is another game.	{} innehåller {}, som är ett annat spel.
-The update is version {}. The port needs {}.	Uppdateringen är version {}. Porten kräver {}.
-The update {} is missing. It goes in a folder named {}.	Uppdateringen {} saknas. Den ska ligga i en mapp {}.
+{} files are missing.	{} filer saknas.
+{} files are damaged.	{} filer är skadade.
+All of them are in the logs.	Alla finns i loggarna.
+It holds {}. The port needs inFAMOUS Second Son.	Den innehåller {}. Porten behöver inFAMOUS Second Son.
 {} is untested but should play.	{} är inte testat men bör fungera.
 The port doesn't know this release's program yet. Please report it.	Porten känner inte till den här utgåvans program än. Rapportera det gärna.
-And {} more files.	Och {} filer till.
-Check Files	Kontrollera filer
-Checking the files, {} %	Kontrollerar filer, {} %
-Preparing the game, {} %	Förbereder spelet, {} %
-The settings suit this PC.	Inställningarna passar den här datorn.
-Every file is undamaged.	Inga filer är skadade.
-Settings and saves came along from {}.	Inställningar och sparfiler kommer från {}.
-Not all settings and saves came along. {}	Alla inställningar och sparfiler följde inte med. {}
-The game isn't prepared yet and may stutter. Play now?	Spelet är inte förberett än och kan hacka. Spela nu?
-The game starts when it is prepared.	Spelet startar när det är förberett.
-Wait	Vänta
-{} saves are imported.	{} sparfiler är importerade.
-The shortcut can't be changed. {}	Genvägen kan inte ändras. {}
+The update is version {}. The port needs {}.	Uppdateringen är version {}. Porten kräver {}.
 Safe Mode	Felsäkert läge
-Starts once with default graphics.	Startar en gång med standardgrafik.
-Check for Updates	Sök efter uppdateringar
-Looks for a new version at every start.	Letar efter en ny version vid varje start.
+Starts once in a window with default settings.	Startar en gång i ett fönster med standardinställningar.
 Desktop Shortcut	Genväg på skrivbordet
 Start Menu Shortcut	Genväg i Startmenyn
 Menu Entry	Menypost
-No Backup	Ingen säkerhetskopia
+Check for Updates	Sök efter uppdateringar
+Looks for a new version at every start.	Letar efter en ny version vid varje start.
+Restore	Återställ
+Cancel	Avbryt
+Close	Stäng
 Backup of {}	Säkerhetskopia från {}
-The save is in use. Nothing was changed. {}	Sparfilen används. Orörd. {}
-The backup can't be put back. Nothing was changed. {}	Säkerhetskopian kan inte återställas. Inget ändrades. {}
-The settings can't be read. {}	Inställningarna kan inte läsas. {}
+No Backup	Ingen säkerhetskopia
+There is no PS4 save in that folder.	Det finns ingen PS4-sparfil i den mappen.
+Press the new key for {}. Escape keeps {}.	Tryck på ny tangent för {}. Escape behåller {}.
+Press the new button for {}. Escape keeps {}.	Tryck på ny knapp för {}. Escape behåller {}.
+All keys and buttons are back to default.	Alla tangenter och knappar är återställda.
+Put all settings back to default?	Återställa alla inställningar till standard?
+All settings are back to default.	Alla inställningar är återställda till standard.
 The settings can't be read now.	Inställningarna kan inte läsas just nu.
 The settings can't be written. {}	Inställningarna sparades inte. {}
-The game can't be started. {}	Spelet kan inte startas. {}
-The game is running.	Spelet körs.
-The game didn't end properly last time. Safe Mode may help.	Spelet avslutades inte rätt förra gången. Felsäkert läge kan hjälpa.
-Close the game first.	Stäng spelet först.
+Remove the port from this PC? The game's files stay.	Ta bort porten från datorn? Spelets filer finns kvar.
+Delete saves too	Radera även sparfiler
+The port is removed.	Porten är borttagen.
+The port is removed. Delete what is left by hand. {}	Porten är borttagen. Radera det som är kvar för hand. {}
+Settings are chosen for {}.	Inställningarna är valda för {}.
+Choosing settings for this PC...	Väljer inställningar för den här datorn...
+Preparing for your graphics card, {} %	Förbereder ditt grafikkort, {} %
+Play now? The game may stutter until your graphics card is prepared.	Spela nu? Spelet kan hacka tills grafikkortet är förberett.
+Play Now	Spela nu
+Wait	Vänta
+The game starts when your graphics card is prepared, {} %	Spelet startar när grafikkortet är förberett, {} %
+Settings and saves came along from {}.	Inställningar och sparfiler kommer från {}.
+Settings and saves didn't all come along. {}	Alla inställningar och sparningar kom inte med. {}
+The shortcut can't be changed. {}	Genvägen kan inte ändras. {}
 Version {} is out.	Version {} är ute.
 Downloading version {}, {} %	Laddar ner version {}, {} %
 Installing...	Installerar ...
 Version {} is installed.	Version {} är installerad.
 The update was interrupted. The old version is back.	Uppdateringen avbröts. Den gamla versionen är tillbaka.
 The new version didn't start. The old one is back.	Den nya versionen startade inte. Den gamla är tillbaka.
+Close the game first.	Stäng spelet först.
 The download stopped. {}	Nedladdningen stoppades. {}
 The download isn't right. Nothing was changed.	Nedladdningen är inte rätt. Inget ändrades.
 The disk can't take the update. {}	Disken nekar uppdateringen. {}
-Put all settings back to default?	Återställa alla inställningar till standard?
-All settings are back to default.	Alla inställningar är återställda till standard.
-Remove the port from this PC? The game's files stay.	Ta bort porten från datorn? Spelets filer finns kvar.
-Delete saves too	Radera även sparfiler
-The port is removed.	Porten är borttagen.
-The port is removed. Delete what is left by hand. {}	Porten är borttagen. Radera det som är kvar för hand. {}
 Download DLSS	Ladda ner DLSS
 Download	Ladda ner
-License	Licens
 Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Ladda ner DLSS från NVIDIA? Därmed godkänner du NVIDIAs licens.
+License	Licens
 Downloading DLSS, {} %	Laddar ner DLSS, {} %
 DLSS is ready.	DLSS är klart.
-Enter a number from 20 to 1000.	Ange ett tal från 20 till 1000.
+There are no logs yet.	Det finns inga loggar än.
+The game is running.	Spelet körs.
+The game can't be started. {}	Spelet kan inte startas. {}
+The game didn't end properly last time. Safe Mode may help.	Spelet avslutades inte rätt förra gången. Felsäkert läge kan hjälpa.
+The game was ended from outside.	Spelet avslutades utifrån.
+The game was started in a way it doesn't know.	Spelet startades på ett okänt sätt.
+The graphics card stopped answering. A current driver may help.	Grafikkortet slutade svara. En aktuell drivrutin kan hjälpa.
+The game is already running.	Spelet körs redan.
+The game's files weren't found.	Spelets filer hittades inte.
+The game's files aren't right.	Spelets filer stämmer inte.
+The port needs inFAMOUS Second Son with update 1.07.	Porten behöver inFAMOUS Second Son med uppdatering 1.07.
+The game needs Vulkan 1.3. A current graphics driver may help.	Spelet behöver Vulkan 1.3. En aktuell grafikdrivrutin kan hjälpa.
+The port can't write to its folder. The disk may be full.	Porten kan inte skriva till sin mapp. Disken kan vara full.
+Another program is in the way of the game. Close overlays and try again.	Ett annat program är i vägen. Stäng överlägg och försök igen.
+This PC's processor is too old for the game.	Datorns processor är för gammal för spelet.
+The PC ran out of memory. Close other programs and try again.	Datorn fick slut på minne. Stäng andra program och försök igen.
+The game couldn't start. The logs show what happened.	Spelet kunde inte starta. Loggarna visar vad som hände.
+The game stopped because of a fault. The logs show what happened.	Spelet stannade på grund av ett fel. Loggarna visar vad som hände.
+The game crashed. The logs show what happened.	Spelet kraschade. Loggarna visar vad som hände.
+Space	Blanksteg
+Enter	Enter
+Backspace	Backsteg
+Esc	Esc
+Caps Lock	Caps Lock
+Print Screen	Print Screen
+Scroll Lock	Scroll Lock
+Insert	Insert
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Right Arrow	Pil höger
+Left Arrow	Pil vänster
+Down Arrow	Pil ner
+Up Arrow	Pil upp
+Num Lock	Num Lock
+Menu Key	Menytangent
+Left Ctrl	Vänster Ctrl
+Left Shift	Vänster Shift
+Left Alt	Vänster Alt
+Right Ctrl	Höger Ctrl
+Right Shift	Höger Shift
+Right Alt	Höger Alt
+Shift	Shift
+Ctrl	Ctrl
+Alt	Alt
 Left Mouse Button	Vänster musknapp
 Right Mouse Button	Höger musknapp
 Middle Mouse Button	Mittre musknapp
@@ -327,40 +388,14 @@ Mouse Button 4	Musknapp 4
 Mouse Button 5	Musknapp 5
 Wheel Up	Mushjul upp
 Wheel Down	Mushjul ner
-Left Shift	Vänster Shift
-Right Shift	Höger Shift
-Left Ctrl	Vänster Ctrl
-Right Ctrl	Höger Ctrl
-Left Alt	Vänster Alt
-Right Alt	Höger Alt
-Up Arrow	Pil upp
-Down Arrow	Pil ner
-Left Arrow	Pil vänster
-Right Arrow	Pil höger
-Space	Blanksteg
-Enter	Enter
-Backspace	Backsteg
-Insert	Insert
-Delete	Delete
-Home	Home
-End	End
-Page Up	Page Up
-Page Down	Page Down
-Caps Lock	Caps Lock
-Num Lock	Num Lock
-Print Screen	Print Screen
-Numpad {}	Numerisk {}
-Shift	Shift
-Ctrl	Ctrl
-Alt	Alt
-Esc	Esc
-Scroll Lock	Scroll Lock
-Menu Key	Menytangent
 LMB	Vänsterklick
 RMB	Högerklick
 MMB	Mittenklick
-Move	Rörelse
-Mouse	Mus
-Change	Ändra
+Numpad {}	Numerisk {}
 D-pad Down	Styrkors ner
-The website closed in 2018. The next mission opens by itself.	Webbplatsen stängdes 2018. Nästa uppdrag öppnas av sig självt.
+Cross	Kryss
+Circle	Cirkel
+Square	Fyrkant
+Triangle	Triangel
+Mouse	Mus
+Move	Gå

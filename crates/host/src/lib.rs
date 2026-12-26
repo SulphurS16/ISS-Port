@@ -11,7 +11,7 @@ mod table;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
-pub use table::{Call, Frames, Number, Replace, Since, Swap, Watched};
+pub use table::{Call, Frames, Number, Replace, Since, Swap, Watched, on_the_stack};
 
 use sce_elf::{Module, reloc};
 use std::cell::RefCell;
@@ -91,6 +91,39 @@ pub fn at(offset: u32) -> usize {
         return base() + moved(offset, true) as usize;
     }
     base() + offset as usize
+}
+/// The way for ours to a function of the program's, by its offset in the known program: one behind which the upper halves of the wide registers are empty (`Writer::hop` says why; `words`:
+/// `on_the_stack`). `known`: where that way is kept, once it was looked for.
+#[inline]
+pub fn way(known: &AtomicUsize, offset: u32, words: usize) -> usize {
+    match known.load(Acquire) {
+        0 => first_way(known, offset, words),
+        w => w,
+    }
+}
+#[cold]
+fn first_way(known: &AtomicUsize, offset: u32, words: usize) -> usize {
+    debug_assert!(base() != 0, "not loaded yet");
+    let to = at(offset);
+    #[cfg(target_arch = "x86_64")]
+    let to = x86::way(to, words);
+    let _ = words;
+    // (Two threads that look for it at once find two, both right.)
+    known.store(to, Release);
+    to
+}
+/// Behind a function of the game's that ours called by its address alone: the same. (For the engine's jobs, and what stands in its objects' tables.)
+#[inline]
+pub fn rest_wide() {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[target_feature(enable = "avx")]
+        fn empty() {
+            std::arch::x86_64::_mm256_zeroupper()
+        }
+        // SAFETY: the program that was loaded needs AVX itself.
+        unsafe { empty() }
+    }
 }
 /// The other way round: the offset an address has in the known program (whatever comes out where it lies outside).
 #[inline]
@@ -236,6 +269,7 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     // What it asks for.
     let ours: HashMap<String, &Import> = imports.iter().map(|i| (sce_elf::nid::nid_for_name(i.name), i)).collect();
     let mut x = Writer::new(base, image, near);
+    x.ways()?;
     let (mut values, mut nobody) = (HashMap::new(), Vec::new());
     for r in dynamic.relas.iter().chain(&dynamic.plt_relas) {
         let value = match r.r_type() {
@@ -252,6 +286,7 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
                             let parts = sce_elf::nid::split_symbol(&s.name);
                             let nid = parts.map_or(s.name.as_str(), |n| n.0);
                             match ours.get(nid) {
+                                Some(i) if s.sym_type() == sce_elf::STT_FUNC => x.hop(i.ours, true)? as u64,
                                 Some(i) => i.ours as u64,
                                 None => {
                                     let lib = parts.and_then(|n| dynamic.import_lib_by_id(n.1)).map_or("?", |l| l.name.as_str());
@@ -382,6 +417,12 @@ impl<'a> Writer<'a> {
     }
     fn nobody(&mut self, _: usize, _: usize) -> Result<usize> {
         Ok(0)
+    }
+    fn hop(&mut self, to: usize, _: bool) -> Result<usize> {
+        Ok(to)
+    }
+    fn ways(&mut self) -> Result<()> {
+        Ok(())
     }
     fn thread_reads(&mut self, _: (usize, usize)) -> Result<usize> {
         broken("the program's code isn't translated for this processor yet")

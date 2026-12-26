@@ -6,7 +6,6 @@
 //!   iss-launcher --play           prepares the game and then starts it (the game's program opens it so when it was started by itself and isn't prepared yet)
 //!   iss-launcher --updated        the same as the first, after an update (the launcher before waits for its window)
 //!   iss-launcher --script FILE    for tests, without a window: see `script`
-//!   iss-launcher --icon N FILE    for the build: the programs' picture, N points wide and high, as raw RGBA
 //!
 //! (After the owner's Bloodborne port, `crates/launcher`, by way of their First Light port's.)
 
@@ -42,7 +41,6 @@ fn main() {
     let (mut opened, mut updated) = (Opened::ByThePlayer, false);
     match args[..] {
         ["--script", file] => return script(own, Path::new(file)),
-        ["--icon", n, file] => return drop(std::fs::write(file, icon::bytes(n.parse().unwrap_or(256)))),
         ["--ended", code] => opened = code.parse().map_or(opened, Opened::Ended),
         ["--play"] => opened = Opened::ToPlay,
         ["--updated"] => updated = true,
@@ -175,7 +173,10 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
     let size = ((SIZE.0 * k) as i32, (SIZE.1 * k) as i32);
     w.resize(size.0, size.1);
     w.at_least(size.0, size.1);
-    w.icon(&icon::picture(64), 64, 64);
+    // (Windows takes it out of the program's own file, in each size it shows.)
+    if !cfg!(windows) {
+        w.icon(&icon::windows(), icon::WINDOWS, icon::WINDOWS);
+    }
     sys::light_frame(w.handle());
     let mut work = Work::new(Arc::new(sdl::wake));
     work.test = quiet;
@@ -194,6 +195,8 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
     let mut pads: Vec<sdl::Pad> = Vec::new();
     let mut last_pad = 0;
     let (mut pointer, mut held, mut shown, mut hidden, mut writing) = (None, false, false, false, false);
+    // Since when the window is to go: once the game's is in front. (Gone before that, another program's would be, and the game's comes up behind it. From the owner's First Light port.)
+    let mut leaves = None::<Instant>;
     let (mut catch, mut shift, mut ctrl) = (None::<Catch>, false, false);
     let mut before = 0u32;
     // When a direction held on a controller goes on.
@@ -270,7 +273,13 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
                     app.read_again();
                     sys::light_frame(w.handle());
                 }
-                Event::Focus(false) => (shift, ctrl) = (false, false),
+                Event::Focus(false) => {
+                    (shift, ctrl) = (false, false);
+                    if leaves.take().is_some() {
+                        hidden = true;
+                        w.hide();
+                    }
+                }
                 Event::PadCame(id) => pads.extend(sdl::Pad::open(id).ok()),
                 Event::PadWent(id) => pads.retain(|p| p.id != id),
                 _ => {}
@@ -327,6 +336,10 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
             dirty = true;
         }
         dirty |= app.busy();
+        if leaves.is_some_and(|l| l.elapsed() > Duration::from_secs(10)) {
+            (leaves, hidden) = (None, true);
+            w.hide();
+        }
         if !dirty && !hidden {
             continue;
         }
@@ -367,10 +380,13 @@ fn window(own: &Path, opened: Opened, updated: bool) -> Result<(), String> {
         for a in std::mem::take(&mut app.acts) {
             match a {
                 Act::Close => return Ok(()),
-                Act::Hide => {
+                // (A test's window is never in front.)
+                Act::Hide if quiet => {
                     hidden = true;
                     w.hide();
                 }
+                Act::Hide => leaves = Some(Instant::now()),
+                Act::Show if leaves.take().is_some() && !hidden => {}
                 Act::Show if hidden => {
                     (hidden, dirty) = (false, true);
                     if quiet {

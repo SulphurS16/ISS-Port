@@ -105,6 +105,9 @@ static RATE: AtomicU32 = AtomicU32::new(0);
 pub fn rate(thousandths: u32) {
     if RATE.swap(thousandths, Relaxed) != thousandths {
         say!("the display shows {:.2} pictures a second", thousandths as f64 / 1e3);
+        if thousandths > 0 {
+            graphics::screen::rate(thousandths as f64 / 1e3);
+        }
         // (Tests keep the limit they have.)
         if !as_tests() {
             limit();

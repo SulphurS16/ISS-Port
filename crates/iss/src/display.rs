@@ -116,6 +116,14 @@ pub fn lap(name: &str) {
         say!("  frames over 10 ms: {}", long.join(", "));
     }
 }
+/// Microseconds the game's frames were held, since the start: by a limit, by the display, by the card. (What it needs itself is what is left: `graphics::between`.)
+static HELD: AtomicU64 = AtomicU64::new(0);
+pub fn held(since: Instant) {
+    HELD.fetch_add(since.elapsed().as_micros() as u64, Relaxed);
+}
+pub fn held_so_far() -> u64 {
+    HELD.load(Relaxed)
+}
 /// Whether laps are being taken: then every frame is timed on the card, too.
 pub fn lapped() -> bool {
     LAP.lock().unwrap().is_some()
@@ -142,11 +150,12 @@ pub fn shown() {
     let mut p = PACE.lock().unwrap();
     let p = p.get_or_insert(Pace { next: now, since: now, frames: 0, last: now, longest: Duration::ZERO });
     p.frames += 1;
+    crate::hitches::frame(now - p.last);
     p.longest = p.longest.max(now - p.last);
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
-        let window = crate::graphics::screen::shown().map_or(String::new(), |(a, b, late, uneven)| format!("; to the window {a} and {b} between them ({late} late), uneven by {uneven} us"));
-        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::begins::told() + &crate::cloth::told() + &crate::scenes::told() + &crate::graphics::shutter::given().unwrap_or_default());
+        let window = crate::graphics::screen::shown().map_or(String::new(), |s| format!("; to the window {s}"));
+        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::hitches::told() + &crate::begins::told() + &crate::cloth::told() + &crate::scenes::told() + &crate::graphics::shutter::given().unwrap_or_default());
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
     // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then
@@ -157,22 +166,27 @@ pub fn shown() {
         n if locked && (n == 0 || n > 30) => 30,
         n => n,
     };
+    // (With V-Sync the display itself holds the frames, where the limit isn't lower than its rate: `screen::paces`. A film with a load under it needs none either, but not thousands.)
+    let paced = crate::graphics::screen::paces() && (limit == 0 || limit as f64 >= crate::settings::screen_rate() as f64 / 1e3 - 0.5);
+    let step = (limit > 0 && !paced).then(|| Duration::from_secs(1) * crate::graphics::between::share() / limit);
     if crate::packages::hurries() {
         // (Nobody plays, and a load goes on by one small step after another, many of them one a frame. But no frame is shorter than a millisecond, which no part of the
         // game is made for.)
         sys::time::sleep_until(now + Duration::from_millis(1));
         p.next = Instant::now();
-    } else if limit > 0 {
-        // (Behind by more than a frame: from here on again, no catching up. Pictures between frames share the limit with them.)
-        let step = Duration::from_secs(1) * crate::graphics::between::share() / limit;
-        p.next = if p.next + step < now { now } else { p.next + step };
+    } else if let Some(step) = step.or((crate::packages::HOLDS.load(Relaxed) && !paced).then_some(Duration::from_micros(4_167))) {
+        // (One that came late may have the next a little earlier, by a step at most. Pictures between frames share the limit with them.)
+        p.next = (p.next + step).max(now.checked_sub(step).unwrap_or(now));
         sys::time::sleep_until(p.next);
+        held(now);
     }
     if !crate::begins::goes_through() {
         crate::graphics::particles::settle(false);
     }
     // (From here on the game is at its next frame.)
+    let from = Instant::now();
     crate::begins::begin(crate::graphics::frame::handed_over() + 1);
+    held(from);
 }
 
 // SAFETY, for all of these: the game's own places.

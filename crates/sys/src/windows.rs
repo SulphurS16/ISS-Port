@@ -737,6 +737,11 @@ pub fn window_behind(handle: usize) {
     unsafe { SetWindowPos(handle as _, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
 }
 
+pub fn let_in_front(process: u32) {
+    // SAFETY: a number.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(process) };
+}
+
 pub fn light_frame(handle: usize) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     let dark = 0i32;

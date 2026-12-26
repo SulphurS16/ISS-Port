@@ -182,9 +182,8 @@ pub fn begin(number: u64) {
         WAITED[0].fetch_add(from.elapsed().as_micros() as u64, Relaxed);
     } else if way == Way::Own && !crate::packages::hurries() {
         let from = Instant::now();
-        let rate = settings::screen_rate();
-        if rate > 0 {
-            screen::begin(number, between::pictures(), rate as f64 / 1e3);
+        if settings::screen_rate() > 0 {
+            screen::begin(between::pictures());
         }
         // (Pictures between two frames need the next frame's camera early: it can't begin later.)
         if !between::on() {
@@ -234,6 +233,7 @@ host::for_game! {
         if !frame::is_done_with(before) {
             let t = Instant::now();
             frame::done_with(before);
+            crate::display::held(t);
             if let Some(s) = &mut *STATE.lock().unwrap() {
                 s.learned.held(next, t.elapsed().as_secs_f64() * 1e3);
             }

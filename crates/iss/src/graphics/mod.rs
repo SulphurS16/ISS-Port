@@ -17,6 +17,7 @@ pub mod hdr;
 pub mod line;
 pub mod looks;
 pub mod marks;
+mod moments;
 pub mod particles;
 pub mod pictures;
 pub mod placement;
@@ -123,6 +124,13 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     between::start();
     resolve::start();
     Ok(())
+}
+/// The port's own small programs for the card, all of them made at once, whatever the settings are: with nothing kept by the driver yet each takes it up to some hundredths of a second, and the
+/// first picture between two frames, or the first moment an effect is switched on, would wait for that.
+pub fn own_ahead() {
+    let g = core().g;
+    let l = [&bend::BEND, &crisp::CRISP, &shutter::SHUTTER, &size::SCALE];
+    l.into_iter().chain(resolve::OWN).chain(gnm::own::ALL).for_each(|p| _ = p.pipeline(g));
 }
 /// The card finishes what it is at and gets nothing more. For the very end. `answers`: it still does.
 pub fn rest(answers: bool) {

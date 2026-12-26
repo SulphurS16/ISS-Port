@@ -2,13 +2,13 @@
 //!
 //! Whoever writes something writes it in English and passes it through `say`; what has no entry stays English. All of it is short, and none of it has a colon or a
 //! semicolon, in any language (the owner, 2026-12-24). `words/en.txt` has every text, a line each; the other files have the English one, a tab, and theirs. `{}`
-//! stands for what changes in it. (Most of the words are those of the owner's Bloodborne port, `crates/config/src/words`, so that both say the same.)
+//! stands for what changes in it. (Whatever the owner's First Light port shows too is worded as there, in every language: `crates/config/src/words`.)
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// The languages, by the engine's names for them, and their texts. (Spanish is that of Latin America, Portuguese that of Brazil.)
-pub const LANGUAGES: [(&str, &str); 18] = [
+/// The languages, by the engine's names for them, and their texts (none: English).
+pub const LANGUAGES: [(&str, &str); 22] = [
     ("english", ""),
     ("french", include_str!("words/fr.txt")),
     ("spanish", include_str!("words/es.txt")),
@@ -27,7 +27,39 @@ pub const LANGUAGES: [(&str, &str); 18] = [
     ("korean", include_str!("words/ko.txt")),
     ("chinese", include_str!("words/zh-TW.txt")),
     ("chinese_s", include_str!("words/zh-CN.txt")),
+    ("latino", include_str!("words/es-419.txt")),
+    ("brazilian", include_str!("words/pt-BR.txt")),
+    ("quebecois", include_str!("words/fr.txt")),
+    ("british", ""),
 ];
+/// What a player reads as each one's name: in its own words.
+pub fn called(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "english" => "English",
+        "british" => "English (UK)",
+        "french" => "Français",
+        "quebecois" => "Français (Canada)",
+        "spanish" => "Español (España)",
+        "latino" => "Español (Latinoamérica)",
+        "portuguese" => "Português (Portugal)",
+        "brazilian" => "Português (Brasil)",
+        "german" => "Deutsch",
+        "italian" => "Italiano",
+        "dutch" => "Nederlands",
+        "polish" => "Polski",
+        "russian" => "Русский",
+        "danish" => "Dansk",
+        "norwegian" => "Norsk",
+        "swedish" => "Svenska",
+        "finnish" => "Suomi",
+        "turkish" => "Türkçe",
+        "japanese" => "日本語",
+        "korean" => "한국어",
+        "chinese" => "繁體中文",
+        "chinese_s" => "简体中文",
+        _ => return None,
+    })
+}
 /// Which of them has this name.
 pub fn number(name: &str) -> Option<usize> {
     LANGUAGES.iter().position(|l| l.0 == name)
@@ -45,13 +77,20 @@ pub fn letters() -> std::collections::BTreeSet<char> {
     let plain = (' '..='~').chain('\u{a0}'..='\u{ff}');
     LANGUAGES[language()].1.chars().filter(|c| !c.is_control()).chain(plain).collect()
 }
-/// Which of them a system's language is (`de`, and the country where there is one), if one.
+/// Which of them a system's language is ("de", "pt-BR", "zh_Hant_TW"), if one.
 pub fn of_system(language: &str) -> Option<usize> {
-    let language = language.to_ascii_lowercase();
-    number(match language.get(..2)? {
+    let mut w = language.split(['-', '_']).map(str::to_ascii_lowercase);
+    let first = w.next()?;
+    let more: Vec<String> = w.collect();
+    let is = |l: &[&str]| more.iter().any(|m| l.contains(&m.as_str()));
+    number(match first.as_str() {
+        "en" if is(&["gb", "ie", "au", "nz"]) => "british",
         "en" => "english",
+        "fr" if is(&["ca"]) => "quebecois",
         "fr" => "french",
-        "es" => "spanish",
+        "es" if is(&["es"]) || more.is_empty() => "spanish",
+        "es" => "latino",
+        "pt" if is(&["br"]) => "brazilian",
         "pt" => "portuguese",
         "de" => "german",
         "it" => "italian",
@@ -59,19 +98,18 @@ pub fn of_system(language: &str) -> Option<usize> {
         "pl" => "polish",
         "ru" => "russian",
         "da" => "danish",
-        "no" | "nb" | "nn" => "norwegian",
+        "nb" | "no" | "nn" => "norwegian",
         "sv" => "swedish",
         "fi" => "finnish",
         "tr" => "turkish",
         "ja" => "japanese",
         "ko" => "korean",
         // (Written the old way in Taiwan, Hong Kong and Macau.)
-        "zh" if ["tw", "hk", "mo", "hant"].iter().any(|c| language.contains(c)) => "chinese",
-        "zh" => "chinese_s",
+        "zh" if is(&["cn", "sg", "hans"]) || more.is_empty() => "chinese_s",
+        "zh" => "chinese",
         _ => return None,
     })
 }
-/// A language's words by the English ones.
 fn words(of: usize) -> &'static HashMap<&'static str, &'static str> {
     static ALL: [OnceLock<HashMap<&'static str, &'static str>>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
     ALL[of].get_or_init(|| LANGUAGES[of].1.lines().filter_map(|l| l.split_once('\t')).collect())
@@ -118,32 +156,42 @@ mod tests {
     use std::collections::HashSet;
 
     fn known() -> HashSet<&'static str> {
-        include_str!("words/en.txt").lines().filter(|l| !l.is_empty()).collect()
+        include_str!("words/en.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect()
     }
+    /// The owner's wishes (2026-12-24): every language has every text, short, without a colon or a semicolon.
     #[test]
     fn every_language_has_every_text_and_none_has_a_colon() {
         let (known, mut bad) = (known(), Vec::new());
-        let ends = |t: &str| t.ends_with(['.', '?', '!']);
-        for (name, file) in &LANGUAGES[1..] {
+        let ends = |t: &str| t.ends_with(['.', '?', '!', '。', '？', '！']);
+        // (Signs twice as wide count twice.)
+        let long = |t: &str| t.chars().map(|c| 1 + (c >= '\u{1100}') as usize).sum::<usize>();
+        for (name, file) in LANGUAGES.iter().filter(|l| !l.1.is_empty()) {
             let mut seen = HashSet::new();
             for l in file.lines() {
                 let Some((from, to)) = l.split_once('\t') else { bad.push(format!("{name}, no tab, {l}")); continue };
                 let gaps = |t: &str| t.matches("{}").count();
                 // (A sentence is one in every language, and as many things are put into it. A word cut short ends with a dot in some. In the East menus go without.)
                 let without = of_the_east(name);
-                if !known.contains(from) || !seen.insert(from) || to.is_empty() || gaps(from) != gaps(to) || ends(from) != ends(to) && to.chars().count() > 6 && !without {
+                if !known.contains(from) || !seen.insert(from) || to.trim() != to || to.is_empty() || gaps(from) != gaps(to) || ends(from) != ends(to) && long(to) > 8 && !without && !from.ends_with("{}") {
                     bad.push(format!("{name}, {from} / {to}"));
                 }
                 if [from, to].iter().any(|t| t.contains([':', ';', '\u{ff1a}', '\u{ff1b}'])) {
                     bad.push(format!("{name}, a colon or a semicolon in {to}"));
                 }
-                if to.chars().count() > if ends(from) || from.contains("{}") { 130 } else { 40 } {
-                    bad.push(format!("{name}, too long, {to}"));
+                if long(to) > if ends(from) || from.contains("{}") { 100 } else { 40 } {
+                    bad.push(format!("{name}, too long ({}), {to}", long(to)));
                 }
             }
             bad.extend(known.iter().filter(|k| !seen.contains(**k)).map(|k| format!("{name}, missing, {k}")));
         }
         assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    }
+    #[test]
+    fn a_systems_language_by_its_country() {
+        let of = |l: &str| of_system(l).map(|n| LANGUAGES[n].0);
+        assert_eq!([of("de-AT"), of("pt-BR"), of("pt_PT.UTF-8"), of("es-MX"), of("es-ES"), of("es")], [Some("german"), Some("brazilian"), Some("portuguese"), Some("latino"), Some("spanish"), Some("spanish")]);
+        assert_eq!([of("zh_Hant_TW"), of("zh-HK"), of("zh-CN"), of("zh"), of("en-GB"), of("fr-CA"), of("nb-NO"), of("xx")], [Some("chinese"), Some("chinese"), Some("chinese_s"), Some("chinese_s"), Some("british"), Some("quebecois"), Some("norwegian"), None]);
+        assert!(LANGUAGES[0].0 == "english" && LANGUAGES.iter().all(|l| called(l.0).is_some()));
     }
     /// What the settings, the pages, the controls and the ends of a run say, and what the two programs pass through `say`, `fill` and the like, is on the list.
     #[test]

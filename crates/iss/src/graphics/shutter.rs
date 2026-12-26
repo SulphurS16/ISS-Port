@@ -10,6 +10,11 @@
 //! frame before: that is put back behind the blur. **A leap is blurred in the frame it happens in, once**, as on the console: what comes behind it looks back as if there had been none, for
 //! Delsin went along with it, and nobody could tell the card so any more. While the camera goes evenly both are the same, and the step is left out. Pictures between two frames (`between`) have it
 //! as well: a leap of the camera's is shared out among them.
+//!
+//! **What the mouse turns is hardly blurred** (since 2026-12-26). A sixtieth of a second is right for a thumb on a stick, which turns the view by three degrees in that time. A hand on a mouse turns
+//! it by fifteen, and the whole picture was smeared over a fifth of its width. So of the camera's way what the mouse did, a swing round whom it follows, counts for half the time the picture is
+//! shown, as it is on the console with its thirtieth of a second, and never further than `FAR`. Everything else keeps its blur: who runs, what flies, the camera's own way behind them.
+//! (After the owner's SOTC port, whose `told_of_the_mouse` came the same evening.)
 
 use super::calls::rd;
 use super::camera::{Camera, V3};
@@ -21,12 +26,14 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-static SHUTTER: Own = Own::new("the blur's way", include_bytes!("../../programs/shutter.spv"));
+pub(super) static SHUTTER: Own = Own::new("the blur's way", include_bytes!("../../programs/shutter.spv"));
 
 /// The time the engine's blur spans.
 pub const SPAN: f64 = 0.0166;
-/// When a camera was there, and how far leaps had taken it by then in all.
-struct Went(f64, Camera, V3);
+/// The farthest the turning by mouse blurs, in parts of the picture's width.
+const FAR: f64 = 0.005;
+/// When a camera was there, how far leaps had taken it by then in all, and how far the mouse had turned it (to the left, up).
+struct Went(f64, Camera, V3, [f64; 2]);
 /// The camera's way as the last frames had it.
 #[derive(Default)]
 struct Line {
@@ -35,6 +42,8 @@ struct Line {
     went: VecDeque<Went>,
     /// What the frame at hand is given.
     plan: Option<Plan>,
+    /// Where he stands whom the camera follows.
+    hero: Option<V3>,
 }
 static LINE: Mutex<Option<Line>> = Mutex::new(None);
 /// Whether the frame at hand is given anything.
@@ -107,8 +116,10 @@ fn plan(now: &Camera, before: &Camera, then: &Camera, step: f64, size: (u32, u32
     (!alike || own < 0.95).then_some(Plan { frame, span, part: 1.0 / times, own })
 }
 impl Line {
-    fn seen(&mut self, now: Option<&Camera>, cut: bool, step: f64, size: (u32, u32)) {
+    /// `turned`: how far the mouse has turned it in all; `hero`: whom it follows.
+    fn seen(&mut self, now: Option<&Camera>, cut: bool, step: f64, size: (u32, u32), turned: [f64; 2], hero: Option<V3>) {
         self.plan = None;
+        self.hero = hero;
         self.now += step;
         let Some(now) = now else { return self.went.clear() };
         if cut {
@@ -119,7 +130,7 @@ impl Line {
             self.went.pop_back();
         }
         let leapt = self.leapt(now, step);
-        self.went.push_back(Went(self.now, now.clone(), leapt));
+        self.went.push_back(Went(self.now, now.clone(), leapt, turned));
         // (Pictures between the frame before and this one look back from there.)
         let ago = self.went[self.went.len().saturating_sub(2)].0 - SPAN;
         while self.went.len() > 2 && self.went[1].0 <= ago {
@@ -143,10 +154,22 @@ impl Line {
     }
     /// For a picture at a time, so long after the one before it.
     fn plan(&self, from: &Camera, before: &Camera, at: f64, step: f64, size: (u32, u32)) -> Option<Plan> {
-        if step <= 0.0 || step > 0.95 * SPAN {
+        let k = self.went.iter().position(|w| w.0 > at - SPAN).filter(|k| *k > 0)?;
+        // How far the mouse turned the view by a time, and in the time the blur spans.
+        let turned = |t: f64| {
+            let k = self.went.iter().position(|w| w.0 >= t).unwrap_or(self.went.len() - 1).max(1);
+            let (a, b) = (&self.went[k - 1], &self.went[k]);
+            let f = ((t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0);
+            [0, 1].map(|i| a.3[i] + (b.3[i] - a.3[i]) * f)
+        };
+        let (now, then) = (turned(at), turned(at - SPAN));
+        let mouse = [now[0] - then[0], now[1] - then[1]];
+        let far = from.moves(mouse[0], mouse[1], size);
+        // (By a point or two it doesn't matter.)
+        let by_hand = far > 2.0;
+        if step <= 0.0 || step > if by_hand { 0.1 } else { 0.95 * SPAN } {
             return None;
         }
-        let k = self.went.iter().position(|w| w.0 > at - SPAN).filter(|k| *k > 0)?;
         // (Leaps before this frame are taken out of the way: where it would have been, had they come before. One in this very frame isn't.)
         let known = self.went[self.went.len() - 2].2;
         let on = |w: &Went| {
@@ -156,7 +179,15 @@ impl Line {
             c
         };
         let (a, b) = (&self.went[k - 1], &self.went[k]);
-        plan(from, before, &on(a).between(&on(b), (at - SPAN - a.0) / (b.0 - a.0), [0.0; 2]), step, size)
+        let mut there = on(a).between(&on(b), (at - SPAN - a.0) / (b.0 - a.0), [0.0; 2]);
+        if by_hand {
+            // (As if the hand had begun later by as much.)
+            let time = (0.5 * step / SPAN).min(1.0);
+            let counts = time * (FAR * size.0 as f64 / (far * time)).min(1.0);
+            let round = self.hero.map_or(there.place, |h| there.ahead_at(h));
+            there = there.swung(round, mouse[0] * (1.0 - counts), mouse[1] * (1.0 - counts));
+        }
+        plan(from, before, &there, step, size)
     }
     /// For one between the last two frames.
     fn between(&self, b: &Between, size: (u32, u32)) -> Option<Plan> {
@@ -171,7 +202,7 @@ pub fn seen(now: Option<&Camera>, cut: bool, step: f32, size: (u32, u32)) {
     const STRONG: u32 = 0xe87c18;
     let mut l = LINE.lock().unwrap();
     let l = l.get_or_insert_default();
-    l.seen(now, cut, step.clamp(0.0, 0.1) as f64, size);
+    l.seen(now, cut, step.clamp(0.0, 0.1) as f64, size, crate::mouse::turned(), super::between::hero());
     // SAFETY: a number of the engine's, on its main thread.
     let blurs = unsafe { rd::<f32>(host::at(STRONG)) } > 0.0;
     let on = blurs && ON.load(Relaxed);
@@ -269,7 +300,7 @@ mod tests {
         for rate in [30.0, 60.0, 90.0, 165.0, 450.0, 1000.0] {
             let mut l = Line::default();
             for i in 0..100 {
-                l.seen(Some(&at([8.9e4 + i as f64 * 900.0 / rate, -5.9e4, 2200.0], i as f64 * 60.0 / rate)), i == 0, 1.0 / rate, SIZE);
+                l.seen(Some(&at([8.9e4 + i as f64 * 900.0 / rate, -5.9e4, 2200.0], i as f64 * 60.0 / rate)), i == 0, 1.0 / rate, SIZE, [0.0; 2], None);
                 assert_eq!(l.plan, None, "{rate}: {i}");
             }
         }
@@ -282,7 +313,7 @@ mod tests {
         let mut long = vec![];
         for i in 0..40 {
             x += if i == 20 { 44.0 } else { 0.45 };
-            l.seen(Some(&at([x, 0.0, 200.0], 0.0)), i == 0, 1.0 / 450.0, SIZE);
+            l.seen(Some(&at([x, 0.0, 200.0], 0.0)), i == 0, 1.0 / 450.0, SIZE, [0.0; 2], None);
             long.push(l.plan.map(|p| (blur(&p, [0.05, 0.05, 10.0 / 1200.0]), p.own, p.part)));
         }
         assert!(long[..20].iter().all(Option::is_none), "{long:?}");
@@ -302,7 +333,7 @@ mod tests {
             round += (now - told) as f64 * 0.8;
             told = now;
             x += if i == 60 { 44.0 } else { 0.0 };
-            l.seen(Some(&at([0.0, x, 200.0], round)), i == 0, 1.0 / 240.0, SIZE);
+            l.seen(Some(&at([0.0, x, 200.0], round)), i == 0, 1.0 / 240.0, SIZE, [0.0; 2], None);
             blurs.push(l.plan.map(|p| blur(&p, [0.5, 0.5, 10.0 / 2000.0])));
         }
         let mean = blurs[10..60].iter().flatten().sum::<f32>() / blurs[10..60].iter().flatten().count() as f32;
@@ -320,7 +351,7 @@ mod tests {
             round += (now - told) as f64 * 0.8;
             told = now;
             let camera = at([0.0, 0.0, 200.0], round);
-            l.seen(Some(&camera), i == 0, 1.0 / 165.0, SIZE);
+            l.seen(Some(&camera), i == 0, 1.0 / 165.0, SIZE, [0.0; 2], None);
             let by_frame = way(&camera.since(&last), [0.5, 0.5, 0.0]).unwrap()[0].abs() * SIZE.0 as f32 * (SPAN * 165.0) as f32;
             last = camera;
             if i > 4 {
@@ -339,7 +370,7 @@ mod tests {
         // At 100 frames a second with a picture between: each of the two has half of the leap, and no more of a blur than the leap itself.
         let mut l = Line::default();
         for i in 0..10 {
-            l.seen(Some(&at([i as f64 * 2.0 + if i == 9 { 44.0 } else { 0.0 }, 0.0, 200.0], 0.0)), i == 0, 0.01, SIZE);
+            l.seen(Some(&at([i as f64 * 2.0 + if i == 9 { 44.0 } else { 0.0 }, 0.0, 200.0], 0.0)), i == 0, 0.01, SIZE, [0.0; 2], None);
         }
         let (a, b) = (at([16.0, 0.0, 200.0], 0.0), at([62.0, 0.0, 200.0], 0.0));
         let half = a.between(&b, 0.5, [0.0; 2]);
@@ -352,20 +383,53 @@ mod tests {
         // Evenly on: the engine's own.
         let mut l = Line::default();
         for i in 0..10 {
-            l.seen(Some(&at([i as f64 * 2.0, 0.0, 200.0], 0.0)), i == 0, 0.01, SIZE);
+            l.seen(Some(&at([i as f64 * 2.0, 0.0, 200.0], 0.0)), i == 0, 0.01, SIZE, [0.0; 2], None);
         }
         let (a, b) = (at([16.0, 0.0, 200.0], 0.0), at([18.0, 0.0, 200.0], 0.0));
         assert_eq!(l.between(&Between { from: &a.between(&b, 0.5, [0.0; 2]), before: &a, parts: [0.5, 0.0] }, SIZE), None);
     }
     #[test]
+    fn a_hand_on_the_mouse_smears_nothing() {
+        // The view swings round somebody four metres ahead, by 600 degrees a second.
+        let hero = [100.0, 50.0, 180.0];
+        for rate in [30.0, 60.0, 165.0, 450.0] {
+            let stands = |round: f64| {
+                let c = at([0.0; 3], round);
+                at([hero[0] - 400.0 * c.ahead[0], hero[1] - 400.0 * c.ahead[1], hero[2]], round)
+            };
+            let (mut hand, mut stick) = (Line::default(), Line::default());
+            for i in 0..60 {
+                let round = i as f64 * 600.0 / rate;
+                hand.seen(Some(&stands(round)), i == 0, 1.0 / rate, SIZE, [round.to_radians(), 0.0], Some(hero));
+                stick.seen(Some(&stands(round)), i == 0, 1.0 / rate, SIZE, [0.0; 2], Some(hero));
+            }
+            let far = [0.5, 0.5, 0.0];
+            let b = blur(&hand.plan.unwrap(), far);
+            assert!(b > 1.0 && b < 0.0056 * SIZE.0 as f32, "{rate}: {b}");
+            // Whom it swings about stays as he is; by the stick all is as it was.
+            assert!(blur(&hand.plan.unwrap(), [0.5, 0.5, 10.0 / 400.0]) < 1.0);
+            // (None: the engine's own way, all of it.)
+            assert!(stick.plan.is_none_or(|p| blur(&p, far) > 10.0 * b), "{rate}");
+        }
+        // Slowly it is half the picture's time: 20 degrees a second at 60, a twelfth of a degree.
+        let mut l = Line::default();
+        for i in 0..30 {
+            let round = i as f64 / 3.0;
+            l.seen(Some(&at([0.0; 3], round)), i == 0, 1.0 / 60.0, SIZE, [round.to_radians(), 0.0], None);
+        }
+        let b = blur(&l.plan.unwrap(), [0.5, 0.5, 0.0]);
+        let whole = (20.0 * SPAN).to_radians() * 1.43 * 1280.0;
+        assert!((b as f64 / whole - 0.5).abs() < 0.02, "{b} of {whole}");
+    }
+    #[test]
     fn a_cut_begins_anew() {
         let mut l = Line::default();
         for i in 0..20 {
-            l.seen(Some(&at([i as f64 * 5.0, 0.0, 200.0], 0.0)), i == 0, 1.0 / 450.0, SIZE);
+            l.seen(Some(&at([i as f64 * 5.0, 0.0, 200.0], 0.0)), i == 0, 1.0 / 450.0, SIZE, [0.0; 2], None);
         }
-        l.seen(Some(&at([9e4, 0.0, 200.0], 90.0)), true, 1.0 / 450.0, SIZE);
+        l.seen(Some(&at([9e4, 0.0, 200.0], 90.0)), true, 1.0 / 450.0, SIZE, [0.0; 2], None);
         assert!(l.plan.is_none() && l.went.len() == 1);
-        l.seen(None, true, 1.0 / 450.0, SIZE);
+        l.seen(None, true, 1.0 / 450.0, SIZE, [0.0; 2], None);
         assert!(l.went.is_empty());
     }
 }

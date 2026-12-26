@@ -8,7 +8,7 @@ use config::paths::Paths;
 use std::path::{Path, PathBuf};
 
 /// What else the game writes, beside what `Paths` lists.
-const MORE: [&str; 5] = ["running.lock", "icon.png", "download", crate::app::NO_CHECK, config::device::FILE];
+const MORE: [&str; 5] = [config::paths::LOCK, "icon.png", "download", crate::app::NO_CHECK, config::device::FILE];
 /// What goes with the saves.
 const WITH_SAVES: [&str; 3] = [keeping::BACKUPS, keeping::IMPORT, "trophies.txt"];
 

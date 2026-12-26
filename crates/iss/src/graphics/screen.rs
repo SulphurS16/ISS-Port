@@ -1,13 +1,17 @@
 //! The finished picture in the window: scaled to fit, black where the window is wider or higher than it.
 //!
 //! The window's images are asked for ahead and drawn on once the window has given them back, which the processor looks at, for a moment at most: nothing of the
-//! card's ever waits for the window. A thread of its own hands each picture to the display at its moment, so whoever draws never waits for that either. When the
+//! card's ever waits for the window. A thread of its own hands each picture to the display, so whoever draws never waits for that either. When the
 //! display takes no pictures (it sleeps, the PC is locked, the window is small), the game goes on and none are shown until it does again. With V-Sync another thread
 //! hears when each picture is on the screen, where the device can tell (`line`).
 //!
+//! **When each is handed over.** With V-Sync and as many pictures as the display takes: at once, in their order; the display's own steps are the most even there are. Otherwise at its moment
+//! (`moments`), once the card is through with it. While a place is loaded one for each of the display's steps, whatever is ready then.
+//!
 //! (After the owner's First Light port, `crates/screen/src/window.rs`.)
 
-use super::line::{Line, Place};
+use super::line::{Handed, Line, Place};
+use super::moments::{Evenly, Moments};
 use super::{bend, core, hdr};
 use crate::{begins, say};
 use gnm::gpu::{Access, Commands, Image, Mark, Present, Refusal, Region, Surface, Swapchain};
@@ -26,16 +30,15 @@ const SILENCE: Duration = Duration::from_millis(250);
 /// What the threads that show and that listen share with who draws.
 struct Screen {
     images: Mutex<Swapchain>,
-    /// Pictures drawn, in their order: the images' version, which of them, its moment, and its place among all.
-    drawn: Mutex<VecDeque<(u64, usize, Instant, Place)>>,
+    /// Pictures drawn, in their order, and how many aren't handed over yet.
+    drawn: Mutex<VecDeque<Drawn>>,
     more: Condvar,
-    /// Pictures shown: the frames, those between; those between that came late (their moment had passed by a millisecond when they were drawn, or the next frame was
-    /// there already); and microseconds: the sum of how far each step from one picture to the next was from the one before it.
-    counts: [AtomicU64; 4],
-    last: Mutex<(Option<Instant>, f64)>,
-    /// The pictures in line for the display, with V-Sync; its step in nanoseconds.
+    open: AtomicU32,
+    /// Pictures shown: the frames, those between; and how many were ready later than they were to be shown, where they have a moment.
+    counts: [AtomicU64; 3],
+    evenly: Mutex<Evenly>,
+    /// The pictures in line for the display, with V-Sync.
     line: (Mutex<Line>, Condvar),
-    step: AtomicU64,
     /// With V-Sync the display took a picture: when, in microseconds since `began`. (0: it doesn't pace anything now.)
     took: AtomicU64,
     began: Instant,
@@ -43,15 +46,31 @@ struct Screen {
 }
 /// What whoever draws knows of the window.
 struct Drawing {
+    /// While a place is loaded: when the next picture is taken.
+    next: Instant,
     asked_hdr: Instant,
     /// The display took no picture for so long that nobody waits for it any more.
     rests: bool,
+}
+/// A picture drawn into one of the window's images.
+struct Drawn {
+    /// The images' version, which of them, the submission that draws it.
+    version: u64,
+    image: usize,
+    submission: u64,
+    of: Place,
+    /// The moment it shows, and whether it is held for that.
+    moment: Instant,
+    held: bool,
+    film: Option<(usize, i64)>,
 }
 static SCREEN: OnceLock<Screen> = OnceLock::new();
 /// The window's size as it was last told; its images are of another one, or wrong otherwise; how frames wait for the display.
 static SIZE: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 static STALE: AtomicBool = AtomicBool::new(false);
 static MODE: Mutex<Present> = Mutex::new(Present::Wait);
+/// The display's step, in nanoseconds.
+static STEP: AtomicU64 = AtomicU64::new(16_666_667);
 /// The game's frames so far.
 static FRAME: AtomicU64 = AtomicU64::new(0);
 pub fn frame() -> u64 {
@@ -70,13 +89,13 @@ pub fn open(s: Surface, size: (u32, u32), mode: Present) -> Result<(), String> {
         images: Mutex::new(c),
         drawn: Mutex::default(),
         more: Condvar::new(),
+        open: AtomicU32::new(0),
         counts: Default::default(),
-        last: Mutex::new((None, 0.0)),
+        evenly: Mutex::default(),
         line: (Mutex::new(Line::new()), Condvar::new()),
-        step: AtomicU64::new(16_666_667),
         took: AtomicU64::new(0),
         began: Instant::now(),
-        drawing: Mutex::new(Drawing { asked_hdr: Instant::now(), rests: false }),
+        drawing: Mutex::new(Drawing { next: Instant::now(), asked_hdr: Instant::now(), rests: false }),
     };
     let s = SCREEN.get_or_init(|| screen);
     std::thread::Builder::new().name("shows".into()).spawn(move || s.run()).map_err(|e| e.to_string())?;
@@ -147,14 +166,13 @@ fn fit(p: (u32, u32), w: (u32, u32)) -> ([i32; 3], [u32; 3]) {
 pub fn show_frame(p: Option<&Image>) {
     let n = FRAME.fetch_add(1, Relaxed) + 1;
     if let Some(p) = p {
-        show(p, Instant::now(), (n, 0));
+        show(p, crate::even::time_of(n).unwrap_or_else(Instant::now), (n, 0));
     }
 }
-/// Shows a picture that is drawn by what the card already has to do, at a moment. `of`: its place among all (one between two frames is left out where no image is
-/// free). False: there is nothing to show it on.
-pub fn show(p: &Image, when: Instant, of: Place) -> bool {
+/// Shows a picture that is drawn by what the card already has to do. `moment`: the one it shows; `of`: its place among all. False: there is nothing to show it on.
+pub fn show(p: &Image, moment: Instant, of: Place) -> bool {
     let Some(s) = SCREEN.get() else { return false };
-    s.show(p, when, of).unwrap_or_else(|e| {
+    s.show(p, moment, of).unwrap_or_else(|e| {
         say!("the picture isn't shown: {e}");
         false
     })
@@ -171,20 +189,39 @@ impl Screen {
             }
         }
     }
-    fn show(&self, p: &Image, when: Instant, of: Place) -> Result<bool, String> {
+    /// One of the display's steps.
+    fn a_step(&self) -> Duration {
+        Duration::from_nanos(STEP.load(Relaxed))
+    }
+    /// Pictures that were drawn and don't come to the window any more.
+    fn forget_drawn(&self) {
+        let mut d = self.drawn.lock().unwrap();
+        self.open.fetch_sub(d.len() as u32, Relaxed);
+        d.clear();
+    }
+    fn show(&self, p: &Image, moment: Instant, of: Place) -> Result<bool, String> {
         let between = of.1 != 0;
         let size = (SIZE[0].load(Relaxed), SIZE[1].load(Relaxed));
         if size.0 == 0 || size.1 == 0 {
             return Ok(false);
         }
         let mut d = self.drawing.lock().unwrap();
-        // (While a place is loaded no frame waits for the display: one it has no room for isn't shown.)
-        let passes = between || crate::packages::hurries();
-        let until = Instant::now() + if passes || d.rests { Duration::ZERO } else { PATIENCE };
-        // (Images for the pictures between, which wait for their moment.)
-        let more = super::between::pictures() - 1;
+        // (While a place is loaded no frame waits for the display. It gets one for each of its steps, evenly spaced: whichever it had room for came two close together, then none.)
+        let hurried = crate::packages::hurries();
+        if hurried {
+            let now = Instant::now();
+            if now < d.next {
+                return Ok(false);
+            }
+            d.next = (d.next + self.a_step()).max(now);
+        }
+        // (A picture between that finds no image for long isn't worth waiting for: the next one comes.)
+        let until = Instant::now() + if hurried || d.rests { Duration::ZERO } else if between { PATIENCE / 3 } else { PATIENCE };
+        // (Images for the pictures between, which wait for their moment. As many all the time: with their number, which goes by the room there is, the window's images were made again in the middle of
+        // play.)
+        let more = if super::between::on() { 2 } else { 0 };
         let (images, next) = loop {
-            let Some(mut images) = self.images(until) else { return Ok(d.nothing(passes)) };
+            let Some(mut images) = self.images(until) else { return Ok(d.nothing(hurried || between)) };
             // (The display may be switched to HDR and back while the game runs.)
             if d.asked_hdr.elapsed() > Duration::from_secs(2) {
                 d.asked_hdr = Instant::now();
@@ -194,7 +231,7 @@ impl Screen {
             let wide = hdr::wide();
             if STALE.swap(false, Relaxed) || images.hdr.is_some() != wide || images.more < more {
                 // (What was drawn into the old images goes with them.)
-                self.drawn.lock().unwrap().clear();
+                self.forget_drawn();
                 self.line.0.lock().unwrap().given_up();
                 images.more = more;
                 let mode = *MODE.lock().unwrap();
@@ -212,7 +249,7 @@ impl Screen {
             // (The thread that shows needs them meanwhile: it is what gives images back.)
             drop(images);
             if Instant::now() >= until {
-                return Ok(d.nothing(passes));
+                return Ok(d.nothing(hurried || between));
             }
             std::thread::sleep(Duration::from_micros(200));
         };
@@ -244,61 +281,68 @@ impl Screen {
             k.buffers(Access::CopyFrom, Access::All);
         });
         bent.into_inner().unwrap()?;
-        g.submit_to_window(vec![l], images.signal(next))?;
+        let submission = g.submit_to_window(vec![l], images.signal(next))?;
         let version = images.version;
         drop(images);
-        self.drawn.lock().unwrap().push_back((version, next, when, of));
+        // (The makers' own ways of beginning frames late count on pictures going out at once.)
+        let held = !hurried && !matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost | begins::Way::AntiLag);
+        self.open.fetch_add(1, Relaxed);
+        self.drawn.lock().unwrap().push_back(Drawn { version, image: next, submission, of, moment, held, film: crate::movies::on_the_screen() });
         self.more.notify_one();
         Ok(true)
     }
-    /// Hands the pictures over, each at its moment. (One whose moment is still to come goes at once when the next frame's picture is there.)
+    /// Hands the pictures over, each when it is to be seen.
     fn run(&self) {
-        let mut number = 0;
+        let (mut number, mut moments, mut rate) = (0, Moments::new(), Rate::default());
+        let mut before: Option<Instant> = None;
         loop {
-            let (version, i, when, of) = {
+            let p = {
                 let mut q = self.drawn.lock().unwrap();
                 loop {
-                    let Some(&(_, _, when, _)) = q.front() else {
-                        q = self.more.wait(q).unwrap();
-                        continue;
-                    };
-                    let left = when.saturating_duration_since(Instant::now());
-                    if left.is_zero() || q.iter().skip(1).any(|x| x.3.1 == 0) {
-                        break q.pop_front().unwrap();
+                    match q.pop_front() {
+                        Some(p) => break p,
+                        None => q = self.more.wait(q).unwrap(),
                     }
-                    // (The system's sleep is good to half a millisecond or so; the rest is waited for awake.)
-                    drop(q);
-                    if left > Duration::from_micros(1500) {
-                        std::thread::sleep((left - Duration::from_millis(1)).min(Duration::from_millis(1)));
-                    } else {
-                        std::thread::yield_now();
-                    }
-                    q = self.drawn.lock().unwrap();
                 }
             };
+            let between = p.of.1 != 0;
+            // (With V-Sync and as many as the display takes, its own steps are the most even there are.)
+            let paced = *MODE.lock().unwrap() == Present::Wait && rate.fills(self.a_step());
+            let mut late = false;
+            if p.held && !paced {
+                core().g.wait(p.submission);
+                let (ready, step) = (Instant::now(), before.map_or(Duration::ZERO, |b| p.moment.saturating_duration_since(b)));
+                let needed = ready.saturating_duration_since(p.moment);
+                let turn = moments.turn(needed, step);
+                late = turn == needed;
+                sys::time::sleep_until(p.moment + turn);
+            }
+            before = Some(p.moment);
             let now = Instant::now();
-            let between = of.1 != 0;
             {
                 let mut images = self.images.lock().unwrap();
-                // (Drawn for a window that has changed since: that image is gone.)
-                if images.version != version {
+                // (Drawn for a window that has changed since: that image is gone. Taken from the line before it could be forgotten with the others.)
+                if images.version != p.version {
+                    self.open.fetch_sub(1, Relaxed);
                     continue;
                 }
-                number = number_of(of).max(number + 1);
+                number = number_of(p.of).max(number + 1);
                 let reflex = matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost);
                 if reflex {
                     images.reflex_mark(number, Mark::PresentBegin);
                 }
                 begins::presents(number);
-                let went = images.present(i, number);
+                let went = images.present(p.image, number);
                 if reflex {
                     images.reflex_mark(number, Mark::PresentEnd);
                 }
+                let mut told = false;
                 match went {
                     Ok(()) if images.mode == Present::Wait => {
                         self.took.store(self.began.elapsed().as_micros() as u64, Relaxed);
                         if images.tells() {
-                            self.line.0.lock().unwrap().on_the_way.push_back((number, of, Instant::now()));
+                            told = true;
+                            self.line.0.lock().unwrap().on_the_way.push_back(Handed { number, of: p.of, at: Instant::now(), moment: p.moment, film: p.film });
                             self.line.1.notify_all();
                         }
                     }
@@ -306,19 +350,15 @@ impl Screen {
                     Err(Refusal::Changed) => STALE.store(true, Relaxed),
                     Err(Refusal::Other(e)) => say!("the window: {e}"),
                 }
+                if !told {
+                    self.evenly.lock().unwrap().picture(p.moment, now, p.film);
+                }
             }
+            self.open.fetch_sub(1, Relaxed);
+            rate.picture(now);
             crate::meter::picture(now);
             self.counts[between as usize].fetch_add(1, Relaxed);
-            if between && now.saturating_duration_since(when) > Duration::from_millis(1) {
-                self.counts[2].fetch_add(1, Relaxed);
-            }
-            let mut l = self.last.lock().unwrap();
-            if let Some(t) = l.0 {
-                let step = (now - t).as_secs_f64() * 1e6;
-                self.counts[3].fetch_add((step - l.1).abs() as u64, Relaxed);
-                l.1 = step;
-            }
-            l.0 = Some(now);
+            self.counts[2].fetch_add(late as u64, Relaxed);
         }
     }
     /// Asks for each picture on its way whether it is on the screen, one after the other. (One thread alone: the driver tells a second one only at the next
@@ -329,7 +369,7 @@ impl Screen {
                 let mut l = self.line.0.lock().unwrap();
                 loop {
                     match l.on_the_way.front() {
-                        Some(x) => break (x.0, x.2),
+                        Some(x) => break (x.number, x.at),
                         None => l = self.line.1.wait(l).unwrap(),
                     }
                 }
@@ -337,11 +377,16 @@ impl Screen {
             let there = self.images.lock().unwrap().on_screen(number);
             let mut l = self.line.0.lock().unwrap();
             // (Another window's images since, or none on the way any more.)
-            if l.on_the_way.front().is_none_or(|x| x.0 != number) {
+            if l.on_the_way.front().is_none_or(|x| x.number != number) {
                 continue;
             }
             match there {
-                Some(true) => l.came(Instant::now(), Duration::from_nanos(self.step.load(Relaxed))),
+                Some(true) => {
+                    let now = Instant::now();
+                    if let Some(h) = l.came(now, self.a_step()) {
+                        self.evenly.lock().unwrap().picture(h.moment, now, h.film);
+                    }
+                }
                 Some(false) if since.elapsed() < SILENCE => {
                     drop(l);
                     std::thread::sleep(Duration::from_micros(200));
@@ -358,6 +403,32 @@ impl Screen {
         took != 0 && self.began.elapsed().as_micros() as u64 <= took + 100_000
     }
 }
+/// How many pictures a second went out lately, and whether that is as many as the display takes.
+#[derive(Default)]
+struct Rate {
+    last: VecDeque<Instant>,
+    fills: bool,
+}
+impl Rate {
+    fn picture(&mut self, now: Instant) {
+        // (Something was loaded: counted anew.)
+        if self.last.back().is_some_and(|b| now.saturating_duration_since(*b) > Duration::from_millis(100)) {
+            self.last.clear();
+        }
+        self.last.push_back(now);
+        if self.last.len() > 48 {
+            self.last.pop_front();
+        }
+    }
+    fn fills(&mut self, step: Duration) -> bool {
+        if let (Some(a), Some(b), n @ 16..) = (self.last.front(), self.last.back(), self.last.len()) {
+            let each = b.saturating_duration_since(*a) / (n as u32 - 1);
+            // (What it was stays where it wouldn't come.)
+            self.fills = each < step.mul_f32(if self.fills { 1.08 } else { 1.03 });
+        }
+        self.fills
+    }
+}
 impl Drawing {
     /// No image came: a picture that doesn't wait for one is left out (`passes`); for a frame that waited, the display takes nothing now.
     fn nothing(&mut self, passes: bool) -> bool {
@@ -368,20 +439,27 @@ impl Drawing {
     }
 }
 
-/// `frame` is about to begin: with V-Sync this waits until no more pictures than need to stand in line for the display (`line`), where the device tells that.
-/// `pictures`: shown from one frame to the next; `rate`: the display's.
-pub fn begin(frame: u64, pictures: u32, rate: f64) {
+/// Whether the display holds the frames now, by V-Sync: then they need no limit as high as its rate. (Two clocks that nearly agree, a limit of 166 on a display of 165.08, show a frame twice now and
+/// then or have one too many in line.)
+pub fn paces() -> bool {
+    SCREEN.get().is_some_and(Screen::paces)
+}
+/// The display's rate.
+pub fn rate(rate: f64) {
+    STEP.store((1e9 / rate.clamp(20.0, 1000.0)) as u64, Relaxed);
+}
+/// The next frame is about to begin: with V-Sync this waits until no more pictures than need to stand in line for the display (`line`), where the device tells that.
+/// `pictures`: shown from one frame to the next.
+pub fn begin(pictures: u32) {
     let Some(s) = SCREEN.get() else { return };
-    let step = Duration::from_secs_f64(1.0 / rate.clamp(20.0, 1000.0));
-    s.step.store(step.as_nanos() as u64, Relaxed);
+    let step = s.a_step();
     if !s.paces() {
         return;
     }
     // (Longer than it can take: then none comes, as while something is loaded without a picture, and nobody waits until one does.)
     let until = Instant::now() + step * 3 + Duration::from_millis(5);
     let mut l = s.line.0.lock().unwrap();
-    let before = l.before(frame, pictures);
-    while !l.quiet && l.seen < before {
+    while !l.quiet && s.open.load(Relaxed) as usize + l.on_the_way.len() > l.most(pictures) {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             l.quiet = true;
@@ -394,16 +472,30 @@ pub fn begin(frame: u64, pictures: u32, rate: f64) {
 pub fn came() -> Vec<(u64, Instant)> {
     SCREEN.get().map_or(Vec::new(), |s| std::mem::take(&mut s.line.0.lock().unwrap().came))
 }
-/// Pictures shown since this was last asked: frames, pictures between them, how many of these came late; and how uneven the steps from one to the next were, in
-/// microseconds.
-pub fn shown() -> Option<(u64, u64, u64, u64)> {
+/// Pictures shown since this was last asked, for the log: frames, pictures between them, how many were ready too late; how evenly they came.
+pub fn shown() -> Option<String> {
     let s = SCREEN.get()?;
-    let [a, b, c, d] = std::array::from_fn(|i| s.counts[i].swap(0, Relaxed));
-    Some((a, b, c, d / (a + b).max(1)))
+    let [a, b, c] = std::array::from_fn(|i| s.counts[i].swap(0, Relaxed));
+    Some(format!("{a} and {b} between them ({c} late){}", s.evenly.lock().unwrap().told()))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_full_display_is_known() {
+        use super::Rate;
+        use std::time::{Duration, Instant};
+        let (step, mut now, mut r) = (Duration::from_micros(6058), Instant::now(), Rate::default());
+        let mut run = |r: &mut Rate, each: f32, n: u32| (0..n).for_each(|_| { now += step.mul_f32(each); r.picture(now) });
+        run(&mut r, 1.0, 60);
+        assert!(r.fills(step));
+        run(&mut r, 1.06, 60);
+        assert!(r.fills(step));
+        run(&mut r, 1.5, 60);
+        assert!(!r.fills(step));
+        run(&mut r, 1.06, 60);
+        assert!(!r.fills(step));
+    }
     #[test]
     fn pictures_fit() {
         use super::fit;

@@ -97,6 +97,7 @@ impl config::shown::Here for Here {
                 _ => true,
             },
             "game.language" => value == "auto" || crate::system::has(value),
+            k if k.starts_with("graphics.ray_traced") => crate::graphics::rays::can(),
             _ => true,
         }
     }

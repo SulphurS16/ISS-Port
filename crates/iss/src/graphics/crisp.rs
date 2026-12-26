@@ -11,7 +11,7 @@ use gnm::own::Own;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-static CRISP: Own = Own::new("the picture made crisper", include_bytes!("../../programs/crisp.spv"));
+pub(super) static CRISP: Own = Own::new("the picture made crisper", include_bytes!("../../programs/crisp.spv"));
 /// In hundredths.
 static BY: AtomicU32 = AtomicU32::new(0);
 pub fn set(hundredths: u32) {

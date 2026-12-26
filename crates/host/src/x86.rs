@@ -5,7 +5,7 @@ use crate::table::{Frames, Since, TICKS, Watched};
 use crate::{Call, Error, Replace, Result, Swap, broken};
 use iced_x86::code_asm::*;
 use iced_x86::{BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction, InstructionBlock, Mnemonic, OpKind};
-use std::sync::atomic::Ordering::*;
+use std::sync::atomic::{AtomicUsize, Ordering::*};
 
 /// The program's memory while it is prepared, and room near it.
 pub(crate) struct Writer<'a> {
@@ -17,6 +17,35 @@ pub(crate) struct Writer<'a> {
 
 fn no(e: impl std::fmt::Display) -> Error {
     Error::Broken(e.to_string())
+}
+
+/// Where a way for ours goes (`Writer::back`): to a place near the program, or to what stands at an address.
+enum To {
+    Near(usize),
+    Named(usize),
+}
+/// So many words are laid on the stack once more at most: an even number, as calls want it.
+const WORDS: usize = 8;
+/// Ways for functions that are named later: how many, for how many words on the stack (0, or up to so many).
+const MANY: usize = 512;
+const WAYS: [(usize, usize); 2] = [(MANY, 0), (MANY / 8, WORDS)];
+/// For both: where each goes, where each lies, how many are given out.
+static TO: [[AtomicUsize; MANY]; 2] = [const { [const { AtomicUsize::new(0) }; MANY] }; 2];
+static LIE: [[AtomicUsize; MANY]; 2] = [const { [const { AtomicUsize::new(0) }; MANY] }; 2];
+static GIVEN: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// A way to `to` with the wide registers' upper halves empty behind it (`words`: `on_the_stack`); `to` itself where there is none left, or it is given too much for that.
+pub fn way(to: usize, words: usize) -> usize {
+    let kind = (words > 0) as usize;
+    if words > WORDS {
+        return to;
+    }
+    let n = GIVEN[kind].fetch_add(1, Relaxed);
+    let at = if n < WAYS[kind].0 { LIE[kind][n].load(Relaxed) } else { 0 };
+    if at == 0 {
+        return to;
+    }
+    TO[kind][n].store(to, Release);
+    at
 }
 
 impl<'a> Writer<'a> {
@@ -34,11 +63,61 @@ impl<'a> Writer<'a> {
         self.used = (self.used + code.len() + 15) & !15;
         Ok(at)
     }
-    /// A jump to any address, near the program.
-    fn hop(&mut self, to: usize) -> Result<usize> {
-        let mut c = vec![0xFF, 0x25, 0, 0, 0, 0]; // jmp [rip]
+    /// A jump to any address, near the program. `rests`: with the upper halves of the wide registers empty from there on.
+    ///
+    /// The game's code never empties them, as the console's processor doesn't mind, nor any other of AMD's: 11,375 instructions in 1,780 of its functions use those registers, and two functions
+    /// empty them. On Intel's every plain vector instruction behind such a function waits for the one before it (since 2015), or costs some 70 steps at each change from the one kind of code to the
+    /// other (2011 to 2015): this port's, Rust's, Windows' and the graphics driver's. Nobody hands anything on in those halves: behind none of the program's 113,333 calls, nor at the beginning of
+    /// one of the functions the port changes, is a wide register read before it is written (`tools/re/wide.py`). So they are emptied wherever the program's code goes over to other code: here, where
+    /// it calls ours and the system's, and in `back`, where ours have called one of its own. (Found by the owner's First Light port, 514353c, who empties them on the first of these ways.)
+    pub fn hop(&mut self, to: usize, rests: bool) -> Result<usize> {
+        let mut c = if rests { vec![0xC5, 0xF8, 0x77] } else { vec![] }; // vzeroupper
+        c.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip]
         c.extend_from_slice(&(to as u64).to_le_bytes());
         self.put(&c)
+    }
+    /// A way for ours to a function of the program's, near it, that comes back with the upper halves of the wide registers empty. `words`: so many of what it is given may lie on the stack
+    /// (`on_the_stack`): they are laid there once more. None: too many for that.
+    fn back(&mut self, to: To, words: usize) -> Result<Option<usize>> {
+        let mut a = CodeAssembler::new(64).map_err(no)?;
+        let call = |a: &mut CodeAssembler| match to {
+            To::Near(at) => a.call(at as u64),
+            // (r11 is nobody's: nothing is given in it, and it needn't be kept.)
+            To::Named(place) => a.mov(r11, place as u64).and_then(|_| a.call(qword_ptr(r11))),
+        };
+        // (Its frame begins as every one of the program's does: by that the system finds its way up the stack through it, `sys::fault::code`.)
+        a.push(rbp).map_err(no)?;
+        a.mov(rbp, rsp).map_err(no)?;
+        if words == 0 {
+            call(&mut a).map_err(no)?;
+            a.pop(rbp).map_err(no)?;
+        } else if words <= WORDS {
+            a.sub(rsp, 8 * WORDS as i32).map_err(no)?;
+            // (Behind rbp and the way back. What nobody put there is laid down with it and does no harm.)
+            for i in 0..WORDS as i32 {
+                a.mov(r11, qword_ptr(rbp + 16 + 8 * i)).map_err(no)?;
+                a.mov(qword_ptr(rsp + 8 * i), r11).map_err(no)?;
+            }
+            call(&mut a).map_err(no)?;
+            a.leave().map_err(no)?;
+        } else {
+            return Ok(None);
+        }
+        a.vzeroupper().map_err(no)?;
+        a.ret().map_err(no)?;
+        let c = a.assemble(self.next() as u64).map_err(no)?;
+        self.put(&c).map(Some)
+    }
+    /// Such ways for functions that are named only later on, when the program can't be written to any more: each goes where its place in `TO` says.
+    pub fn ways(&mut self) -> Result<()> {
+        for (kind, (many, words)) in WAYS.into_iter().enumerate() {
+            for i in 0..many {
+                let place = &raw const TO[kind][i] as usize;
+                let at = self.back(To::Named(place), words)?.unwrap_or(0);
+                LIE[kind][i].store(at, Relaxed);
+            }
+        }
+        Ok(())
     }
     /// Puts a jump at `at` (an offset), over `len` bytes of code nobody runs any more.
     fn jump(&mut self, at: usize, len: usize, to: usize) -> Result<()> {
@@ -56,7 +135,7 @@ impl<'a> Writer<'a> {
         if !there {
             return broken(format!("there is no call of {:#x} at {at:#x}", c.from));
         }
-        let hop = self.hop(c.ours)?;
+        let hop = self.hop(c.ours, true)?;
         let rel = i32::try_from(hop as i64 - (self.base + at + 5) as i64).map_err(no)?;
         self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
         Ok(())
@@ -77,7 +156,9 @@ impl<'a> Writer<'a> {
         if len < 5 || !self.image.get(at..at + len).is_some_and(whole) {
             return broken(format!("the code at {at:#x} isn't what the port expects there"));
         }
-        let hop = self.hop(s.ours)?;
+        // (In the midst of a function: what it has in its registers stays. Only where the instructions called something themselves had it nothing there any more.)
+        let calls = Decoder::with_ip(64, &self.image[at..at + len], (self.base + at) as u64, DecoderOptions::NONE).iter().any(|i| matches!(i.flow_control(), FlowControl::Call | FlowControl::IndirectCall));
+        let hop = self.hop(s.ours, calls)?;
         let rel = i32::try_from(hop as i64 - (self.base + at + 5) as i64).map_err(no)?;
         self.image[at] = 0xE8;
         self.image[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
@@ -173,13 +254,14 @@ impl<'a> Writer<'a> {
             return broken(format!("{} (+{:#x}) is replaced twice", r.name, r.at));
         }
         let mut len = 5;
-        if let Some(own) = r.own {
+        if let Some((own, words)) = r.own {
             let (first, n) = beginning(&code, self.base + at).map_err(why)?;
             let way = moved(&first, self.base + at + n, self.next()).map_err(why)?;
-            own.store(self.put(&way).map_err(why)?, SeqCst);
+            let way = self.put(&way).map_err(why)?;
+            own.store(self.back(To::Near(way), words).map_err(why)?.unwrap_or(way), SeqCst);
             len = n;
         }
-        let hop = self.hop(r.ours).map_err(why)?;
+        let hop = self.hop(r.ours, true).map_err(why)?;
         self.jump(at, len, hop).map_err(why)
     }
     /// Whether the jump at `at` goes to what was put near the program.
@@ -380,7 +462,9 @@ pub mod sse4a {
                 to
             }
         };
-        a.pinsrq(x(to), rax, 0)?;
+        // (Whatever is defined afterwards stands in the lower half. As all around it, it is an instruction that leaves nothing in the upper half of the wide register: a plain one in the midst of
+        // these is what Intel's processors are slow with, see `hop`.)
+        a.vpinsrq(x(to), x(to), rax, 0)?;
         for r in [r9, r8, rdx, rcx, rax] {
             a.pop(r)?;
         }
@@ -527,13 +611,167 @@ mod tests {
         let c = a.assemble(at as u64).unwrap();
         image[..c.len()].copy_from_slice(&c);
         let mut w = Writer::new(at, image, near);
-        let r = Replace { at: 0, name: "test", ours: ours as *const () as usize, own: Some(&OWN) };
+        let r = Replace { at: 0, name: "test", ours: ours as *const () as usize, own: Some((&OWN, 0)) };
         w.replace(&r).unwrap();
         assert!(w.replace(&r).is_err());
         assert!(memory::set_access(at, size, Access::Run));
         // SAFETY: the function at the start, which is ours now.
         let f: extern "sysv64" fn(u64) -> u64 = unsafe { std::mem::transmute(at) };
         assert_eq!(f(5), 12_000);
+        memory::give_back(at, size);
+    }
+
+    /// The sixteen wide registers as they are.
+    #[unsafe(naked)]
+    unsafe extern "sysv64" fn wide(_to: *mut [[u64; 4]; 16]) {
+        core::arch::naked_asm!(
+            "vmovdqu [rdi], ymm0", "vmovdqu [rdi + 32], ymm1", "vmovdqu [rdi + 64], ymm2", "vmovdqu [rdi + 96], ymm3",
+            "vmovdqu [rdi + 128], ymm4", "vmovdqu [rdi + 160], ymm5", "vmovdqu [rdi + 192], ymm6", "vmovdqu [rdi + 224], ymm7",
+            "vmovdqu [rdi + 256], ymm8", "vmovdqu [rdi + 288], ymm9", "vmovdqu [rdi + 320], ymm10", "vmovdqu [rdi + 352], ymm11",
+            "vmovdqu [rdi + 384], ymm12", "vmovdqu [rdi + 416], ymm13", "vmovdqu [rdi + 448], ymm14", "vmovdqu [rdi + 480], ymm15",
+            "ret",
+        );
+    }
+    /// Memory with room for a program and what is put near it, and a writer for it.
+    fn room() -> (usize, usize, Writer<'static>) {
+        let size = 32 * memory::PAGE;
+        let at = memory::take(0, size).unwrap();
+        assert!(memory::fill(at, size, Access::Write));
+        // SAFETY: taken just now, given back at the test's end.
+        let (image, near) = unsafe { std::slice::from_raw_parts_mut(at as *mut u8, size) }.split_at_mut(memory::PAGE);
+        (at, size, Writer::new(at, image, near))
+    }
+    /// Code of a program's: fills all wide registers with ones (their lower halves of 1 to 15 with what is there already), as the game's code leaves them.
+    fn fills(a: &mut CodeAssembler) {
+        const Y: [AsmRegisterYmm; 16] = [ymm0, ymm1, ymm2, ymm3, ymm4, ymm5, ymm6, ymm7, ymm8, ymm9, ymm10, ymm11, ymm12, ymm13, ymm14, ymm15];
+        a.sub(rsp, 24).unwrap();
+        a.mov(qword_ptr(rsp), -1).unwrap();
+        a.mov(qword_ptr(rsp + 8), -1).unwrap();
+        Y.iter().for_each(|y| a.vinsertf128(*y, *y, xmmword_ptr(rsp), 1).unwrap());
+        a.add(rsp, 24).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_left_in_the_wide_registers() {
+        static OWN: AtomicUsize = AtomicUsize::new(0);
+        static MANY_OWN: AtomicUsize = AtomicUsize::new(0);
+        type Few = extern "sysv64" fn(f32, u64, f64) -> f64;
+        type Many = extern "sysv64" fn(f32, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+        // How they come to ours, and how they are behind the program's own that ours call.
+        static CAME: std::sync::Mutex<([[u64; 4]; 16], [[u64; 4]; 16])> = std::sync::Mutex::new(([[0; 4]; 16], [[0; 4]; 16]));
+        extern "sysv64" fn ours(a: f32, b: u64, c: f64) -> f64 {
+            let (mut first, mut then) = ([[0; 4]; 16], [[0; 4]; 16]);
+            // SAFETY: it only writes there; made by `replace`.
+            let own: Few = unsafe {
+                wide(&mut first);
+                std::mem::transmute(OWN.load(SeqCst))
+            };
+            let r = own(a, b, c);
+            // SAFETY: as above.
+            unsafe { wide(&mut then) };
+            *CAME.lock().unwrap() = (first, then);
+            r + 0.5
+        }
+        #[allow(clippy::too_many_arguments)]
+        extern "sysv64" fn many(a: f32, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64) -> u64 {
+            // SAFETY: made by `replace`.
+            let own: Many = unsafe { std::mem::transmute(MANY_OWN.load(SeqCst)) };
+            own(a, b, c, d, e, f, g, h, i, j, k, l, m) + 1
+        }
+        let (at, size, mut w) = room();
+        w.ways().unwrap();
+        // At 0: the sum of all three, with the wide registers left full; at 512: its caller, which fills them first. At 1024: the last six words, which lie on the stack, and the sixth.
+        let mut a = CodeAssembler::new(64).unwrap();
+        fills(&mut a);
+        a.vcvtss2sd(xmm0, xmm0, xmm0).unwrap();
+        a.vaddsd(xmm0, xmm0, xmm1).unwrap();
+        a.vcvtsi2sd(xmm1, xmm1, rdi).unwrap();
+        a.vaddsd(xmm0, xmm0, xmm1).unwrap();
+        fills(&mut a);
+        a.ret().unwrap();
+        let sum = a.assemble(at as u64).unwrap();
+        let mut a = CodeAssembler::new(64).unwrap();
+        a.push(rbp).unwrap();
+        fills(&mut a);
+        a.call(at as u64).unwrap();
+        fills(&mut a);
+        a.pop(rbp).unwrap();
+        a.ret().unwrap();
+        let caller = a.assemble(at as u64 + 512).unwrap();
+        let mut a = CodeAssembler::new(64).unwrap();
+        fills(&mut a);
+        a.mov(rax, r9).unwrap();
+        (1..7).for_each(|i| a.add(rax, qword_ptr(rsp + 8 * i)).unwrap());
+        a.ret().unwrap();
+        let six = a.assemble(at as u64 + 1024).unwrap();
+        for (place, c) in [(0, &sum), (512, &caller), (1024, &six)] {
+            w.image[place..place + c.len()].copy_from_slice(c);
+        }
+        w.replace(&Replace { at: 0, name: "few", ours: ours as *const () as usize, own: Some((&OWN, 0)) }).unwrap();
+        w.replace(&Replace { at: 1024, name: "many", ours: many as *const () as usize, own: Some((&MANY_OWN, 7)) }).unwrap();
+        assert!(w.back(To::Near(at), WORDS + 1).unwrap().is_none());
+        assert!(memory::set_access(at, size, Access::Run));
+        // SAFETY: the code made above.
+        let (f, g): (Few, Many) = unsafe { (std::mem::transmute(at + 512), std::mem::transmute(at + 1024)) };
+        assert_eq!(f(1.25, 3, 2.0), 6.75);
+        let came = *CAME.lock().unwrap();
+        for (k, l) in [came.0, came.1].iter().enumerate() {
+            assert!(l.iter().all(|r| r[2..] == [0; 2]), "{k}: {l:x?}");
+        }
+        assert_eq!(g(0.5, 1, 2, 3, 4, 5, 6, 10, 20, 30, 40, 50, 60), 6 + 210 + 1);
+        // One that is named only now, and more of them than there are ways for: the function itself then.
+        // SAFETY: as above.
+        let named: Few = unsafe { std::mem::transmute(way(OWN.load(SeqCst), 0)) };
+        assert!(named as usize != OWN.load(SeqCst) && named(1.0, 2, 3.0) == 6.0);
+        // SAFETY: as above.
+        let named: Many = unsafe { std::mem::transmute(way(at + 1024, 7)) };
+        assert!(named as usize != at + 1024 && named(0.5, 1, 2, 3, 4, 5, 6, 10, 20, 30, 40, 50, 60) == 217);
+        assert_eq!(way(at, WORDS + 1), at);
+        assert_eq!((0..MANY).map(|_| way(at, 7)).last(), Some(at));
+        memory::give_back(at, size);
+    }
+
+    /// What it costs here: nanoseconds a call. (`cargo test -p host --release -- --ignored what_it_costs --nocapture`)
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_it_costs() {
+        static OWN: AtomicUsize = AtomicUsize::new(0);
+        type F = extern "sysv64" fn(u64) -> u64;
+        extern "sysv64" fn ours(a: u64) -> u64 {
+            a + 1
+        }
+        extern "sysv64" fn through(a: u64) -> u64 {
+            // SAFETY: made by `replace`.
+            let own = unsafe { std::mem::transmute::<usize, F>(OWN.load(Relaxed)) };
+            own(a) + 1
+        }
+        let (at, size, mut w) = room();
+        for i in 0..4 {
+            // lea rax, [rdi+7]; nop; ret
+            w.image[i * 64..i * 64 + 8].copy_from_slice(&[0x48, 0x8D, 0x47, 7, 0x90, 0x90, 0x90, 0xC3]);
+        }
+        let hops = [w.hop(ours as *const () as usize, false).unwrap(), w.hop(ours as *const () as usize, true).unwrap()];
+        w.replace(&Replace { at: 0, name: "through", ours: through as *const () as usize, own: Some((&OWN, 0)) }).unwrap();
+        let back = w.back(To::Near(at + 64), 0).unwrap().unwrap();
+        assert!(memory::set_access(at, size, Access::Run));
+        let time = |name: &str, f: usize| {
+            // SAFETY: code made above.
+            let f: F = unsafe { std::mem::transmute(std::hint::black_box(f)) };
+            const N: u64 = 50_000_000;
+            let best = (0..5).map(|_| {
+                let t = std::time::Instant::now();
+                let mut x = 0;
+                (0..N).for_each(|_| x = f(x));
+                std::hint::black_box(x);
+                t.elapsed().as_secs_f64() * 1e9 / N as f64
+            });
+            println!("{name}: {:.2} ns a call", best.fold(f64::MAX, f64::min));
+        };
+        time("a function of the program's itself", at + 64);
+        time("the same by a way back", back);
+        time("over to ours", hops[0]);
+        time("over to ours, the wide registers emptied", hops[1]);
+        time("ours in its place, which goes on to it", at);
         memory::give_back(at, size);
     }
 
