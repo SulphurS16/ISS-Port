@@ -108,7 +108,7 @@ impl Work {
                 }
                 !stop.load(Relaxed)
             };
-            let parts = game::check(&dir, whole.then_some(&told as game::Told));
+            let parts = game::check(&dir, if whole { game::How::Whole(&told) } else { game::How::Long });
             t.tell(Told::Checked { dir, parts, whole });
         });
     }

@@ -1,37 +1,45 @@
-//! Which of a game's packages hold programs none before them had, for `data/packages-with-programs.txt`:  packages <art/cache folder> <out file>
+//! Whether `package::find` finds in the game's packages what `package::programs` does, and how long it takes for all of them:  packages <art/cache folder>... [--compare <list of packages>]
 use shaders::{Program, package};
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
-    let mut files: Vec<_> = std::fs::read_dir(&a[0]).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "xpps")).collect();
-    files.sort();
-    let (next, out) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    let mut a: Vec<String> = std::env::args().skip(1).collect();
+    let list = a.iter().position(|x| x == "--compare").map(|i| std::fs::read_to_string(a.drain(i..).nth(1).unwrap()).unwrap());
+    // (The first folder's stand in for the others'.)
+    let mut files = std::collections::BTreeMap::new();
+    for d in &a {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n.ends_with(".xpps") && !n.ends_with(".hires.xpps") && list.as_ref().is_none_or(|l| l.lines().any(|x| x == n)) {
+                files.entry(n).or_insert(e.path());
+            }
+        }
+    }
+    let files: Vec<_> = files.into_iter().collect();
+    let keys = |l: Vec<(shaders::Stage, Vec<u8>, Vec<u8>)>| -> HashSet<u64> { l.into_iter().filter_map(|(s, h, c)| Program::new(s, &h, &c).ok().filter(|p| !p.for_pro()).map(|p| p.key())).collect() };
+    let t = std::time::Instant::now();
+    let (next, all, other) = (AtomicUsize::new(0), Mutex::new(HashMap::<u64, usize>::new()), Mutex::new(HashSet::new()));
     std::thread::scope(|s| {
-        for _ in 0..8 {
+        for _ in 0..4 {
             s.spawn(|| {
-                while let Some(f) = files.get(next.fetch_add(1, Relaxed)) {
-                    let keys: Vec<u64> = std::fs::read(f).map(|m| package::programs(&m)).unwrap_or_default().into_iter().filter_map(|(s, h, c)| Program::new(s, &h, &c).ok().filter(|p| !p.for_pro()).and_then(|p| Some(p.with_fetch(&[]).ok()?.key()))).collect();
-                    if !keys.is_empty() {
-                        out.lock().unwrap().push((f.file_name().unwrap().to_string_lossy().into_owned(), keys, f.metadata().map_or(0, |m| m.len())));
+                while let Some((n, f)) = files.get(next.fetch_add(1, Relaxed)) {
+                    let one = keys(package::find(f));
+                    if list.is_some() {
+                        let two = keys(package::programs(&std::fs::read(f).unwrap()));
+                        if one != two {
+                            println!("{n}: {} found, {} by the whole; {} missing, {} more", one.len(), two.len(), two.difference(&one).count(), one.difference(&two).count());
+                        }
+                        other.lock().unwrap().extend(two);
                     }
+                    one.into_iter().for_each(|k| *all.lock().unwrap().entry(k).or_default() += 1);
                 }
             });
         }
     });
-    let mut l = out.into_inner().unwrap();
-    // (The one with the most new ones for its size next, until none has any.)
-    let all: std::collections::HashSet<u64> = l.iter().flat_map(|x| x.1.iter().copied()).collect();
-    let (mut have, mut names, mut bytes) = (std::collections::HashSet::new(), vec![], 0);
-    let holding = l.len();
-    while have.len() < all.len() {
-        let best = (0..l.len()).max_by_key(|&i| l[i].1.iter().filter(|k| !have.contains(*k)).count() as u64 * (1 << 20) / (l[i].2 / 1024 + 2000)).unwrap();
-        let (name, keys, size) = l.swap_remove(best);
-        have.extend(keys);
-        names.push(name);
-        bytes += size;
-    }
-    names.sort();
-    std::fs::write(&a[1], names.join("\n") + "\n").unwrap();
-    println!("{} packages, {holding} with programs, {} different ones; {} packages of {} MB hold them all", files.len(), all.len(), names.len(), bytes >> 20);
+    let (all, other) = (all.into_inner().unwrap(), other.into_inner().unwrap());
+    println!("{} packages, {} different programs in {:.1} s{}", files.len(), all.len(), t.elapsed().as_secs_f64(), if list.is_some() { format!("; {} by reading them whole", other.len()) } else { String::new() });
+    let mut n: Vec<usize> = all.values().copied().collect();
+    n.sort_unstable();
+    println!("in one package alone {}, in more than ten {}, in more than a hundred {}", n.iter().filter(|x| **x == 1).count(), n.iter().filter(|x| **x > 10).count(), n.iter().filter(|x| **x > 100).count());
 }

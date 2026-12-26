@@ -16,7 +16,7 @@ mod spread;
 mod swapchain;
 
 pub use anti_lag::Step as LagStep;
-pub use commands::{Commands, Pass, Submission};
+pub use commands::{Commands, For, Pass, Submission};
 pub use fault::TELL_MORE;
 pub use memory::{MappedRange, Memory, SPARING};
 pub use pipeline::{Module, Part, Pipeline};
@@ -92,6 +92,11 @@ pub struct Gpu {
     pub(crate) side_last: (AtomicU64, AtomicU64),
     /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
     pub(crate) uploads_last: AtomicU64,
+    /// Work beside drawing is missing: what goes by it is left out up to the next drawing. Submissions that went without their work, the last few.
+    pub(crate) missing_beside: std::sync::atomic::AtomicBool,
+    pub(crate) left_out: Mutex<std::collections::VecDeque<u64>>,
+    /// How often the driver had no memory for a recording or a submission.
+    pub(crate) shorts: AtomicU64,
     finished: AtomicU64,
     /// What to free once the device has passed a submission.
     garbage: rest::Rest<Garbage>,
@@ -804,6 +809,9 @@ impl Gpu {
                 seen: Default::default(),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
                 uploads_last: AtomicU64::new(0),
+                missing_beside: Default::default(),
+                left_out: Default::default(),
+                shorts: AtomicU64::new(0),
                 finished: AtomicU64::new(0),
                 garbage: rest::Rest::new(),
                 recordings: Default::default(),
@@ -893,19 +901,23 @@ impl Gpu {
         self.open.last() + 1
     }
 
+    /// How far a queue is, by its own count. None: the device is lost. (NVIDIA's driver says then that everything is done, by the highest number there is, and whoever waited went on as if nothing had
+    /// happened: the owner's Demon's Souls port, c1560a0c.)
+    fn count(&self, timeline: vk::Semaphore) -> Option<u64> {
+        // SAFETY: the device's own semaphore.
+        match unsafe { self.dev.get_semaphore_counter_value(timeline) } {
+            Ok(v) if v != u64::MAX => Some(v),
+            Err(e) if e != vk::Result::ERROR_DEVICE_LOST => Some(0),
+            _ => {
+                self.lost();
+                None
+            }
+        }
+    }
     /// The last submission before which all are finished, on both queues.
     pub fn finished(&self) -> u64 {
-        let count = |s: vk::Semaphore| {
-            // SAFETY: the device's own semaphores.
-            unsafe { self.dev.get_semaphore_counter_value(s) }.unwrap_or_else(|e| {
-                if e == vk::Result::ERROR_DEVICE_LOST {
-                    self.lost();
-                }
-                0
-            })
-        };
-        let main = count(self.timeline);
-        let side = self.side.as_ref().map_or(0, |(_, s)| count(*s));
+        let main = self.count(self.timeline).unwrap_or(0);
+        let side = self.side.as_ref().and_then(|(_, s)| self.count(*s)).unwrap_or(0);
         let v = self.open.finished([main, side]);
         self.finished.fetch_max(v, AcqRel).max(v)
     }
@@ -977,7 +989,8 @@ impl Gpu {
         if slow {
             gpu_log!(1, "the device goes on after {:.1} s", begin.elapsed().as_secs_f64());
         }
-        true
+        // (A lost one has done everything, by its own word.)
+        self.count(on).is_some()
     }
 
     /// Something is let go: it stays until no recording names it any more (`rest`).

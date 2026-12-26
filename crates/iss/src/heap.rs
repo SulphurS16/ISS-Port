@@ -4,7 +4,9 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::Relaxed};
+use std::time::Duration;
 
 /// (Threads count apart, so that they don't wait for each other's.)
 #[repr(align(64))]
@@ -52,19 +54,52 @@ fn add(n: i64) {
     });
     PARTS[i.unwrap_or(0)].0.fetch_add(n, Relaxed);
 }
-// SAFETY: the system's own, only counted.
+/// The last words take some, too.
+static SPARE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// At the start: whoever finds no memory left ends the game with a word to the player. (The standard library would end it without one. After the owner's First Light port, `nomemory.rs`, which has
+/// it from Bloodborne.)
+pub fn begin() {
+    if let Ok(mut s) = SPARE.lock() {
+        *s = Some(vec![1; 4 << 20]);
+    }
+    let _ = clib::heap::NONE_LEFT.set(none_left);
+}
+fn none_left() -> ! {
+    let _ = SPARE.lock().map(|mut s| s.take());
+    crate::stop(config::exit::NO_MEMORY, Err("the PC has no memory left"))
+}
+/// There was none: asked again for two seconds, as the system may just be making its page file larger.
+#[cold]
+fn again(size: usize, ask: impl Fn() -> *mut u8) -> *mut u8 {
+    static ENDS: AtomicBool = AtomicBool::new(false);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(100));
+        let p = ask();
+        if !p.is_null() {
+            return p;
+        }
+    }
+    // (Nobody means as much as that: a wrong number, which whoever asks has to answer for.)
+    if size > 1 << 32 || ENDS.swap(true, Relaxed) {
+        return std::ptr::null_mut();
+    }
+    none_left()
+}
+// SAFETY: the system's own, counted, and asked more than once.
 unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         add(l.size() as i64);
         sized(l.size(), 1);
         // SAFETY: the caller's word.
-        unsafe { System.alloc(l) }
+        let p = unsafe { System.alloc(l) };
+        if p.is_null() { again(l.size(), || unsafe { System.alloc(l) }) } else { p }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         add(l.size() as i64);
         sized(l.size(), 1);
         // SAFETY: the caller's word.
-        unsafe { System.alloc_zeroed(l) }
+        let p = unsafe { System.alloc_zeroed(l) };
+        if p.is_null() { again(l.size(), || unsafe { System.alloc_zeroed(l) }) } else { p }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         add(-(l.size() as i64));
@@ -77,7 +112,8 @@ unsafe impl GlobalAlloc for Counted {
         sized(l.size(), -1);
         sized(new, 1);
         // SAFETY: the caller's word.
-        unsafe { System.realloc(p, l, new) }
+        let q = unsafe { System.realloc(p, l, new) };
+        if q.is_null() { again(new, || unsafe { System.realloc(p, l, new) }) } else { q }
     }
 }
 

@@ -225,22 +225,26 @@ impl Screen {
         let whole = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [p_.width, p_.height, 1] };
         let put = |k: &mut Commands, p: &Image| k.blit(p, &whole, i, &Region { offset: at, size, ..whole }, size != [p_.width, p_.height, 1]);
         let g = core().g;
-        let mut k = g.commands()?;
-        k.buffers(Access::All, Access::CopyFrom);
-        k.image(i, Access::Nothing, Access::CopyTo);
-        k.barriers();
-        if size[0] != w.0 || size[1] != w.1 {
-            k.clear_image(i, 0, 0, 1, [0.0; 4], false);
-            k.image(i, Access::CopyTo, Access::CopyTo);
+        let (light, bent) = (bend::now(), Mutex::new(Ok(())));
+        // (The window's image is taken: it has to be given back drawn.)
+        let l = g.surely(gnm::gpu::For::Once, &|k| {
+            k.buffers(Access::All, Access::CopyFrom);
+            k.image(i, Access::Nothing, Access::CopyTo);
             k.barriers();
-        }
-        match bend::now() {
-            Some(light) => bend::through(&mut k, p, next, light, put)?,
-            None => put(&mut k, p),
-        }
-        k.image(i, Access::CopyTo, Access::Present);
-        k.buffers(Access::CopyFrom, Access::All);
-        g.submit_to_window(vec![k.finish()], images.signal(next))?;
+            if size[0] != w.0 || size[1] != w.1 {
+                k.clear_image(i, 0, 0, 1, [0.0; 4], false);
+                k.image(i, Access::CopyTo, Access::CopyTo);
+                k.barriers();
+            }
+            match light {
+                Some(light) => *bent.lock().unwrap() = bend::through(k, p, next, light, put),
+                None => put(k, p),
+            }
+            k.image(i, Access::CopyTo, Access::Present);
+            k.buffers(Access::CopyFrom, Access::All);
+        });
+        bent.into_inner().unwrap()?;
+        g.submit_to_window(vec![l], images.signal(next))?;
         let version = images.version;
         drop(images);
         self.drawn.lock().unwrap().push_back((version, next, when, of));

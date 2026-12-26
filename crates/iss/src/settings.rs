@@ -2,7 +2,7 @@
 //! and may be changed there while the game runs; the game's own options stay where they are, in the game.
 //!
 //! What is wished on the command line counts for that run alone. Test runs have a folder, and so settings, of their own; without a file there the port is as
-//! tests have it: 1920x1080 at 60, nothing in between. (After the owner's First Light port, `crates/ifl/src/settings.rs`.)
+//! tests have it: 1920x1080 at 60, nothing in between; or, with `ISS_PLAYER=1`, as a player gets it. (After the owner's First Light port, `crates/ifl/src/settings.rs`.)
 
 use crate::{graphics, say, screens};
 pub use config::list::scale;
@@ -48,7 +48,7 @@ pub fn first_start() {
     let d = crate::first::of(&graphics::core().g.caps, sizes().0.into());
     let l = crate::first::choose(&d);
     say!("the first start on {}; to suit it: {}", crate::first::said(&d), l.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "));
-    if !TEST.load(Relaxed) {
+    if !as_tests() {
         for (k, v) in l {
             if let Err(e) = s.set(k, &v) {
                 say!("settings: {e}");
@@ -63,17 +63,22 @@ pub fn begin() {
     say!("settings: {}{}", if l.is_empty() { "all as they come".into() } else { l.join(", ") }, if s.first() { " (no file yet)" } else { "" });
     // (The player finds them all in the file, from the first start on. In a test run's folder there is one only if the test brings it.)
     if s.first()
-        && !TEST.load(Relaxed)
+        && !as_tests()
         && let Err(e) = s.keep()
     {
         say!("settings: {e}");
     }
     // (What the card does begins as the game has it: only what is wished otherwise costs anything.)
-    let as_it_comes = |s: &Setting| (s.key.starts_with("graphics.") || s.key == "display.pictures_between" || TEST.load(Relaxed)) && get().get(s.key) == s.default;
+    let as_it_comes = |s: &Setting| (s.key.starts_with("graphics.") || as_tests()) && get().get(s.key) == s.default;
     s.list().iter().filter(|s| !as_it_comes(s)).for_each(|s| put(s.key));
 }
 /// A run for tests: its window is behind all others, and what stands as it comes stays as tests have it.
 pub static TEST: AtomicBool = AtomicBool::new(false);
+/// `ISS_PLAYER=1` in such a run: its settings are a player's, the first start's choice for the device among them. Only the window stays behind, and nothing of the player's is touched.
+pub fn as_tests() -> bool {
+    static PLAYER: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_PLAYER").is_ok_and(|v| v == "1"));
+    TEST.load(Relaxed) && !*PLAYER
+}
 /// Pictures a second the screen shows, in thousandths (0: not known).
 pub fn screen_rate() -> u32 {
     RATE.load(Relaxed)
@@ -101,7 +106,7 @@ pub fn rate(thousandths: u32) {
     if RATE.swap(thousandths, Relaxed) != thousandths {
         say!("the display shows {:.2} pictures a second", thousandths as f64 / 1e3);
         // (Tests keep the limit they have.)
-        if !TEST.load(Relaxed) {
+        if !as_tests() {
             limit();
         }
     }

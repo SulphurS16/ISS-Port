@@ -28,7 +28,7 @@ pub struct Known {
     pub thread_reads: usize,
     /// Functions with instructions only AMD's processors have (SSE4a): where from, where to.
     pub sse4a: &'static [(u32, u32)],
-    /// For programs that are almost this one, built for another region say: where everything lies in this one (`kin`). Empty: none is tried.
+    /// For programs that are almost this one: where everything lies in this one (`kin`). Empty, as in every release: another program is taken where all lies in it as in this one (`lies_alike`).
     pub kin: &'static [u8],
 }
 
@@ -57,6 +57,19 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 static MOVED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_arch = "x86_64")]
 static MOVES: OnceLock<kin::Moves> = OnceLock::new();
+/// The program isn't the known one, but all lies in it where it does there.
+static ALIKE: AtomicBool = AtomicBool::new(false);
+/// Whether the functions the port stands for lie in this program where they do in the known one. Seven in ten of them begin as compilers begin a function that calls others (`push rbp`, `mov rbp, rsp`);
+/// where anything before one of them is a byte longer or shorter, one in fifty does by chance. So nothing of the game has to be known here to tell. (Those at the end count by themselves: a
+/// change right before them would hardly show among all. From the owner's First Light port, 1136dab.)
+fn lies_alike(image: &[u8], table: &[Replace]) -> bool {
+    let mut l: Vec<usize> = table.iter().map(|r| r.at as usize).collect();
+    l.sort_unstable();
+    l.dedup();
+    let begin = |l: &[usize]| l.iter().filter(|&&a| image.get(a..a + 4) == Some(&[0x55, 0x48, 0x89, 0xe5])).count();
+    let last = &l[l.len().saturating_sub(16)..];
+    l.len() >= 100 && begin(&l) * 100 >= l.len() * 62 && begin(last) * 2 >= last.len()
+}
 static PROGRAM: OnceLock<Program> = OnceLock::new();
 
 /// Where the program lies (0 before it is loaded).
@@ -136,9 +149,6 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
     let m = Module::parse(file).map_err(|e| Error::Unreadable(e.0))?;
     let sum = m.identity().ok_or_else(|| Error::Unreadable("a part of it is missing".into()))?;
     let other = sum != known.identity;
-    if other && known.kin.is_empty() {
-        return Err(Error::Unknown(sum));
-    }
     let dynamic = m.dynamic().map_err(|e| Error::Broken(e.0))?;
     let size = m.image_span(memory::PAGE as u64) as usize;
     let Some(base) = places.iter().find_map(|p| memory::take(*p, size + NEAR)) else { return broken("no room for the program in memory") };
@@ -167,7 +177,14 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         }
     }
 
-    // Another one than the known: whether all that the port takes hold of is in it, and where.
+    // Another one than the known: whether all lies in it as in that one, else whether all that the port takes hold of is in it, and where.
+    let alike = other && known.kin.is_empty();
+    if alike && !lies_alike(image, table) {
+        return Err(Error::Unknown(sum));
+    }
+    ALIKE.store(alike, SeqCst);
+    let same = !other;
+    let other = other && !alike;
     #[cfg(target_arch = "x86_64")]
     if other {
         let m = kin::Kin(known.kin).find(image, code).map_err(|e| Error::Unknown(format!("{sum}; {e}")))?;
@@ -229,7 +246,7 @@ pub fn load(file: Vec<u8>, known: &Known, places: &[usize], imports: &[Import], 
         x.image[o..o + 8].copy_from_slice(&value.to_le_bytes());
     }
 
-    x.thread_reads(code, (!other).then_some(known.thread_reads))?;
+    x.thread_reads(code, same.then_some(known.thread_reads))?;
     x.sse4a(&known.sse4a.iter().map(|(from, to)| (there(*from), there(*from) + (to - from))).collect::<Vec<_>>())?;
     for r in table {
         x.replace(&Replace { at: there(r.at), name: r.name, ours: r.ours, own: r.own })?;

@@ -59,14 +59,15 @@ fn back(l: &[(u64, u64)], at_once: bool) -> Result<(), String> {
     if !at_once {
         new.iter().for_each(|r| core().arena.zero(base + r.0, r.1 - r.0));
     } else if !new.is_empty() {
-        let mut c = core().g.commands()?;
-        for (a, b) in new {
-            if let Some((buffer, at)) = core().space.find(base + a) {
-                c.fill_buffer(buffer, at, b - a, 0);
+        let zeroes = core().g.surely(gnm::gpu::For::Once, &|c| {
+            for (a, b) in &new {
+                if let Some((buffer, at)) = core().space.find(base + a) {
+                    c.fill_buffer(buffer, at, b - a, 0);
+                }
             }
-        }
-        c.buffers(To::CopyTo, To::All);
-        core().submit(vec![c.finish().as_uploads()], &[], None);
+            c.buffers(To::CopyTo, To::All);
+        });
+        core().submit(vec![zeroes.as_uploads()], &[], None);
     }
     Ok(())
 }

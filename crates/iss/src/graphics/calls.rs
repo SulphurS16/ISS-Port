@@ -205,6 +205,12 @@ pub fn repeat(context: usize, again: bool) {
         r.c.repeat = again;
     }
 }
+/// For tests: what a context draws from here on goes into this map of shadows (0: into none).
+pub fn casting(context: usize, map: u32) {
+    if let Some(r) = of((context + context::COMMANDS) as Commands) {
+        r.c.casting = map;
+    }
+}
 /// The recording of the engine's context that has this command buffer.
 #[inline]
 fn of(c: Commands) -> Option<&'static mut Recording> {

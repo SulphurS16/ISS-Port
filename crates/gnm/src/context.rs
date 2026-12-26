@@ -209,6 +209,8 @@ pub struct Context {
     kind: Option<bool>,
     /// What is drawn from here on is done again whatever its shape: the maps of shadows of what moves.
     pub repeat: bool,
+    /// For tests: what is drawn from here on goes into a map of shadows, by a number for which (`trail::cast`); 0: none.
+    pub casting: u32,
     /// The game has the card count points: that pass stands alone, and isn't done again when the frame is drawn once more.
     counting: bool,
     /// Where the count under way goes, with the questions the card was asked for it so far; and counts that are over, not in memory yet.
@@ -307,6 +309,7 @@ impl Context {
             since: Vec::new(),
             kind: None,
             repeat: false,
+            casting: 0,
             counting: false,
             count: None,
             counted: Vec::new(),
@@ -836,6 +839,7 @@ impl Context {
     fn put_counts(&mut self) {
         let l = std::mem::take(&mut self.counted);
         let core = self.core;
+        crate::trail::note_counts(core, &l);
         // (There are thousands of questions, taken in turns: the card is long done with these when they come up again.)
         l.iter().flat_map(|c| &c.1).for_each(|q| core.g.forget(gpu::Query::Samples, *q));
         let l: Vec<_> = l.into_iter().filter_map(|(a, asked)| core.space.find(a).map(|(b, at)| (b, at, asked))).collect();
@@ -1371,6 +1375,9 @@ impl Context {
         }
         let instance = self.first_instance();
         self.counts.draws += 1;
+        if self.casting != 0 {
+            crate::trail::cast(self.casting, self.index + ((first as u64) << 1 << self.wide as u32), count, self.instances, self.stages[VERTEX].program.map_or(0, |p| p.hash));
+        }
         self.step(None, |s| format!("draw indexed {count} from {first} x {} with {}", s.instances, s.drawn_with()));
         self.count_touched(Some((first, count)));
         let (q, asked) = (self.count_from(), self.ask());
@@ -1673,6 +1680,11 @@ impl Context {
             return;
         }
         if self.compute(What::Groups([x, y, z])) {
+            if crate::trail::CASTERS.load(std::sync::atomic::Ordering::Relaxed)
+                && let Some(p) = self.stages[COMPUTE].program.filter(|p| crate::trail::given_to(p))
+            {
+                crate::trail::give(self.core, p, &self.stages[COMPUTE].user);
+            }
             self.did(|s| s.dispatched());
             self.mark(|s| format!("{x} x {y} x {z} of {}", s.stages[COMPUTE].program.map_or("-", |p| &p.name)));
             self.step(None, |s| {

@@ -393,6 +393,7 @@ impl Notes {
         self.over(number);
     }
     fn found(&mut self, f: Found) {
+        super::casts::flashed(f.kind.name(), f.by as f32, f.number);
         let (e, keep) = self.judge.as_mut().unwrap().put(f);
         let made = |n| EYE.lock().unwrap().as_ref().map_or(String::new(), |e| e.told(n));
         if e.times == 1 && !self.told.contains_key(&e.id) {

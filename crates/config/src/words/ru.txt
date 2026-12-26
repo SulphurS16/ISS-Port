@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	Игра не за�
 The game can't write to its folder.	Игра не может писать в свою папку.
 Another program is in the way of the game. Close overlays and try again.	Игре мешает другая программа. Закройте оверлеи и повторите.
 This PC's processor is too old for the game.	Процессор этого ПК слишком старый для игры.
+The PC ran out of memory. Close other programs and try again.	На ПК кончилась память. Закройте другие программы и повторите.
 The game stopped because of a fault.	Игра остановилась из-за сбоя.
 The logs show what happened.	Что случилось, видно в логах.
 There are no logs yet.	Логов пока нет.
@@ -265,7 +266,7 @@ The game isn't in this folder.	В этой папке нет игры.
 The update is version {}. The port needs {}.	Обновление имеет версию {}. Порту нужна версия {}.
 The update {} is missing. It goes in a folder named {}.	Нет обновления {}. Его место в папке {}.
 {} is untested but should play.	{} не проверялось, но должно работать.
-The program of {} is new to the port and may not start.	Программа {} новая для порта и может не запуститься.
+The port doesn't know this release's program yet. Please report it.	Порт ещё не знает программу этого издания. Сообщите о ней.
 And {} more files.	И ещё файлов {}.
 Check Files	Проверить файлы
 Checking the files, {} %	Проверка файлов, {} %

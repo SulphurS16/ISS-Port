@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.96"
@@ -28,3 +28,9 @@ debug = "line-tables-only"
 inherits = "release"
 incremental = true
 codegen-units = 256
+
+# What players get (`tools/release/package.py`): in one piece, with the lines of the code in a file of its own that stays here.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = "fat"

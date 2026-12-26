@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	Oyun başlayamadı.
 The game can't write to its folder.	Oyun klasörüne yazamıyor.
 Another program is in the way of the game. Close overlays and try again.	Başka bir program oyuna engel oluyor. Katmanları kapatıp tekrar dene.
 This PC's processor is too old for the game.	Bu PC'nin işlemcisi oyun için çok eski.
+The PC ran out of memory. Close other programs and try again.	PC'nin belleği doldu. Diğer programları kapatıp tekrar dene.
 The game stopped because of a fault.	Oyun bir hata yüzünden durdu.
 The logs show what happened.	Ne olduğu günlüklerde yazar.
 There are no logs yet.	Henüz günlük yok.
@@ -265,7 +266,7 @@ The game isn't in this folder.	Oyun bu klasörde değil.
 The update is version {}. The port needs {}.	Güncelleme sürümü {}. Portun istediği {}.
 The update {} is missing. It goes in a folder named {}.	{} güncellemesi eksik. {} adlı bir klasöre konmalı.
 {} is untested but should play.	{} denenmedi ama çalışmalı.
-The program of {} is new to the port and may not start.	{} programı port için yeni, başlamayabilir.
+The port doesn't know this release's program yet. Please report it.	Port bu sürümün programını henüz tanımıyor. Lütfen bildir.
 And {} more files.	Ve {} dosya daha.
 Check Files	Dosyaları Denetle
 Checking the files, {} %	Dosyalar denetleniyor, %{}

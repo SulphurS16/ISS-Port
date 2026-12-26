@@ -490,19 +490,27 @@ impl Textures {
     pub(crate) fn take_work(&self) -> Waiting {
         std::mem::take(&mut *self.waiting.lock())
     }
+    /// Taken, but not recorded: in front of what waits by now.
+    pub(crate) fn once_more(&self, mut l: Waiting) {
+        let mut w = self.waiting.lock();
+        l.new.append(&mut w.new);
+        l.copies.append(&mut w.copies);
+        l.layers.append(&mut w.layers);
+        *w = l;
+    }
     /// Records it: new images made ready, pixels copied.
-    pub(crate) fn work(&self, c: &mut Commands, w: Waiting) {
+    pub(crate) fn work(&self, c: &mut Commands, w: &Waiting) {
         if w.is_empty() {
             return;
         }
         let Waiting { new: images, copies, layers } = w;
         // (Textures written anew may still be read by the lists before.)
         c.buffers(gpu::Access::All, gpu::Access::CopyTo);
-        for i in &images {
+        for i in images {
             c.image(i, gpu::Access::Nothing, gpu::Access::CopyTo);
         }
         c.barriers();
-        for i in &images {
+        for i in images {
             // (What isn't drawn or loaded yet is black, not what lay there before.)
             let d = i.desc;
             if d.usage & usage::DEPTH != 0 {
@@ -519,10 +527,10 @@ impl Textures {
             c.buffers(gpu::Access::CopyTo, gpu::Access::CopyTo);
             c.barriers();
         }
-        for x in &copies {
+        for x in copies {
             c.copy_to_image(&x.from, x.at, 0, 0, &x.image, &x.region, false);
         }
-        for (to, layer, from) in &layers {
+        for (to, layer, from) in layers {
             c.buffers(gpu::Access::CopyTo, gpu::Access::CopyFrom);
             c.buffers(gpu::Access::CopyTo, gpu::Access::CopyTo);
             c.barriers();

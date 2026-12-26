@@ -343,8 +343,11 @@ impl Module {
 
     /// SHA-256 over all it loads and links by, one part after the other: the same program has the same whatever its file is wrapped in. None: a part is missing.
     pub fn identity(&self) -> Option<String> {
+        self.sum(|p| matches!(p.p_type, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA))
+    }
+    fn sum(&self, which: impl Fn(&Phdr) -> bool) -> Option<String> {
         let mut h = Sha256::new();
-        for (i, p) in self.phdrs.iter().enumerate().filter(|(_, p)| matches!(p.p_type, PT_LOAD | PT_SCE_RELRO | PT_SCE_DYNLIBDATA) && p.p_filesz > 0) {
+        for (i, p) in self.phdrs.iter().enumerate().filter(|(_, p)| which(p) && p.p_filesz > 0) {
             h.update(p.p_vaddr.to_le_bytes());
             h.update(self.segment_data(i)?);
         }

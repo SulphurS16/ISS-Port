@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	遊戲無法啟動�
 The game can't write to its folder.	遊戲無法寫入其資料夾
 Another program is in the way of the game. Close overlays and try again.	有其他程式妨礙遊戲。請關閉覆疊後重試
 This PC's processor is too old for the game.	此電腦的處理器過舊，無法執行遊戲
+The PC ran out of memory. Close other programs and try again.	電腦記憶體不足。請關閉其他程式後重試
 The game stopped because of a fault.	遊戲因故障停止
 The logs show what happened.	記錄檔中記載了發生的情況
 There are no logs yet.	尚無記錄檔
@@ -265,7 +266,7 @@ The game isn't in this folder.	此資料夾中沒有遊戲
 The update is version {}. The port needs {}.	更新版本為 {}。移植版需要 {}
 The update {} is missing. It goes in a folder named {}.	缺少更新 {}。請放入名為 {} 的資料夾
 {} is untested but should play.	{} 未經測試，但應該可以執行
-The program of {} is new to the port and may not start.	移植版還不認識 {} 的程式，可能無法啟動
+The port doesn't know this release's program yet. Please report it.	此版本的程式尚未支援。請回報
 And {} more files.	以及另外 {} 個檔案
 Check Files	檢查檔案
 Checking the files, {} %	正在檢查檔案，{} %

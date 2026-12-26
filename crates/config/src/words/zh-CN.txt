@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	游戏无法启动�
 The game can't write to its folder.	游戏无法写入其文件夹
 Another program is in the way of the game. Close overlays and try again.	有其他程序妨碍游戏。请关闭叠加层后重试
 This PC's processor is too old for the game.	此电脑的处理器过旧，无法运行游戏
+The PC ran out of memory. Close other programs and try again.	电脑内存不足。请关闭其他程序后重试
 The game stopped because of a fault.	游戏因故障停止
 The logs show what happened.	日志中记录了发生的情况
 There are no logs yet.	尚无日志
@@ -265,7 +266,7 @@ The game isn't in this folder.	此文件夹中没有游戏
 The update is version {}. The port needs {}.	更新版本为 {}。移植版需要 {}
 The update {} is missing. It goes in a folder named {}.	缺少更新 {}。请放入名为 {} 的文件夹
 {} is untested but should play.	{} 未经测试，但应该可以运行
-The program of {} is new to the port and may not start.	移植版还不认识 {} 的程序，可能无法启动
+The port doesn't know this release's program yet. Please report it.	此版本的程序尚未支持。请反馈
 And {} more files.	以及另外 {} 个文件
 Check Files	检查文件
 Checking the files, {} %	正在检查文件，{} %

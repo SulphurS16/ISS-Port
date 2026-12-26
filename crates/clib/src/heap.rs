@@ -78,6 +78,9 @@ pub mod far {
     }
 }
 
+/// The PC has no memory left for what the game asks for: whoever started it says so, and it ends.
+pub static NONE_LEFT: std::sync::OnceLock<fn() -> !> = std::sync::OnceLock::new();
+
 /// A piece of zeroes; null when there is no memory.
 pub fn take(size: usize, align: usize) -> *mut u8 {
     let align = align.max(16);
@@ -86,11 +89,26 @@ pub fn take(size: usize, align: usize) -> *mut u8 {
     }
     if size >= ALONE && align <= memory::PAGE && !far::takes(size) {
         let all = memory::pages(size + align);
-        let Some(p) = memory::take(0, all) else { return std::ptr::null_mut() };
-        if !memory::fill(p, all, Access::Write) {
+        let own = || {
+            let p = memory::take(0, all)?;
+            if memory::fill(p, all, Access::Write) {
+                return Some(p);
+            }
             memory::give_back(p, all);
+            None
+        };
+        // (The system may just be making its page file larger.)
+        let asked = |_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            own()
+        };
+        let Some(p) = own().or_else(|| (0..20).find_map(asked)) else {
+            // (A size no PC has is a wrong number, which the game has to answer for.)
+            if size < 1 << 32 && let Some(end) = NONE_LEFT.get() {
+                end()
+            }
             return std::ptr::null_mut();
-        }
+        };
         let piece = (p + align) as *mut u8;
         // SAFETY: in front of it lies a step of the alignment, 16 bytes at least.
         unsafe { piece.sub(BEFORE).cast::<Before>().write(Before { size: size as u64, back: align as u32, align: align as u32 | ITS_OWN }) };

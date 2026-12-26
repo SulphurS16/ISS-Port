@@ -88,10 +88,11 @@ fn quad_indices(g: &'static Gpu) -> Result<gpu::Buffer, String> {
         // SAFETY: six indices for each quad, in the buffer's own memory.
         unsafe { (from.ptr() as *mut [u32; 6]).add(i).write([0, 1, 2, 0, 2, 3].map(|k| i as u32 * 4 + k)) };
     }
-    let mut c = g.commands()?;
-    c.copy_buffer(&from, 0, &to, 0, size);
-    c.buffers(gpu::Access::CopyTo, gpu::Access::All);
-    g.submit(vec![c.finish()], &[], None)?;
+    let c = g.surely(gpu::For::Once, &|c| {
+        c.copy_buffer(&from, 0, &to, 0, size);
+        c.buffers(gpu::Access::CopyTo, gpu::Access::All);
+    });
+    g.submit(vec![c], &[], None)?;
     Ok(to)
 }
 
@@ -159,22 +160,24 @@ impl Core {
         let kept = f.kept;
         let mut out = vec![];
         if !u.frame.is_empty() || !u.buffers.is_empty() || !u.textures.is_empty() {
-            match f.commands(self) {
-                Ok(mut c) => {
-                    trail::name(&mut c, || "sent to the card".to_string());
-                    if let Some(f) = self.frames() {
-                        c.buffers(gpu::Access::All, gpu::Access::CopyTo);
-                        c.barriers();
-                        f.copy(&mut c, &u.frame);
-                        c.buffers(gpu::Access::CopyTo, gpu::Access::All);
-                    }
-                    self.arena.work(&self.space, &mut c, &u.buffers);
-                    self.textures.work(&mut c, u.textures);
-                    trail::named(&mut c);
-                    out.push(c.finish().as_uploads());
+            let s = self.g.surely(if f.beside { gpu::For::Beside } else { gpu::For::Once }, &|c| {
+                trail::name(c, || "sent to the card".to_string());
+                if let Some(f) = self.frames() {
+                    c.buffers(gpu::Access::All, gpu::Access::CopyTo);
+                    c.barriers();
+                    f.copy(c, &u.frame);
+                    c.buffers(gpu::Access::CopyTo, gpu::Access::All);
                 }
-                Err(e) => gpu::say(2, &format!("recording uploads: {e}")),
+                self.arena.work(&self.space, c, &u.buffers);
+                self.textures.work(c, &u.textures);
+                trail::named(c);
+            });
+            // (What couldn't go now goes with the next lists: nobody asks for it again.)
+            if s.broken() {
+                self.arena.once_more(u.buffers);
+                self.textures.once_more(u.textures);
             }
+            out.push(s.as_uploads());
         }
         let (l, lists, again) = f.finish(self, last);
         out.extend(l);

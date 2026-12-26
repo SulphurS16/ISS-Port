@@ -91,6 +91,7 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     }
     // (Else every thread that waits for the card would wait for ever, and the picture stand still.)
     g.when_lost(|| crate::stop(config::exit::CARD_LOST, Err("the graphics card has stopped answering")));
+    g.when_none_left(|| crate::stop(config::exit::NO_MEMORY, Err("the PC has no memory left for the graphics driver")));
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
@@ -108,9 +109,9 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     c.textures.reduced.store(detail == "reduced", std::sync::atomic::Ordering::Relaxed);
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
-    c.programs.remember(notes.join("images.txt"), include_str!("../../../../data/images-put-right.txt"));
-    c.programs.uses.keep(&notes.join("used.txt"), include_str!("../../../../data/programs-in-use.txt"));
-    c.programs.keep_formats(&notes.join("formats.txt"), include_str!("../../../../data/formats-in-use.txt"));
+    c.programs.remember(notes.join("images.txt"));
+    c.programs.uses.keep(&notes.join("used.txt"));
+    c.programs.keep_formats(&notes.join("formats.txt"));
     c.programs.keep_pipelines(notes.join("pipelines.txt"));
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     if let Some(f) = cache {

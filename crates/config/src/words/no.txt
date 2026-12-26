@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	Spillet kunne ikke 
 The game can't write to its folder.	Spillet kan ikke skrive i mappen sin.
 Another program is in the way of the game. Close overlays and try again.	Et annet program er i veien for spillet. Lukk overlegg og prøv igjen.
 This PC's processor is too old for the game.	Prosessoren i denne PC-en er for gammel for spillet.
+The PC ran out of memory. Close other programs and try again.	PC-en gikk tom for minne. Lukk andre programmer og prøv igjen.
 The game stopped because of a fault.	Spillet stoppet på grunn av en feil.
 The logs show what happened.	Loggene viser hva som skjedde.
 There are no logs yet.	Det finnes ingen logger ennå.
@@ -265,7 +266,7 @@ The game isn't in this folder.	Spillet er ikke i denne mappen.
 The update is version {}. The port needs {}.	Oppdateringen er versjon {}. Porten krever {}.
 The update {} is missing. It goes in a folder named {}.	Oppdateringen {} mangler. Den skal i en mappe med navnet {}.
 {} is untested but should play.	{} er ikke testet, men bør virke.
-The program of {} is new to the port and may not start.	Programmet i {} er nytt for porten og starter kanskje ikke.
+The port doesn't know this release's program yet. Please report it.	Porten kjenner ikke programmet i denne utgaven ennå. Meld gjerne fra.
 And {} more files.	Og {} filer til.
 Check Files	Sjekk filene
 Checking the files, {} %	Sjekker filene, {} %

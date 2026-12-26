@@ -238,6 +238,12 @@ impl Arena {
         }
         l
     }
+    /// Taken, but not recorded: in front of what waits by now.
+    pub(crate) fn once_more(&self, mut l: Vec<Work>) {
+        let mut w = self.waiting.lock();
+        l.append(&mut w);
+        *w = l;
+    }
     /// Records it.
     pub(crate) fn work(&self, space: &Space, c: &mut Commands, l: &[Work]) {
         if l.is_empty() {

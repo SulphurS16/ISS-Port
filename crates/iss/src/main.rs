@@ -92,13 +92,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-/// The game's program: the European release's, update 1.07. (`kin`: where every function and place of its lies, for another release's that was built a little differently; `docs/TESTING.md`,
-/// "Other releases".)
+/// The game's program: the European release's, update 1.07.
 const PROGRAM: host::Known = host::Known {
     identity: config::game::PROGRAM,
     thread_reads: 3616,
     sse4a: &[(0x88fd70, 0x891e90), (0x892a80, 0x894890)],
-    kin: include_bytes!("../../../data/program-1.07.bin"),
+    kin: &[],
 };
 /// Where it lies in memory: always the same where that is free, so that addresses in reports mean the same.
 const PLACES: [usize; 4] = [0x10_0000_0000, 0x18_0000_0000, 0x60_0000_0000, 0x70_0000_0000];
@@ -257,7 +256,7 @@ fn asked() -> Option<u8> {
     match a[..] {
         ["--version"] => println!("{}", config::VERSION),
         ["--check-game", folder] | ["--check-game", folder, "--whole"] => {
-            let l = game::check(Path::new(folder), (a.len() == 3).then_some(&|_, _| true)).unwrap_or_default();
+            let l = game::check(Path::new(folder), if a.len() == 3 { game::How::Whole(&|_, _| true) } else { game::How::Long }).unwrap_or_default();
             println!("{}", game::line(&l));
             game::problems(&l).iter().skip(1).for_each(|p| println!("{p}"));
             return Some(game::code(&l));
@@ -359,6 +358,7 @@ fn main() {
     }
     static HELD: OnceLock<Option<std::fs::File>> = OnceLock::new();
     let _ = HELD.set(one_at_a_time(&paths).unwrap_or_else(|(code, e)| cant_start(code, &e)));
+    heap::begin();
     settings::LIMIT_SET.store(w.limit.is_some(), Relaxed);
     settings::open(&paths, w.safe);
     if !test && w.window.is_some() {
@@ -378,7 +378,7 @@ fn main() {
         cant_start(exit::NO_GAME, "There is no game where the settings say: the folder is needed that has eboot.bin in it, or the two with the game and its update.");
     }
     let t = Instant::now();
-    let parts = game::check(&folder, None).unwrap_or_default();
+    let parts = game::check(&folder, game::How::There).unwrap_or_default();
     let add_ons = game::add_ons(&folder);
     say!(
         "the game's files: {} folders; {}; add-ons: {} ({:.0} ms)",
@@ -397,7 +397,7 @@ fn main() {
     places::set(places::Places { game, add_ons, own: paths.user, made: paths.made, notes });
     // (Tests speak American English, or what `ISS_LANGUAGES` says, and leave the logos out unless `ISS_LOGOS=1`.)
     let chosen = settings::get().get("game.language");
-    if !test {
+    if !settings::as_tests() {
         system::speak(&chosen, &window::languages());
     } else {
         let l = std::env::var("ISS_LANGUAGES").unwrap_or_default();
@@ -457,13 +457,16 @@ fn main() {
 
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();
+    // (`ISS_KIN=<list>`, for tests: a program that was built a little differently is looked at function by function; `docs/TESTING.md`, "Other releases".)
+    let kin = std::env::var_os("ISS_KIN").and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+    let known = host::Known { kin: kin.leak(), ..PROGRAM };
     drive::DRIVEN.store(w.drive.is_some(), Relaxed);
     let tests = if w.drive.is_some() { scripts::table().into_iter().chain(fighter::table()).chain(steps::table()).chain(stages::table()).chain(dice::table()).chain(pieces::table()).collect() } else { vec![] };
     let table: Vec<_> = [begins::table(), boom::table(), cloth::table(), effects::table(), files::table(), graphics::calls::all(), graphics::contexts::table(), graphics::marks::table(), graphics::placement::table(), graphics::poses::table(), graphics::both::table(), graphics::quality::table(), graphics::between::table(), graphics::casts::table(), graphics::hdr::table(), graphics::resolve::table(), graphics::shadows::table(), graphics::size::table(), hud::table(), jobs::hooks(), lens::table(), memory::table(), menus::table(), menus::places(), movies::table(), paper::table(), physics::table(), pointer::table(), if std::env::var("ISS_POOLS").is_ok_and(|v| v == "0") { vec![] } else { pools::table() }, shake::table(), signs::table(), sounds::table(), mouse::table(), often::table(), packages::table(), saves::table(), scenes::table(), sorts::hooks(), sound::table(), system::table(), threads::table(), texts::table(), ticks::table(), trophies::table(), waits::hooks(), weather::table(), website::table(), tests].into_iter().flatten().collect();
-    let p = host::load(program, &PROGRAM, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
+    let p = host::load(program, &known, &PLACES, &imports, &table, &[graphics::placement::calls(), graphics::looks::calls(), graphics::size::calls(), graphics::both::calls(), graphics::particles::calls(), moves::calls()].into_iter().flatten().collect::<Vec<_>>(), &ticks::swaps().into_iter().chain(graphics::frame::swaps()).collect::<Vec<_>>(), &ticks::sinces(), &graphics::tiles::numbers(), missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
-            host::Error::Unknown(_) => exit::GAME_VERSION,
+            host::Error::Unknown(_) => exit::OTHER_PROGRAM,
             host::Error::Broken(_) => exit::ADDRESSES,
         };
         cant_start(code, &e.to_string())

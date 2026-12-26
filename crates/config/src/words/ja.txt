@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	起動できませ�
 The game can't write to its folder.	ゲームのフォルダに書き込めません
 Another program is in the way of the game. Close overlays and try again.	他のプログラムがゲームを妨げています。オーバーレイを閉じて再試行してください
 This PC's processor is too old for the game.	このPCのプロセッサは古すぎて、このゲームを動かせません
+The PC ran out of memory. Close other programs and try again.	メモリが不足しました。他のプログラムを閉じて再試行してください
 The game stopped because of a fault.	エラーによりゲームが停止しました
 The logs show what happened.	詳しくはログを確認してください
 There are no logs yet.	ログはまだありません
@@ -265,7 +266,7 @@ The game isn't in this folder.	このフォルダにゲームはありません
 The update is version {}. The port needs {}.	更新データのバージョンは{}です。移植版には{}が必要です
 The update {} is missing. It goes in a folder named {}.	更新データ{}がありません。{}という名前のフォルダに入れてください
 {} is untested but should play.	{}は未検証ですが、動作するはずです
-The program of {} is new to the port and may not start.	{}のプログラムは未確認のため、起動しないことがあります
+The port doesn't know this release's program yet. Please report it.	この版のプログラムにはまだ対応していません。ご報告ください
 And {} more files.	他{}個のファイル
 Check Files	ファイルを確認
 Checking the files, {} %	ファイルを確認中、{} %

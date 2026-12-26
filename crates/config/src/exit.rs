@@ -29,6 +29,10 @@ pub const ADDRESSES: u8 = 10;
 pub const PROCESSOR: u8 = 11;
 /// It didn't start, for a reason of its own (the log has it).
 pub const START: u8 = 12;
+/// The PC has no memory left.
+pub const NO_MEMORY: u8 = 13;
+/// A program of the game the port doesn't know: another release's, built otherwise.
+pub const OTHER_PROGRAM: u8 = 14;
 /// It crashed (the log says where).
 pub const CRASH: u8 = 101;
 /// The game's program gave up by itself.
@@ -46,17 +50,19 @@ pub fn said(code: u32) -> Option<&'static str> {
         FOLDER => "The game can't write to its folder.",
         ADDRESSES => "Another program is in the way of the game. Close overlays and try again.",
         PROCESSOR => "This PC's processor is too old for the game.",
+        NO_MEMORY => "The PC ran out of memory. Close other programs and try again.",
+        OTHER_PROGRAM => "The port doesn't know this release's program yet. Please report it.",
         // (A fault of the game's or the port's, and numbers of the system's own.)
         _ => "The game stopped because of a fault.",
     })
 }
 /// Whether the logs may say more about it.
 pub fn in_the_logs(code: u32) -> bool {
-    said(code).is_some() && !matches!(u8::try_from(code).unwrap_or(255), ARGUMENTS | RUNNING | NO_GAME | GAME_UNUSABLE | GAME_VERSION | FOLDER | PROCESSOR)
+    said(code).is_some() && !matches!(u8::try_from(code).unwrap_or(255), ARGUMENTS | RUNNING | NO_GAME | GAME_UNUSABLE | GAME_VERSION | FOLDER | PROCESSOR | NO_MEMORY)
 }
 
 /// All there are.
-pub const ALL: [u8; 15] = [FINE, ENDED, ARGUMENTS, CARD_LOST, RUNNING, NO_GAME, GAME_UNUSABLE, GAME_VERSION, GRAPHICS, FOLDER, ADDRESSES, PROCESSOR, START, CRASH, GAVE_UP];
+pub const ALL: [u8; 17] = [FINE, ENDED, ARGUMENTS, CARD_LOST, RUNNING, NO_GAME, GAME_UNUSABLE, GAME_VERSION, GRAPHICS, FOLDER, ADDRESSES, PROCESSOR, START, NO_MEMORY, OTHER_PROGRAM, CRASH, GAVE_UP];
 
 #[cfg(test)]
 mod tests {

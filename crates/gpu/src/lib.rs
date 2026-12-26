@@ -12,7 +12,7 @@ mod vk;
 pub use format::{Format, FormatClass};
 pub use vk::{BINARIES, SPARING};
 pub use vk::{
-    Buffer, Commands, Extras, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
+    Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
 
 /// What a device can do beyond the base path.

@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	Peli ei käynnistyn
 The game can't write to its folder.	Peli ei voi kirjoittaa kansioonsa.
 Another program is in the way of the game. Close overlays and try again.	Toinen ohjelma häiritsee peliä. Sulje peittokuvat ja yritä uudelleen.
 This PC's processor is too old for the game.	Tämän PC-koneen suoritin on liian vanha peliin.
+The PC ran out of memory. Close other programs and try again.	PC-koneelta loppui muisti. Sulje muita ohjelmia ja yritä uudelleen.
 The game stopped because of a fault.	Peli pysähtyi vian takia.
 The logs show what happened.	Lokeista näkee, mitä tapahtui.
 There are no logs yet.	Lokeja ei ole vielä.
@@ -265,7 +266,7 @@ The game isn't in this folder.	Peli ei ole tässä kansiossa.
 The update is version {}. The port needs {}.	Päivitys on versio {}. Portti vaatii version {}.
 The update {} is missing. It goes in a folder named {}.	Päivitys {} puuttuu. Se kuuluu kansioon nimeltä {}.
 {} is untested but should play.	Versiota {} ei ole testattu, mutta sen pitäisi toimia.
-The program of {} is new to the port and may not start.	Version {} ohjelma on portille uusi eikä ehkä käynnisty.
+The port doesn't know this release's program yet. Please report it.	Portti ei vielä tunne tämän julkaisun ohjelmaa. Ilmoita siitä.
 And {} more files.	Ja {} muuta tiedostoa.
 Check Files	Tarkista tiedostot
 Checking the files, {} %	Tarkistetaan tiedostoja, {} %

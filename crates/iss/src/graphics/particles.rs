@@ -101,6 +101,8 @@ struct Lot {
     arrays: [u64; 2],
     count: u64,
     most: u32,
+    /// For tests: its definition's name, a hash.
+    name: u64,
 }
 struct Taking {
     at: At,
@@ -146,7 +148,7 @@ unsafe fn lights_of(e: usize) -> Option<Lot> {
         let (record, most) = (rd::<u64>(e + effect::RECORD), rd::<i32>(rd::<usize>(e + effect::CONSTANTS) + 4));
         let arrays = effect::LIGHTS.map(|l| rd::<u64>(e + l));
         let shines = record != 0 && most > 0 && rd::<i32>(rd::<usize>(e + effect::DEFINITION) + effect::DARK) == 0 && arrays.iter().all(|a| *a != 0);
-        shines.then_some(Lot { arrays, count: record + 0x28, most: most as u32 })
+        shines.then(|| Lot { arrays, count: record + 0x28, most: most as u32, name: rd::<u64>(rd::<usize>(e + effect::DEFINITION) + 0x18) })
     }
 }
 /// Whether the game itself lets this one's particles collide.
@@ -309,6 +311,8 @@ struct Check {
     lots: Vec<(u32, [u64; 3])>,
     to: [u64; 2],
     places: u32,
+    /// Their effects' definitions, by name.
+    names: Vec<u64>,
 }
 impl Check {
     fn of(lots: &[Lot], to: [u64; 2], places: u32) -> Option<Check> {
@@ -322,7 +326,7 @@ impl Check {
         let to = [keep(to[0], places as u64 * LAMP[0]), keep(to[1], places as u64 * LAMP[1])];
         let b = Arc::new(core().g.readback_buffer(at).ok()?);
         calls::beside(|c| c.copy_out(l, &b));
-        Some(Check { kept: b, lots: kept, to, places })
+        Some(Check { kept: b, lots: kept, to, places, names: lots.iter().map(|l| l.name).collect() })
     }
     /// Each light of each effect against what stands among the frame's lamps, by the processor.
     fn look(&self) {
@@ -338,6 +342,22 @@ impl Check {
                 wrong += of(self.to[k], at, n, LAMP[k]).chunks_exact(bytes).zip(of(from, 0, n, LAMP[k]).chunks_exact(bytes)).filter(|(a, b)| a != b).count();
             }
             at += n;
+        }
+        if gnm::trail::CASTERS.load(Relaxed) {
+            // (For tests: the brightest of them, with the effects they are of.)
+            let mut l: Vec<(f32, usize, usize, Vec<f32>)> = Vec::new();
+            let mut first = 0usize;
+            for (e, (most, [count, a, _])) in self.lots.iter().enumerate() {
+                let n = u32::from_le_bytes(of(*count, 0, 1, 4).try_into().unwrap()).min(*most) as usize;
+                for i in 0..n {
+                    let w: Vec<f32> = of(*a, i, 1, LAMP[0]).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+                    l.push((w[4..7].iter().sum(), e, i, w));
+                }
+                first += n;
+            }
+            l.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let some: Vec<String> = l.iter().take(3).map(|(_, e, i, w)| format!("{:x} {i} [{}]", self.names.get(*e).copied().unwrap_or(0), w.iter().take(20).map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" "))).collect();
+            say!("particles' lights in frame {}: {first}, brightest {}", core().frames_so_far(), some.join(" | "));
         }
         // (And the places left: they shine nowhere.)
         wrong += of(self.to[0], at, self.places as usize - at, LAMP[0]).chunks_exact(LAMP[0] as usize).filter(|e| !e.iter().enumerate().all(|(i, b)| *b == (i == 44) as u8)).count();

@@ -109,3 +109,87 @@ pub fn programs(m: &[u8]) -> Vec<(Stage, Vec<u8>, Vec<u8>)> {
     }
     out
 }
+
+/// The same out of a package's file, read only where it has to be: its head, its list of parts, the parts with the engine's structures (where the headers lie), and the pieces of code the headers name.
+/// Several times as quick as reading all of it, and it takes a few megabytes where the whole can take hundreds.
+///
+/// (A package's head: where its list of parts lies and how long that is, where the data begins and how long it is. The list: how many parts at its third word, from the eleventh on ten words for
+/// each: how many things, what kind, how long, where. From the owner's First Light port, `crates/ifl/src/prepare.rs`, 1136dab.)
+pub fn find(path: &std::path::Path) -> Vec<(Stage, Vec<u8>, Vec<u8>)> {
+    /// So far apart pieces of code are read in one go, and so much at most.
+    const GAP: u64 = 256 << 10;
+    const PIECE: u64 = 32 << 20;
+    const FOOTER: usize = 28;
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return vec![] };
+    let mut read = |at: u64, n: u64| -> Option<Vec<u8>> {
+        let mut b = Vec::new();
+        file.seek(SeekFrom::Start(at)).ok()?;
+        (&mut file).take(n).read_to_end(&mut b).ok()?;
+        Some(b)
+    };
+    let word = |b: &[u8], at: usize| u32_at(b, at).unwrap_or(0) as u64;
+    let Some(head) = read(0, 0x30).filter(|h| h.starts_with(b"KCAP")) else { return vec![] };
+    let [table, bytes, data, long] = [0x18, 0x1c, 0x28, 0x2c].map(|at| word(&head, at));
+    if !(40..=64 << 20).contains(&bytes) {
+        return vec![];
+    }
+    let Some(d) = read(table, bytes) else { return vec![] };
+    let parts = (0..(word(&d, 8) as usize).min(d.len() / 40)).map(|i| 40 + i * 40).filter(|at| word(&d, at + 8) >> 8 == 0xff).map(|at| (word(&d, at + 16), word(&d, at + 12)));
+    // What may be a header: a size, code at a place within the data, nothing in the word above that.
+    let mut l: Vec<(u64, u64, Vec<u8>)> = vec![];
+    for (from, n) in parts.filter(|p| p.0 + p.1 <= long).collect::<Vec<_>>() {
+        let Some(b) = read(data + from, n) else { continue };
+        for at in (0..b.len().saturating_sub(16)).step_by(4) {
+            let (size, code) = (word(&b, at) & 0x7F_FFFF, word(&b, at + 8));
+            if size > FOOTER as u64 && word(&b, at + 12) == 0 && b[at + 3] < 64 && code != 0 && code + size <= long {
+                l.push((code, size, b[at..b.len().min(at + 0x400)].to_vec()));
+            }
+        }
+    }
+    l.sort_by_key(|x| x.0);
+    // Its code, neighbours together; what doesn't end as code does isn't any.
+    let whole = |h: &[u8], b: &[u8], size: usize| {
+        let p = size - FOOTER;
+        let stage = match (b[p + 8] >> 2) & 15 {
+            0 => Stage::Pixel,
+            1 => Stage::Vertex,
+            4 => Stage::Compute,
+            _ => return None,
+        };
+        let (chunk, slots, first) = (b[p + 12] as usize * 4, b[p + 13] as usize, slots_at(stage));
+        let same = p >= chunk + slots * 4 && h.get(first..first + slots * 4) == Some(&b[p - chunk - slots * 4..p - chunk]);
+        if !b[p..].starts_with(b"OrbShdr") || !b.starts_with(b"\xff\x03\xeb\xbe") || (word(b, 4) as usize + 1) * 8 != p || h[3] as usize != slots || !same {
+            return None;
+        }
+        let mut k = first + slots * 4;
+        match stage {
+            Stage::Vertex => k += *h.get(0x24)? as usize * 4 + *h.get(0x25)? as usize * 2,
+            Stage::Pixel => k += *h.get(0x38)? as usize * 2,
+            Stage::Compute => {}
+        }
+        // (Constants behind the code, 16 bytes each, belong to it.)
+        let more = u16::from_le_bytes([h[4], h[5]]) as usize * 16;
+        Some((stage, h.get(..k)?.to_vec(), b.get(..size + more)?.to_vec()))
+    };
+    let (mut out, mut seen) = (vec![], HashSet::new());
+    let mut rest = &l[..];
+    while let Some(first) = rest.first() {
+        let (from, mut to, mut n) = (first.0, first.0, 0);
+        while let Some(x) = rest.get(n).filter(|x| n == 0 || x.0 <= to + GAP && x.0 - from < PIECE) {
+            (to, n) = (to.max(x.0 + x.1 + u16::from_le_bytes([x.2[4], x.2[5]]) as u64 * 16), n + 1);
+        }
+        let b = read(data + from, to.min(long) - from).unwrap_or_default();
+        for (code, size, h) in &rest[..n] {
+            let at = (code - from) as usize;
+            if b.len() >= at + *size as usize
+                && let Some(p) = whole(h, &b[at..], *size as usize)
+                && seen.insert(*code)
+            {
+                out.push(p);
+            }
+        }
+        rest = &rest[n..];
+    }
+    out
+}

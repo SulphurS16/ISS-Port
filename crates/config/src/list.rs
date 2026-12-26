@@ -19,7 +19,7 @@ static ALL: [Setting; 49] = [
     now("display.v_sync", "V-Sync", Kind::Choice(&["on", "fast", "off"]), "on", "Stops tearing. Off has the least delay."),
     now("display.hdr_brightness", "HDR Brightness", Kind::Number(&["desktop"], 50, 400), "desktop", "How bright white is in HDR."),
     now("display.low_latency", "Low Latency", Kind::Choice(&["off", "on", "reflex", "boost", "antilag"]), "on", "Starts each frame as late as possible for faster response."),
-    now("display.pictures_between", "Frames In Between", Kind::Choice(&["off", "auto", "1", "2", "3"]), "off", "Draws more frames for smoother motion when the card has time."),
+    now("display.pictures_between", "Frames In Between", Kind::Choice(&["off", "auto", "1", "2", "3"]), "auto", "Draws more frames for smoother motion when the card has time."),
     now("display.overlay", "Performance Overlay", Kind::Choice(&["off", "rate", "all"]), "off", "Shows the frame rate and more in the corner."),
     now("graphics.render_scale", "Render Scale", Kind::Number(&[], 25, 200), "100", "Lower is faster. Higher is smoother."),
     now("graphics.field_of_view", "Field of View", Kind::Number(&[], 60, 110), "70", "How much you see at once."),

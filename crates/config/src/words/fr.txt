@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	Le jeu n'a pas pu d
 The game can't write to its folder.	Le jeu ne peut pas écrire dans son dossier.
 Another program is in the way of the game. Close overlays and try again.	Un autre programme gêne le jeu. Fermer les superpositions et réessayer.
 This PC's processor is too old for the game.	Le processeur de ce PC est trop ancien pour le jeu.
+The PC ran out of memory. Close other programs and try again.	Le PC manque de mémoire. Fermer d'autres programmes et réessayer.
 The game stopped because of a fault.	Le jeu s'est arrêté à cause d'une erreur.
 The logs show what happened.	Les journaux montrent ce qui s'est passé.
 There are no logs yet.	Pas encore de journaux.
@@ -265,7 +266,7 @@ The game isn't in this folder.	Le jeu n'est pas dans ce dossier.
 The update is version {}. The port needs {}.	La mise à jour est en version {}. Le port exige la {}.
 The update {} is missing. It goes in a folder named {}.	La mise à jour {} manque. Elle va dans un dossier nommé {}.
 {} is untested but should play.	{} n'a pas été testé, mais devrait marcher.
-The program of {} is new to the port and may not start.	Le programme de {} est nouveau pour le port et peut ne pas démarrer.
+The port doesn't know this release's program yet. Please report it.	Le port ne connaît pas encore le programme de cette édition. Merci de le signaler.
 And {} more files.	Et {} autres fichiers.
 Check Files	Vérifier les fichiers
 Checking the files, {} %	Vérification des fichiers, {} %

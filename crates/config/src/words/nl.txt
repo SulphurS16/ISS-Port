@@ -240,6 +240,7 @@ The game couldn't start. A current graphics driver may help.	De game kon niet st
 The game can't write to its folder.	Het spel kan niet in zijn map schrijven.
 Another program is in the way of the game. Close overlays and try again.	Een ander programma zit de game in de weg. Sluit overlays en probeer opnieuw.
 This PC's processor is too old for the game.	De processor van deze pc is te oud voor de game.
+The PC ran out of memory. Close other programs and try again.	De pc heeft geen geheugen meer. Sluit andere programma's en probeer opnieuw.
 The game stopped because of a fault.	De game is gestopt door een fout.
 The logs show what happened.	De logboeken tonen wat er is gebeurd.
 There are no logs yet.	Er zijn nog geen logboeken.
@@ -265,7 +266,7 @@ The game isn't in this folder.	Het spel staat niet in deze map.
 The update is version {}. The port needs {}.	De update is versie {}. De port heeft {} nodig.
 The update {} is missing. It goes in a folder named {}.	De update {} ontbreekt. Die hoort in een map {}.
 {} is untested but should play.	{} is niet getest, maar zou moeten werken.
-The program of {} is new to the port and may not start.	Het programma van {} is nieuw voor de port en start misschien niet.
+The port doesn't know this release's program yet. Please report it.	De port kent het programma van deze uitgave nog niet. Meld het alsjeblieft.
 And {} more files.	En nog {} bestanden.
 Check Files	Bestanden controleren
 Checking the files, {} %	Bestanden controleren, {} %

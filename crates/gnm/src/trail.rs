@@ -402,3 +402,67 @@ impl Trail {
         s.iter().enumerate().skip(first.saturating_sub(6)).take(12).map(|(i, x)| format!("{} {}", if i < first { "done   " } else { "not yet" }, x.1)).collect()
     }
 }
+
+/// For tests: so many frames' counts of visible points are told (`counts`).
+pub static COUNTS: AtomicU32 = AtomicU32::new(0);
+/// The frame they belong to, each count's place in memory, its questions.
+type Counted = (u64, Vec<(u64, Vec<u32>)>);
+static COUNTED: Mutex<std::collections::VecDeque<Counted>> = Mutex::new(std::collections::VecDeque::new());
+pub(crate) fn note_counts(core: &crate::Core, l: &[(u64, Vec<u32>)]) {
+    if COUNTS.load(Relaxed) > 0 && !l.is_empty() {
+        COUNTED.lock().push_back((core.frames_so_far(), l.to_vec()));
+    }
+}
+/// Those the card has answered by now: the frame, then each count's place and how many points it saw.
+pub fn counts(core: &crate::Core) -> Vec<(u64, Vec<(u64, u64)>)> {
+    let mut out = vec![];
+    let mut w = COUNTED.lock();
+    while let Some((frame, l)) = w.front() {
+        // (Two frames later at the earliest: one still under way has the answers of whoever asked before.)
+        if core.frames_so_far() < frame + 4 {
+            break;
+        }
+        let Some(l) = l.iter().map(|(at, q)| q.iter().map(|q| core.g.samples(*q)).sum::<Option<u64>>().map(|n| (*at, n))).collect::<Option<Vec<_>>>() else { break };
+        out.push((*frame, l));
+        w.pop_front();
+        COUNTS.fetch_update(Relaxed, Relaxed, |n| Some(n.saturating_sub(1))).ok();
+    }
+    out
+}
+
+/// For tests: what is drawn into maps of shadows is noted (`casters`).
+pub static CASTERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// One draw into such a map: which map, where its corners' numbers lie, how many, how many times, its vertex program.
+pub type Cast = (u32, u64, u32, u32, u64);
+static CAST: Mutex<Vec<Cast>> = Mutex::new(Vec::new());
+#[cold]
+pub(crate) fn cast(map: u32, index: u64, count: u32, instances: u32, program: u64) {
+    CAST.lock().push((map, index, count, instances, program));
+}
+/// All of them since this was last asked.
+pub fn take_casts() -> Vec<Cast> {
+    std::mem::take(&mut CAST.lock())
+}
+
+/// And the memory this compute program is given, as the processor has it when the step is written down: where from, and the words.
+pub static GIVEN_TO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+type Given = Vec<(u64, Vec<u32>)>;
+static GIVEN: Mutex<Vec<Given>> = Mutex::new(Vec::new());
+/// (By the name in a trace, or by its code.)
+pub(crate) fn given_to(p: &crate::programs::Program) -> bool {
+    let n = GIVEN_TO.load(Relaxed);
+    n != 0 && (p.hash == n || p.name.contains(&format!("{n:016x}")))
+}
+pub(crate) fn give(core: &crate::Core, p: &crate::programs::Program, words: &[u32]) {
+    let Some(s) = core.programs.shader(p) else { return };
+    let mut l = vec![];
+    s.reach.look(&words[..(p.registers as usize).clamp(1, 16)], &|a| core.space.read(a), &mut l);
+    let l = l.into_iter().filter_map(|t| match t {
+        shaders::Touch::Memory { from, to, how: shaders::How::Read } if to - from <= 1 << 18 => Some((from, (0..(to - from) / 4).map(|i| core.space.read(from + i * 4).unwrap_or(0)).collect())),
+        _ => None,
+    });
+    GIVEN.lock().push(l.collect());
+}
+pub fn take_given() -> Vec<Given> {
+    std::mem::take(&mut GIVEN.lock())
+}

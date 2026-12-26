@@ -19,6 +19,9 @@ pub(crate) struct Fault {
     said: AtomicBool,
     /// Whom to call then (`Gpu::when_lost`).
     then: std::sync::OnceLock<fn()>,
+    /// Whom to call when the driver finds no memory for what has to be done (`Gpu::when_none_left`), and whether that was.
+    short: std::sync::OnceLock<fn()>,
+    told: AtomicBool,
 }
 
 /// Everything's place on the card, where the device tells (`GPU_ADDRESSES`): where, how long, what; the same of what is gone.
@@ -73,6 +76,9 @@ impl Fault {
         // SAFETY: the name's own type.
         Fault { get: get.map(|f| unsafe { std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkGetDeviceFaultInfoEXT>(f) }), ..Default::default() }
     }
+    pub(crate) fn is_lost(&self) -> bool {
+        self.said.load(Relaxed)
+    }
     pub fn made(&self, address: u64, size: u64, what: &'static str) {
         if address != 0 {
             self.there.lock().insert(address, (size, what));
@@ -108,6 +114,19 @@ impl Gpu {
     /// hold a queue). Nothing that waits for the device's work would ever go on by itself.
     pub fn when_lost(&self, f: fn()) {
         let _ = self.fault.then.set(f);
+    }
+    /// What to do once the driver has found no memory for work that has to be done, however often it was asked: `f` is called once, on a thread of its own.
+    pub fn when_none_left(&self, f: fn()) {
+        let _ = self.fault.short.set(f);
+    }
+    pub(crate) fn none_left(&self) {
+        if self.fault.told.swap(true, Relaxed) {
+            return;
+        }
+        gpu_log!(2, "the driver has had no memory for {} seconds", super::commands::PATIENT.as_secs());
+        if let Some(f) = self.fault.short.get().copied() {
+            let _ = std::thread::Builder::new().name("no memory".into()).spawn(f);
+        }
     }
     /// For a test of that: as if it were lost now.
     pub fn as_if_lost(&self) {

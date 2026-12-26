@@ -12,6 +12,7 @@ if [ "$1" != inside ]; then
     exec cmd //c "$(cygpath -w "$root/local/video-build.cmd")"
 fi
 echo "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  $src" | sha256sum -c -
+# (-MT: the C library is in it. Windows doesn't bring Visual Studio's, and not every PC has it.)
 # (Git Bash has a program of its own called link: Visual Studio's must come first.)
 PATH="$(dirname "$(command -v cl.exe)"):$(dirname "${NASM:-$tools/nasm-2.16.03/nasm.exe}"):$(dirname "${MAKE:-$tools/make-4.4.1-3-msys2/usr/bin/make.exe}"):$PATH"
 mkdir -p local/video/build
@@ -19,12 +20,12 @@ mkdir -p local/video/build
 cd local/video/build
 [ -f config.h ] || ../ffmpeg-9.1/configure --toolchain=msvc --arch=x86_64 --target-os=win64 --enable-static --disable-shared --disable-everything --disable-autodetect \
     --disable-programs --disable-doc --disable-network --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale --disable-swresample \
-    --enable-decoder=h264 --disable-debug --extra-cflags=-MD
+    --enable-decoder=h264 --disable-debug --extra-cflags=-MT
 # (What the two libraries are called depends on the compiler.)
 pre="$(sed -n 's/^LIBPREF=//p' ffbuild/config.mak)" suf="$(sed -n 's/^LIBSUF=//p' ffbuild/config.mak)"
 libs="libavcodec/${pre}avcodec$suf libavutil/${pre}avutil$suf"
 make -j 12 $libs
-cl.exe -nologo -O2 -MD -LD -I../ffmpeg-9.1 -I. "$(cygpath -w "$root/tools/video/h264.c")" -Fe:h264.dll $libs bcrypt.lib user32.lib
+cl.exe -nologo -O2 -MT -LD -I../ffmpeg-9.1 -I. "$(cygpath -w "$root/tools/video/h264.c")" -Fe:h264.dll $libs bcrypt.lib user32.lib
 cp h264.dll ..
 grep -E "^License|LGPL|GPL" ffbuild/config.log | head -3 || true
 ls -la ../h264.dll

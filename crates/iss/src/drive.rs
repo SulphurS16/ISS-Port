@@ -507,6 +507,12 @@ impl Driver {
             "points" => gnm::context::POINTS.store(rest != "off", Relaxed),
             "lost" => crate::graphics::core().g.as_if_lost(),
             "deaf" => display::DEAF.store(true, Relaxed),
+            "glares" => gnm::trail::COUNTS.store(number(0, Some(120.0))? as u32, Relaxed),
+            "casters" => {
+                gnm::trail::GIVEN_TO.store(w.get(1).and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0x5af3_cf10_d1d6_c3e6), Relaxed);
+                crate::graphics::casts::ALSO.lock().unwrap().splice(.., w.iter().skip(2).filter_map(|h| u64::from_str_radix(h, 16).ok()));
+                gnm::trail::CASTERS.store(w.first() != Some(&"off"), Relaxed)
+            }
             "late" => {
                 display::LATE[1].store(number(0, None)? as u32, Relaxed);
                 display::LATE[0].store(number(1, Some(1.0))? as u32, Relaxed);

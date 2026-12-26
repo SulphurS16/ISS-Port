@@ -916,40 +916,42 @@ impl Frame {
         let first = self.made.is_empty();
         let within = within(lists, &shares, self.kept);
         let made: Vec<parking_lot::Mutex<Option<(Submission, Times)>>> = shares.iter().map(|_| Default::default()).collect();
-        core.crew.run(shares.len(), &|i| match if shares[i].1 != When::Once { core.g.commands_again() } else { self.commands(core) } {
-            Ok(mut c) => {
+        let what = |w: When| if w != When::Once { gpu::For::Again } else if self.beside { gpu::For::Beside } else { gpu::For::Once };
+        core.crew.run(shares.len(), &|i| {
+            let taken = parking_lot::Mutex::new(Times::default());
+            let s = core.g.surely(what(shares[i].1), &|c| {
                 // (The frame itself doesn't hand in what is only for drawing it again: no times of that.)
                 let mut times = if shares[i].1 == When::Again { Times::default() } else { trail::times() };
                 if i == 0 && first {
-                    times.edge(&mut c, || "what came before".to_string());
+                    times.edge(c, || "what came before".to_string());
                 }
                 let w = &within[i];
                 let mut pen = Pen::default();
                 if let Some(from) = w.from {
-                    pen.begin(lists, from, true, w.resumed, w.aside && w.last.is_none(), &mut c);
+                    pen.begin(lists, from, true, w.resumed, w.aside && w.last.is_none(), c);
                 }
                 for p in &shares[i].0 {
                     match p {
-                        Part::Entries(t, r, state) => Tape::play(lists, *t, r.clone(), *state, w, &mut pen, &mut c, &mut times, core),
-                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), &mut c, &mut times, core),
+                        Part::Entries(t, r, state) => Tape::play(lists, *t, r.clone(), *state, w, &mut pen, c, &mut times, core),
+                        Part::Steps(r, steps) => play_run(lists, &runs[*r], steps.clone(), c, &mut times, core),
                         Part::Front(t, i, which) => {
-                            (lists[*t].front[*i].1[*which])(&mut c);
-                            times.note(&mut c, || "a picture kept as it is".to_string());
+                            (lists[*t].front[*i].1[*which])(c);
+                            times.note(c, || "a picture kept as it is".to_string());
                         }
                     }
                 }
                 // The pass goes on in the next recording.
                 if pen.open.is_some() {
-                    let title = pen.end(lists, &mut c);
+                    let title = pen.end(lists, c);
                     if !w.aside {
-                        times.note(&mut c, || format!("{title}, its first part"));
+                        times.note(c, || format!("{title}, its first part"));
                         c.buffers(Access::Color, Access::Color);
                         c.buffers(Access::Depth, Access::Depth);
                     }
                 }
-                *made[i].lock() = Some((c.finish(), times));
-            }
-            Err(e) => gpu::say(2, &format!("a list can't be recorded: {e}")),
+                *taken.lock() = times;
+            });
+            *made[i].lock() = Some((s, taken.into_inner()));
         });
         for (m, s) in made.into_iter().zip(&shares) {
             if let Some(m) = m.into_inner() {

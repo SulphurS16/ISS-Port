@@ -164,10 +164,10 @@ fn like(i: &Image) -> Option<Arc<Image>> {
     let g = core().g;
     // (Nothing is drawn to it.)
     let new = g.image(&ImageDesc { usage: i.desc.usage & !usage::OWN, ..i.desc }).inspect_err(|e| say!("no room to keep a picture: {e}")).ok()?;
-    let mut c = g.commands().ok()?;
-    c.image(&new, Access::Nothing, Access::CopyTo);
-    c.barriers();
-    core().submit_apart(vec![c.finish()]);
+    core().submit_apart(vec![g.surely(gnm::gpu::For::Once, &|c| {
+        c.image(&new, Access::Nothing, Access::CopyTo);
+        c.barriers();
+    })]);
     Some(Arc::new(new))
 }
 
@@ -1314,6 +1314,11 @@ fn drawn() {
 /// They were handed in as this submission.
 pub fn handed_over(submission: u64) {
     drawn();
+    if core().g.left_out(submission) {
+        // (Nothing was drawn: there is nothing to go on from.)
+        let built = STATE.lock().unwrap().built.take();
+        return let_go(built);
+    }
     if !on() {
         // (Switched off, maybe since this frame was built: nothing is kept any more.)
         let built = STATE.lock().unwrap().built.take();
@@ -1473,6 +1478,13 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, pictures: &mut Vec<
             std::thread::spawn(move || s(sent));
         }
         LAST.store(sent, Release);
+        if core().g.left_out(sent) {
+            // (It has drawn nothing, nor put back what a frame looks back at.)
+            if k > 1 && k < n + 1 {
+                core().submit_apart(vec![aside(true)?]);
+            }
+            return Ok(out);
+        }
         if let Some(c) = check {
             std::thread::spawn(move || c.look(sent));
         }

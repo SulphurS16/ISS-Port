@@ -828,9 +828,13 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<
     crate::begins::mark(number, Mark::SubmitEnd);
     drop(s);
     went(number, n);
-    screen::show_frame(picture.as_deref());
+    // (One that went without its work has drawn nothing: the picture before it stays a moment longer.)
+    let drawn = !c.g.left_out(n);
+    if drawn {
+        screen::show_frame(picture.as_deref());
+    }
     passed(n, submitted, timing);
-    if let Some(p) = picture {
+    if let Some(p) = picture.filter(|_| drawn) {
         super::watching::take(&p, None);
     }
     c.frame();
@@ -867,6 +871,8 @@ fn can_go_apart() -> bool {
         && !super::size::apart()
         && !super::crisp::on()
         && !*SERIAL
+        && gnm::trail::COUNTS.load(Relaxed) == 0
+        && !gnm::trail::CASTERS.load(Relaxed)
         && WANTED.lock().unwrap().is_empty()
         && none(&FILM)
         && none(&TARGETS)
@@ -1161,6 +1167,7 @@ pub fn submit(shown: Option<u32>) {
     }
     let film = shown.and_then(picture).and_then(|p| film_picture(&p, &mut l));
     let card = shown.and_then(|_| card_copied(&mut l));
+    let lamps = shown.and_then(|_| super::casts::keep_lamps(&mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     // (Where pictures between are made the frames are timed for them already.)
     let timing = if (crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
@@ -1173,15 +1180,20 @@ pub fn submit(shown: Option<u32>) {
         crate::begins::mark(handed_over(), Mark::SubmitBegin);
     }
     let n = c.submit(l, &[], None);
+    // (As in `whole_frame`.)
+    let drawn = !c.g.left_out(n);
     if let Some(i) = shown {
         crate::begins::mark(handed_over(), Mark::SubmitEnd);
         went(handed_over(), n);
-        screen::show_frame(picture(i).as_deref());
+        if drawn {
+            screen::show_frame(picture(i).as_deref());
+        }
     }
     passed(n, submitted, timing);
-    if let Some(p) = shown.and_then(picture) {
+    if let Some(p) = shown.filter(|_| drawn).and_then(picture) {
         super::watching::take(&p, None);
     }
+    super::casts::kept(lamps, super::watching::latest(), n);
     // (A test: the card ends each frame before the next begins.)
     if std::env::var("ISS_SERIAL").is_ok_and(|v| v == "1") && n != 0 {
         c.g.wait(n);
@@ -1212,6 +1224,8 @@ pub fn submit(shown: Option<u32>) {
         looked(n);
         traced();
         counted();
+        glares_told();
+        super::casts::told(core().frames_so_far());
         given();
         picked(n);
         timed(n);
@@ -1224,6 +1238,14 @@ pub fn submit(shown: Option<u32>) {
     } else if AHEAD.load(Relaxed) {
         // (A frame without a picture has no number of its own: the one it follows is the last that has.)
         done_with(handed_over());
+    }
+}
+
+/// For tests (`glares <frames>`): how many points of each lamp with a glare were seen, with the depth test and without, frame by frame.
+fn glares_told() {
+    for (frame, l) in gnm::trail::counts(core()) {
+        let pairs: Vec<String> = l.chunks(2).map(|p| format!("{}/{}", p[0].1, p.get(1).map_or(0, |x| x.1))).collect();
+        say!("glares of frame {frame}: {}", pairs.join(" "));
     }
 }
 
@@ -1339,7 +1361,7 @@ pub fn take_shown(shown: u32, l: &mut Vec<Submission>) -> Result<(Buffer, u32, u
     Ok((b, w, h))
 }
 /// A copy the processor can read, as 8 bits a channel whatever the picture has.
-fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
+pub(super) fn take(p: &Image) -> Result<(Submission, Buffer, u32, u32), String> {
     take_sized(p, p.desc.width, p.desc.height)
 }
 /// The picture, made this size.

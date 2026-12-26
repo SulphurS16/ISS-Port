@@ -65,6 +65,12 @@ impl Gpu {
 }
 
 impl Gpu {
+    /// How many samples were counted, once the device has got there. The question stays whoever's it is.
+    pub fn samples(&self, at: u32) -> Option<u64> {
+        let mut v = [0u64; 1];
+        // SAFETY: plain query; `at` came from `query`.
+        unsafe { self.dev.get_query_pool_results(self.queries.pools[Query::Samples as usize], at, &mut v, vk::QueryResultFlags::TYPE_64) }.ok().map(|()| v[0])
+    }
     /// `answer`, for a pass' work.
     pub fn answer_work(&self, at: u32) -> Option<Work> {
         let mut v = [[0u64; 4]; 1];

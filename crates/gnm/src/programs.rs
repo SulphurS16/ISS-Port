@@ -576,7 +576,16 @@ impl Programs {
                 new |= self.make_form(source, h, variant_of(w, images.clone(), false), f)?;
             }
         }
+        if images.is_empty() {
+            new |= self.make_flat(source, h)?;
+        }
         Ok(new)
+    }
+    /// The form for flat pictures of a program that asks for a picture by three numbers without saying of what kind it is. A program can't tell then whether that is a body or a flat one, and it is taken
+    /// for a body; two in three of those play uses get a flat one from their draws (the third number is left over), and would be made once more at the first of them (`settle`).
+    fn make_flat(&self, source: &shaders::Program, h: u64) -> Result<bool, String> {
+        let flat: Vec<_> = self.store_made.said(h).iter().flat_map(|s| &s.sources).filter(|x| x.image.shape == Shape::D3).map(|x| (x.image.resource, Shape::D2, x.image.class)).collect();
+        if flat.is_empty() || source.stage == Stage::Compute { Ok(false) } else { self.make_form(source, h, Variant { images: flat, ..Default::default() }, &[]) }
     }
     fn make_form(&self, source: &shaders::Program, h: u64, v: Variant, formats: &[u32]) -> Result<bool, String> {
         let key = sets::key(kind_key(form_key(h, &v), kind_of(source.stage)), formats);
@@ -619,6 +628,9 @@ impl Programs {
     /// The same, and the ways it is known to be used in.
     fn prepare_known(&self, p: &'static Program) {
         self.prepare(p);
+        if p.images.get().is_none() && self.g.caps.parts && self.shader(p).is_some_and(|s| s.sources.iter().any(|x| x.image.shape == Shape::D3)) {
+            let _ = self.make_flat(&p.source, p.hash);
+        }
         for w in self.uses.ways(p.hash) {
             let f = self.variant(p, w);
             if self.g.caps.parts {
@@ -739,10 +751,10 @@ impl Programs {
         }
         Some(Turn(self))
     }
-    /// Reads what earlier runs learned about programs' images from a file, and keeps it there. `known`: what is known from the start, in the same form.
-    pub fn remember(&self, file: std::path::PathBuf, known: &str) {
+    /// Reads what earlier runs learned about programs' images from a file, and keeps it there.
+    pub fn remember(&self, file: std::path::PathBuf) {
         let mut k = self.known.write();
-        for l in known.lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
+        for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
             let w: Vec<&str> = l.split_whitespace().collect();
             let [hash, rest @ ..] = &w[..] else { continue };
             let Ok(hash) = u64::from_str_radix(hash, 16) else { continue };
@@ -756,9 +768,9 @@ impl Programs {
         k.1 = Some(file);
     }
 
-    /// Reads which formats programs were met with, from the list that comes with the port and from earlier runs; before the first program is loaded.
-    pub fn keep_formats(&self, file: &std::path::Path, shipped: &str) {
-        self.sets.open(file, shipped);
+    /// Reads which formats programs were met with in earlier runs; before the first program is loaded.
+    pub fn keep_formats(&self, file: &std::path::Path) {
+        self.sets.open(file);
     }
 
     /// Reads the pipelines earlier runs made from a file, to make each again as soon as its programs are there; new ones go there.
