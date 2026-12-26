@@ -375,7 +375,7 @@ fn with_keyboard(mut h: Held, look: &Look, layout: &Layout, menu: bool, choosing
 /// The same for what is held now.
 fn and_keyboard(h: Held) -> Held {
     let mut look = PRESSED.lock().unwrap().look();
-    let menu = crate::menus::open();
+    let menu = crate::menus::keys();
     {
         let mut m = MENU.lock().unwrap();
         if m.0 != menu {

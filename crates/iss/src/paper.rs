@@ -369,7 +369,7 @@ fn run(style: Style, text: &str) -> impl Iterator<Item = (Font, Letter, f32, Opt
             let c = code(given);
             let signs = SIGNS.contains(&c);
             let Some((f, x)) = own.filter(|_| !signs).or_else(|| Font::of(style.font, signs)).and_then(|f| f.letter(c).map(|x| (f, x))) else { continue };
-            let menu = given as u32 == c && crate::menus::open();
+            let menu = given as u32 == c && crate::menus::keys();
             if signs && let (Some(cap), Some(m)) = (crate::signs::cap_in(x.code as u32, menu), Font::of(style.font, false)) {
                 return Some((f, x, cap_wide(on_cap(m, &cap, style.size), &cap, style.size), Some(cap)));
             }

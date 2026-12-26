@@ -43,7 +43,7 @@ pub fn button_of(code: u32) -> Option<u32> {
 }
 /// What is to stand where the game has the sign `code`. None: that sign.
 pub fn cap(code: u32) -> Option<Cap> {
-    cap_in(code, crate::menus::open())
+    cap_in(code, crate::menus::keys())
 }
 /// The same for the keys that count in menus, or for those while playing.
 pub fn cap_in(code: u32, menu: bool) -> Option<Cap> {
@@ -126,7 +126,7 @@ pub fn look() {
     static SHOWN: AtomicU64 = AtomicU64::new(0);
     let choosing = crate::menus::choosing();
     pads::CHOOSING.store(choosing, Relaxed);
-    let now = pads::shown() as u64 | (crate::menus::open() as u64) << 8 | (choosing as u64) << 9 | (crate::settings::get().changes() as u64) << 16;
+    let now = pads::shown() as u64 | (crate::menus::keys() as u64) << 8 | (choosing as u64) << 9 | (crate::settings::get().changes() as u64) << 16;
     if SHOWN.swap(now, Relaxed) != now {
         crate::menus::measure_again();
     }

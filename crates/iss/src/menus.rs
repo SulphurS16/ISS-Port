@@ -273,6 +273,10 @@ pub fn set_strength(thing: usize, to: f32) {
 pub fn open() -> bool {
     top() != 0
 }
+/// Whether the keyboard means what it does in menus: one of the game's is open, or a page of the port's own, as a question of the system's is one too (in the middle of play as well).
+pub fn keys() -> bool {
+    open() || crate::pages::open()
+}
 
 // ---------------------------------------------------------------------------
 // The pointer
