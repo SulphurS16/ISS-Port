@@ -401,11 +401,6 @@ impl Camera {
         let far = dot(plus(of, self.place, -1.0), self.ahead).clamp(0.0, 1000.0);
         plus(self.place, self.ahead, far)
     }
-    /// How many points of a picture so large a turn to the left and one upwards move its middle.
-    pub fn moves(&self, left: f64, up: f64, size: (u32, u32)) -> f64 {
-        let level = (1.0 - self.ahead[2] * self.ahead[2]).max(0.0).sqrt();
-        (left * level * self.scale[0] * size.0 as f64 / 2.0).hypot(up * self.scale[1] * size.1 as f64 / 2.0)
-    }
     /// From a place less the camera's into the picture.
     fn matrix(&self, shift: [f64; 2]) -> M4 {
         std::array::from_fn(|r| {
@@ -1180,9 +1175,6 @@ mod tests {
         close(&c.place, &b.place, 1e-6);
         close(&c.own[3], &b.own[3], 1e-6);
         close(&a.ahead_at(plus(round, a.right, 40.0)), &round, 1e-6);
-        // (A turn by a tenth of a degree of 70 degrees' width, level.)
-        let p = camera(0.0, 0.0, [0.0; 3], [0.0; 2]).moves(0.1f64.to_radians(), 0.0, (2560, 1440));
-        assert!((p - 0.1f64.to_radians() * 1.429 * 1280.0).abs() < 1e-9);
     }
     #[test]
     fn a_place_stays_where_it_is_in_a_lamps_map() {

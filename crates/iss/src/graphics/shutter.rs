@@ -98,6 +98,14 @@ fn way(m: &[f32; 12], at: [f32; 3]) -> Option<[f32; 2]> {
     let z = row(2);
     (z > 0.0).then(|| [at[0] - row(0) / z, at[1] - row(1) / z])
 }
+/// How many points of a picture so large a turn to the left and one upwards move what is far off, where they move it most: in the middle, or halfway to the corners.
+/// (Whoever looks down from a roof turns the picture round its middle, which stays where it is. Until 2026-12-27 only the middle was looked at, and a quick turn smeared the rest: found by the
+/// owner's First Light port, 24b2d02.)
+fn moves(from: &Camera, left: f64, up: f64, size: (u32, u32)) -> f64 {
+    let m = from.since(&from.swung(from.place, left, up));
+    let points = |[x, y]: [f32; 2]| way(&m, [x, y, 0.0]).map_or(size.0 as f64, |d| (d[0] as f64 * size.0 as f64).hypot(d[1] as f64 * size.1 as f64));
+    [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(points).into_iter().fold(0.0, f64::max)
+}
 /// For a picture from `now` so long after the one before it (`before`), with the camera a blur's time ago: nothing where the game's own does as well.
 fn plan(now: &Camera, before: &Camera, then: &Camera, step: f64, size: (u32, u32)) -> Option<Plan> {
     /// So far apart (points, and of the longest blur) the two may be at the places looked at: at the corners and in the middle, 3 m and 12 m off and as far as one sees.
@@ -111,8 +119,10 @@ fn plan(now: &Camera, before: &Camera, then: &Camera, step: f64, size: (u32, u32
     let own = if one > 20.0 { (all / (one * times as f64)).min(1.0) as f32 } else { 1.0 };
     let places = [[0.05, 0.05], [0.95, 0.05], [0.5, 0.5], [0.05, 0.95], [0.95, 0.95]].into_iter().flat_map(|[x, y]| [10.0 / 300.0, 10.0 / 1200.0, 0.0].map(|d| [x, y, d]));
     let points = |v: [f32; 2]| (v[0] * size.0 as f32).hypot(v[1] * size.1 as f32);
-    let (longest, apart) = places.filter_map(|p| way(&frame, p).zip(way(&span, p))).fold((0f32, 0f32), |m, (a, b)| (m.0.max(points(b)), m.1.max(points([a[0] * times - b[0], a[1] * times - b[1]]))));
-    let alike = apart <= ALIKE.0 + ALIKE.1 * longest;
+    // (What lay behind the camera in the frame before isn't known: it turned by more than a right angle since. The game would smear the picture right across then.)
+    let ways: Vec<_> = places.map(|p| way(&frame, p).zip(way(&span, p))).collect();
+    let (longest, apart) = ways.iter().flatten().fold((0f32, 0f32), |m, (a, b)| (m.0.max(points(*b)), m.1.max(points([a[0] * times - b[0], a[1] * times - b[1]]))));
+    let alike = ways.iter().all(Option::is_some) && apart <= ALIKE.0 + ALIKE.1 * longest;
     (!alike || own < 0.95).then_some(Plan { frame, span, part: 1.0 / times, own })
 }
 impl Line {
@@ -164,7 +174,7 @@ impl Line {
         };
         let (now, then) = (turned(at), turned(at - SPAN));
         let mouse = [now[0] - then[0], now[1] - then[1]];
-        let far = from.moves(mouse[0], mouse[1], size);
+        let far = moves(from, mouse[0], mouse[1], size);
         // (By a point or two it doesn't matter.)
         let by_hand = far > 2.0;
         if step <= 0.0 || step > if by_hand { 0.5 } else { 0.95 * SPAN } {
@@ -420,6 +430,21 @@ mod tests {
         let b = blur(&l.plan.unwrap(), [0.5, 0.5, 0.0]);
         let whole = (20.0 * SPAN).to_radians() * 1.43 * 1280.0;
         assert!((b as f64 / whole - 0.5).abs() < 0.02, "{b} of {whole}");
+    }
+    #[test]
+    fn a_quick_hand_smears_little_wherever_one_looks() {
+        // 400 degrees a second, looking ahead and further and further down; and a picture every third of a second, each turned by more than a right angle.
+        for (rate, down) in [(60.0, 0.0), (165.0, 0.0), (165.0, 45.0), (60.0, 80.0), (165.0, 80.0), (165.0, 89.0), (3.0, 0.0)] {
+            let mut l = Line::default();
+            for i in 0..40 {
+                let round = i as f64 * 400.0 / rate;
+                let c = at([0.0, 0.0, 3000.0], round).swung([0.0, 0.0, 3000.0], 0.0, -f64::to_radians(down));
+                l.seen(Some(&c), i == 0, 1.0 / rate, SIZE, [round.to_radians(), 0.0], None);
+            }
+            let p = l.plan.unwrap();
+            let most = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(|[x, y]| blur(&p, [x, y, 0.0])).into_iter().fold(0.0, f32::max);
+            assert!(most > 1.0 && most < 1.1 * FAR as f32 * SIZE.0 as f32, "{rate} {down}: {most}");
+        }
     }
     #[test]
     fn a_cut_begins_anew() {

@@ -52,6 +52,8 @@ GOOD TO KNOW
 - All settings are in the launcher and in the game. There, F1 (triangle, Y on
   an Xbox controller) opens them on the title screen and in the options.
 - DLSS needs a file from NVIDIA. The launcher fetches it on its page Image.
+- FSR and XeSS need Microsoft's Visual C++ Runtime, which most PCs have. Without
+  it the port doesn't offer them.
 - Settings and saves with their backups are in %APPDATA%\ISS, what the port
   prepares and its logs in %LOCALAPPDATA%\ISS. With a file named portable.txt
   beside iss.exe all of it is in the folder user there.

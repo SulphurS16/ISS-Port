@@ -5,7 +5,10 @@
 use crate::pages::{ACCENT, HELP, panel};
 use crate::paper::{PLAYING, Theirs};
 use crate::{menus, pads};
+use crate::graphics::frame::handed_over;
 use pages::{Draw, Letters, Rect, Style};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// The game's texts for what its controls do, and the sign of the button each one is on.
 const CONTROLS: [(&str, char); 12] = [
@@ -28,13 +31,21 @@ const TITLE: f32 = HELP.top - 60.0;
 const FIRST: f32 = HELP.top - 124.0;
 const STEP: f32 = 48.5;
 
-pub fn draw() -> Vec<Draw> {
-    if pads::shown() == pads::Hand::PlayStation || !menus::is_options(menus::top_name()) {
-        return Vec::new();
+/// How strongly the game drew the first of those texts last, and in which frame. The list stands before the game's controller as long as that is there: until 2026-12-27 it went with the menu, and with
+/// a keyboard in hand the controller was seen on the way out.
+static DRAWN: AtomicU64 = AtomicU64::new(0);
+/// A text with this number is drawn (`signs`).
+pub fn drawn(number: u64, strength: f32) {
+    static MOVE: LazyLock<u64> = LazyLock::new(|| crate::probe::number(CONTROLS[0].0));
+    if number == *MOVE {
+        DRAWN.store(handed_over() << 32 | strength.to_bits() as u64, Relaxed);
     }
-    // (As strong as the list beside it; the port's own pages put that away.)
-    let strength = menus::strength(menus::top());
-    if strength < 0.01 {
+}
+
+pub fn draw() -> Vec<Draw> {
+    let d = DRAWN.load(Relaxed);
+    let strength = f32::from_bits(d as u32);
+    if d == 0 || (handed_over() as u32).wrapping_sub((d >> 32) as u32) > 1 || strength < 0.01 || pads::shown() == pads::Hand::PlayStation {
         return Vec::new();
     }
     let mut l = Vec::new();

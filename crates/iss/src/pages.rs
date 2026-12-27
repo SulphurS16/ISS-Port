@@ -367,6 +367,20 @@ pub fn panel(r: Rect, strength: f32, dark: f32, out: &mut Vec<Draw>) {
     });
 }
 
+/// The two panels of a page and its title, as the game's list of options has them; over the title and in tests with a shade over everything behind. In the place of the game's own page they stand
+/// from the first moment on: that one is gone at once, and while they came the bright scene behind them flashed up.
+fn panels(title: &str, place: Place, strength: f32, size: f32, out: &mut Vec<Draw>) {
+    let theirs = matches!(place, Place::Options { .. });
+    if !theirs {
+        let all = WHOLE.sized(1.0 / size);
+        out.push(Draw::Box { at: all, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: all });
+    }
+    let stands = if theirs { 1.0 } else { strength };
+    panel(LIST, stands, 0.9, out);
+    panel(HELP, stands, 0.9, out);
+    out.push(Draw::Text { x: -612.0, y: 381.0, style: Style { font: 1, size: TITLE }, colour: [ACCENT[0], ACCENT[1], ACCENT[2], strength], text: upper(title), clip: LIST });
+}
+
 /// Where the pages can be opened from just now: the game's list of options, and the title.
 fn here() -> Option<Place> {
     match menus::top_name() {
@@ -496,7 +510,7 @@ fn drawn(size: f32) -> Vec<Draw> {
     }
     let name = s.open.last().unwrap().0;
     let done = s.open.last_mut().unwrap().1.work(&page(name), &look, &input);
-    let mut sound = 0;
+    let (mut sound, mut last) = (0, None);
     for d in &done {
         let of = |id: &str| settings::get().about(id);
         sound = match d {
@@ -540,7 +554,7 @@ fn drawn(size: f32) -> Vec<Draw> {
                 l.into_iter().for_each(|(key, first)| set(key, first.into()));
             }
             Done::Press(id) if id == "quit" => crate::quit(),
-            Done::Press(id) if id == "back" => drop(s.open.pop()),
+            Done::Press(id) if id == "back" => last = s.open.pop(),
             Done::Press(id) if id == "restore" => {
                 keeping::bring_back();
                 // (Back to the page of saves, with what came of it over that.)
@@ -573,12 +587,19 @@ fn drawn(size: f32) -> Vec<Draw> {
                 s.asked = Some(id.clone());
                 s.open.last_mut().unwrap().1.ask(Some(words(if pad { "Press a button" } else { "Press a key" })));
             }
-            Done::Back => drop(s.open.pop()),
+            Done::Back => last = s.open.pop(),
             Done::Chose | Done::Refuse => {}
         }
         if s.open.is_empty() {
             sounds::play(sound);
+            let (strength, place) = (s.strength, s.place);
             s.close();
+            // (The game's own page is drawn again from the next frame on, so this one still has ours. Until 2026-12-27 it had neither: found by the owner's First Light port, 24b2d02.)
+            if let Some((name, book)) = last.filter(|_| own.is_none() && matches!(place, Place::Options { .. })) {
+                let p = page(name);
+                panels(&p.title, place, strength, size, &mut out);
+                out.extend(book.draw(&p, &look, &Theirs, strength));
+            }
             return out;
         }
     }
@@ -589,20 +610,16 @@ fn drawn(size: f32) -> Vec<Draw> {
     }
     let (strength, place) = (s.strength, s.place);
     let (name, book) = s.open.last().unwrap();
-    // The panels, as the game's list of options has them; over the title and in tests with a shade over everything behind.
-    if !matches!(place, Place::Options { .. }) {
-        let all = WHOLE.sized(1.0 / size);
-        out.push(Draw::Box { at: all, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: all });
-    }
     let p = page(name);
     if let Some((at, text)) = own {
+        if !matches!(place, Place::Options { .. }) {
+            let all = WHOLE.sized(1.0 / size);
+            out.push(Draw::Box { at: all, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: all });
+        }
         panel(at, strength, 0.97, &mut out);
         out.extend(text);
     } else {
-        panel(LIST, strength, 0.9, &mut out);
-        panel(HELP, strength, 0.9, &mut out);
-        let title = Style { font: 1, size: TITLE };
-        out.push(Draw::Text { x: -612.0, y: 381.0, style: title, colour: [ACCENT[0], ACCENT[1], ACCENT[2], strength], text: upper(&p.title), clip: LIST });
+        panels(&p.title, place, strength, size, &mut out);
     }
     out.extend(book.draw(&p, &look, &Theirs, strength));
     let mut l = Vec::new();

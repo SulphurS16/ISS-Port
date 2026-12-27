@@ -15,4 +15,4 @@ One PC with a Ryzen 9 5900X, 32 GB of memory, an NVIDIA RTX 4090 and Windows 11.
 
 - With 8 GB of graphics memory everything fits at 1920x1080. With 4 GB the launcher picks smaller textures.
 - AMD and Intel graphics cards have not been tested. The port uses only standard Vulkan features on them.
-- Ray tracing needs a card with ray queries. DLSS needs an NVIDIA RTX card.
+- Ray tracing needs a card with ray queries. DLSS needs an NVIDIA RTX card. FSR and XeSS need Microsoft's Visual C++ Runtime, which most PCs have.

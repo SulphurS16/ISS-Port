@@ -149,6 +149,8 @@ for_game! {
     }
     /// The two ways a text's box is drawn, in the menus and on the HUD.
     fn text(strength: f32, text: usize, how: usize) {
+        // SAFETY: the engine's own text box.
+        crate::inhand::drawn(unsafe { ((text + NUMBER) as *const u64).read_unaligned() }, strength);
         WRITTEN.set((text, 0));
         own::text()(strength, text, how);
         WRITTEN.set((0, 0));
