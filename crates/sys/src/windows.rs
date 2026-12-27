@@ -168,6 +168,12 @@ pub fn set_rank(rank: Rank) {
     unsafe { SetThreadPriority(GetCurrentThread(), p) };
 }
 
+pub fn stand_back() {
+    set_rank(Rank::Behind);
+    // SAFETY: the calling thread's own. (Its reads are "very low" from then on, as those of Windows' own upkeep.)
+    unsafe { SetThreadPriority(GetCurrentThread(), windows_sys::Win32::System::Threading::THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
 pub fn stack() -> (usize, usize) {
     let (mut low, mut high) = (0, 0);
     // SAFETY: the calling thread's own.

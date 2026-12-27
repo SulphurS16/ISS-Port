@@ -107,6 +107,14 @@ pub fn code_written(at: usize, size: usize) {
 pub fn start(name: &str, stack: usize, run: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
     std::thread::Builder::new().name(name.into()).stack_size(stack).spawn(run).map(drop)
 }
+pub fn stand_back() {
+    set_rank(Rank::Behind);
+    #[cfg(target_os = "linux")]
+    // SAFETY: the calling thread's own (1: a thread by its number, 0: this one; 3: only when nobody else wants the disk).
+    unsafe {
+        libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
+    }
+}
 pub fn set_rank(rank: Rank) {
     // Only "behind" can be had by any program; the others need rights or a service of the desktop's: with the Linux build.
     #[cfg(target_os = "linux")]

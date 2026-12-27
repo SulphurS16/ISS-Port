@@ -159,6 +159,11 @@ pub mod thread {
         own::set_rank(rank)
     }
 
+    /// Behind everything else for good, and what it reads waits for whatever others want from the disk, where the system has that.
+    pub fn stand_back() {
+        own::stand_back()
+    }
+
     /// Where the calling thread's stack lies: its lowest and its highest address.
     pub fn stack() -> (usize, usize) {
         own::stack()
