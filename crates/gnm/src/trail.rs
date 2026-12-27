@@ -260,7 +260,7 @@ pub(crate) fn memory(core: &crate::Core, p: &crate::programs::Program, words: &[
         match t {
             shaders::Touch::Memory { from, to, how } if small || to - from > 0x100 || how != shaders::How::Read => {
                 out += &format!(" {} {from:x}+{:x}", if how == shaders::How::Read { "r" } else { "w" }, to - from);
-                if VALUES.load(Relaxed) && to - from <= 0x100 {
+                if VALUES.load(Relaxed) && to - from <= 0x140 {
                     let l: Vec<String> = (0..(to - from) / 4).map(|i| core.space.read(from + i * 4).map_or("?".into(), |w| format!("{:.6}", f32::from_bits(w)).trim_end_matches('0').to_string())).collect();
                     out += &format!(" ({})", l.join(" "));
                 }

@@ -9,7 +9,9 @@ use crate::pads::{self, Hand, button};
 use crate::graphics::marks;
 use crate::paper;
 use host::{for_game, ours};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{LazyLock, RwLock};
 
 /// What stands in a sign's place.
 #[derive(Clone, PartialEq, Debug)]
@@ -41,9 +43,39 @@ pub fn button_of(code: u32) -> Option<u32> {
         _ => return None,
     })
 }
-/// What is to stand where the game has the sign `code`. None: that sign.
-pub fn cap(code: u32) -> Option<Cap> {
-    cap_in(code, crate::menus::keys())
+/// What is to stand where the game has the sign `code`, in the text with this number. None: that sign.
+pub fn cap(code: u32, text: u64) -> Option<Cap> {
+    cap_in(code, crate::menus::keys() && !of_play(text))
+}
+/// How the names of texts begin that say how to play, wherever they stand (222 texts of this game have signs in them). The rest are a menu's own buttons.
+/// (On the page of powers each stood there with the menu's keys until 2026-12-27: "Press E to ...", which is the way to the next page there. Found by the owner's First Light port, ecb6602.)
+const OF_PLAY: [&str; 12] =
+    ["u_powerk_desc_", "u_protip_", "u_brief_", "u_hint_", "u_trainer_", "u_trnrhnt_", "u_ui_trainer_", "u_banner_vdi_", "u_options_val_photo_", "u_pt", "u_signal_", "u_prompt_spray_"];
+/// The numbers of the texts looked up so far, and whether each is one of those.
+static LOOKED_UP: LazyLock<RwLock<HashMap<u64, bool>>> = LazyLock::new(Default::default);
+fn of_play(text: u64) -> bool {
+    LOOKED_UP.read().unwrap().get(&text).copied().unwrap_or(false)
+}
+/// A text was looked up (`texts`): its name.
+pub fn note(number: u64, name: impl FnOnce() -> String) {
+    if !LOOKED_UP.read().unwrap().contains_key(&number) {
+        let name = name();
+        LOOKED_UP.write().unwrap().insert(number, OF_PLAY.iter().any(|p| name.starts_with(p)));
+    }
+}
+thread_local! {
+    /// The text that is being laid out on this thread.
+    static LAID_OUT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The text's box whose letters are being written on this thread, and which of the two ways.
+    static WRITTEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+/// Of a text box: its number, and where its layout begins, which is all that whoever writes its corners gets.
+const NUMBER: usize = 0x1a0;
+const LAYOUT: usize = 0x140;
+/// The number of the text a layout is of. (One that is of no text box has something else there, which no text's number is like.)
+pub fn number_of(layout: usize) -> u64 {
+    // SAFETY: the engine's own object, or what lies behind one.
+    unsafe { ((layout - LAYOUT + NUMBER) as *const u64).read_unaligned() }
 }
 /// The same for the keys that count in menus, or for those while playing.
 pub fn cap_in(code: u32, menu: bool) -> Option<Cap> {
@@ -93,9 +125,16 @@ for_game! {
         own::measure()(size, letters, fonts, code, next, to);
         // SAFETY: the engine's own, just written.
         let m = unsafe { &mut *to };
-        if m.letter & 0x8000 != 0 && pads::shown() != Hand::PlayStation && let Some(on) = paper::cap_on(fonts, m.letter & 0x7fff, size) {
+        if m.letter & 0x8000 != 0 && pads::shown() != Hand::PlayStation && let Some(on) = paper::cap_on(fonts, m.letter & 0x7fff, size, LAID_OUT.get()) {
             m.on = on;
         }
+    }
+    /// A text box is laid out: every letter of it is measured on the way.
+    fn lay_out(text: usize) {
+        // SAFETY: the engine's own text box.
+        LAID_OUT.set(unsafe { ((text + NUMBER) as *const u64).read_unaligned() });
+        own::lay_out()(text);
+        LAID_OUT.set(0);
     }
     fn corners(writer: usize, batch: usize, text: usize, window: usize, matrix: usize, across: i32, down: i32, colours: usize) {
         let from = paper::written(writer);
@@ -103,22 +142,29 @@ for_game! {
         if pads::shown() != Hand::PlayStation {
             paper::caps(writer, batch, text, from);
         }
-    }
-    /// Writes a text of the menus or the HUD (`text`), whole.
-    fn text(writer: usize, a: usize, text: usize, b: usize, c: usize, d: usize, e: usize, f: u32, how: i32) {
-        let from = paper::written(writer);
-        own::text()(writer, a, text, b, c, d, e, f, how);
-        // (Its letters have come behind the ones before, if it was written at once.)
-        let n = paper::written(writer) - from;
-        if n > 0 {
-            marks::letters(paper::letters_at(writer, from), n as usize, marks::owner(text));
+        let (n, (whose, way)) = (paper::written(writer) - from, WRITTEN.get());
+        if n > 0 && whose == text - LAYOUT {
+            marks::letters(paper::letters_at(writer, from), n as usize, marks::owner(whose), Some((whose, marks::SHIFTED[way], matrix)));
         }
+    }
+    /// The two ways a text's box is drawn, in the menus and on the HUD.
+    fn text(strength: f32, text: usize, how: usize) {
+        WRITTEN.set((text, 0));
+        own::text()(strength, text, how);
+        WRITTEN.set((0, 0));
+    }
+    fn plain(strength: f32, text: usize) {
+        WRITTEN.set((text, 1));
+        own::plain()(strength, text);
+        WRITTEN.set((0, 0));
     }
 }
 ours! {
+    lay_out(also): 0x538df0, fn(usize), lay_out;
     measure(also): 0x1ce120, fn(f32, f32, usize, u32, u32, *mut Measured), measure;
     corners(also): 0x1cf4e0, fn(usize, usize, usize, usize, usize, i32, i32, usize), corners;
-    text(also): 0x1cfb50, fn(usize, usize, usize, usize, usize, usize, usize, u32, i32), text;
+    text(also): 0x539090, fn(f32, usize, usize), text;
+    plain(also): 0x539950, fn(f32, usize), plain;
 }
 
 /// Once a frame, before the menus' things are drawn: when other signs are to be shown than before, every text is measured again.

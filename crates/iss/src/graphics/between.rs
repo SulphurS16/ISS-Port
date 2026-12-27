@@ -106,7 +106,7 @@ pub struct Drawn {
     named: HashMap<poses::Part, Vec<camera::Drawn>>,
     next: HashMap<u64, u64>,
     /// What of the menus and the HUD it draws; its shapes there, by where the block stands that draws each, where they are and where the next frame has them;
-    /// the letters of signs, and by how much they go on.
+    /// the letters of signs and texts, and by how much they go on.
     hud: marks::Drawn,
     shapes: HashMap<u64, (poses::Part, [f32; 16], Option<[f32; 16]>)>,
     letters: Vec<(u64, Vec<f32>, Option<[f32; 2]>)>,
@@ -552,7 +552,7 @@ impl Drawn {
                 self.shapes.insert(b.1, (*p, v.try_into().expect("sixteen"), None));
             }
         }
-        self.letters = self.hud.letters.iter().map(|l| (l.0, l.1)).chain(self.hud.in_world.iter().map(|l| (l.0, l.1))).map(|(at, n)| (at, unsafe { read(at, n) }.to_vec(), None)).collect();
+        self.letters = self.hud.letters.iter().map(|l| (l.0, l.1)).chain(self.hud.texts.iter().map(|l| (l.0, l.1))).chain(self.hud.in_world.iter().map(|l| (l.0, l.1))).map(|(at, n)| (at, unsafe { read(at, n) }.to_vec(), None)).collect();
         self.follow_glares(&marks);
         self.casts = camera::Casts::new(&self.went, &self.lights, &self.camera);
         for b in self.blocks.iter().filter(|_| self.casts.len() > 0) {
@@ -611,9 +611,8 @@ impl Drawn {
         let wanted: HashSet<poses::Part> = self.named.keys().copied().chain(self.shapes.values().map(|s| s.0)).collect();
         let places = if there { unsafe { poses::places(&wanted) } } else { HashMap::new() };
         self.shapes.values_mut().for_each(|s| s.2 = places.get(&s.0).copied());
-        let ways = self.hud.letters.iter().map(|l| self.hud.way(l.2, number)).chain(self.hud.in_world.iter().map(|l| marks::way_in_world(l.2, &self.camera, camera)));
+        let ways = self.hud.letters.iter().map(|l| self.hud.way(l.2, number)).chain(self.hud.texts.iter().map(|l| l.2.way().filter(|_| there))).chain(self.hud.in_world.iter().map(|l| marks::way_in_world(l.2, &self.camera, camera)));
         self.letters.iter_mut().zip(ways).for_each(|(l, w)| l.2 = w);
-        count(SIGNS, self.letters.iter().filter(|l| l.2.is_some()).count() as u64);
         let back = camera::Back::of(&self.camera);
         let mut went: HashMap<camera::Drawn, camera::Went> = self.went.iter().map(|(k, w)| (*k, w.times(goes))).collect();
         let mut found = 0;

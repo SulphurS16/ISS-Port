@@ -126,6 +126,21 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     resolve::start();
     Ok(())
 }
+/// The file of finished programs is read once from its beginning to its end, so that the system has it at hand: what a place draws first lies all over it, in thousands of pieces, for each of which
+/// a hard disk needs a moment of its own. (After the owner's SOTC port, 0194ca1, 2026-12-27.)
+pub fn read_through() {
+    let file = crate::prepare::store().0.join("pipelines.kept");
+    let _ = std::thread::Builder::new().name("finished programs".into()).spawn(move || {
+        use std::io::Read;
+        sys::thread::set_rank(sys::thread::Rank::Behind);
+        let (t, mut b, mut n) = (std::time::Instant::now(), vec![0u8; 4 << 20], 0);
+        let Ok(mut f) = std::fs::File::open(&file) else { return };
+        while let Ok(k @ 1..) = f.read(&mut b) {
+            n += k;
+        }
+        say!("the finished programs were read through: {} MiB in {} ms", n >> 20, t.elapsed().as_millis());
+    });
+}
 /// What the port's own test runs learned of the game's programs: which of them turned out to have other pictures than they say, which are used and in what ways, with what formats, and how their corners
 /// are fetched. All of it decides what is made before the game starts (`prepare`).
 pub const LISTS: [&str; 4] = [

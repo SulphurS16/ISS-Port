@@ -489,6 +489,7 @@ fn main() {
     if let Err(e) = graphics::start(&places::get().made, &places::get().notes, w.safe) {
         cant_start(exit::GRAPHICS, &e);
     }
+    graphics::read_through();
     prepare::behind();
 
     let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(exit::START, &e)));

@@ -3,7 +3,8 @@
 //! A sign that hangs on something in the world ("Open Door", a mission's star) gets its place on the screen from the engine with every update. Left where the
 //! frame had it, it hopped against the world behind it in every second picture as soon as the camera turned. A shape is an entry of the list all views share
 //! (`poses`), so the next frame's place for it is known as early as everything else's, and it stands on the way there: whatever slides or grows on the HUD goes as
-//! evenly. Letters are written corner by corner; those of a sign go with the sign (0x56c1c0 puts it in its place).
+//! evenly. Letters are written corner by corner; those of a sign go with the sign (0x56c1c0 puts it in its place), all others with the box their text stands in: until 2026-12-27 they
+//! stood still, and the opening's words went up in steps of the game's own rate, a menu's letters behind the box around them.
 //!
 //! (That such signs have to go along: the owner's Bloodborne port, `native/marks.rs`.)
 
@@ -21,6 +22,10 @@ const PLACE: usize = 0x190;
 const ON: usize = 0x38;
 /// A text: whose it is.
 const WHOSE: usize = 0x88;
+/// A text's box: the text's number, how it stands (1: in space, 2: flat on the screen, 0: like what it hangs on), and of that whether it stands in space.
+const NUMBER: usize = 0x1a0;
+const STANDS: usize = 0x24c;
+const IN_SPACE: usize = 0x586;
 /// Further than this from one frame to the next (in the menus' units, 1080 to the screen's height) something was put somewhere else.
 const FAR: f32 = 300.0;
 
@@ -38,11 +43,76 @@ pub struct Drawn {
     pub shapes: HashMap<[u32; 12], Part>,
     /// Letters: where their corners lie, how many numbers, and which sign they belong to.
     pub letters: Vec<(u64, usize, usize)>,
+    /// The same of letters that hang on no sign: whose box they are.
+    pub texts: Vec<(u64, usize, Text)>,
     /// The same of letters that stand at a place in the world.
     pub in_world: Vec<(u64, usize, V3)>,
     places: HashMap<usize, [f32; 2]>,
 }
 static DRAWN: Mutex<Option<Drawn>> = Mutex::new(None);
+/// How far a text is shifted in its box, across and down (the opening's words and the credits go up so): where the box says it to each of the two ways it is drawn.
+pub const SHIFTED: [[usize; 2]; 2] = [[0x1f0, 0x1f4], [0x214, 0x220]];
+/// A text's box, and what where its letters stand goes by: what it is (its class, its text's number, what it hangs on); where it stands on the screen; how far its text is shifted in it, and
+/// the two rows that turn such a shift into one on the screen.
+pub struct Text {
+    at: usize,
+    shifted: [usize; 2],
+    is: [u64; 3],
+    place: [f32; 2],
+    shift: [f32; 2],
+    rows: [[f32; 2]; 2],
+}
+/// Of anything that hangs on something: its place on that, by which of its joints it hangs (if by one: a byte), and where the joints of that lie (four rows each, the first behind another one).
+/// The engine puts the two together when it draws (0x5ab1f0).
+const HERE: usize = 0x120;
+const JOINT: usize = 0xec;
+const BY_JOINT: usize = 0xf0;
+const JOINTS: usize = 0x288;
+impl Text {
+    /// The box at `at` as it is now. (Asked of the system: once its frame is over it may have gone, and its memory with it.)
+    fn of(at: usize, shifted: [usize; 2]) -> Option<Text> {
+        fn bytes<const N: usize>(at: usize) -> Option<[u8; N]> {
+            let mut b = [0; N];
+            sys::memory::peek(at, &mut b).then_some(b)
+        }
+        let word = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+        let floats = |b: &[u8], at: [usize; 2]| at.map(|a| f32::from_le_bytes(b[a..a + 4].try_into().unwrap()));
+        let b: [u8; SHIFTED[1][1] + 4] = bytes(at)?;
+        let (on, here) = (word(&b, ON), floats(&b, [HERE, HERE + 4]));
+        let place = if on != 0 && b[BY_JOINT] != 0 {
+            let joints = u64::from_le_bytes(bytes(on as usize + JOINTS)?) as usize;
+            let j: [u8; 0x40] = bytes(joints + 0x40 + (word(&b, JOINT) as u32 as i32).max(0) as usize * 0x40)?;
+            let (across, down, own) = (floats(&j, [0, 4]), floats(&j, [0x10, 0x14]), floats(&j, [0x30, 0x34]));
+            [0, 1].map(|k| here[0] * across[k] + here[1] * down[k] + own[k])
+        } else {
+            here
+        };
+        Some(Text { at, shifted, is: [word(&b, 0), word(&b, NUMBER), on], place, shift: floats(&b, shifted), rows: [[0.0; 2]; 2] })
+    }
+    /// The one that is being written with this matrix, if it stands flat on the screen.
+    fn flat(at: usize, shifted: [usize; 2], matrix: usize) -> Option<Text> {
+        // SAFETY: the engine's own box, whose letters it is writing just now, and four rows it has made for that.
+        let (flat, m) = unsafe {
+            let flat = match (rd::<i32>(at + STANDS), rd::<usize>(at + ON)) {
+                (0, on) => on == 0 || rd::<u8>(on + IN_SPACE) == 0,
+                (how, _) => how == 2,
+            };
+            (flat, rd::<[f32; 8]>(matrix))
+        };
+        flat.then(|| Some(Text { rows: [[m[0], m[1]], [m[4], m[5]]], ..Text::of(at, shifted)? })).flatten()
+    }
+    /// How far it goes on to the next frame, once the engine has put it there.
+    pub fn way(&self) -> Option<[f32; 2]> {
+        let next = Text::of(self.at, self.shifted).filter(|t| t.is == self.is)?;
+        let shift = [0, 1].map(|k| next.shift[k] - self.shift[k]);
+        way(self.place, [0, 1].map(|k| next.place[k] + shift[0] * self.rows[0][k] + shift[1] * self.rows[1][k]))
+    }
+}
+/// From one place to the next, if it goes anywhere and isn't put somewhere else.
+fn way(now: [f32; 2], next: [f32; 2]) -> Option<[f32; 2]> {
+    let d = [next[0] - now[0], next[1] - now[1]];
+    (d.iter().all(|x| x.abs() < FAR) && d != [0.0; 2]).then_some(d)
+}
 fn drawn(f: impl FnOnce(&mut Drawn)) {
     f(DRAWN.lock().unwrap().get_or_insert_default());
 }
@@ -82,10 +152,15 @@ fn sign_of(mut thing: usize) -> Option<usize> {
     }
     None
 }
-/// Letters were written: `n` of them from `at` on, of the thing `owner`.
-pub fn letters(at: usize, n: usize, owner: usize) {
-    if n > 0 && core().keeping.load(Relaxed) && let Some(s) = sign_of(owner) {
+/// Letters were written: `n` of them from `at` on, of the thing `owner`, of the text in the box `text`, whose shift it says there, by a matrix (none: they are the port's own).
+pub fn letters(at: usize, n: usize, owner: usize, text: Option<(usize, [usize; 2], usize)>) {
+    if n == 0 || !core().keeping.load(Relaxed) {
+        return;
+    }
+    if let Some(s) = sign_of(owner) {
         drawn(|d| d.letters.push((at as u64, n * 28, s)));
+    } else if let Some(t) = text.and_then(|(t, s, m)| Text::flat(t, s, m)) {
+        drawn(|d| d.texts.push((at as u64, n * 28, t)));
     }
 }
 /// The same at a place in the world.
@@ -121,8 +196,7 @@ impl Drawn {
     pub fn way(&self, sign: usize, number: u64) -> Option<[f32; 2]> {
         let s = SIGNS.lock().unwrap();
         let (now, next) = (self.places.get(&sign)?, s.places.get(&sign).filter(|_| s.number == number)?);
-        let d = [next[0] - now[0], next[1] - now[1]];
-        (d.iter().all(|x| x.abs() < FAR) && d != [0.0; 2]).then_some(d)
+        way(*now, *next)
     }
 }
 

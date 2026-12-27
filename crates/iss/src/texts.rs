@@ -17,6 +17,9 @@ for_game! {
     /// The entry of a text: at 8 its name and, behind its end, the words.
     fn look_up(table: usize, number: u64, how: usize) -> usize {
         let e = own::look_up()(table, number, how);
+        if e != 0 {
+            crate::signs::note(number, || said(e).0);
+        }
         if TELL.load(Relaxed) && e != 0 && SEEN.lock().unwrap().get_or_insert_default().insert(number) {
             let (name, words) = said(e);
             say!("text {name}: {}", words.replace('\n', " / "));

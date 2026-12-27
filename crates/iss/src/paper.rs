@@ -282,14 +282,14 @@ fn written_with(main: Font, c: Cap) -> Cap {
         c => c,
     }
 }
-/// How far on the next letter stands behind the sign `letter` (which one of its font) of a text with these fonts, if a cap stands for it.
-pub fn cap_on(fonts: usize, letter: u16, size: f32) -> Option<f32> {
+/// How far on the next letter stands behind the sign `letter` (which one of its font) of a text (`number`) with these fonts, if a cap stands for it.
+pub fn cap_on(fonts: usize, letter: u16, size: f32, number: u64) -> Option<f32> {
     let (main, signs): (usize, usize) = (get(fonts), get(fonts + 8));
     if main == 0 || signs == 0 {
         return None;
     }
     let code: u16 = get(get::<usize>(signs + at::LETTERS) + letter as usize * size_of::<Letter>());
-    Some(cap_wide(Font(main), &written_with(Font(main), crate::signs::cap(code as u32)?), size))
+    Some(cap_wide(Font(main), &written_with(Font(main), crate::signs::cap(code as u32, number)?), size))
 }
 /// Puts caps where the engine has just written signs: from its letter `from` on.
 pub fn caps(writer: usize, batch: usize, text: usize, from: i32) {
@@ -302,7 +302,7 @@ pub fn caps(writer: usize, batch: usize, text: usize, from: i32) {
     let half: i32 = get(writer + HALF);
     let base: usize = get(writer + HALVES + half as usize * 8);
     let place = |i: i32| (base + i as usize * size_of::<[Corner; 4]>()) as *mut [Corner; 4];
-    let size: f32 = get(text + SIGNS_SIZE);
+    let (size, number): (f32, u64) = (get(text + SIGNS_SIZE), crate::signs::number_of(text));
     // SAFETY: the font's own table.
     let table = unsafe { std::slice::from_raw_parts(get::<usize>(signs.0 + at::LETTERS) as *const Letter, get::<i32>(signs.0 + at::COUNT).max(0) as usize) };
     let mut more = Vec::new();
@@ -311,7 +311,7 @@ pub fn caps(writer: usize, batch: usize, text: usize, from: i32) {
         let c = unsafe { place(i).read_unaligned() };
         // (Which sign it is: by where it lies on their picture, and that no letter of the text's own font has its channels.)
         let Some(l) = table.iter().find(|l| l.channels == c[0].channels && signs.corners(l, true, 0.0, 0.0, 1.0, 0)[0].on == c[0].on && signs.corners(l, true, 0.0, 0.0, 1.0, 0)[2].on == c[2].on) else { continue };
-        let Some(cap) = crate::signs::cap(l.code as u32).map(|c| written_with(main, c)) else { continue };
+        let Some(cap) = crate::signs::cap(l.code as u32, number).map(|c| written_with(main, c)) else { continue };
         // From the sign's corner back to its line.
         let own = signs.corners(l, true, 0.0, 0.0, size, 0);
         let (x, top) = (c[0].at[0] - own[0].at[0], c[0].at[1] - own[0].at[1]);
@@ -518,7 +518,7 @@ fn write(context: usize) {
         // SAFETY: room for as many, taken above; what the card still reads of earlier frames lies in the other turns.
         unsafe { ((base + i * size_of::<[Corner; 4]>()) as *mut [Corner; 4]).write_unaligned(*c) };
     }
-    crate::graphics::marks::letters(base, prompt, crate::menus::prompt_of());
+    crate::graphics::marks::letters(base, prompt, crate::menus::prompt_of(), None);
     let mut from = prompt;
     for (place, n) in in_world {
         crate::graphics::marks::letters_in_world(base + from * size_of::<[Corner; 4]>(), n, place);
