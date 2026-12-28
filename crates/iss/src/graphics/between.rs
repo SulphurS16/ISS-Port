@@ -126,6 +126,8 @@ pub struct Drawn {
     apart: usize,
     /// What of its rings the processor wrote.
     rings: placement::Processors,
+    /// What the port's own steps are given.
+    given: Given,
     /// For `ISS_HALVES`: the frame's parts of the rings, everything noted, the blocks made anew last.
     checked: Option<(Vec<(u64, u64)>, Vec<Mark>, Vec<(Kind, u64, Vec<f32>)>)>,
 }
@@ -350,17 +352,25 @@ impl Now {
 }
 /// The last frame whose commands the sender made, or makes, while the game went on.
 static APART_LAST: AtomicU64 = AtomicU64::new(0);
-/// Which of the port's own steps a frame gets: its picture scaled, made crisper, smoothed by an upscaler, its blur told the camera's way, and what that is.
+/// Which of the port's own steps a frame gets: smoothed by an upscaler (and at which size what comes behind it is), its blur told the camera's way, its finished picture scaled or made crisper (`Given`).
 struct Steps {
-    scaled: bool,
-    crisp: bool,
     smooth: bool,
+    over: Option<size::Shown>,
     shutter: bool,
+    given: Given,
+}
+/// What some of them are given: what the frame's own blur is told, the finished picture and the one it is scaled to, the one that is made crisper.
+#[derive(Clone, Default)]
+struct Given {
     blur: Option<super::shutter::Plan>,
+    scaled: Option<[Arc<Texture>; 2]>,
+    crisp: Option<Arc<Texture>>,
 }
 impl Steps {
+    /// Of the frame that is handed over now, on the game's thread.
     fn now() -> Steps {
-        Steps { scaled: size::apart(), crisp: crisp::on(), smooth: resolve::wanted(), shutter: super::shutter::room(), blur: super::shutter::planned() }
+        let given = Given { blur: super::shutter::planned(), scaled: size::finished_ones(), crisp: crisp::picture() };
+        Steps { smooth: resolve::wanted(), over: size::shown(), shutter: super::shutter::room(), given }
     }
 }
 
@@ -384,20 +394,21 @@ fn build(mut lists: Vec<Tape>, before: &Camera, now: Now, mut uploads: Option<gn
         c.build_kept(u, f, None)
     };
     let (pieces, inputs) = parted(lists, &now.steps, now.size);
-    let line = smooths(&pieces).then(|| next_in_line(before)).flatten();
+    let line = smooths(&pieces).then(|| next_in_line(before, now.camera.clone()?, now.cut)).flatten();
     let mut l = vec![];
     for (lists, step) in pieces {
         let (some, k) = make(lists);
         l.extend(some);
-        l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref(), now.steps.blur)));
+        l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref(), &now.steps.given)));
         kept.push((k, step));
     }
     let Now { camera, figures, moved, hud, lights, hero, lamps, records, rings, sent, size, .. } = now;
+    let given = Given { blur: None, ..now.steps.given };
     let (true, Some(camera)) = (kept.iter().any(|k| k.0.is_some()), camera) else { return (l, None) };
     // (What its steps have of the camera before is that one's own then.)
     let before = if now.marked { camera.clone() } else { before.clone() };
     let checked = CHECKS.then(|| (sent, marks.clone(), vec![]));
-    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before, fresh: now.cut, size, marks, movers, blocks: vec![], went: Default::default(), halos: HashMap::new(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero, lamps, records, apart, rings, checked }))
+    (l, Some(Drawn { kept, inputs, lit: camera.clone(), camera, before, fresh: now.cut, size, marks, movers, blocks: vec![], went: Default::default(), halos: HashMap::new(), bones: vec![], glares: vec![], figures, moved, named: HashMap::new(), next: HashMap::new(), hud, shapes: HashMap::new(), letters: vec![], lights, casts: Default::default(), casting: HashMap::new(), hero, lamps, records, apart, rings, given, checked }))
 }
 
 /// The port's own steps among a frame's, where an upscaler smooths its edges.
@@ -419,24 +430,23 @@ enum Step {
     Crisp,
 }
 impl Step {
-    /// `blur`: what the blur is told in the game's own frame.
-    fn commands(self, i: Option<&resolve::Inputs>, p: Option<&resolve::Picture>, blur: Option<super::shutter::Plan>) -> Option<Submission> {
+    fn commands(self, i: Option<&resolve::Inputs>, p: Option<&resolve::Picture>, given: &Given) -> Option<Submission> {
         let r = match self {
             Step::Hold => resolve::hold(i?, p?),
             Step::Keep => resolve::keep(i?),
             Step::Smooth => resolve::commands(i?, p?),
             Step::Shutter | Step::Back => {
-                let r = if self == Step::Back { super::shutter::back(i?) } else { super::shutter::commands(i?, super::shutter::Of::Frame(blur)) };
+                let r = if self == Step::Back { super::shutter::back(i?) } else { super::shutter::commands(i?, super::shutter::Of::Frame(given.blur)) };
                 return r.unwrap_or_else(|e| {
                     super::shutter::failed(&e);
                     None
                 });
             }
-            Step::Scale => return size::scaled().unwrap_or_else(|e| {
+            Step::Scale => return size::scaled(given.scaled.as_ref()?).unwrap_or_else(|e| {
                 say!("the picture isn't scaled: {e}");
                 None
             }),
-            Step::Crisp => return crisp::commands().unwrap_or_else(|e| {
+            Step::Crisp => return crisp::commands(given.crisp.as_ref()?).unwrap_or_else(|e| {
                 say!("the picture isn't made crisper: {e}");
                 None
             }),
@@ -458,16 +468,17 @@ fn smooths<T>(pieces: &[(T, Option<Step>)]) -> bool {
 fn parted(mut lists: Vec<Tape>, steps: &Steps, size: (u32, u32)) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
     /// The last pass that works on the finished picture without the interface.
     const FINISHED: i32 = 32;
-    if !steps.scaled && !steps.crisp {
+    let (scaled, crisp) = (steps.given.scaled.is_some(), steps.given.crisp.is_some());
+    if !scaled && !crisp {
         return smoothed(lists, steps, size);
     }
     let Some(k) = lists.iter().rposition(|t| (0..=FINISHED).contains(&t.part)) else { return smoothed(lists, steps, size) };
     let rest = lists.split_off(k + 1);
     let (mut l, i) = smoothed(lists, steps, size);
-    if let Some(last) = l.last_mut().filter(|_| steps.scaled) {
+    if let Some(last) = l.last_mut().filter(|_| scaled) {
         last.1 = Some(Step::Scale);
     }
-    if steps.crisp {
+    if crisp {
         match l.last_mut().filter(|l| l.1.is_none()) {
             Some(last) => last.1 = Some(Step::Crisp),
             None => l.push((vec![], Some(Step::Crisp))),
@@ -481,7 +492,7 @@ fn smoothed(mut lists: Vec<Tape>, steps: &Steps, size: (u32, u32)) -> (Vec<(Vec<
     if !steps.smooth {
         return blurred(lists, steps, size);
     }
-    let found = inputs(&lists, size);
+    let found = inputs(&lists, steps, size);
     resolve::fed(found.is_some());
     match found.filter(|_| resolve::on()) {
         Some((k, i)) => {
@@ -511,7 +522,7 @@ fn smoothed(mut lists: Vec<Tape>, steps: &Steps, size: (u32, u32)) -> (Vec<(Vec<
 }
 /// Those of a frame whose edges the game smooths itself, where its blur is to be told the camera's way as it was.
 fn blurred(mut lists: Vec<Tape>, steps: &Steps, size: (u32, u32)) -> (Vec<(Vec<Tape>, Option<Step>)>, Option<resolve::Inputs>) {
-    let found = steps.shutter.then(|| inputs(&lists, size)).flatten();
+    let found = steps.shutter.then(|| inputs(&lists, steps, size)).flatten();
     let blur = lists.iter().rposition(|t| t.part == BLUR);
     let (Some((k, i)), Some(blur)) = (found, blur) else { return (vec![(lists, None)], None) };
     if blur <= k {
@@ -528,7 +539,7 @@ const FLAT: i32 = 25;
 /// The pass that draws how far everything moved.
 const MOTION: i32 = 29;
 /// What a frame has for it, and the list that draws the last of that.
-fn inputs(lists: &[Tape], size: (u32, u32)) -> Option<(usize, resolve::Inputs)> {
+fn inputs(lists: &[Tape], steps: &Steps, size: (u32, u32)) -> Option<(usize, resolve::Inputs)> {
     let whole = |t: &Arc<Texture>| (t.image.desc.width, t.image.desc.height) == size;
     let k = lists.iter().rposition(|t| t.part == MOTION)?;
     // The motion and the depth it is drawn with; the lit picture: the last one drawn to in whole numbers of light before that. (Several jobs write that pass's lists, and the last may have nothing to draw. Until the
@@ -538,14 +549,13 @@ fn inputs(lists: &[Tape], size: (u32, u32)) -> Option<(usize, resolve::Inputs)> 
         Some((m.clone(), p.written.iter().find(|t| whole(t) && t.is_depth())?.clone()))
     })?;
     let lit = lists[..k].iter().rev().flat_map(|t| t.pictures.iter().rev()).find_map(|p| p.written.iter().find(|t| whole(t) && t.format == gnm::gpu::Format::RGBA16F).cloned())?;
-    Some((k, resolve::Inputs { lit, depth, motion, over: size::shown(), flat: lists[..k].iter().any(|t| t.part == FLAT) }))
+    Some((k, resolve::Inputs { lit, depth, motion, over: steps.over.clone(), flat: lists[..k].iter().any(|t| t.part == FLAT) }))
 }
 /// The line of pictures an upscaler goes along: the last one, the game's or one between: its camera, how far it was on the way to the game's next, and
 /// when the game's last frame came.
 static LINE: Mutex<Option<(Camera, f64, Instant)>> = Mutex::new(None);
-/// The game's own frame at hand, as the next in that line. `before`: the camera of its frame before.
-fn next_in_line(before: &Camera) -> Option<resolve::Picture> {
-    let from = view().and_then(|v| Camera::of(&v))?;
+/// One of the game's own frames, seen `from` there, as the next in that line. `before`: the camera of its frame before; `cut`: a cut brought it.
+fn next_in_line(before: &Camera, from: Camera, cut: bool) -> Option<resolve::Picture> {
     let last = LINE.lock().unwrap().replace((from.clone(), 0.0, Instant::now()));
     let (at, part, when) = last.map_or((before.clone(), 0.0, None), |l| (l.0, l.1, Some(l.2)));
     Some(resolve::Picture {
@@ -555,38 +565,32 @@ fn next_in_line(before: &Camera) -> Option<resolve::Picture> {
         before: if part == 0.0 { before.clone() } else { at },
         part: 1.0 - part,
         ms: (when.map_or(16.7, |w| w.elapsed().as_secs_f32() * 1e3) * (1.0 - part) as f32).clamp(1.0, 100.0),
-        cut: cut() || when.is_none(),
+        cut: cut || when.is_none(),
     })
 }
-/// A frame's lists with that among them, where nothing is kept.
-fn parts(lists: Vec<Tape>, plain: impl Fn(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
-    let now = view().and_then(|v| Camera::of(&v));
-    let before = std::mem::replace(&mut STATE.lock().unwrap().last, now);
-    let steps = Steps::now();
-    let (pieces, inputs) = parted(lists, &steps, size());
-    let line = smooths(&pieces).then(|| next_in_line(&before?)).flatten();
-    let mut l = vec![];
-    for (lists, step) in pieces {
-        l.extend(plain(lists));
-        l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref(), steps.blur)));
-    }
-    l
+/// A frame nothing is kept of, with steps of the port's own among its lists: what those take, noted as it is handed over, for whoever makes its commands. (Until the evening of 2026-12-28 the game's own thread
+/// made those of every frame with an upscaler, a render scale or sharpening, a millisecond and more in which it did nothing else. And from 2026-12-26 on the frames the sender made went without the camera's way for
+/// their blur, and that is how most are played: every quick turn by mouse was smeared again, one picture in eight of a hand's.)
+pub struct Parts {
+    steps: Steps,
+    size: (u32, u32),
+    camera: Option<Camera>,
+    cut: bool,
 }
-
-/// What the blur of a frame that the sender makes is told of the camera's way (`shutter`), noted as it is handed over. (From 2026-12-26 on frames went that way without it, and that is how most are played: no
-/// pictures between, no upscaler. Every quick turn by mouse was smeared again as before: one picture in eight of a hand's.)
-pub struct Blur(Steps, (u32, u32));
-pub fn blur() -> Option<Blur> {
-    super::shutter::wanted().then(|| Blur(Steps::now(), size()))
+/// None: it gets none of them.
+pub fn parts() -> Option<Parts> {
+    // (Wanted, not at work: it is what looks whether a frame has what an upscaler takes that wakes one that rests.)
+    (resolve::wanted() || size::apart() || crisp::on() || super::shutter::wanted()).then(|| Parts { steps: Steps::now(), size: size(), camera: camera(), cut: cut() })
 }
-impl Blur {
-    /// The frame's commands, with that.
-    pub fn told(self, lists: Vec<Tape>, mut plain: impl FnMut(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
-        let (pieces, inputs) = blurred(lists, &self.0, self.1);
+impl Parts {
+    pub fn commands(self, lists: Vec<Tape>, mut plain: impl FnMut(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
+        let before = std::mem::replace(&mut STATE.lock().unwrap().last, self.camera.clone());
+        let (pieces, inputs) = parted(lists, &self.steps, self.size);
+        let line = smooths(&pieces).then(|| next_in_line(&before?, self.camera?, self.cut)).flatten();
         let mut l = vec![];
         for (lists, step) in pieces {
             l.extend(plain(lists));
-            l.extend(step.and_then(|s| s.commands(inputs.as_ref(), None, self.0.blur)));
+            l.extend(step.and_then(|s| s.commands(inputs.as_ref(), line.as_ref(), &self.steps.given)));
         }
         l
     }
@@ -987,7 +991,7 @@ impl Drawn {
                 }));
                 continue;
             }
-            out.extend(step.and_then(|s| s.commands(self.inputs.as_ref(), Some(&line), None)));
+            out.extend(step.and_then(|s| s.commands(self.inputs.as_ref(), Some(&line), &self.given)));
         }
         Ok(out)
     }
@@ -2179,12 +2183,13 @@ fn made(lists: Vec<Tape>, shown: Option<u32>, plain: impl Fn(Vec<Tape>) -> Vec<S
     let mut a = AGAIN.lock().unwrap();
     let Some(t) = a.as_mut() else {
         drop(a);
-        // (Wanted, not at work: it is what looks whether a frame has what an upscaler takes that wakes one that rests.)
-        return match (on(), resolve::wanted() || size::apart() || crisp::on() || super::shutter::wanted()) {
+        if on() {
             // (The one it is drawn to, whatever the engine has in its place by the time a picture between is made.)
-            (true, _) => kept(lists, Now::of(false), (shown, super::frame::picture(shown)), None, |l, _| plain(l)),
-            (false, true) => parts(lists, plain),
-            _ => plain(lists),
+            return kept(lists, Now::of(false), (shown, super::frame::picture(shown)), None, |l, _| plain(l));
+        }
+        return match parts() {
+            Some(p) => p.commands(lists, plain),
+            None => plain(lists),
         };
     };
     core().again.get_or_init(|| shaped);

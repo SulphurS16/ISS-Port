@@ -749,9 +749,9 @@ static SENT_UP_TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 enum Task {
     /// Work of the compute queue's: its lists, the engine's numbers, what goes onto the card first.
     Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
-    /// A whole frame: its lists, what goes onto the card first, the picture it draws and which of the two it is; whether it is to be timed; its number; what is known of it where pictures are made behind it, or else what its blur is
-    /// told.
-    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, blur: Option<super::between::Blur> },
+    /// A whole frame: its lists, what goes onto the card first, the picture it draws and which of the two it is; whether it is to be timed; its number; what is known of it where pictures are made behind it, or else what
+    /// the port's own steps in it take.
+    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, parts: Option<Box<super::between::Parts>> },
 }
 /// Work waiting for the sender, and whether it is at work.
 static SENDER: Mutex<(VecDeque<Task>, bool)> = Mutex::new((VecDeque::new(), false));
@@ -787,8 +787,8 @@ fn sender() {
                 SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 SENDING[1].fetch_add(1, Relaxed);
             }
-            Task::Whole { lists, uploads, picture, shown, timed, number, now, blur } => {
-                whole_frame(lists, uploads, (shown, picture), timed, number, (now, blur));
+            Task::Whole { lists, uploads, picture, shown, timed, number, now, parts } => {
+                whole_frame(lists, uploads, (shown, picture), timed, number, (now, parts));
                 FINISHING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 FINISHING[1].fetch_add(1, Relaxed);
             }
@@ -803,7 +803,7 @@ pub static HELD_UP: AtomicU32 = AtomicU32::new(0);
 /// Microseconds the sender took for whole frames, and how many.
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
-fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, blur): (Option<Box<super::between::Now>>, Option<super::between::Blur>)) {
+fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, parts): (Option<Box<super::between::Now>>, Option<Box<super::between::Parts>>)) {
     // (The pictures in front of it come first.)
     super::between::close(number, true);
     let _s = sys::spans::span("a frame's commands", number);
@@ -826,11 +826,11 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u
         c.build(uploads, f, None)
     };
     let keeps = now.is_some();
-    let mut l = match (now, blur) {
+    let mut l = match (now, parts) {
         (Some(now), _) => super::between::kept(lists, *now, (shown, picture.clone()), Some(uploads), |l, u| plain(l, u.unwrap_or_else(gnm::Uploads::none))),
-        (_, Some(b)) => {
+        (_, Some(p)) => {
             let mut u = Some(uploads);
-            b.told(lists, |l| plain(l, u.take().unwrap_or_else(gnm::Uploads::none)))
+            p.commands(lists, |l| plain(l, u.take().unwrap_or_else(gnm::Uploads::none)))
         }
         _ => plain(lists, uploads),
     };
@@ -881,8 +881,8 @@ fn passed(n: u64, submitted: u64, timing: super::between::Took) {
 }
 /// (`beside on|off` in a script, to compare.)
 pub static COPIED_BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-/// The end of a frame can be left to the sender: nothing takes it apart (an upscaler and the like do, and need the game as it stands; for pictures between two frames what they need of the game is
-/// written down, `between::Now`), and no test wants to know more of it. (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
+/// The end of a frame can be left to the sender, unless a test wants to know more of it. (What an upscaler, pictures between and the like need of the game is written down: `between::Now`,
+/// `between::Parts`.) (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
 pub static FRAMES_APART: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_FRAMES_APART").as_deref() != Ok("0")));
 fn can_go_apart() -> bool {
     fn none<T>(m: &Mutex<Option<T>>) -> bool {
@@ -893,9 +893,6 @@ fn can_go_apart() -> bool {
         && send_apart()
         && (!super::between::on() || super::between::goes_apart())
         && !super::between::looks_back()
-        && !super::resolve::wanted()
-        && !super::size::apart()
-        && !super::crisp::on()
         && !*SERIAL
         && gnm::trail::COUNTS.load(Relaxed) == 0
         && !gnm::trail::CASTERS.load(Relaxed)
@@ -1149,7 +1146,7 @@ fn hand_over_apart(i: u32) {
     super::both::frame();
     let lists = std::mem::take(&mut *LISTS.lock().unwrap());
     let now = super::between::on().then(|| Box::new(super::between::Now::of(true)));
-    let blur = if now.is_none() { super::between::blur() } else { None };
+    let parts = if now.is_none() { super::between::parts().map(Box::new) } else { None };
     if now.is_none() {
         super::between::passed_by();
     }
@@ -1158,7 +1155,7 @@ fn hand_over_apart(i: u32) {
     let timed = crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || sys::spans::on() || super::between::rests();
     let number = handed_over();
     crate::begins::mark(number, Mark::Ended);
-    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), shown: i, timed, number, now, blur });
+    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), shown: i, timed, number, now, parts });
     drop(s);
     before_the_next(number);
     tell();

@@ -477,17 +477,23 @@ pub fn handed_over() {
     APART.store(false, Relaxed);
     *SHOWN.lock().unwrap() = None;
 }
-/// The commands that bring the finished picture to the size shown.
-pub fn scaled() -> Result<Option<Submission>, String> {
-    let Some(c) = BOTH.lock().unwrap().as_ref().map(|b| b.colors) else { return Ok(None) };
-    let (Some(from), Some(to)) = (pictures::color(&c[0]), pictures::color(&c[1])) else { return Err("the finished picture isn't there".into()) };
+/// The finished picture of the frame at hand and the one at the size shown it is brought to, where it is.
+pub fn finished_ones() -> Option<[Arc<Texture>; 2]> {
+    if !apart() {
+        return None;
+    }
+    let c = BOTH.lock().unwrap().as_ref().map(|b| b.colors)?;
+    Some([pictures::color(&c[0])?.0, pictures::color(&c[1])?.0])
+}
+/// The commands that bring the one to the other.
+pub fn scaled([from, to]: &[Arc<Texture>; 2]) -> Result<Option<Submission>, String> {
     let g = core().g;
     let Some(p) = SCALE.pipeline(g) else { return Err("the port's own programs aren't there".into()) };
-    let (a, b) = (from.0.image.desc, to.0.image.desc);
+    let (a, b) = (from.image.desc, to.image.desc);
     let mut k = g.commands()?;
     k.buffers(Access::All, Access::All);
     k.barriers();
-    k.writing(&[&to.0.image], |k| k.compute(p, &[a.width, a.height, b.width, b.height, from.0.slots.first, to.0.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1));
+    k.writing(&[&to.image], |k| k.compute(p, &[a.width, a.height, b.width, b.height, from.slots.first, to.slots.first], b.width.div_ceil(8), b.height.div_ceil(8), 1));
     k.buffers(Access::Storage, Access::All);
     Ok(Some(k.finish()))
 }
