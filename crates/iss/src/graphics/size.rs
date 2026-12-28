@@ -275,6 +275,8 @@ host::for_game! {
     /// passes. By then the size shown may be in place for those: a job that took its targets just then drew into pictures of that size, and what it was to
     /// draw was missing in the water and on wet ground, in one frame of five on a busy PC (found 2026-12-24). So they wait until the scene's size is
     /// back for good (`fill`).
+    /// The sun's shadow maps are drawn by such jobs as well (0x43c780). The maps have sizes of their own, but behind each round the same job puts what the sun sees over the whole picture
+    /// (0x43c600): there the light on a tower was gone for single pictures, or fell where it never does, the more often the longer frames took (found 2026-12-28 by the last tour).
     fn early(group: usize, jobs: usize) {
         if BOTH.lock().unwrap().as_ref().is_some_and(|b| !b.all.is_empty()) {
             EARLY.lock().unwrap().push((group, jobs));
@@ -462,7 +464,7 @@ host::for_game! {
 }
 pub fn calls() -> Vec<host::Call> {
     let emptied = [0x18f817, 0x471f4e, 0x471fe9].map(|at| host::Call { at, from: 0x9843b0, ours: emptied as *const () as usize });
-    let early = [0x3bfe60, 0x597759].map(|at| host::Call { at, from: 0x244840, ours: early as *const () as usize });
+    let early = [0x3bfe60, 0x597759, 0x43c9b9].map(|at| host::Call { at, from: 0x244840, ours: early as *const () as usize });
     emptied.into_iter().chain(early).collect()
 }
 host::ours! {

@@ -8,6 +8,7 @@
 - Real controllers and their motion have not been tested.
 - The releases CUSA00263, CUSA00223, CUSA00305 and CUSA00309 of the game have not been tested.
 - The port's own texts in 20 languages have not been read by native speakers.
+- Now and then a single frame takes longer while you run through the city, when a group of people or a new part comes in.
 - The game can stutter if you play without preparing the shaders.
 
 Found something else? Here is [how to report a bug](report-a-bug.md).
