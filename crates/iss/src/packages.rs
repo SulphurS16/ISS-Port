@@ -24,6 +24,7 @@
 //! taken for good. Before other clothes come, the engine waits until the last ones' places are back (0x3d5bb0): it stood still for ever, now
 //! and then, when one mission followed another quickly.
 
+use crate::graphics::pictures;
 use crate::say;
 use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
@@ -168,6 +169,34 @@ unsafe fn placed(package: usize) -> Vec<usize> {
         }
         let (first, n) = (read(lists + 0x30), *((lists + 0x38) as *const i32));
         (0..n.max(0) as usize).map(|i| first + i * SEGMENT).filter(|s| read(s + 0x10) != 0).collect()
+    }
+}
+
+/// Step 11: what a package holds is made known, its textures among it, a thousand of them for a part of the city. The engine does so for as long as this frame's share lasts; the pixels are unpacked by
+/// helpers meanwhile, and the frame's lists wait until all of them are through. So where they have enough to do for now the rest comes in the next frame. (Until 2026-12-28 a part that came in while
+/// one ran held a frame up by 20 to 40 ms.)
+///
+/// # Safety
+/// `package` is one of the engine's, on the thread that takes them through their steps; `own` is the engine's own function for this step.
+pub unsafe fn registers(package: usize, own: impl Fn(usize)) {
+    /// So many bytes of pixels are unpacked in a frame without anybody waiting for them.
+    const MOST: u64 = 16 << 20;
+    if as_it_was() || HOLDS.load(Relaxed) {
+        return own(package);
+    }
+    // SAFETY: the engine's package and its list of those under way, on the thread that takes them through their steps. It goes on until the time that is set there, looked at once as it begins: with none
+    // it makes one thing known and comes back, and goes on behind that the next time.
+    unsafe {
+        let (step, until) = (|| *((package + under_way::STEP) as *const i32), host::at(UNDER_WAY + under_way::UNTIL as u32) as *mut u64);
+        let (at, end) = (step(), *until);
+        *until = 0;
+        loop {
+            own(package);
+            if step() != at || sys::counter() >= end || pictures::backlog() > MOST {
+                break;
+            }
+        }
+        *until = end;
     }
 }
 

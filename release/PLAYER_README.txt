@@ -6,16 +6,17 @@ plays your own copy of the game. Nothing of the game is included.
 PLAY
 1. Unzip everything into a folder of its own, not into Program Files.
 2. Start iss-launcher.exe.
-3. Choose your game folder and press Play.
+3. Choose your game folder.
+4. Press Prepare Shaders and wait until they are ready.
+5. Press Play.
 
 Windows may warn about an unknown program. Choose "More info" and "Run anyway".
 To check your download, compare its SHA-256 with the one on the release page.
     certutil -hashfile ISS-Port-@VERSION@.zip SHA256
 
-The launcher first prepares the game's shaders for your graphics card, once, and
-again after a new graphics driver. That takes a few minutes on a fast PC
-and longer on others. You can play before it is done, but the game may stutter
-then.
+Preparing the shaders takes a few minutes on a fast PC and longer on others. It
+is needed once, and again after a new graphics driver. You can play without it,
+but the game may stutter then.
 
 
 THE GAME
@@ -44,14 +45,15 @@ button can be changed. These are the keys at first.
   Right button    zoom                    T               karmic actions
   R, middle one   heavy attack            E               drain, interact
   Q               special power           X, Down         karmic attack
-  Tab             ping                    Esc             pause
+  Tab             scan                    Esc             pause
   Alt+Enter       window or whole screen
 
 
 GOOD TO KNOW
 - All settings are in the launcher and in the game. There, F1 (triangle, Y on
   an Xbox controller) opens them on the title screen and in the options.
-- DLSS needs a file from NVIDIA. The launcher fetches it on its page Image.
+- DLSS needs a file from NVIDIA. The port offers to download it when you choose
+  DLSS.
 - FSR and XeSS need Microsoft's Visual C++ Runtime, which most PCs have. Without
   it the port doesn't offer them.
 - Settings and saves with their backups are in %APPDATA%\ISS, what the port

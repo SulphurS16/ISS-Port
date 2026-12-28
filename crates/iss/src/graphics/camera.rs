@@ -5,7 +5,6 @@
 //! 10 over the distance ahead. Most blocks are of a few kinds, known by the slot they are bound to (`kind`). A step's own constants are
 //! looked through for what the old camera would have put there: that can't be anything else, to five digits.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub type V3 = [f64; 3];
@@ -204,7 +203,7 @@ pub struct Casts {
     all: Vec<(M4, M4, usize, Went, Drawn)>,
 }
 impl Casts {
-    pub fn new(went: &HashMap<Drawn, Went>, lights: &[Light], from: &Camera) -> Casts {
+    pub fn new(went: &Moving, lights: &[Light], from: &Camera) -> Casts {
         if lights.is_empty() || went.is_empty() {
             return Casts::default();
         }
@@ -238,7 +237,7 @@ impl Casts {
         std::array::from_fn(|k| m[k / 4][k % 4] as f32)
     }
     /// How they go is known better now.
-    pub fn go(&mut self, went: &HashMap<Drawn, Went>) {
+    pub fn go(&mut self, went: &Moving) {
         self.all.iter_mut().for_each(|x| x.3 = went.get(&x.4).copied().unwrap_or(x.3));
     }
     /// How many there are, for the log.
@@ -567,6 +566,53 @@ struct Placed {
 }
 
 /// Everything that takes a frame's blocks from one camera to another.
+/// Things that moved, by what they are drawn with.
+pub type Moving = gnm::quick::Map<Drawn, Went>;
+/// A thing's turn and its place less the camera's.
+pub type Placed3 = ([V3; 3], V3);
+/// Where a place (less the camera's) lies in a thing's own space, from where that stands.
+fn inside((turn, place): &Placed3, at: V3) -> V3 {
+    let from = plus(at, *place, -1.0);
+    // (The way back from its three axes, whatever their lengths.)
+    let l = [cross(turn[1], turn[2]), cross(turn[2], turn[0]), cross(turn[0], turn[1])];
+    let size = dot(turn[0], l[0]);
+    l.map(|x| dot(from, x) / size)
+}
+/// Finds the thing a lamp's halo belongs to: all its block says is where the camera is in that thing's space. Once a frame. (For each picture and each halo all things were gone through until 2026-12-28:
+/// several milliseconds a picture where many lamps burn, for which the game waited.)
+pub struct Halos {
+    /// How far off the camera is there across the thing's third axis, and along it; the thing.
+    all: Vec<(f64, f64, Placed3)>,
+    eye: V3,
+}
+impl Halos {
+    pub fn new(from: &Camera, things: Vec<Placed3>) -> Halos {
+        let eye = from.eye();
+        let mut all: Vec<_> = things.into_iter().map(|t| (inside(&t, eye), t)).map(|(p, t)| (p[0].hypot(p[1]), p[2], t)).filter(|x| x.0.is_finite() && x.1.is_finite()).collect();
+        all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        Halos { all, eye }
+    }
+    /// Whether these numbers may be a halo's.
+    pub fn is_one(v: &[f32]) -> bool {
+        if v.len() != 0x30 {
+            return false;
+        }
+        let (first, turned) = (row(v, 0x24), v[0x2b] as f64);
+        first[0] > 0.0 && first[1].abs() <= 1e-2 * first[0] && (v[0x18] as f64 - turned.cos()).abs() <= 1e-3 && (v[0x19] as f64 - turned.sin()).abs() <= 1e-3
+    }
+    pub fn whose(&self, v: &[f32]) -> Option<&Placed3> {
+        if !Halos::is_one(v) {
+            return None;
+        }
+        let ([r, _, z], turned) = (row(v, 0x24), v[0x2b] as f64);
+        let from = self.all.partition_point(|x| x.0 <= r * (1.0 - 2e-3));
+        self.all[from..].iter().take_while(|x| x.0 < r * (1.0 + 2e-3)).find(|x| {
+            let p = inside(&x.2, self.eye);
+            (x.1 - z).abs() < 2e-3 * r && (p[1].atan2(p[0]) - turned).sin().abs() < 5e-3
+        }).map(|x| &x.2)
+    }
+}
+
 pub struct Follow {
     from: Camera,
     to: Camera,
@@ -590,7 +636,7 @@ pub struct Follow {
     /// How strongly the frame's is (`blur`).
     pub blurred: Option<f32>,
     /// Things that moved, by what they are drawn with, and how far on their next step they are in the new picture and in the one before it.
-    pub went: Arc<HashMap<Drawn, Went>>,
+    pub went: Arc<Moving>,
     pub parts: [f64; 2],
 }
 
@@ -1037,23 +1083,9 @@ impl Follow {
         }
         false
     }
-    /// A lamp's halo, drawn as a round thing that turns its side to the camera: `things` are turns and places less the camera's.
-    pub fn halo(&self, v: &mut [f32], things: &[([V3; 3], V3)]) -> bool {
-        let (first, turned) = (row(v, 0x24), v[0x2b] as f64);
-        let (r, z) = (first[0], first[2]);
-        if v.len() != 0x30 || !(r > 0.0) || first[1].abs() > 1e-2 * r || (v[0x18] as f64 - turned.cos()).abs() > 1e-3 || (v[0x19] as f64 - turned.sin()).abs() > 1e-3 {
-            return false;
-        }
-        // Where the camera is in the thing's own space, from where that stands.
-        let inside = |(turn, place): &([V3; 3], V3), c: &Camera, d: V3| -> V3 {
-            let m: M4 = std::array::from_fn(|r| if r < 3 { [turn[r][0], turn[r][1], turn[r][2], 0.0] } else { [0.0, 0.0, 0.0, 1.0] });
-            let from = plus(plus(c.eye(), *place, -1.0), d, 1.0);
-            let b = back(&m);
-            std::array::from_fn(|c| (0..3).map(|k| from[k] * b[k][c]).sum())
-        };
-        let is = |p: V3| (p[0].hypot(p[1]) - r).abs() < 2e-3 * r && (p[2] - z).abs() < 2e-3 * r && (p[1].atan2(p[0]) - turned).sin().abs() < 5e-3;
-        let Some(thing) = things.iter().find(|t| is(inside(t, &self.from, [0.0; 3]))) else { return false };
-        let p = inside(thing, &self.to, self.d);
+    /// A lamp's halo, drawn as a round thing that turns its side to the camera, seen from the new picture's. (`Halos` says which thing it is.)
+    pub fn halo(&self, v: &mut [f32], thing: &Placed3) {
+        let p = inside(thing, plus(self.to.eye(), self.d, 1.0));
         let (r, a) = (p[0].hypot(p[1]), p[1].atan2(p[0]));
         let size = (v[0xc] as f64).hypot(v[0xd] as f64);
         put(v, 0xc, &[size * a.cos(), -size * a.sin()]);
@@ -1062,7 +1094,6 @@ impl Follow {
         put(v, 0x1c, &[-a.sin(), a.cos()]);
         put(v, 0x24, &[r, 0.0, p[2]]);
         v[0x2b] = a as f32;
-        true
     }
     /// A mark on a surface: from places into it, and back.
     fn mark(&self, v: &mut [f32]) -> bool {
@@ -1429,7 +1460,7 @@ mod tests {
         assert!((w.angle - 0.2).abs() < 1e-3 && (w.way[0] - 30.0).abs() < 0.02, "{w:?}");
         let middle = a.between(&b, 0.5, b.shift);
         let mut f = Follow::new(&a, &middle, None, (1920, 1080));
-        (f.went, f.parts) = (Arc::new(HashMap::from([(key, w)])), [0.5, 0.25]);
+        (f.went, f.parts) = (Arc::new([(key, w)].into_iter().collect()), [0.5, 0.25]);
         assert!(f.block(Kind::Thing, &mut v));
         for (i, (x, y)) in v.iter().zip(&make(&middle, 0.5, 0.25)).enumerate() {
             assert!((x - y).abs() < 0.03, "{i}: {x} is not {y}");
@@ -1477,7 +1508,7 @@ mod tests {
             std::array::from_fn(|r| if r < 3 { [t[r][0], t[r][1], t[r][2], 0.0] } else { [p[0], p[1], p[2], 1.0] })
         };
         let less = |m: M4, p: V3| times(&m, &moved(by(p, -1.0)));
-        let mut all = HashMap::new();
+        let mut all = Moving::default();
         for x in [-400.0, 0.0, 400.0] {
             let mut v = vec![0f32; 0x50];
             (0..4).for_each(|r| put(&mut v, 0x10 + 4 * r, &less(stands(x, -1.0), a.place)[r][..3]));
@@ -1578,8 +1609,10 @@ mod tests {
             v
         };
         let (mut v, w) = (make(&a), make(&b));
-        assert!(!f.halo(&mut v, &[(turn, [5.0, 6.0, 7.0])]));
-        assert!(f.halo(&mut v, &[(turn, [5.0, 6.0, 7.0]), (turn, plus(stands, a.place, -1.0))]));
+        assert!(Halos::new(&a, vec![(turn, [5.0, 6.0, 7.0])]).whose(&v).is_none());
+        let h = Halos::new(&a, vec![(turn, [5.0, 6.0, 7.0]), (turn, plus(stands, a.place, -1.0))]);
+        let whose = h.whose(&v).unwrap();
+        f.halo(&mut v, whose);
         for (x, y) in v.iter().zip(&w) {
             assert!((x - y).abs() < 2e-3 * y.abs().max(1.0), "{v:?} is not {w:?}");
         }

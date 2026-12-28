@@ -90,7 +90,9 @@ impl config::shown::Here for Here {
     }
     fn can(&self, key: &str, value: &str) -> bool {
         match key {
-            "graphics.smoothing" => value == "game" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok()),
+            // (DLSS without NVIDIA's file for it, too: the page offers to fetch that.)
+            "graphics.upscaling" if value == "dlss" => upscale::available(upscale::Method::Dlss).is_ok() || upscale::lacks_only_the_file(),
+            "graphics.upscaling" => value == "off" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok()),
             "display.low_latency" => match value {
                 "reflex" | "boost" => crate::graphics::core().g.caps.reflex,
                 "antilag" => crate::graphics::core().g.caps.anti_lag,
@@ -109,6 +111,9 @@ impl config::shown::Here for Here {
     }
     fn rate(&self) -> u32 {
         settings::screen_rate()
+    }
+    fn hdr(&self) -> Option<bool> {
+        graphics::hdr::of_the_screen()
     }
 }
 /// How the window is to lie. A screen of its own gets the picture's size if it can show that, else keeps the desktop's; at the rate that is wished for, or the

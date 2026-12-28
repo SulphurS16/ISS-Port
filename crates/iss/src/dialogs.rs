@@ -100,14 +100,14 @@ pub fn page() -> Page {
             let title = if *saving { "Save Game" } else { "Load Game" };
             let mut rows = vec![Row::heading(&upper(words("Saves")))];
             if *new {
-                rows.push(press("new", "New Save", String::new(), "Keeps the saves that are there."));
+                rows.push(press("new", "New Save", String::new(), "Keeps your other saves."));
             }
             for n in names {
                 let a = saves::about(n);
                 rows.push(press(&format!("save {n}"), &a.title, a.when.clone(), &format!("{}\n{}\n{}", a.detail, words(&a.kind), a.when)));
             }
             if rows.len() == 1 {
-                rows.push(press("back", "Back", String::new(), "There is no save."));
+                rows.push(press("back", "Back", String::new(), "There are no saves."));
             }
             Page { name: "dialog".into(), title: words(title).into(), rows }
         }
@@ -183,10 +183,12 @@ fn answers(kind: i32) -> Vec<(&'static str, i32)> {
 /// The system's own messages about saves, by their number; `what`: 1 saving, 2 loading, 3 deleting.
 fn systems(number: i32, what: i32) -> (&'static str, bool) {
     match (number, what) {
-        (1, _) => ("There is no save.", false),
-        (2, _) => ("Is this the one?", true),
-        (3, _) => ("Write over this save?", true),
-        (4 | 8, _) => ("The disk is too full to save.", false),
+        (1, _) => ("There are no saves.", false),
+        (2, 2) => ("Load this save?", true),
+        (2, 3) => ("Delete this save?", true),
+        (2, _) => ("Save the game?", true),
+        (3, _) => ("Overwrite this save?", true),
+        (4 | 8, _) => ("There isn't enough space to save.", false),
         (6, _) => ("This save is damaged.", false),
         (7, 2) => ("The game was loaded.", false),
         (7, 3) => ("The save was deleted.", false),
@@ -219,7 +221,7 @@ fn asked(p: usize) -> (i32, Asked) {
         }
         _ => {
             let m = part(0x60);
-            message(format!("{} (0x{:08X})", words("Something is wrong with the saves."), if m == 0 { 0 } else { at::<u32>(m, 0) }), answers(0))
+            message(format!("{} (0x{:08X})", words("There is a problem with your saves."), if m == 0 { 0 } else { at::<u32>(m, 0) }), answers(0))
         }
     };
     (if (LIST..=FAILED).contains(&kind) { kind } else { MESSAGE }, a)

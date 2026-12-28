@@ -51,6 +51,8 @@ const HANDLES: i32 = 1000483009;
 /// VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR.
 pub(crate) const CAPTURE: u64 = 0x8000_0000;
 const MAGIC: &[u8; 8] = b"PIPESET3";
+/// The game runs: each program compiled from here on is told of, for a preparation should have made it.
+pub static SAYS_COMPILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The kinds of records.
 const BINARY: u32 = 1;
 const PIPELINE: u32 = 2;
@@ -267,22 +269,32 @@ impl Binaries {
     }
     /// The port translates programs its way number `v` from now on: what other versions left behind goes once it is clear what of it is still asked for (`settled`).
     pub(crate) fn version(&self, v: u64) {
-        let mut f = self.file.lock();
-        if f.version != Some(v) {
-            let mut r = Vec::new();
-            mark_record(&mut r, v, 0);
-            if f.list.as_mut().is_some_and(|l| l.write_all(&r).is_ok()) {
-                f.mark(v, 0);
-            }
-        }
+        self.file.lock().begins(v);
     }
     pub(crate) fn unsettled(&self) -> bool {
-        self.file.lock().older.as_ref().is_some_and(|o| !o.is_empty())
+        self.file.lock().unsettled()
     }
     /// Everything this version wants ready has been asked for in this run: lets go of what older ones made and nobody asked for. (The room they took is given back at the next start, once
     /// that is worth it.) How many that were.
     pub(crate) fn settled(&self) -> usize {
-        let mut f = self.file.lock();
+        self.file.lock().settled()
+    }
+}
+impl File {
+    fn begins(&mut self, v: u64) {
+        if self.version != Some(v) {
+            let mut r = Vec::new();
+            mark_record(&mut r, v, 0);
+            if self.list.as_mut().is_some_and(|l| l.write_all(&r).is_ok()) {
+                self.mark(v, 0);
+            }
+        }
+    }
+    fn unsettled(&self) -> bool {
+        self.older.as_ref().is_some_and(|o| !o.is_empty())
+    }
+    fn settled(&mut self) -> usize {
+        let f = self;
         let Some(v) = f.version.filter(|_| f.older.is_some()) else { return 0 };
         let dead: Vec<Vec<u8>> = f.older.iter().flatten().filter(|k| f.pipelines.contains_key(*k)).cloned().collect();
         let mut r = Vec::new();
@@ -298,6 +310,8 @@ impl Binaries {
         f.mark(v, 1);
         dead.len()
     }
+}
+impl Binaries {
     /// Has something compiled.
     fn compile<T>(&self, f: impl FnOnce() -> T) -> T {
         use std::sync::atomic::Ordering::AcqRel;
@@ -328,11 +342,16 @@ impl Binaries {
         if let Some(p) = unsafe { self.known(key.bytes(), next, make) } {
             return Ok((p, Some(key.bytes().to_vec())));
         }
+        let t = std::time::Instant::now();
         let p = self.compile(|| make(CAPTURE))?;
+        let took = t.elapsed();
         // SAFETY: a pipeline made with its data captured. (Parts that hold no program, some 40 in every run, what is drawn to and how it is blended, give nothing to
         // keep: they count among those not kept, and cost nothing to make.)
         let kept = unsafe { self.capture(p) }.is_some_and(|l| self.write(key.bytes(), &l));
         self.counts[if kept { 1 } else { 2 }].fetch_add(1, Relaxed);
+        if kept {
+            says_compiled(took);
+        }
         Ok((p, kept.then(|| key.bytes().to_vec())))
     }
 
@@ -527,21 +546,170 @@ impl Binaries {
         (!l.is_empty()).then_some(l)
     }
 
-    /// A binary's data, and how many pipelines name it.
     fn read(&self, name: &[u8]) -> Option<(Vec<u8>, u32)> {
-        let f = self.file.lock();
-        let &(at, n, sum) = f.binaries.get(name)?;
-        let uses = f.uses.get(name).copied().unwrap_or(0);
-        let file = f.file.clone()?;
-        drop(f);
-        let mut d = vec![0u8; n as usize];
-        (read_at(file.mine(), at, &mut d).is_ok() && sum_of(&d) == sum).then_some((d, uses))
+        read(&self.file, name)
+    }
+    fn write(&self, key: &[u8], l: &[(Vec<u8>, Vec<u8>)]) -> bool {
+        self.file.lock().write(key, l)
+    }
+}
+/// A binary's data, and how many pipelines name it.
+fn read(file: &Mutex<File>, name: &[u8]) -> Option<(Vec<u8>, u32)> {
+    let f = file.lock();
+    let &(at, n, sum) = f.binaries.get(name)?;
+    let uses = f.uses.get(name).copied().unwrap_or(0);
+    let file = f.file.clone()?;
+    drop(f);
+    let mut d = vec![0u8; n as usize];
+    (read_at(file.mine(), at, &mut d).is_ok() && sum_of(&d) == sum).then_some((d, uses))
+}
+
+/// Where the driver hands no binaries out (no `NAME`: older drivers, and with them older cards): what it keeps of each pipeline in a cache of its own (`VkPipelineCache`), a small one for each, in the same
+/// files under the port's number for that pipeline. To make it again the driver has to be given its programs, and finds the rest: 1 to 5 ms.
+///
+/// **A small one for each**: from a few large ones NVIDIA's driver found one program in a hundred again (32 of them, 1.4 GB, 2026-12-28), from small ones every one. (All of it from the owner's Demon's
+/// Souls port, 1c7996e9.)
+pub(crate) struct Apart {
+    dev: ash::Device,
+    file: Mutex<File>,
+    /// Pieces that lie in many of them, by their names in the file (`cut`).
+    pieces: Mutex<HashMap<[u8; 8], std::sync::Arc<Vec<u8>>>>,
+    /// Found, compiled and kept, compiled and not kept.
+    pub(crate) counts: [std::sync::atomic::AtomicU64; 3],
+}
+
+impl Apart {
+    pub(crate) fn new(dev: &ash::Device, (path, writes): &(std::path::PathBuf, bool), identity: &[u8]) -> Apart {
+        // (In the name's 32 bytes: another word in front than binaries have.)
+        let identity: Vec<u8> = b"caches of ".iter().chain(identity).copied().collect();
+        let sum = sum_of(&identity).to_le_bytes();
+        Apart { dev: dev.clone(), file: Mutex::new(open(path, &[b"apart", &sum[..]].concat(), *writes)), pieces: Default::default(), counts: Default::default() }
     }
 
-    /// A pipeline's binaries kept: the new ones, then which they are. Whether all of it is in the files.
-    fn write(&self, key: &[u8], l: &[(Vec<u8>, Vec<u8>)]) -> bool {
+    /// How many pipelines the file holds, and its size in bytes.
+    pub(crate) fn held(&self) -> (usize, u64) {
+        let f = self.file.lock();
+        (f.pipelines.len(), f.end)
+    }
+    pub(crate) fn has(&self, name: &[u8]) -> bool {
         let mut f = self.file.lock();
-        let f = &mut *f;
+        f.asked(name);
+        f.pipelines.contains_key(name)
+    }
+
+    /// The pipeline that `key` stands for, which `make` asks the driver for with a cache: the one that knows it, or an empty one, which is kept then. With the name it has in the file (None: it isn't kept).
+    pub(crate) fn made(&self, key: u64, make: &mut dyn FnMut(vk::PipelineCache) -> Result<vk::Pipeline, vk::Result>) -> Result<(vk::Pipeline, Option<Vec<u8>>), vk::Result> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let name = key.to_le_bytes();
+        let had = read(&self.file, &name).and_then(|x| self.whole(&x.0)).unwrap_or_default();
+        // SAFETY: a cache of ours, whose data the driver looks at before it takes it.
+        let empty = || unsafe { self.dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None) };
+        // SAFETY: the same.
+        let cache = if had.is_empty() { empty() } else { unsafe { self.dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(&had), None) }.or_else(|_| empty()) }?;
+        let t = std::time::Instant::now();
+        let p = make(cache);
+        // (Found, there is nothing new in it.)
+        let mut n = 0usize;
+        // SAFETY: the cache above; only how much it is.
+        let known = !had.is_empty() && unsafe { (self.dev.fp_v1_0().get_pipeline_cache_data)(self.dev.handle(), cache, &mut n, std::ptr::null_mut()) } == vk::Result::SUCCESS && n == had.len();
+        let mut kept = known;
+        if p.is_ok() && !known {
+            says_compiled(t.elapsed());
+            // SAFETY: the cache above.
+            let d = unsafe { self.dev.get_pipeline_cache_data(cache) }.unwrap_or_default();
+            kept = !d.is_empty() && self.keep(&name, &d);
+        }
+        // SAFETY: ours, and nobody else knows it.
+        unsafe { self.dev.destroy_pipeline_cache(cache, None) };
+        self.counts[if known { 0 } else if kept { 1 } else { 2 }].fetch_add(1, Relaxed);
+        p.map(|p| (p, kept.then(|| name.to_vec())))
+    }
+
+    /// `d` in the file by that name, in place of what was there.
+    ///
+    /// **NVIDIA's dictionary is in every one** whose program is packed with it (`plain`): 2 MiB, one time out of two before the program. So the 2 MiB from its head on are kept by themselves, once, and
+    /// the rest says which they were and where: which piece (8 bytes, zeros: none), where in it (u64), what is left.
+    fn keep(&self, name: &[u8], d: &[u8]) -> bool {
+        let (piece, at, rest) = match cut(d) {
+            None => ([0; 8], 0, d.to_vec()),
+            Some(at) => {
+                let p = &d[at..at + PIECE];
+                let own = sum_of(p).max(1).to_le_bytes();
+                let there = self.piece(&own).is_some_and(|x| x[..] == *p) || {
+                    let named = [b"piece ", &own[..]].concat();
+                    let kept = self.file.lock().write(&named, &[(named.clone(), p.to_vec())]);
+                    if kept {
+                        self.pieces.lock().insert(own, std::sync::Arc::new(p.to_vec()));
+                    }
+                    kept
+                };
+                if there { (own, at as u64, [&d[..at], &d[at + PIECE..]].concat()) } else { ([0; 8], 0, d.to_vec()) }
+            }
+        };
+        let mut f = self.file.lock();
+        // (One that didn't do: another in its place.)
+        f.forget(name);
+        f.write(name, &[(name.to_vec(), [&piece[..], &at.to_le_bytes(), &rest].concat())])
+    }
+
+    /// What `keep` was given.
+    fn whole(&self, x: &[u8]) -> Option<Vec<u8>> {
+        let (piece, x) = x.split_first_chunk::<8>()?;
+        let (at, rest) = x.split_first_chunk::<8>()?;
+        if *piece == [0; 8] {
+            return Some(rest.to_vec());
+        }
+        let (before, behind) = rest.split_at_checked(u64::from_le_bytes(*at) as usize)?;
+        Some([before, &self.piece(piece)?, behind].concat())
+    }
+
+    fn piece(&self, own: &[u8; 8]) -> Option<std::sync::Arc<Vec<u8>>> {
+        if let Some(p) = self.pieces.lock().get(own) {
+            return Some(p.clone());
+        }
+        let name = [b"piece ", &own[..]].concat();
+        let p = std::sync::Arc::new(read(&self.file, &name)?.0);
+        // (Asked for with the first pipeline that has it: it stays as long as one does.)
+        self.file.lock().asked(&name);
+        self.pieces.lock().insert(*own, p.clone());
+        Some(p)
+    }
+}
+/// The store's versions (`Binaries::version`), whichever way it is filled.
+impl Apart {
+    pub(crate) fn version(&self, v: u64) {
+        self.file.lock().begins(v);
+    }
+    pub(crate) fn unsettled(&self) -> bool {
+        self.file.lock().unsettled()
+    }
+    pub(crate) fn settled(&self) -> usize {
+        self.file.lock().settled()
+    }
+}
+
+/// How large a piece is that many of the driver's caches have in common (`Apart::keep`).
+const PIECE: usize = 2 << 20;
+
+/// Where it begins: with a dictionary of zstd's, and all of it there.
+fn cut(d: &[u8]) -> Option<usize> {
+    let most = d.len().checked_sub(PIECE)?;
+    (0..=most).find(|&i| d[i] == 0x37 && dictionary_number(&d[i..]).is_some())
+}
+
+/// At the lowest level, so that none is missed: the port's own programs aren't told of anywhere else. (After the owner's Demon's Souls port, 6f7ebfbe.)
+fn says_compiled(took: std::time::Duration) {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    static TOLD: AtomicU32 = AtomicU32::new(0);
+    if SAYS_COMPILED.load(Relaxed) && TOLD.fetch_add(1, Relaxed) < 300 {
+        crate::gpu_log!(0, "compiled while the game runs: {:.0} ms", took.as_secs_f64() * 1e3);
+    }
+}
+
+impl File {
+    /// A pipeline's binaries kept: the new ones, then which they are. Whether all of it is in the files.
+    fn write(&mut self, key: &[u8], l: &[(Vec<u8>, Vec<u8>)]) -> bool {
+        let f = self;
         let (Some(file), Some(list)) = (f.file.as_ref(), f.list.as_mut()) else { return false };
         let (mut data, mut r) = (Vec::new(), Vec::new());
         let mut new: Vec<(Vec<u8>, (u64, u64, u64))> = Vec::new();

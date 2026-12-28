@@ -19,11 +19,11 @@ Not affiliated with, endorsed or sponsored by Sony Interactive Entertainment, Su
 ## Features
 
 - As many frames as your PC can make, or any limit you like. The game keeps its normal speed at every frame rate.
-- Extra frames in between the game's own for smoother motion, on every graphics card.
+- Frames In Between, extra real frames drawn by your graphics card for smoother motion. They work on every card.
 - All PC settings in the game's own menus and in the launcher. Nearly all take effect at once.
 - Windowed, borderless or exclusive fullscreen with a choice of monitor, resolution and refresh rate.
 - Any screen shape without stretching, ultrawide ones included. You choose where the HUD sits, how large it is and how large the menus are.
-- NVIDIA DLSS, AMD FSR and Intel XeSS for upscaling or as anti-aliasing at full size.
+- NVIDIA DLSS, AMD FSR and Intel XeSS, for more speed or as anti-aliasing at full resolution.
 - Ray-traced sun shadows and ambient occlusion.
 - Sharper shadows and textures, farther detail, field of view and camera distance. Motion blur, depth of field, bloom, lens flares, vignette and film grain can be turned down or off.
 - HDR through the game's own HDR mode.
@@ -36,13 +36,13 @@ Not affiliated with, endorsed or sponsored by Sony Interactive Entertainment, Su
 - Trophies as achievements with a pop-up and a list.
 - Automatic backups of your saves, and import of saves from elsewhere.
 - Every language of your copy. The port's own menus and launcher speak 20.
-- A launcher that checks your game, prepares it for your graphics card and updates the port when you choose.
+- A launcher that checks your game, prepares its shaders and updates the port when you choose.
 
 ## Performance
 
 On the test PC (Ryzen 9 5900X, RTX 4090) at 2560x1440 without upscaling and without a limit the game runs at about 295 frames a second on average over 27 places from the whole game. That is with Frames In Between on Automatic.
 
-The first start prepares the game's shaders on your PC, once. This takes a few minutes on a fast PC and longer on others. You can play before it is done, but the game may stutter then. A new graphics driver makes it start again.
+Before you play, the launcher prepares the game's shaders on your PC. This takes a few minutes on a fast PC and longer on others. It is needed once, and again after a new graphics driver. You can play without it, but the game may stutter then.
 
 ## Known issues
 

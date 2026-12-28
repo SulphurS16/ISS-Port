@@ -7,7 +7,7 @@ Only what is listed here goes in: launcher, game (SDL is part of both), FFmpeg's
 holds a path of this PC or its user's name, needs a library that isn't Windows' own or in the download, or when anything else lies in the folder. With the owner's signing key there
 (`tools/release/key.sh`) the zip is signed for the launcher's updates. Nothing is published: a release is prepared in C:\\Port Releases and only when the owner asks for it.
 
-Built with Cargo's `dist` profile (one piece; it takes a while). Beside it `<name>-debug` keeps what turns the addresses of a player's report into places
+Built with Cargo's `dist` profile (`release`, without LTO and PGO). Beside it `<name>-debug` keeps what turns the addresses of a player's report into places
 of the code. (From the owner's First Light port, `tools/package.py`, which has it from SOTC's.)"""
 import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 

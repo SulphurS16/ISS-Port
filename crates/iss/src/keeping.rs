@@ -150,7 +150,7 @@ pub fn bring_back() {
     // (Not in the middle of what the game writes.)
     let r = crate::saves::at_rest(|| saves::restore(&c.at, &folder(), &own(BACKUPS), SystemTime::now(), MOST.load(Relaxed).max(1) as usize));
     let r = r.unwrap_or_else(|| Err(std::io::Error::other("the game is saving")));
-    tell(r.map(|()| fill("Restored the backup of {}.", &[&c.label])).map_err(|e| fill("The backup can't be put back. Nothing was changed. {}", &[&e.to_string()])));
+    tell(r.map(|()| fill("Restored the backup of {}.", &[&c.label])).map_err(|e| fill("The backup can't be restored. Nothing was changed. {}", &[&e.to_string()])));
 }
 /// A save from elsewhere goes to the first place of the player's own that is free.
 pub fn take_over(i: usize) {

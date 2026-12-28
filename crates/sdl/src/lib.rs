@@ -48,6 +48,8 @@ functions! {
     desktop_mode = "SDL_GetDesktopDisplayMode", fn(u32) -> *const DisplayMode;
     properties = "SDL_GetWindowProperties", fn(Thing) -> u32;
     pointer = "SDL_GetPointerProperty", fn(u32, *const c_char, Thing) -> Thing;
+    display_properties = "SDL_GetDisplayProperties", fn(u32) -> u32;
+    yes_or_no = "SDL_GetBooleanProperty", fn(u32, *const c_char, bool) -> bool;
     surface = "SDL_Vulkan_CreateSurface", fn(Thing, Thing, *const c_void, *mut u64) -> bool;
     event = "SDL_WaitEventTimeout", fn(*mut Raw, i32) -> bool;
     hide = "SDL_HideWindow", fn(Thing) -> bool;
@@ -179,6 +181,8 @@ pub struct Screen {
     pub first: bool,
     /// How the desktop has it.
     pub desktop: Mode,
+    /// It is set to HDR.
+    pub hdr: bool,
 }
 /// The screens, the system's main one first. By the program's first thread (here and below).
 pub fn screens() -> Vec<Screen> {
@@ -195,7 +199,8 @@ pub fn screens() -> Vec<Screen> {
             let name = (sdl().display_name)(id);
             let name = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().trim().to_string() };
             let desktop = Mode { size: m.points(), rate: m.rate };
-            (desktop.size[0] >= 320 && desktop.size[1] >= 200).then_some(Screen { id, name, first: id == main, desktop })
+            let hdr = (sdl().yes_or_no)((sdl().display_properties)(id), c"SDL.display.HDR_enabled".as_ptr(), false);
+            (desktop.size[0] >= 320 && desktop.size[1] >= 200).then_some(Screen { id, name, first: id == main, desktop, hdr })
         };
         let mut out: Vec<Screen> = (0..n.max(0) as usize).filter_map(|i| one(*l.add(i))).collect();
         (sdl().free)(l.cast());

@@ -134,9 +134,17 @@ struct Unpacking {
     open: usize,
 }
 enum Job {
-    Pixels(u32, sharp::Texture, &'static str),
+    /// (And how many bytes.)
+    Pixels(u32, sharp::Texture, &'static str, u64),
     /// Something else of a package's that has to be on the card before it is used (`later`).
     Other(Box<dyn FnOnce() + Send>),
+    /// What nobody waits for (`sometime`).
+    Idle(Box<dyn FnOnce() + Send>),
+}
+/// Bytes of pixels that helpers still have to unpack.
+static BACKLOG: AtomicU64 = AtomicU64::new(0);
+pub fn backlog() -> u64 {
+    BACKLOG.load(Relaxed)
 }
 static UNPACKING: Mutex<Unpacking> = Mutex::new(Unpacking { jobs: VecDeque::new(), open: 0 });
 /// Wakes a helper for new work (one for each piece, and only if one sleeps: a part of the city brings a thousand textures), and those waiting for all of it to be done.
@@ -162,7 +170,9 @@ unsafe fn unpack_later(id: u32, t: sharp::Texture, why: &'static str) {
         unsafe { send(id, &t, why) };
         return;
     }
-    hand_over(Job::Pixels(id, t, why));
+    let bytes = end(&t, &levels_of(&t));
+    BACKLOG.fetch_add(bytes, Relaxed);
+    hand_over(Job::Pixels(id, t, why, bytes));
 }
 fn hand_over(j: Job) {
     static START: std::sync::Once = std::sync::Once::new();
@@ -175,8 +185,15 @@ fn hand_over(j: Job) {
         }
     });
     let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
-    u.jobs.push_back(j);
-    u.open += 1;
+    u.open += !matches!(j, Job::Idle(_)) as usize;
+    // (What somebody waits for comes before what nobody does.)
+    match j {
+        Job::Idle(_) => u.jobs.push_back(j),
+        _ => {
+            let at = u.jobs.iter().position(|x| matches!(x, Job::Idle(_))).unwrap_or(u.jobs.len());
+            u.jobs.insert(at, j);
+        }
+    }
     drop(u);
     MORE.notify_one();
 }
@@ -184,6 +201,11 @@ fn hand_over(j: Job) {
 pub fn later(f: Box<dyn FnOnce() + Send>) {
     OTHERS.fetch_add(1, AcqRel);
     hand_over(Job::Other(f));
+}
+/// Has a helper do something nobody waits for, once there is nothing else to do. (What left the city gave its memory back this way as `later` until 2026-12-28, some hundred megabytes at once, and the next
+/// frame waited until that was through: up to 38 ms.)
+pub fn sometime(f: Box<dyn FnOnce() + Send>) {
+    hand_over(Job::Idle(f));
 }
 static OTHERS: AtomicU32 = AtomicU32::new(0);
 /// Whether some of that is still to be done.
@@ -202,14 +224,22 @@ fn unpacking() {
             }
         };
         match job {
-            Job::Pixels(id, t, why) => {
+            Job::Pixels(id, t, why, bytes) => {
+                let _s = sys::spans::span("unpacks", bytes >> 10);
                 // SAFETY: `unpack_later`'s word.
                 unsafe { send(id, &t, why) };
                 UNPACK_COUNTS[0].fetch_add(1, Relaxed);
+                BACKLOG.fetch_sub(bytes, Relaxed);
             }
             Job::Other(f) => {
+                let _s = sys::spans::span("what a package brings", 0);
                 f();
                 OTHERS.fetch_sub(1, AcqRel);
+            }
+            Job::Idle(f) => {
+                let _s = sys::spans::span("memory goes back", 0);
+                f();
+                continue;
             }
         }
         let mut u = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());

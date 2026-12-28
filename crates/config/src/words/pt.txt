@@ -1,260 +1,272 @@
-PC Settings	Ajustes de PC
-Settings	Ajustes
+PC Settings	Definições de PC
+Settings	Definições
 Game	Jogo
 Display	Ecrã
 Graphics	Gráficos
-Image	Imagem
 Effects	Efeitos
+Audio	Áudio
+Interface	Interface
 Controls	Controlos
-Keys and Buttons	Teclas e botões
-General	Geral
-Saves	Gravações
+Key Bindings	Teclas e botões
+Saves	Saves
 Trophies	Troféus
-Frame rate, resolution, screen and window.	Taxa de fotogramas, resolução, ecrã e janela.
-Quality, ray tracing and the camera.	Qualidade, ray tracing e a câmara.
-Anti-aliasing, upscaling, HUD and menus.	Suavização, upscaling, HUD e menus.
-Blur, glow and other effects.	Desfoque, brilho e outros efeitos.
-Mouse, button prompts, keys and buttons.	Rato, símbolos dos botões, teclas e botões.
-Sound, language and more.	Som, idioma e mais.
-Save folder, backups and PS4 saves.	Pasta de gravação, cópias e gravações da PS4.
+Window, resolution, frame rate and HDR.	Janela, resolução, FPS e HDR.
+Upscaling, quality, ray tracing and the camera.	Upscaling, qualidade, ray tracing e câmara.
+Sharpening, blur, glow and other effects.	Nitidez, desfocagem, bloom e outros efeitos.
+Volume and speakers.	Volume e colunas.
+HUD, menus, overlay and language.	HUD, menus, overlay e idioma.
+Mouse and button prompts.	Rato e ícones dos botões.
+Every key, mouse button and controller button.	Todas as teclas e botões do rato e do comando.
+Save folder, backups and PS4 saves.	Pasta dos saves, backups e saves da PS4.
 {} of {} trophies earned.	{} de {} troféus obtidos.
-Window Mode	Modo de janela
+Window Mode	Modo de ecrã
 Alt+Enter switches between a window and the whole screen.	Alt+Enter alterna entre janela e ecrã inteiro.
 Monitor	Monitor
-The screen the game is on.	O ecrã onde o jogo está.
+The screen the game is on.	O monitor em que o jogo aparece.
+You have only one screen.	Só há um monitor ligado ao PC.
 Resolution	Resolução
-The size of the picture.	O tamanho da imagem.
+Automatic matches your screen.	No modo automático, usa a resolução do monitor.
 Refresh Rate	Taxa de atualização
-The screen's rate in fullscreen.	A taxa de atualização do ecrã em ecrã inteiro.
-Frame Rate Limit	Limite de fotogramas
-The most frames per second.	O máximo de fotogramas por segundo.
+How often your screen shows a new picture.	Quantas vezes por segundo o monitor atualiza a imagem.
+Only used in Fullscreen.	Só funciona em ecrã inteiro.
+Frame Rate Limit	Limite de FPS
+The highest FPS the game may reach, frames in between included.	O máximo de FPS que o jogo pode atingir, incluindo os Frames In Between.
 V-Sync	V-Sync
-Stops tearing. Off has the least delay.	Evita cortes na imagem. Desativado tem o menor atraso.
-Low Latency	Baixa latência
-Starts each frame as late as possible for faster response.	Cada fotograma começa o mais tarde possível para responder mais depressa.
-Frames In Between	Fotogramas intermédios
-Draws more frames for smoother motion when the card has time.	Desenha mais fotogramas para maior fluidez quando a placa tem tempo.
-Performance Overlay	Monitor de desempenho
-Shows the frame rate and more in the corner.	Mostra a taxa de fotogramas e mais no canto.
-HDR Brightness	Brilho HDR
-How bright white is in HDR.	O brilho do branco em HDR.
-Quality Preset	Predefinição gráfica
-Sets filtering, shadows and detail together.	Define filtragem, sombras e detalhes juntos.
-Texture Filtering	Filtragem de texturas
-Keeps textures sharp at an angle.	Texturas nítidas vistas de ângulo.
+Stops screen tearing. Off reacts fastest.	Evita cortes na imagem (tearing). Desligado, o jogo reage mais depressa.
+Frames In Between	Frames In Between
+Extra real frames drawn by the graphics card. Automatic adds them when it has power to spare.	Frames extra reais, renderizados pela placa gráfica. No modo automático, entram quando há folga.
+Low Latency	Low Latency
+Makes the game react faster to what you press.	O jogo reage mais depressa ao que fazes.
+HDR	HDR
+Brighter lights and richer colors on an HDR screen.	Luzes mais fortes e cores mais vivas num ecrã HDR.
+Turn on HDR in your system's display settings first.	Liga primeiro o HDR nas definições de ecrã do sistema.
+HDR Brightness	Brilho do HDR
+The brightness of white in HDR.	Define o brilho do branco em HDR.
+Only used with HDR.	Só funciona com HDR.
+Upscaling	Upscaling
+Raises the FPS by rendering fewer pixels and filling in the rest. Also smooths edges.	Aumenta os FPS ao renderizar menos píxeis e completar o resto. Também suaviza os contornos.
+Upscaling Quality	Qualidade do upscaling
+Native AA renders at full resolution and looks best. Ultra Performance is fastest.	Native AA usa a resolução total e tem a melhor imagem. Ultra Performance é o mais rápido.
+Only used with Upscaling.	Só funciona com upscaling.
+Render Scale	Render Scale
+Higher is sharper, lower is faster.	Quanto maior, mais nítido. Quanto menor, mais rápido.
+Only used without Upscaling.	Só funciona sem upscaling.
+Quality Preset	Qualidade gráfica
+Sets textures, shadows and detail together.	Ajusta texturas, sombras e detalhes de uma só vez.
 Texture Quality	Qualidade das texturas
-Low needs less graphics memory.	Baixa precisa de menos memória gráfica.
+Low uses less VRAM.	A qualidade baixa usa menos memória gráfica.
+Texture Filtering	Filtragem de texturas
+Keeps textures sharp at an angle, such as roads.	Mantém as texturas nítidas quando vistas em ângulo, como nas estradas.
 Shadow Quality	Qualidade das sombras
-How sharp shadows are.	A nitidez das sombras.
+How sharp shadows are.	Define a nitidez das sombras.
 Shadow Distance	Distância das sombras
-How far shadows reach.	Até onde as sombras chegam.
-Detail Distance	Distância de detalhe
-How far away models keep their detail.	Até que distância os modelos mantêm o detalhe.
-Ray-Traced AO	AO com ray tracing
-Truer shading in corners.	Cantos mais fiéis.
+How far away shadows are drawn.	Define até onde se veem as sombras.
+Detail Distance	Distância dos detalhes
+How far away objects keep their detail.	Define até onde os objetos mantêm os detalhes.
 Ray-Traced Shadows	Sombras com ray tracing
-Truer shadows of the sun.	Sombras de sol mais fiéis.
-This graphics card has no ray tracing.	Esta placa gráfica não tem ray tracing.
+More realistic shadows from the sun. Needs a fast graphics card.	Sombras do sol mais realistas. Exige uma placa gráfica potente.
+Ray-Traced AO	AO com ray tracing
+More realistic shading in corners. Needs a fast graphics card.	Sombreado mais realista nos cantos. Exige uma placa gráfica potente.
+This graphics card has no ray tracing.	Esta placa gráfica não suporta ray tracing.
 Field of View	Campo de visão
-How much you see at once.	Quanto se vê de uma vez.
+How much you see at once.	Define quanto do cenário cabe no ecrã.
 Camera Distance	Distância da câmara
-How far the camera stays behind you.	A que distância a câmara fica atrás de ti.
-Anti-Aliasing	Anti-aliasing
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	Suaviza contornos. DLSS, FSR e XeSS também ampliam com menor escala de renderização.
-Render Scale	Escala de renderização
-Lower is faster. Higher is smoother.	Menor é mais rápido. Maior é mais suave.
+How far the camera stays behind you.	Distância entre a câmara e a personagem.
 Sharpening	Nitidez
 Makes the picture crisper.	Torna a imagem mais nítida.
-HUD Size	Tamanho da interface
-The size of the HUD.	O tamanho da interface.
-HUD Edge Distance	Margem da interface
-How far the HUD stays from the screen's edges.	A distância a que a interface fica das bordas do ecrã.
-HUD Width	Largura da interface
-Where the HUD sits on wide screens.	Onde fica a interface em ecrãs largos.
-Menu Size	Tamanho dos menus
-The size of the menus.	O tamanho dos menus.
-Motion Blur	Desfoque de movimento
-Blurs fast movement.	Desfoca movimentos rápidos.
+Motion Blur	Motion Blur
+Blurs fast movement.	Desfoca a imagem em movimentos rápidos.
 Depth of Field	Profundidade de campo
 Blurs what is out of focus.	Desfoca o que está fora de foco.
 Bloom	Bloom
-A glow around bright lights.	Um brilho em torno das luzes.
+A glow around bright lights.	Um brilho à volta das luzes fortes.
 Lens Flares	Reflexos da lente
-Reflections of bright lights in the lens.	Reflexos de luzes fortes na lente.
+Reflections of bright lights in the lens.	Reflexos das luzes fortes na lente da câmara.
 Vignette	Vinheta
-Darker corners of the picture.	Cantos da imagem mais escuros.
+Darker corners of the picture.	Escurece os cantos da imagem.
 Film Grain	Grão de película
 Fine noise over the picture.	Ruído fino sobre a imagem.
+Volume	Volume
+How loud the game is.	Volume geral do jogo.
+Audio Device	Dispositivo de áudio
+Where the sound comes out.	Por onde sai o som.
+Speaker Setup	Colunas
+Automatic matches your audio device.	No modo automático, adapta-se ao dispositivo de áudio.
+Mute in Background	Silenciar em segundo plano
+Mutes the game while another window is in front.	Tira o som enquanto usas outra janela.
+The game already pauses in the background.	Em segundo plano, o jogo já fica em pausa.
+HUD Size	Tamanho do HUD
+The size of the HUD.	Ajusta o tamanho do HUD.
+HUD Width	Largura do HUD
+How far the HUD spreads out on an ultrawide screen.	Define até onde o HUD se estende num ecrã ultrawide.
+Only used on an ultrawide screen.	Só funciona em ecrãs ultrawide.
+HUD Edge Distance	Margem do HUD
+How far the HUD stays from the edges of the screen.	Distância entre o HUD e os limites do ecrã.
+Menu Size	Tamanho dos menus
+The size of the menus.	Ajusta o tamanho dos menus.
+Performance Overlay	Overlay de desempenho
+Shows the FPS and more in the corner.	Mostra os FPS e outros dados no canto do ecrã.
+Language	Idioma
+The language of voices, subtitles and menus.	Idioma das vozes, das legendas e dos menus.
+Skip Intro Logos	Saltar logótipos iniciais
+Starts at the title screen.	Vai direto para o ecrã inicial.
+Pause in Background	Pausar em segundo plano
+Pauses the game while another window is in front.	Põe o jogo em pausa enquanto usas outra janela.
+Needs a game restart.	É preciso reiniciar o jogo.
 Mouse Sensitivity	Sensibilidade do rato
-How fast the mouse turns the camera.	A rapidez com que o rato roda a câmara.
+How fast the mouse turns the camera.	A velocidade com que o rato roda a câmara.
 Vertical Sensitivity	Sensibilidade vertical
-How fast the mouse turns the camera up and down.	A rapidez com que o rato move a câmara para cima e para baixo.
-Invert Mouse X	Inverter X do rato
-Moving the mouse right looks left.	Mover o rato para a direita olha para a esquerda.
-Invert Mouse Y	Inverter Y do rato
-Moving the mouse forward looks down.	Mover o rato para a frente olha para baixo.
-Button Prompts	Símbolos dos botões
-The buttons the game shows. Automatic follows the last device used.	Os botões que o jogo mostra. Automático segue o último dispositivo usado.
-Rebind Keys	Reatribuir teclas
-Choose an action, then press its new key or mouse button.	Escolher uma ação e premir a nova tecla ou botão do rato.
-Rebind Controller	Reatribuir comando
-Choose an action, then press its new controller button.	Escolha uma ação e pressione o novo botão do controle.
-Reset Bindings	Repor atribuições
-Puts all keys and mouse buttons back to default.	Repõe todas as teclas e botões do rato.
-Puts all controller buttons back to default.	Repõe todos os botões do comando.
+How fast the mouse looks up and down.	A velocidade do rato ao olhar para cima e para baixo.
+Invert Mouse X	Inverter eixo X do rato
+Moving the mouse right looks left.	Mover o rato para a direita vira a câmara para a esquerda.
+Invert Mouse Y	Inverter eixo Y do rato
+Moving the mouse forward looks down.	Mover o rato para a frente vira a câmara para baixo.
+Button Prompts	Ícones dos botões
+The buttons the game shows. Automatic follows what you play with.	Os botões que o jogo mostra. No modo automático, adaptam-se ao que estás a usar.
+Keyboard & Mouse	Teclado e rato
 Controller	Comando
-Move Forward	Avançar
-Move Back	Recuar
+Choose an action, then press its new key or mouse button.	Escolhe uma ação e prime a nova tecla ou botão do rato.
+Choose an action, then press its new controller button.	Escolhe uma ação e prime o novo botão do comando.
+Change Key...	Alterar tecla...
+Change Button...	Alterar botão...
+Reset Bindings	Repor teclas e botões
+Puts all keys and mouse buttons back to default.	Repõe as teclas e os botões do rato predefinidos.
+Puts all controller buttons back to default.	Repõe os botões do comando predefinidos.
+Move Forward	Mover para a frente
+Move Back	Mover para trás
 Move Left	Mover para a esquerda
 Move Right	Mover para a direita
 Main Attack	Ataque principal
 Zoom	Zoom
-Heavy Attack	Ataque forte
+Heavy Attack	Ataque poderoso
 Special Power	Poder especial
 Jump	Saltar
-Dash	Correr
-Melee	Corpo a corpo
-Karmic Actions	Ações cármicas
+Dash	Investida
+Melee	Ataque corpo-a-corpo
+Karmic Actions	Ações de Karma
 Interact	Interagir
-Karmic Attack	Ataque cármico
-Ping	Deteção
+Karmic Attack	Ataque de Karma
+Scan	Analisar área
 Pause Menu	Menu de pausa
-D-pad Up	Botão direcional cima
-D-pad Left	Botão direcional esquerda
-D-pad Right	Botão direcional direita
-Left Stick (Press)	Manípulo esquerdo (premir)
+D-pad Up	D-pad para cima
+D-pad Left	D-pad para a esquerda
+D-pad Right	D-pad para a direita
+Left Stick (Press)	Premir manípulo esquerdo
 Walks, runs and climbs.	Anda, corre e trepa.
 Shoots where you aim.	Dispara para onde apontas.
-Aims closer while held.	Aponta mais de perto enquanto premido.
-Fires a strong shot.	Dispara um tiro forte.
-Your power's special attack.	O ataque especial do teu poder.
-Jumps. Hold it in the air to glide.	Salta. Mantém premido no ar para planar.
-Dashes. With neon, hold it for light speed.	Acelera. Com néon, mantém premido para a velocidade da luz.
-Strikes who is near.	Atinge quem está perto.
-Subdues or executes enemies who are down.	Subjuga ou executa inimigos caídos.
-Drains power and does the touchpad's part.	Absorve poder e faz as vezes do touch pad.
-The strongest attack once it is charged.	O ataque mais forte quando está carregado.
-Shows what is near and where to go.	Mostra o que está perto e para onde ir.
-Map, upgrades and options.	Mapa, melhorias e opções.
-Used where the game asks for it.	Usado onde o jogo o pede.
-Speaker Setup	Configuração de colunas
-Automatic follows the audio device.	Automático segue o dispositivo de áudio.
-Audio Device	Dispositivo de áudio
-The device that plays the sound.	O dispositivo que reproduz o som.
-Volume	Volume
-How loud the game is.	O volume do jogo.
-Mute in Background	Sem som em segundo plano
-Mutes the game while another window is in front.	Sem som com outra janela à frente.
-Pause in Background	Pausa em segundo plano
-Pauses the game while another window is in front.	Pausa com outra janela à frente.
-Skip Intro Logos	Saltar logótipos
-Starts at the title screen.	Começa no ecrã de título.
-Language	Idioma
-The language of voices and texts.	O idioma das vozes e dos textos.
-Processor Cores	Núcleos do processador
-The cores the game runs on.	Os núcleos que o jogo usa.
-Log Controls	Registar controlos
-Writes pressed keys and buttons to the log.	Grava no registo as teclas premidas.
-Needs a restart.	Precisa de reiniciar.
-Save Folder	Pasta de gravações
-Where saves are kept.	Onde ficam as gravações.
-Save Backups	Cópias de segurança
-How many backups to keep.	Quantos backups manter.
-Restore a Backup	Restaurar uma cópia
-Puts your saves back as they were.	Repõe as tuas gravações como estavam.
+Aims closer while held.	Mantém premido para fazeres zoom e apontares.
+Fires a strong shot.	Dispara um tiro potente.
+Your power's special attack.	O ataque especial do poder ativo.
+Jumps. Hold it in the air to glide.	Salta. Mantém premido no ar para pairar.
+Dashes. With neon, hold it for light speed.	Faz uma investida. Com o poder de néon, mantém premido para correr à velocidade da luz.
+Hits nearby enemies.	Atinge inimigos próximos.
+Subdues or executes enemies on the ground.	Subjuga ou executa inimigos caídos.
+Drains power. Also works as the touchpad.	Drena energia e substitui o painel tátil.
+Your strongest attack, once charged.	O teu ataque mais forte, depois de carregado.
+Shows what is nearby and where to go.	Mostra o que há por perto e para onde ir.
+Map, upgrades and options.	Mapa, melhoramentos e opções.
+Used where the game asks for it.	Usado quando o jogo o pede.
+Save Folder	Pasta dos saves
+Where your saves are kept.	Onde ficam os teus saves.
+Backups to Keep	Backups dos saves
+How many backups to keep.	Quantos backups guardar.
+Restore a Backup	Restaurar backup
+Restores your saves from a backup.	Recupera os saves a partir de um backup.
 Restore this backup?	Restaurar este backup?
-Your saves of now are backed up first.	Primeiro é feita uma cópia das gravações atuais.
-Restored the backup of {}.	Cópia de {} reposta.
-The backup can't be put back. Nothing was changed. {}	Não é possível repor a cópia. Nada foi mudado. {}
-There is no backup yet.	Ainda não há cópia.
-Import PS4 Save	Importar da PS4
-Put decrypted PS4 saves in {}.	Coloca as gravações da PS4 desencriptadas em {}.
-There is no PS4 save in {}.	Sem gravação da PS4 em {}.
-{} is imported.	{} foi importado.
-{} saves are imported.	{} saves foram importados.
-The save can't be imported. {}	A gravação não pode ser importada. {}
-It is still encrypted or from another game.	Ainda está encriptada ou é de outro jogo.
-All ten save slots are full.	Os dez espaços de gravação estão cheios.
-Save Game	Salvar jogo
+Your current saves are backed up first.	Antes disso, é feito um backup dos saves atuais.
+Restored the backup of {}.	Backup de {} restaurado.
+The backup can't be restored. Nothing was changed. {}	Não foi possível restaurar o backup. Nada foi alterado. {}
+There are no backups yet.	Ainda não há backups.
+Import PS4 Save	Importar save da PS4
+Put decrypted PS4 saves in {}.	Coloca os saves desencriptados da PS4 na pasta {}.
+There is no PS4 save in {}.	Não há nenhum save da PS4 na pasta {}.
+{} is imported.	Save "{}" importado.
+{} saves are imported.	{} saves importados.
+The save can't be imported. {}	Não foi possível importar o save. {}
+It is still encrypted or from another game.	Ainda está encriptado ou é de outro jogo.
+All ten save slots are full.	Os dez slots de save estão ocupados.
+Save Game	Guardar jogo
 Load Game	Carregar jogo
-Delete a Save	Apagar uma gravação
-New Save	Nova gravação
-Keeps the saves that are there.	Mantém as gravações existentes.
-Saved by the game at a checkpoint.	Gravado pelo jogo num ponto de controlo.
-Saved by you.	Gravado por ti.
-There is no save.	Não há nenhuma gravação.
-Is this the one?	É esta?
-Write over this save?	Substituir esta gravação?
-The disk is too full to save.	O disco está demasiado cheio para gravar.
-This save is damaged.	Esta gravação está danificada.
-Something is wrong with the saves.	Há um problema com as gravações.
-The game was loaded.	O jogo foi carregado.
-The save was deleted.	A gravação foi eliminada.
-The game was saved.	O jogo foi gravado.
-Please wait.	Aguarde, por favor.
+Delete a Save	Eliminar save
+New Save	Novo save
+Keeps your other saves.	Os outros saves são mantidos.
+Saved by the game at a checkpoint.	Guardado automaticamente num checkpoint.
+Saved by you.	Guardado manualmente.
+There are no saves.	Nenhum save encontrado.
+Load this save?	Carregar este save?
+Delete this save?	Eliminar este save?
+Save the game?	Guardar o jogo?
+Overwrite this save?	Substituir este save?
+There isn't enough space to save.	Não há espaço suficiente para guardar.
+This save is damaged.	Este save está corrompido.
+There is a problem with your saves.	Há um problema com os saves.
+The game was loaded.	Jogo carregado.
+The save was deleted.	Save eliminado.
+The game was saved.	Jogo guardado.
+Please wait.	Aguarda um momento.
 Message	Mensagem
 Error	Erro
 Something went wrong ({}).	Algo correu mal ({}).
 Trophy Earned	Troféu obtido
 {} of {}	{} de {}
 Quit Game	Sair do jogo
-Ends the game. The last moments may not be saved.	Termina o jogo. Os últimos momentos podem perder-se.
+Back to the desktop. Unsaved progress is lost.	Volta ao ambiente de trabalho. O progresso não guardado será perdido.
 Keep Playing	Continuar a jogar
 Quit to Desktop	Sair para o ambiente de trabalho
 Yes	Sim
 No	Não
 OK	OK
-Select	Escolher
+Select	Selecionar
 Change	Alterar
-Back	Voltar
-Default	Original
-Press a key	Pressione uma tecla
-Press a button	Pressione um botão
-The website closed in 2018. The next mission opens by itself.	O site fechou em 2018. A missão seguinte abre sozinha.
-On	Ativado
-Off	Desativado
-Small	Pequeno
-Full	Completo
+Back	Retroceder
+Default	Predefinição
+Press a key	Prime uma tecla
+Press a button	Prime um botão
+The website closed in 2018. The next mission opens by itself.	O site fechou em 2018. A missão seguinte é desbloqueada automaticamente.
+On	Ligado
+Off	Desligado
 Fast	Rápido
 Low	Baixa
 High	Alta
 Max	Máxima
-Near	De perto
+Nearby Only	Só ao perto
 Everywhere	Em todo o lado
-All Cores	Todos os núcleos
-One Half	Uma metade
-Both Halves	As duas metades
+FPS Only	Só FPS
+Detailed	Detalhado
 Custom	Personalizada
-Custom...	Personalizar...
-Enter a number from 20 to 1000.	Introduzir um número de 20 a 1000.
+Custom...	Personalizado...
+Enter a number from 20 to 1000.	Introduz um número de 20 a 1000.
 {} (Custom)	{} (personalizado)
-Same	Igual
+Same as Above	Igual à de cima
 Automatic	Automático
 Automatic ({})	Automático ({})
-Unlimited	Ilimitado
-Display ({})	Ecrã ({})
-Windowed	Em janela
-Borderless	Sem margens
+Unlimited	Sem limite
+Match Screen	Igual ao monitor
+Match Screen ({})	Igual ao monitor ({})
+Match Desktop	Igual ao ambiente de trabalho
+Windowed	Janela
+Borderless	Janela sem margens
 Fullscreen	Ecrã inteiro
-Same as Desktop	Igual ao ambiente
-Centred	Centrado
+Centered	Centrado
 Full Width	Largura total
+Original (PS4)	Original (PS4)
+{} %	{} %
+{} % (Original)	{} % (PS4)
+{} (Original)	{} (PS4)
 {} (Ultrawide)	{} (ultrawide)
 {} (Super Ultrawide)	{} (super ultrawide)
-{} % (Supersampling)	{} % (superamostragem)
+{} % (Supersampling)	{} % (supersampling)
 {} % (Native)	{} % (nativa)
-{} % (Ultra Quality)	{} % (ultraqualidade)
-{} % (Quality)	{} % (qualidade)
-{} % (Balanced)	{} % (equilibrado)
-{} % (Performance)	{} % (desempenho)
-{} % (Ultra Performance)	{} % (ultradesempenho)
-Game's Filter	Filtro do jogo
-Keyboard & Mouse	Teclado e rato
+Native AA	Native AA
+Quality	Quality
+Balanced	Balanced
+Performance	Performance
+Ultra Performance	Ultra Performance
 Stereo	Estéreo
 Surround	Surround
-System Folder	Pasta do sistema
+Saved Games Folder	Pasta do sistema
 Play	Jogar
-Open Logs	Abrir registos
+Open Logs	Abrir logs
 Join the Discord	Entrar no Discord
 Uninstall	Desinstalar
 Uninstall...	Desinstalar...
@@ -263,99 +275,105 @@ Undo Update	Anular atualização
 Reset	Repor
 Reset Settings...	Repor definições...
 Game Folder	Pasta do jogo
-The folder that holds the game and its update.	A pasta que contém o jogo e a atualização.
+The folder that holds the game and its update.	A pasta com o jogo e a atualização.
 Choose...	Escolher...
 Open	Abrir
-Check Files	Verificar arquivos
+Check Files	Verificar ficheiros
 Stop	Parar
-Checking the game's files, {} %	A verificar os ficheiros, {} %
-Every file is undamaged.	Nenhum arquivo está danificado.
-The game's files are fine.	Os ficheiros do jogo estão bem.
-Choose the folder that holds the game and its update.	Escolha a pasta que contém o jogo e a atualização.
+Checking the game's files, {} %	A verificar os ficheiros do jogo, {} %
+Every file is intact.	Todos os ficheiros estão intactos.
+Game found, version {}	Jogo encontrado, versão {}
+Choose the folder that holds the game and its update.	Escolhe a pasta com o jogo e a atualização.
 The game isn't in this folder.	O jogo não está nesta pasta.
-The update {} is missing. It goes in a folder named {}.	Falta a atualização {}. Ela vai numa pasta chamada {}.
-{} is missing.	Falta {}.
-{} is still encrypted. The port needs decrypted files.	{} ainda está cifrado. O port precisa de ficheiros decifrados.
-{} is damaged.	{} está danificado.
+Update {} is missing. Put it in a folder named {}.	Falta a atualização {}. Coloca-a numa pasta chamada {}.
+{} is missing.	{} não foi encontrado.
+{} is still encrypted. The port needs decrypted files.	{} ainda está encriptado. O port precisa de ficheiros desencriptados.
+{} is damaged.	{} está corrompido.
 {} files are missing.	Faltam {} ficheiros.
-{} files are damaged.	{} ficheiros estão danificados.
-All of them are in the logs.	Todos estão nos registos.
-It holds {}. The port needs inFAMOUS Second Son.	Contém {}. O port precisa de inFAMOUS Second Son.
-{} is untested but should play.	{} não foi testado, mas deve funcionar.
-The port doesn't know this release's program yet. Please report it.	O port ainda não conhece o programa desta edição. Comunica-o, por favor.
+{} files are damaged.	{} ficheiros estão corrompidos.
+The logs list all of them.	A lista completa está nos logs.
+This is {}. The port needs inFAMOUS Second Son.	Este jogo é {}. O port precisa do inFAMOUS Second Son.
+{} is untested but should work.	{} não foi testado, mas deve funcionar.
+This version of the game isn't supported yet. Please report it.	Esta edição do jogo ainda não é suportada. Avisa-nos, por favor.
 The update is version {}. The port needs {}.	A atualização é a versão {}. O port precisa da {}.
 Safe Mode	Modo de segurança
-Starts once in a window with default settings.	Inicia uma vez em janela com as definições predefinidas.
-Desktop Shortcut	Atalho no ambiente
+Starts once in a window with default settings.	Abre o jogo uma vez em janela, com as predefinições.
+Desktop Shortcut	Atalho no ambiente de trabalho
 Start Menu Shortcut	Atalho no menu Iniciar
-Menu Entry	Entrada no menu
+App Menu Shortcut	Atalho no menu
 Check for Updates	Procurar atualizações
-Looks for a new version at every start.	Procura uma versão nova a cada arranque.
-Restore	Repor
+Looks for a new version when the launcher starts.	Procura uma nova versão ao abrir o launcher.
+Restore	Restaurar
 Cancel	Cancelar
 Close	Fechar
-Backup of {}	Cópia de {}
-No Backup	Sem cópia
-There is no PS4 save in that folder.	Não há gravação da PS4 nessa pasta.
-Press the new key for {}. Escape keeps {}.	Premir a nova tecla para {}. Escape mantém {}.
-Press the new button for {}. Escape keeps {}.	Premir o novo botão para {}. Escape mantém {}.
-All keys and buttons are back to default.	Todas as teclas e botões voltaram ao original.
-Put all settings back to default?	Repor todas as definições originais?
-All settings are back to default.	Todas as definições voltaram ao original.
-The settings can't be read now.	Não é possível ler as definições agora.
-The settings can't be written. {}	Definições não gravadas. {}
-Remove the port from this PC? The game's files stay.	Remover o port deste PC? Os ficheiros do jogo são mantidos.
-Delete saves too	Apagar também gravações
+Backup of {}	Backup de {}
+Backups	Backups dos saves
+No Backup	Nenhum backup
+There is no PS4 save in that folder.	Não há nenhum save da PS4 nessa pasta.
+Press the new key for {}. Esc keeps {}.	Prime a nova tecla para "{}". Esc mantém {}.
+Press the new button for {}. Esc keeps {}.	Prime o novo botão para "{}". Esc mantém {}.
+All keys and buttons are back to default.	Todas as teclas e botões foram repostos.
+Put all settings back to default?	Repor todas as definições?
+All settings are back to default.	Todas as definições foram repostas.
+The settings can't be read.	Não foi possível ler as definições.
+The settings can't be saved. {}	Não foi possível guardar as definições. {}
+Remove the port from this PC? The game's files stay.	Remover o port deste PC? Os ficheiros do jogo mantêm-se.
+Delete saves too	Eliminar também os saves
 The port is removed.	O port foi removido.
-The port is removed. Delete what is left by hand. {}	O port foi removido. Apagar o resto à mão. {}
-Settings are chosen for {}.	As definições foram escolhidas para {}.
-Choosing settings for this PC...	A escolher definições para este PC...
-Preparing for your graphics card, {} %	A preparar a tua placa gráfica, {} %
-Play now? The game may stutter until your graphics card is prepared.	Jogar já? O jogo pode engasgar até a placa gráfica estar preparada.
-Play Now	Jogar já
-Wait	Esperar
-The game starts when your graphics card is prepared, {} %	O jogo começa quando a placa gráfica estiver preparada, {} %
-Settings and saves came along from {}.	As configurações e os saves vieram de {}.
-Settings and saves didn't all come along. {}	Nem todas as definições e gravações vieram. {}
-The shortcut can't be changed. {}	O atalho não pode ser alterado. {}
-Version {} is out.	Saiu a versão {}.
+The port is removed. Delete the rest by hand. {}	O port foi removido. Elimina o resto manualmente. {}
+Settings chosen for your {}.	Definições escolhidas para a tua {}.
+Choosing settings for this PC...	A escolher as definições para este PC...
+Shaders	Shaders
+Not prepared yet, takes a few minutes	Por preparar, demora alguns minutos
+Preparing shaders, {} %	A preparar os shaders, {} %
+Ready	Prontos
+Ready, except for some shaders	Nem todos os shaders ficaram prontos
+Prepare Shaders	Preparar shaders
+The shaders are ready.	Os shaders estão prontos.
+The shaders aren't prepared yet. The game may stutter without them.	Os shaders ainda não estão prontos. Sem eles, o jogo pode engasgar.
+Play Anyway	Jogar mesmo assim
+Settings and saves were carried over from {}.	As definições e os saves foram copiados de {}.
+Some settings or saves weren't carried over. {}	Parte das definições ou dos saves não foi copiada. {}
+The shortcut can't be changed. {}	Não foi possível alterar o atalho. {}
+Version {} is out.	A versão {} já está disponível.
 Downloading version {}, {} %	A transferir a versão {}, {} %
 Installing...	A instalar...
-Version {} is installed.	A versão {} está instalada.
-The update was interrupted. The old version is back.	A atualização foi interrompida. A versão antiga voltou.
-The new version didn't start. The old one is back.	A versão nova não arrancou. A antiga voltou.
-Close the game first.	Fechar o jogo primeiro.
-The download stopped. {}	A transferência parou. {}
-The download isn't right. Nothing was changed.	A transferência não está certa. Nada foi mudado.
-The disk can't take the update. {}	Disco não aceita a atualização. {}
-Download DLSS	Transferir DLSS
+Version {} is installed.	A versão {} foi instalada.
+The update was interrupted. The old version is back.	A atualização foi interrompida. A versão anterior está de volta.
+The new version didn't start. The old one is back.	A nova versão não arrancou. A anterior está de volta.
+Close the game first.	Fecha primeiro o jogo.
+The download stopped. {}	A transferência foi interrompida. {}
+The download is damaged. Nothing was changed.	O ficheiro transferido está corrompido. Nada foi alterado.
+The update can't be installed. {}	Não foi possível instalar a atualização. {}
+The file can't be saved. {}	Não foi possível guardar o ficheiro. {}
 Download	Transferir
-Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	Transferir o DLSS da NVIDIA? Ao fazê-lo, aceita a licença da NVIDIA.
+DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	O DLSS precisa de um ficheiro da NVIDIA. Transferir agora? Ao fazê-lo, aceitas a licença da NVIDIA.
 License	Licença
+Not Now	Agora não
 Downloading DLSS, {} %	A transferir o DLSS, {} %
 DLSS is ready.	O DLSS está pronto.
-There are no logs yet.	Ainda não há registos.
+There are no logs yet.	Ainda não há logs.
 The game is running.	O jogo está aberto.
-The game can't be started. {}	Não é possível iniciar o jogo. {}
-The game didn't end properly last time. Safe Mode may help.	O jogo não fechou bem da última vez. O modo de segurança pode ajudar.
-The game was ended from outside.	O jogo foi encerrado externamente.
-The game was started in a way it doesn't know.	O jogo foi iniciado de um modo que não conhece.
-The graphics card stopped answering. A current driver may help.	A placa gráfica deixou de responder. Um controlador atual pode ajudar.
+The game can't be started. {}	Não foi possível iniciar o jogo. {}
+The game didn't close properly last time. Safe Mode may help.	Da última vez, o jogo não fechou bem. O modo de segurança pode ajudar.
+The game was closed by another program.	O jogo foi fechado por outro programa.
+The game was started the wrong way. Use the launcher.	O jogo foi aberto da forma errada. Usa o launcher.
+The graphics driver stopped responding. Updating it may help.	O driver da placa gráfica deixou de responder. Experimenta atualizá-lo.
 The game is already running.	O jogo já está aberto.
 The game's files weren't found.	Os ficheiros do jogo não foram encontrados.
-The game's files aren't right.	Os ficheiros do jogo não estão corretos.
-The port needs inFAMOUS Second Son with update 1.07.	O port precisa de inFAMOUS Second Son com a atualização 1.07.
-The game needs Vulkan 1.3. A current graphics driver may help.	O jogo precisa de Vulkan 1.3. Um controlador gráfico atual pode ajudar.
+The game's files are incomplete or damaged.	Os ficheiros do jogo estão incompletos ou corrompidos.
+The port needs inFAMOUS Second Son with update 1.07.	O port precisa do inFAMOUS Second Son com a atualização 1.07.
+The game needs Vulkan 1.3. Updating your graphics driver may help.	O jogo precisa do Vulkan 1.3. Experimenta atualizar o driver da placa gráfica.
 The port can't write to its folder. The disk may be full.	O port não consegue escrever na própria pasta. O disco pode estar cheio.
-Another program is in the way of the game. Close overlays and try again.	Outro programa interfere com o jogo. Fechar sobreposições e tentar de novo.
-This PC's processor is too old for the game.	O processador deste PC é demasiado antigo para o jogo.
-The PC ran out of memory. Close other programs and try again.	O PC ficou sem memória. Fechar outros programas e tentar de novo.
-The game couldn't start. The logs show what happened.	O jogo não conseguiu iniciar. Os registos mostram o que aconteceu.
-The game stopped because of a fault. The logs show what happened.	O jogo parou devido a um erro. Os registos mostram o que aconteceu.
-The game crashed. The logs show what happened.	O jogo foi abaixo. Os registos mostram o que aconteceu.
+Another program is blocking the game. Close overlays and try again.	Outro programa está a bloquear o jogo. Fecha os overlays e tenta de novo.
+Your processor is too old for the game.	O teu processador é demasiado antigo para o jogo.
+Your PC ran out of memory. Close other programs and try again.	O PC ficou sem memória. Fecha outros programas e tenta de novo.
+The game couldn't start. The logs show what happened.	O jogo não arrancou. Os logs mostram o que aconteceu.
+The game stopped because of an error. The logs show what happened.	O jogo parou devido a um erro. Os logs mostram o que aconteceu.
+The game crashed. The logs show what happened.	O jogo crashou. Os logs mostram o que aconteceu.
 Space	Espaço
 Enter	Enter
-Backspace	Retrocesso
+Backspace	Backspace
 Esc	Esc
 Caps Lock	Caps Lock
 Print Screen	Print Screen
@@ -366,8 +384,8 @@ Page Up	Page Up
 Delete	Delete
 End	End
 Page Down	Page Down
-Right Arrow	Seta para a direita
-Left Arrow	Seta para a esquerda
+Right Arrow	Seta direita
+Left Arrow	Seta esquerda
 Down Arrow	Seta para baixo
 Up Arrow	Seta para cima
 Num Lock	Num Lock
@@ -383,17 +401,17 @@ Ctrl	Ctrl
 Alt	Alt
 Left Mouse Button	Botão esquerdo do rato
 Right Mouse Button	Botão direito do rato
-Middle Mouse Button	Botão central do rato
+Middle Mouse Button	Botão do meio do rato
 Mouse Button 4	Botão 4 do rato
 Mouse Button 5	Botão 5 do rato
-Wheel Up	Roda para cima
-Wheel Down	Roda para baixo
-LMB	Botão esq
-RMB	Botão dir
-MMB	Botão do meio
+Wheel Up	Scroll para cima
+Wheel Down	Scroll para baixo
+LMB	Rato esq
+RMB	Rato dir
+MMB	Rato meio
 Numpad {}	Num {}
-D-pad Down	Botão direcional baixo
-Cross	Cruz
+D-pad Down	D-pad para baixo
+Cross	X
 Circle	Círculo
 Square	Quadrado
 Triangle	Triângulo

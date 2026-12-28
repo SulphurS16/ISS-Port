@@ -3,7 +3,7 @@
 //!
 //! A program takes the driver a tenth of a second to more than half a one; an effect brings twenty new ones, and the frame that uses them first waits
 //! for all. What the driver made is kept in a folder of the port's own (`store`), with what the port has to know of each program: later starts take both
-//! from there and neither translate nor compile anything. `iss --prepare` makes them at once, as the launcher has it done while the player sets things up: first what the port's own test runs
+//! from there and neither translate nor compile anything. `iss --prepare` makes them at once, as the launcher has it done once the player asks for it (by Prepare or by Play, never by itself: the owner, 2026-12-28): first what the port's own test runs
 //! went through the game with (`uses`: three in five; its standard output says how far that is, a line each time: `<done> <all>`, then `ready`), then the rest, for which nobody waits. What isn't
 //! there when the game starts is made while it runs (`behind`), after what the game has loaded itself.
 //!
@@ -68,12 +68,15 @@ pub unsafe fn driver_cache(made: &Path) {
     }
 }
 
+fn folder() -> PathBuf {
+    std::env::var_os("ISS_PROGRAMS").map_or_else(|| places::get().made.join("programs"), PathBuf::from)
+}
 /// The folder of what is made of the game's programs, and whether this run adds to it: the first one at work there does, others only read.
 /// (`ISS_PROGRAMS`: another folder, one for all test runs.)
 pub fn store() -> &'static (PathBuf, bool) {
     static STORE: OnceLock<(PathBuf, bool)> = OnceLock::new();
     STORE.get_or_init(|| {
-        let dir = std::env::var_os("ISS_PROGRAMS").map_or_else(|| places::get().made.join("programs"), PathBuf::from);
+        let dir = folder();
         let mine = std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("in-use")));
         // (Held until the process ends.)
         let first = mine.is_ok_and(|f| f.try_lock().is_ok() && Box::leak(Box::new(f)).metadata().is_ok());
@@ -81,13 +84,14 @@ pub fn store() -> &'static (PathBuf, bool) {
     })
 }
 
+/// Goes up whenever what is prepared by rule changes (`Programs::make_once`, `ahead::ways`, `graphics::own_ahead`): then there is more to prepare, though the lists are the same.
+const RULES: u32 = 3;
 /// What a preparation holds for: the card, its driver, the port's translator, and the lists that say in which forms programs are used. (An update of the port that has learned of another form has it made
 /// before the game starts, not at the moment something is drawn with it.)
-fn holds_for() -> String {
-    let c = &crate::graphics::core().g.caps;
+fn holds_for(c: &gnm::gpu::Caps) -> String {
     // (Lines end in more than one way.)
-    let lists = crate::graphics::LISTS.iter().chain([&FIRST]).flat_map(|l| l.lines()).fold(0xcbf2_9ce4_8422_2325u64, |h, l| l.bytes().chain([10]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
-    format!("{} | {} | {:016x} | {lists:016x}\n", c.name, c.driver, gnm::shaders::VERSION)
+    let lists = crate::graphics::lists().iter().chain([&FIRST]).flat_map(|l| l.lines()).fold(0xcbf2_9ce4_8422_2325u64, |h, l| l.bytes().chain([10]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
+    format!("{} | {} | {:016x} | {lists:016x} | {RULES}\n", c.name, c.driver, gnm::shaders::VERSION)
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Which {
@@ -96,14 +100,29 @@ enum Which {
     InUse,
 }
 fn mark(which: Which) -> PathBuf {
-    store().0.join(if which == Which::All { "prepared.txt" } else { "prepared-in-use.txt" })
+    folder().join(if which == Which::All { "prepared.txt" } else { "prepared-in-use.txt" })
 }
 /// Whether all of these were made for this card, driver and port.
 fn done(which: Which) -> bool {
-    std::fs::read_to_string(mark(which)).is_ok_and(|s| s == holds_for())
+    noted(which, &crate::graphics::core().g.caps)
+}
+fn noted(which: Which, c: &gnm::gpu::Caps) -> bool {
+    std::fs::read_to_string(mark(which)).is_ok_and(|s| s == holds_for(c))
+}
+/// Whether everything is there for this card (`iss --prepared`, for the launcher, which begins nothing by itself but says so).
+pub fn there(c: &gnm::gpu::Caps) -> bool {
+    noted(Which::All, c)
+}
+pub fn is_done() -> bool {
+    done(Which::All)
+}
+/// The game was started past the launcher and isn't prepared for this card: the launcher does that first and starts it then. False: it can't. (From the owner's First Light port.)
+pub fn by_the_launcher() -> bool {
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
+    std::process::Command::new(beside.join(format!("iss-launcher{}", std::env::consts::EXE_SUFFIX))).current_dir(&beside).arg("--play").spawn().is_ok()
 }
 fn note(which: Which) {
-    if let Err(e) = std::fs::write(mark(which), holds_for()) {
+    if let Err(e) = std::fs::write(mark(which), holds_for(&crate::graphics::core().g.caps)) {
         say!("that everything is prepared can't be noted: {e}");
     }
 }
@@ -128,6 +147,13 @@ struct Work {
     begin: Instant,
     /// The game runs: only what it is known to use is made.
     in_play: bool,
+    /// Pipelines the card needs each in one piece (`Programs::whole_ones`), made once all programs were looked at, and their programs meanwhile.
+    whole: Vec<(gnm::programs::Kept, bool)>,
+    next_whole: AtomicUsize,
+    /// How many of them are done.
+    done_whole: AtomicUsize,
+    theirs: HashSet<u64>,
+    programs: Mutex<HashMap<u64, Program>>,
 }
 #[derive(Default)]
 struct Found {
@@ -148,7 +174,13 @@ impl Work {
         }
         let n = || AtomicUsize::new(0);
         let upto = AtomicUsize::new(if first == 0 { files.len() } else { first });
-        Ok(Work { files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), all: n(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now(), in_play })
+        // (In play each is made as its programs are loaded.)
+        let whole = if in_play { vec![] } else { crate::graphics::core().programs.whole_ones() };
+        let theirs = whole.iter().flat_map(|k| [k.0.vertex, k.0.pixel]).collect();
+        Ok(Work {
+            files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), all: n(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now(), in_play, whole, next_whole: n(), done_whole: n(), theirs,
+            programs: Mutex::default(),
+        })
     }
     /// Reads a package, or makes a program: first those that are used most, so that whoever begins to play early has them. False: nothing is left.
     fn piece(&self) -> bool {
@@ -181,7 +213,10 @@ impl Work {
                     self.upto.store(self.files.len(), Release);
                     return true;
                 }
-                None => return false,
+                None => {
+                    drop(o);
+                    return self.whole_one();
+                }
             }
         };
         let (p, in_use) = next;
@@ -198,9 +233,36 @@ impl Work {
         }
         true
     }
+    /// One of the pipelines the card needs in one piece. False: none is left.
+    fn whole_one(&self) -> bool {
+        let Some((k, light)) = self.whole.get(self.next_whole.fetch_add(1, Relaxed)) else { return false };
+        // (Once a program looks for light all its pipelines are made so: first the others are through.)
+        while *light && self.done_whole.load(Acquire) < self.whole.iter().take_while(|x| !x.1).count() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let (v, p) = {
+            let l = self.programs.lock().unwrap();
+            (l.get(&k.vertex).cloned(), l.get(&k.pixel).cloned())
+        };
+        // (Another release may lack one of them.)
+        if let Some(v) = v.filter(|_| k.pixel == 0 || p.is_some()) {
+            match crate::graphics::core().programs.make_whole(k, *light, &v, p.as_ref()) {
+                Ok(()) => _ = self.made.fetch_add(1, Relaxed),
+                Err(e) => {
+                    say!("a pipeline can't be made: {e}");
+                    self.failed.fetch_add(1, Relaxed);
+                }
+            }
+        }
+        self.done_whole.fetch_add(1, AcqRel);
+        true
+    }
     fn put_in_order(&self, o: &mut Found) {
         let uses = &crate::graphics::core().programs.uses;
         let Found { by, known, order } = o;
+        if !self.theirs.is_empty() {
+            self.programs.lock().unwrap().extend(by.iter().filter(|x| self.theirs.contains(x.0)).map(|(k, x)| (*k, x.0.clone())));
+        }
         let mut l: Vec<_> = by.drain().filter(|x| known.insert(x.0)).map(|(k, (p, n))| (uses.rarity(k).min(2), p.stage == gnm::shaders::Stage::Compute, std::cmp::Reverse(n), k, p)).collect();
         l.sort_by(|a, b| (b.0, b.1, b.2, b.3).cmp(&(a.0, a.1, a.2, a.3)));
         let used = l.iter().filter(|x| x.0 < 2).count();
@@ -233,7 +295,7 @@ impl Work {
             if p.for_pro() {
                 continue;
             }
-            let ways = if p.vertex_inputs.is_empty() { vec![vec![]] } else { crate::graphics::ahead::ways(&p) };
+            let ways = if p.vertex_inputs.is_empty() { vec![vec![]] } else { crate::graphics::ahead::ways(&p, true) };
             here.extend(ways.iter().filter_map(|w| p.with_fetch(w).ok()).map(|p| (p.key(), p)));
         }
         let mut o = self.found.lock().unwrap();
@@ -244,10 +306,10 @@ impl Work {
     }
     /// How far it is: done of how many, packages read and programs made. (How many there will be isn't known before the packages are read: as many as the release that was tried has.)
     fn far(&self) -> (usize, usize) {
-        const THERE: usize = 10_400;
+        const THERE: usize = 10_575;
         let (read, first) = (self.read.load(Relaxed), self.upto.load(Relaxed));
         let done = self.made.load(Relaxed) + self.there.load(Relaxed) + self.failed.load(Relaxed);
-        let all = first + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
+        let all = first + self.whole.len() + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
         ((read + done).min(all), all)
     }
     fn end(&self, how: &str) {
@@ -268,7 +330,18 @@ impl Work {
     }
 }
 
-/// All of them, for whoever waits for it (`--prepare`), what the game is known to use first: with two thirds of the processor, behind everything else, so that the PC stays its owner's.
+/// How many threads prepare: as many as the processor has, since the player waits for it (until 2026-12-28 two thirds of them and at most 12, when it began by itself); fewer where the PC has little memory.
+fn threads() -> usize {
+    // (What one takes at most, and what the rest of the PC is left. 24 of them took 2.5 GB in all, 3 GB promised.)
+    const EACH: u64 = 150 << 20;
+    const LEFT: u64 = 5 << 30;
+    let room = match sys::memory::installed() {
+        0 => usize::MAX,
+        n => (n.saturating_sub(LEFT) / EACH).max(2) as usize,
+    };
+    std::thread::available_parallelism().map_or(4, |n| n.get()).min(room)
+}
+/// All of them, for whoever waits for it (`--prepare`), what the game is known to use first: behind everything else, so that the PC stays its owner's.
 /// (Whoever has it done may end it at any time: what it has made by then is kept.)
 pub fn run() -> Result<(), String> {
     crate::graphics::own_ahead();
@@ -277,7 +350,7 @@ pub fn run() -> Result<(), String> {
         return Ok(());
     }
     let w = Work::new(false)?;
-    let threads = std::env::var("ISS_PREPARE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| (std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3).clamp(1, 12));
+    let threads = std::env::var("ISS_PREPARE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(threads);
     std::thread::scope(|s| {
         let work = || {
             sys::thread::set_rank(sys::thread::Rank::Behind);

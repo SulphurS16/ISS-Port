@@ -7,13 +7,14 @@ All settings are in the launcher and in the game. There, press F1 on the title s
 ## Speed
 
 - **Frame Rate Limit** is your screen's rate at first. Unlimited is there too.
-- **Frames In Between** draws more frames between the game's own when the graphics card has time. They come from the game's own movement, not from guessing.
+- **Frames In Between** adds extra real frames drawn by the graphics card. They come from the game's own movement, not from guessing.
 - **Low Latency** starts each frame as late as possible for faster response. NVIDIA Reflex and AMD Anti-Lag 2 are choices on cards that have them.
-- **Anti-Aliasing** offers DLSS, FSR and XeSS. With a lower **Render Scale** they make the game faster. At 100 % they only smooth edges.
-- **Texture Quality** on Low needs less graphics memory. It needs a restart.
-- **Performance Overlay** shows the frame rate and more in the corner.
+- **Upscaling** offers DLSS, FSR and XeSS. **Upscaling Quality** goes from Native AA, which looks best, to Ultra Performance, which is fastest.
+- **Render Scale** is for playing without them. Higher is sharper.
+- **Texture Quality** on Low needs less graphics memory.
+- **Performance Overlay** shows the FPS and more in the corner.
 
-DLSS needs a file from NVIDIA. The launcher downloads it for you on the **Image** page, once you accept NVIDIA's license.
+DLSS needs a file from NVIDIA. When you choose DLSS, the port offers to download it, once you accept NVIDIA's license. Later versions of the port find it too.
 
 ## Saves
 

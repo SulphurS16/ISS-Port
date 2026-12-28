@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+files = { path = "../files" }
 keys = { path = "../keys" }
 pages = { path = "../pages" }
 saves = { path = "../saves" }

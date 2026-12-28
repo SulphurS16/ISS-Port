@@ -97,8 +97,9 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
     }
-    // (Cards of 8 GB and less leave little memory lying empty between pictures. Larger ones take it in large pieces, which the driver is asked for less often. `ISS_SPARING=0|1`.)
-    let sparing = std::env::var("ISS_SPARING").map_or(g.memory_of_the_card() <= 9 << 30, |v| v != "0");
+    // (Cards of 6 GB and less leave little memory lying empty between pictures. Larger ones take it in large pieces, which the driver is asked for less often. `ISS_SPARING=0|1`. Those of 8 GB were
+    // among the first until 2026-12-28: each of those calls can hold a frame up.)
+    let sparing = std::env::var("ISS_SPARING").map_or(g.memory_of_the_card() <= 7 << 30, |v| v != "0");
     gnm::gpu::SPARING.store(sparing, std::sync::atomic::Ordering::Relaxed);
     if sparing {
         say!("  sparing with its memory");
@@ -111,11 +112,11 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     CORE.set(c).map_err(|_| "the card is opened twice")?;
     c.programs.keep_made(&kept.join("programs.kept"), *first);
     // (What the port's own test runs learned of them comes with it: which are used, in which ways.)
-    let [images, uses, formats, _] = LISTS;
+    let [images, uses, formats, _, pipelines] = lists();
     c.programs.remember(notes.join("images.txt"), images);
     c.programs.uses.keep(&notes.join("used.txt"), uses);
     c.programs.keep_formats(&notes.join("formats.txt"), formats);
-    c.programs.keep_pipelines(notes.join("pipelines.txt"));
+    c.programs.keep_pipelines(notes.join("pipelines.txt"), pipelines);
     let _ = gnm::programs::BEHIND.set(|yes| sys::thread::set_rank(if yes { sys::thread::Rank::Behind } else { sys::thread::Rank::Same }));
     if let Some(f) = cache {
         let _ = CACHE.set(f);
@@ -125,6 +126,14 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     between::start();
     resolve::start();
     Ok(())
+}
+/// Memory for play lies ready before it is needed: the driver takes its time for it, and a scene stood still meanwhile. (So much of the PC's as it can spare, after the owner's Demon's Souls port.)
+pub fn keep_ready() {
+    core().g.keep_ready(match sys::memory::installed() >> 30 {
+        15.. => 12,
+        11.. => 6,
+        _ => 3,
+    });
 }
 /// The file of finished programs is read once from its beginning to its end, so that the system has it at hand: what a place draws first lies all over it, in thousands of pieces, for each of which
 /// a hard disk needs a moment of its own. What the game itself reads meanwhile comes first. (After the owner's SOTC port, 0194ca1, 2026-12-27.)
@@ -143,18 +152,24 @@ pub fn read_through() {
 }
 /// What the port's own test runs learned of the game's programs: which of them turned out to have other pictures than they say, which are used and in what ways, with what formats, and how their corners
 /// are fetched. All of it decides what is made before the game starts (`prepare`).
-pub const LISTS: [&str; 4] = [
+const LISTS: [&str; 5] = [
     include_str!("../../../../data/images-put-right.txt"),
     include_str!("../../../../data/programs-in-use.txt"),
     include_str!("../../../../data/formats-in-use.txt"),
     include_str!("../../../../data/fetches.txt"),
+    include_str!("../../../../data/pipelines-in-use.txt"),
 ];
+/// (`ISS_LISTS=0`, for tests: without them, to see what is prepared by rule alone and what that leaves for play.)
+pub fn lists() -> [&'static str; 5] {
+    if std::env::var("ISS_LISTS").is_ok_and(|v| v == "0") { [""; 5] } else { LISTS }
+}
 /// The port's own small programs for the card, all of them made at once, whatever the settings are: with nothing kept by the driver yet each takes it up to some hundredths of a second, and the
 /// first picture between two frames, or the first moment an effect is switched on, would wait for that.
 pub fn own_ahead() {
     let g = core().g;
     let l = [&bend::BEND, &crisp::CRISP, &shutter::SHUTTER, &size::SCALE];
     l.into_iter().chain(resolve::OWN).chain(gnm::own::ALL).for_each(|p| _ = p.pipeline(g));
+    resolve::drawn_ahead();
 }
 /// The card finishes what it is at and gets nothing more. For the very end. `answers`: it still does.
 pub fn rest(answers: bool) {

@@ -629,6 +629,13 @@ impl Gpu {
             None => self.with_queue(f),
         }
     }
+    /// The queue memory is put behind buffers by: one of its own where the device has it, so that neither side waits for the other.
+    pub(crate) fn with_binds<T>(&self, f: impl FnOnce(vk::Queue) -> T) -> T {
+        match &self.binds {
+            Some(q) => f(*q.lock()),
+            None => self.with_queue(f),
+        }
+    }
     pub(crate) fn with_queue<T>(&self, f: impl FnOnce(vk::Queue) -> T) -> T {
         let q = self.queue.lock();
         f(*q)

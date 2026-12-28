@@ -23,7 +23,7 @@ pub const NAME: &str = "ISS-Port";
 /// The package's own list of its files, in it.
 pub const LIST: &str = "files.txt";
 const README: &str = "README.txt";
-const WRONG: &str = "The download isn't right. Nothing was changed.";
+const WRONG: &str = "The download is damaged. Nothing was changed.";
 /// No package is as large as that.
 const MOST: u64 = 1 << 30;
 /// The update's own folder in the port's, and what is in it.
@@ -182,7 +182,7 @@ pub fn download(from: &str, part: &Path, size: u64, far: &impl Fn(f32)) -> Resul
 /// Fetches a release and unpacks it beside the installed files. `far`: how far it is, 0 to 1. Its files' names.
 pub fn fetch(root: &Path, o: &Offer, far: impl Fn(f32)) -> Result<Vec<String>, String> {
     let dir = place(root);
-    std::fs::create_dir_all(&dir).map_err(|e| fill("The disk can't take the update. {}", &[&e.to_string()]))?;
+    std::fs::create_dir_all(&dir).map_err(|e| fill("The update can't be installed. {}", &[&e.to_string()]))?;
     let signature = get(&o.signature, 1024)?;
     let part = dir.join(format!("{}.part", o.version));
     // (What another version left goes; what this one has already is gone on with.)
@@ -276,7 +276,7 @@ fn unpack(z: &[u8], to: &Path) -> Result<Vec<String>, String> {
         let f = to.join(&name);
         std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
         let mut w = std::fs::File::create(&f).map_err(|e| e.to_string())?;
-        w.write_all(&out).and_then(|()| w.sync_all()).map_err(|e| fill("The disk can't take the update. {}", &[&e.to_string()]))?;
+        w.write_all(&out).and_then(|()| w.sync_all()).map_err(|e| fill("The update can't be installed. {}", &[&e.to_string()]))?;
         names.push(name);
     }
     if names.is_empty() { Err(bad()) } else { Ok(names) }
@@ -303,7 +303,7 @@ fn mv(from: &Path, to: &Path) -> Result<(), String> {
     loop {
         match std::fs::rename(from, to) {
             Ok(()) => return Ok(()),
-            Err(e) if t.elapsed() > Duration::from_secs(5) => return Err(fill("The disk can't take the update. {}", &[&format!("{} {e}", from.file_name().unwrap_or_default().to_string_lossy())])),
+            Err(e) if t.elapsed() > Duration::from_secs(5) => return Err(fill("The update can't be installed. {}", &[&format!("{} {e}", from.file_name().unwrap_or_default().to_string_lossy())])),
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }

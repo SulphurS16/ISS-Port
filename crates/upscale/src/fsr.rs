@@ -175,6 +175,63 @@ fn resource(i: &Img, usage: u32) -> Resource {
 
 const NO_RESOURCE: Resource = Resource { resource: std::ptr::null_mut(), desc: ResourceDesc { ty: 0, format: 0, width: 0, height: 0, depth: 0, mips: 0, flags: 0, usage: 0 }, state: 0 };
 
+/// The library frees its views of a picture's images three pictures later, by count, not when the card is through with them (`FFX_MAX_QUEUED_FRAMES`, four, in AMD's `ffx_vk.cpp`). With two or three
+/// pictures between frames those went while the card had hardly begun with the frame they belong to. So it gets a function of ours for that, which keeps them until nothing uses them any more. (Found by
+/// the owner's The Last Guardian port, its be25fa5, after its card was lost twice; that this was why isn't proven.)
+static DESTROY_VIEW: OnceLock<vk::PFN_vkDestroyImageView> = OnceLock::new();
+struct View(vk::Device, vk::ImageView);
+impl Drop for View {
+    fn drop(&mut self) {
+        if let Some(f) = DESTROY_VIEW.get() {
+            // SAFETY: a view of the library's own, which it has let go; the card is through with it.
+            unsafe { f(self.0, self.1, std::ptr::null()) };
+        }
+    }
+}
+unsafe extern "system" fn destroy_view(d: vk::Device, v: vk::ImageView, _: *const vk::AllocationCallbacks<'_>) {
+    if v == vk::ImageView::null() {
+        return;
+    }
+    match crate::gpu() {
+        Some(g) => g.let_go(View(d, v)),
+        None => drop(View(d, v)),
+    }
+}
+unsafe extern "system" fn function(d: vk::Device, name: *const std::ffi::c_char) -> vk::PFN_vkVoidFunction {
+    // SAFETY: the loader's own function with the library's arguments; what it finds has the type of the function it stands for.
+    unsafe {
+        let f = (ctx().instance.fp_v1_0().get_device_proc_addr)(d, name)?;
+        if std::ffi::CStr::from_ptr(name) != c"vkDestroyImageView" {
+            return Some(f);
+        }
+        let _ = DESTROY_VIEW.set(std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkDestroyImageView>(f));
+        Some(std::mem::transmute::<vk::PFN_vkDestroyImageView, unsafe extern "system" fn()>(destroy_view))
+    }
+}
+
+/// The features its programs use where a device has them. (It asks what the device could do, not what was turned on. From the owner's The Last Guardian port.)
+pub(crate) fn features() -> Vec<(vk::StructureType, *const c_void)> {
+    struct All {
+        f10: vk::PhysicalDeviceFeatures2<'static>,
+        f11: vk::PhysicalDeviceVulkan11Features<'static>,
+        f12: vk::PhysicalDeviceVulkan12Features<'static>,
+        f13: vk::PhysicalDeviceVulkan13Features<'static>,
+    }
+    // (Kept: looked at while the device is being opened, once.)
+    let a: &'static All = Box::leak(Box::new(All {
+        f10: vk::PhysicalDeviceFeatures2::default().features(vk::PhysicalDeviceFeatures::default().shader_int16(true)),
+        f11: vk::PhysicalDeviceVulkan11Features::default().storage_buffer16_bit_access(true).uniform_and_storage_buffer16_bit_access(true),
+        f12: vk::PhysicalDeviceVulkan12Features::default().shader_float16(true).shader_storage_buffer_array_non_uniform_indexing(true),
+        f13: vk::PhysicalDeviceVulkan13Features::default().subgroup_size_control(true).compute_full_subgroups(true),
+    }));
+    vec![
+        (a.f10.s_type, &raw const a.f10 as *const c_void),
+        (a.f11.s_type, &raw const a.f11 as *const c_void),
+        (a.f12.s_type, &raw const a.f12 as *const c_void),
+        (a.f13.s_type, &raw const a.f13 as *const c_void),
+    ]
+}
+
 unsafe extern "C" fn message(ty: u32, text: *const u16) {
     if text.is_null() {
         return;
@@ -203,7 +260,7 @@ impl Fsr {
         let c = ctx();
         let mut backend = CreateBackendVk {
             header: Header { ty: TYPE_BACKEND_VK, next: std::ptr::null_mut() },
-            device: VkDeviceContext { device: c.device.handle(), pdev: c.pdev, get_device_proc_addr: c.instance.fp_v1_0().get_device_proc_addr },
+            device: VkDeviceContext { device: c.device.handle(), pdev: c.pdev, get_device_proc_addr: function },
         };
         let mut desc = CreateUpscale {
             header: Header { ty: TYPE_CREATE_UPSCALE, next: &mut backend.header },

@@ -22,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// Where the launcher leads. (The owner's shared launcher, Reshelve, gets a place here once it is out.)
 const LINKS: [(&str, &str); 1] = [("Join the Discord", "https://discord.gg/rSr5JhxxtZ")];
 
-const TABS: [&str; 9] = ["Game", "Display", "Graphics", "Image", "Effects", "Controls", "Keys and Buttons", "General", "Saves"];
+const TABS: [&str; 9] = ["Game", "Display", "Graphics", "Effects", "Audio", "Interface", "Controls", "Key Bindings", "Saves"];
 
 /// Where a page's controls begin, and how wide they can be.
 const LEFT: f32 = 16.0;
@@ -30,11 +30,16 @@ const WIDE: f32 = 748.0;
 /// The lists beside their names.
 const LIST: (f32, f32) = (220.0, 340.0);
 const FIRST: f32 = 62.0;
+/// From row to row, and where a page has more of them than fit so.
+const STEPS: [f32; 2] = [40.0, 34.0];
+const MANY: usize = 11;
+/// This one stands on the first page, where a new player looks for it.
+const LANGUAGE: &str = "game.language";
 
 /// The setting beside which a number of the player's own can be written, and how many digits it has.
 const LIMIT: &str = "display.frame_limit";
-/// As long as it may stay open how much there is to prepare for the graphics card. (With everything there it is over by then.)
-const A_MOMENT: Duration = Duration::from_millis(2500);
+/// As long as Play waits for the word whether the graphics card is prepared. (It is there in a second or so. A driver that doesn't answer keeps nobody from playing.)
+const A_MOMENT: Duration = Duration::from_secs(6);
 /// As long as a quick look at the game's files may take before it is said that they are looked at.
 const LONG: Duration = Duration::from_millis(800);
 /// So often the preparing is begun again where it ends before it is through. (What was made by then is kept, and a program the driver crashed over is left out the next time.)
@@ -50,6 +55,18 @@ pub enum Act {
     Show,
     Open(String),
     Pick(For, Option<PathBuf>),
+}
+
+/// What is known of the graphics card: whether all is made that the game needs of it.
+#[derive(Clone, Copy, PartialEq)]
+enum Card {
+    Unknown,
+    /// The game's program looks at it now. (Nothing is made by that.)
+    LookedAt,
+    Bare,
+    Prepared,
+    /// It can't be prepared any further: what is missing is made while the game runs.
+    AsFarAsItGoes,
 }
 
 /// Why the launcher was opened.
@@ -74,7 +91,7 @@ struct Ask {
 enum Then {
     Reset,
     Remove,
-    PlayNow,
+    PlayAnyway,
     Nothing,
     Close,
     Logs,
@@ -107,6 +124,8 @@ pub struct Here {
     pub sounds: Vec<String>,
     /// What the game found that the card can do.
     pub can: Can,
+    /// Whether the screen is set to HDR.
+    pub hdr: Option<bool>,
     /// The languages of the player's copy, once it was looked at.
     pub languages: Vec<String>,
 }
@@ -128,13 +147,18 @@ impl shown::Here for Here {
     }
     fn can(&self, key: &str, value: &str) -> bool {
         match key {
-            "game.language" => value == "auto" || self.languages.is_empty() || self.languages.iter().any(|l| l == value),
+            LANGUAGE => value == "auto" || self.languages.is_empty() || self.languages.iter().any(|l| l == value),
+            // (Without NVIDIA's file for it, too: whoever chooses it is asked whether to fetch that.)
+            "graphics.upscaling" if value == "dlss" => self.can.dlss || self.can.dlss_file,
             k if k.starts_with("graphics.ray_traced") => self.can.rays,
             _ => self.can.can(value),
         }
     }
     fn rate(&self) -> u32 {
         self.rate
+    }
+    fn hdr(&self) -> Option<bool> {
+        self.hdr
     }
 }
 
@@ -159,13 +183,12 @@ pub struct App {
     /// The game's program looks at this PC; and what it finds to suit it is to be set.
     measuring: bool,
     suit: bool,
-    /// How far the graphics driver's work is that the game needs, since when, and that the game is to start once it is done.
+    /// Whether the shaders are prepared for the graphics card; how far that is while it goes on.
+    card: Card,
     preparing: Option<f32>,
-    since: Instant,
-    waits: bool,
     /// How often that ended before it was through.
     tries: u32,
-    /// When Play was pressed before it was known how much there is to prepare.
+    /// When Play was pressed before it was known whether the shaders are prepared.
     pressed: Option<Instant>,
     running: bool,
     safe: bool,
@@ -213,9 +236,8 @@ impl App {
             looking: None,
             measuring: false,
             suit: first,
+            card: Card::Unknown,
             preparing: None,
-            since: Instant::now(),
-            waits: false,
             tries: 0,
             pressed: None,
             running: false,
@@ -232,7 +254,7 @@ impl App {
             acts: Vec::new(),
         };
         if wrong.iter().any(|w| w.contains("can't be read")) {
-            a.fail(say("The settings can't be read now."));
+            a.fail(say("The settings can't be read."));
         }
         // (Started past the launcher, or by another one of it.)
         let (runs, cut) = config::paths::last_run(&a.paths.user);
@@ -241,14 +263,15 @@ impl App {
             a.say(say("The game is running."));
             a.work.watch(a.paths.user.clone());
         } else if cut {
-            a.say(say("The game didn't end properly last time. Safe Mode may help."));
+            a.say(say("The game didn't close properly last time. Safe Mode may help."));
         }
         a.look_at_saves();
         a.look_at_game(false);
         a.this_pc();
         match opened {
             Opened::Ended(code) => a.ended(code),
-            Opened::ToPlay => a.wait_for_it(),
+            // (The game was started past the launcher: that is as good as Play.)
+            Opened::ToPlay => a.pressed = Some(Instant::now()),
             Opened::ByThePlayer => {}
         }
         if a.updates() && update::possible(&a.root) {
@@ -290,7 +313,7 @@ impl App {
             self.speak();
         }
         if !wrong.is_empty() && self.status.0.is_empty() && wrong.iter().any(|w| w.contains("can't be read")) {
-            self.fail(say("The settings can't be read now."));
+            self.fail(say("The settings can't be read."));
         }
         self.look_at_saves();
     }
@@ -315,20 +338,34 @@ impl App {
     fn ready(&self) -> bool {
         self.parts.as_ref().is_some_and(|l| game::state(l) != game::State::Wrong)
     }
-    /// The game's files are right, and nobody else needs the graphics card: its driver gets to work while the player looks round.
+    /// The game's files are right, and nobody else needs the graphics card: is it prepared? (Only the game's program can say so, going by the card, its driver and itself. It makes nothing for that.)
+    fn look_at_card(&mut self) {
+        if self.card == Card::Unknown && self.preparing.is_none() && self.can_prepare() {
+            self.card = Card::LookedAt;
+            self.work.is_prepared(&self.program);
+        }
+    }
+    fn can_prepare(&self) -> bool {
+        self.ready() && !self.measuring && !self.running && self.program.is_file()
+    }
+    /// Its driver makes all the game needs. Only the player has that begun, by a button, never the launcher by itself (the owner, 2026-12-28).
     fn prepare(&mut self) {
-        if self.preparing.is_none() && self.ready() && !self.measuring && !self.running && self.program.is_file() {
-            (self.preparing, self.since) = (Some(0.0), Instant::now());
+        if self.preparing.is_none() && self.can_prepare() {
+            (self.preparing, self.tries) = (Some(0.0), 0);
+            self.say("");
             self.work.prepare(&self.program);
         }
     }
-    /// How far that is, if it takes its time. (With everything there it is over at once.)
-    fn prepared(&self) -> Option<f32> {
-        self.preparing.filter(|p| *p < 1.0 && (self.waits || self.pressed.is_some() || self.since.elapsed() > A_MOMENT))
+    /// Ends that; what is made by then is kept.
+    fn leave_it(&mut self) {
+        (self.preparing, self.pressed) = (None, None);
+        self.work.leave_it();
     }
     /// Another language: what was said of the game's files is said anew in it.
     fn speak(&mut self) {
         crate::words::choose(&self.settings.get("game.language"));
+        // (What stood at the bottom was said in the last one.)
+        self.status = Default::default();
         if self.checking.is_none() {
             self.look_at_game(false);
         }
@@ -338,8 +375,8 @@ impl App {
         match self.settings.set(key, value) {
             Ok(_) if key == "game.language" => self.speak(),
             Ok(_) => {}
-            Err(e) if e.contains("couldn't be read") => self.fail(say("The settings can't be read now.")),
-            Err(e) => self.fail(fill("The settings can't be written. {}", &[&e])),
+            Err(e) if e.contains("couldn't be read") => self.fail(say("The settings can't be read.")),
+            Err(e) => self.fail(fill("The settings can't be saved. {}", &[&e])),
         }
     }
     /// The launcher's own switch: the check for a new version.
@@ -356,8 +393,8 @@ impl App {
     /// An earlier copy's things were taken over.
     pub fn taken(&mut self, t: &config::carry::Taken) {
         match &t.wrong {
-            None => self.say(fill("Settings and saves came along from {}.", &[&t.from.display().to_string()])),
-            Some(e) => self.fail(fill("Settings and saves didn't all come along. {}", &[e])),
+            None => self.say(fill("Settings and saves were carried over from {}.", &[&t.from.display().to_string()])),
+            Some(e) => self.fail(fill("Some settings or saves weren't carried over. {}", &[e])),
         }
     }
     pub fn told(&mut self, t: Told) {
@@ -379,24 +416,31 @@ impl App {
                 self.name_files(&l);
                 self.here.languages = game::languages(&self.game());
                 self.parts = Some(l);
-                self.prepare();
+                self.look_at_card();
             }
             Told::Checking(f) => self.checking = self.checking.map(|_| f),
             Told::Measured(r) => {
                 self.measuring = false;
                 self.this_pc_is_known(r);
-                self.prepare();
+                self.look_at_card();
             }
+            // (Something else has come meanwhile.)
+            Told::There(_) if self.card != Card::LookedAt => {}
+            // (A card that can't do it is better known now than at Play.)
+            Told::There(Err(code)) if code == exit::GRAPHICS as u32 => {
+                (self.card, self.pressed) = (Card::AsFarAsItGoes, None);
+                self.fail(say(exit::says(code)));
+            }
+            Told::There(r) => self.card_is(if r == Ok(true) { Card::Prepared } else { Card::Bare }),
             // (Whole it is only once that is said.)
-            Told::Preparing(f) => self.preparing = self.preparing.map(|p| if p < 1.0 { f.min(0.99) } else { p }),
-            // (All that play needs is there. The rest goes on for as long as the launcher is open and nobody plays.)
-            Told::Ready => self.is_prepared(),
+            Told::Preparing(f) => self.preparing = self.preparing.map(|_| f.min(0.99)),
+            Told::Ready if self.preparing.is_some() => self.is_prepared(Card::Prepared),
+            Told::Ready => {}
             Told::Prepared(code) => {
                 let known = [exit::FINE, exit::ENDED, exit::RUNNING, exit::NO_GAME, exit::GRAPHICS, exit::FOLDER, exit::PROCESSOR].map(u32::from);
-                if self.preparing.is_none_or(|p| p >= 1.0) || self.running {
+                if self.preparing.is_none() || self.running {
                 } else if code == exit::GRAPHICS as u32 {
-                    // (A card that can't do it is better known now than at Play.)
-                    (self.preparing, self.waits, self.pressed) = (Some(1.0), false, None);
+                    (self.card, self.preparing, self.pressed) = (Card::AsFarAsItGoes, None, None);
                     self.fail(say(exit::says(code)));
                 } else if !known.contains(&code) && self.tries < TRIES {
                     // (It crashed, or the driver did under it: on from where it was.)
@@ -404,7 +448,7 @@ impl App {
                     self.work.prepare(&self.program);
                 } else {
                     // (However it went, nothing keeps the player from playing: what is missing is made then.)
-                    self.is_prepared();
+                    self.is_prepared(Card::AsFarAsItGoes);
                 }
             }
             Told::Ended(code) => self.ended(code),
@@ -431,9 +475,11 @@ impl App {
             Told::Dlss(r) => {
                 self.dlss = None;
                 match r {
+                    // (Whoever fetched it had chosen it.)
                     Ok(()) => {
                         (self.here.can.dlss, self.here.can.dlss_file) = (true, false);
                         let _ = files::replace(&self.paths.made.join(device::FILE), self.here.can.text().as_bytes());
+                        self.set("graphics.upscaling", "dlss");
                         self.say(say("DLSS is ready."));
                     }
                     Err(e) => self.fail(e),
@@ -456,7 +502,7 @@ impl App {
             Ok((l, card)) if suit => {
                 l.iter().for_each(|(k, v)| self.set(k, v));
                 if self.status.0.is_empty() && !card.is_empty() {
-                    self.say(fill("Settings are chosen for {}.", &[&card]));
+                    self.say(fill("Settings chosen for your {}.", &[&card]));
                 }
             }
             // (What is wrong with the card or its driver, the game would say too.)
@@ -486,9 +532,9 @@ impl App {
         self.acts.push(Act::Show);
         self.read_again();
         self.status = Default::default();
-        // (What wasn't prepared yet goes on, after a fault too.)
-        self.preparing = None;
-        self.prepare();
+        // (A driver may be new since, and what was missing made while the game ran.)
+        self.card = Card::Unknown;
+        self.look_at_card();
         if code == exit::FINE as u32 {
             if played {
                 update::played(&self.root);
@@ -510,35 +556,37 @@ impl App {
         if !self.can_play() {
             return;
         }
-        match self.preparing {
-            Some(p) if p >= 1.0 => self.start(),
-            // (Close to its end it isn't worth a question: the game waits for the rest.)
-            Some(p) if p >= 0.98 => self.wait_for_it(),
-            // (Right after the launcher opened nobody knows yet how much there is to do. With everything there that is over in a moment, and the game starts; else the player is asked.)
-            p if (p.is_none() || self.since.elapsed() <= A_MOMENT) && self.pressed.get_or_insert_with(Instant::now).elapsed() <= A_MOMENT => {}
-            _ => {
+        match self.card {
+            Card::Prepared | Card::AsFarAsItGoes => self.start(),
+            Card::Bare => {
                 self.pressed = None;
-                self.ask = asks(say("Play now? The game may stutter until your graphics card is prepared.").into(), &["Wait", "Play Now", "Cancel"], Then::PlayNow);
+                self.ask = asks(say("The shaders aren't prepared yet. The game may stutter without them.").into(), &["Prepare Shaders", "Play Anyway", "Cancel"], Then::PlayAnyway);
             }
+            // (Right after the launcher opened. As soon as it is known the game starts, or the player is asked.)
+            _ if self.pressed.get_or_insert_with(Instant::now).elapsed() <= A_MOMENT => self.look_at_card(),
+            _ => self.card_is(Card::Bare),
         }
     }
-    fn wait_for_it(&mut self) {
-        (self.waits, self.pressed) = (true, None);
-        self.say("");
-    }
-    /// All that play needs is there: whoever waits for that plays now, and whoever is still being asked.
-    fn is_prepared(&mut self) {
-        self.preparing = Some(1.0);
-        let asked = self.ask.as_ref().is_some_and(|a| a.then == Then::PlayNow);
-        if asked {
-            self.ask = None;
-        }
-        if std::mem::take(&mut self.waits) | self.pressed.take().is_some() | asked {
+    /// It is known now whether the graphics card is prepared: whoever pressed Play before that has their answer.
+    fn card_is(&mut self, c: Card) {
+        self.card = c;
+        if self.pressed.is_some() {
             self.play();
         }
     }
+    /// All that play needs is there. That is only said, and answers the question whether to play without it: the game starts when the player presses Play, never by itself (the owner, 2026-12-28).
+    fn is_prepared(&mut self, c: Card) {
+        (self.card, self.preparing) = (c, None);
+        if self.ask.as_ref().is_some_and(|a| a.then == Then::PlayAnyway) {
+            self.ask = None;
+        }
+        // (The first page has a line of its own for it.)
+        if c == Card::Prepared && self.tab != 0 {
+            self.say(say("The shaders are ready."));
+        }
+    }
     fn start(&mut self) {
-        (self.waits, self.preparing, self.pressed) = (false, None, None);
+        (self.preparing, self.pressed) = (None, None);
         self.work.stop_checking();
         // (The game's program is made for processors with all that the game needs, and can't say so itself on another.)
         if !sys::lacks().is_empty() {
@@ -572,7 +620,7 @@ impl App {
     /// Something moves by itself: another picture is wanted soon.
     pub fn busy(&self) -> bool {
         let long = |t: Instant| (LONG..LONG + Duration::from_millis(400)).contains(&t.elapsed());
-        self.pressed.is_some() || self.looking.is_some_and(long) || self.preparing.is_some_and(|p| p < 1.0) && self.since.elapsed() < Duration::from_secs(3)
+        self.pressed.is_some() || self.looking.is_some_and(long)
     }
 
     // ---- A new key or button ---------------------------------------------------------------------------------------------------------------------------------
@@ -596,21 +644,25 @@ impl App {
 
     /// Draws the window's picture and does what the player did in it. Whether another picture has to follow at once.
     pub fn draw(&mut self, mut ui: Ui) -> bool {
-        // (Pressed before it was known what there is to prepare.)
+        // (Pressed before it was known whether the graphics card is prepared.)
         if self.pressed.is_some() {
-            if self.can_play() { self.play() } else { self.pressed = None }
+            if self.can_play() {
+                self.play();
+            } else if self.parts.is_some() {
+                self.pressed = None;
+            }
         }
         ui.deaf = self.ask.is_some() || self.catching.is_some();
         let names: Vec<String> = TABS.iter().map(|n| say(n).to_string()).collect();
         if let Some(n) = ui.tabs((12.0, 10.0, 756.0, 30.0), &names, self.tab) {
             (self.tab, self.custom_rate, self.turned) = (n, false, true);
-            if !self.running && !self.waits {
+            if !self.running {
                 self.status = Default::default();
             }
         }
         match TABS[self.tab] {
             "Game" => self.game_page(&mut ui),
-            "Keys and Buttons" => self.keys_page(&mut ui),
+            "Key Bindings" => self.keys_page(&mut ui),
             "Saves" => self.saves_page(&mut ui),
             t => self.settings_page(&mut ui, t),
         }
@@ -628,20 +680,20 @@ impl App {
             let name = k.split_once('.').and_then(|k| controls::CONTROLS.iter().find(|c| c.name == k.1)).map_or("", |c| c.label);
             let now = Some(self.settings.get(k)).filter(|n| !n.is_empty()).unwrap_or("-".into());
             let now = config::caps::of(k, &now);
-            let ask = if k.starts_with("controller.") { "Press the new button for {}. Escape keeps {}." } else { "Press the new key for {}. Escape keeps {}." };
+            let ask = if k.starts_with("controller.") { "Press the new button for {}. Esc keeps {}." } else { "Press the new key for {}. Esc keeps {}." };
             return (fill(ask, &[say(name), &now]), TEXT);
         }
         if let Some(h) = hint {
             return (h.clone(), DIM);
         }
         let looking = self.looking.filter(|l| l.elapsed() > LONG).map(|_| 0.0);
-        let goes = match (&self.release, self.dlss, self.checking.or(looking), self.prepared()) {
+        let goes = match (&self.release, self.dlss, self.checking.or(looking), self.preparing) {
             (Release::Fetching(v, f), ..) => fill("Downloading version {}, {} %", &[v, &percent(*f)]),
             (Release::Installing, ..) => say("Installing...").into(),
             (_, Some(f), ..) => fill("Downloading DLSS, {} %", &[&percent(f)]),
             (_, _, Some(f), _) => fill("Checking the game's files, {} %", &[&percent(f)]),
-            (_, _, _, Some(f)) if self.waits => fill("The game starts when your graphics card is prepared, {} %", &[&percent(f)]),
-            (_, _, _, Some(f)) if !self.status.1 => fill("Preparing for your graphics card, {} %", &[&percent(f)]),
+            // (The first page has a row for that.)
+            (_, _, _, Some(f)) if !self.status.1 && self.tab != 0 => fill("Preparing shaders, {} %", &[&percent(f)]),
             _ => String::new(),
         };
         if !goes.is_empty() {
@@ -692,9 +744,15 @@ impl App {
     fn pressed(&mut self, k: &str) {
         match k {
             "play" => self.play(),
+            "prepare" if self.preparing.is_some() => {
+                self.leave_it();
+                self.say("");
+            }
+            "prepare" => self.prepare(),
             "reset" => self.ask = asks(say("Put all settings back to default?").into(), &["Reset", "Cancel"], Then::Reset),
             "logs" => self.logs(),
-            "dlss" => self.ask = asks(say("Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.").into(), &["Download", "License", "Cancel"], Then::Dlss),
+            "dlss" if self.dlss.is_some() => {}
+            "dlss" => self.ask = asks(say("DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.").into(), &["Download", "License", "Cancel"], Then::Dlss),
             "remove" => {
                 self.ask = asks(say("Remove the port from this PC? The game's files stay.").into(), &["Uninstall", "Cancel"], Then::Remove);
                 self.ask.as_mut().unwrap().tick = Some(("Delete saves too", false));
@@ -764,12 +822,14 @@ impl App {
         match (a.then, i) {
             (Then::Close, _) => self.acts.push(Act::Close),
             (Then::Logs, 0) => self.logs(),
-            (Then::PlayNow, 0) => self.wait_for_it(),
-            (Then::PlayNow, 1) => self.start(),
+            // (Or they go on being prepared.)
+            (Then::PlayAnyway, 0) => self.prepare(),
+            (Then::PlayAnyway, 1) => self.start(),
             (Then::Dlss, 0) => {
                 self.dlss = Some(0.0);
                 self.say("");
-                self.work.dlss(self.root.join(crate::dlss::FOLDER));
+                // (Among the player's things: every later version finds it there.)
+                self.work.dlss(self.paths.made.join(crate::dlss::FOLDER));
             }
             (Then::Dlss, 1) => {
                 self.acts.push(Act::Open(crate::dlss::LICENCE.to_string()));
@@ -782,12 +842,12 @@ impl App {
                     self.suit = true;
                     self.this_pc();
                 }
-                Err(e) => self.fail(fill("The settings can't be written. {}", &[&e])),
+                Err(e) => self.fail(fill("The settings can't be saved. {}", &[&e])),
             },
             (Then::Remove, 0) => {
                 let saves = self.saves();
                 let r = crate::remove::remove(&self.root, &self.paths, a.tick.is_some_and(|t| t.1).then_some(&saves));
-                let text = r.map_or_else(|e| fill("The port is removed. Delete what is left by hand. {}", &[&e]), |()| say("The port is removed.").into());
+                let text = r.map_or_else(|e| fill("The port is removed. Delete the rest by hand. {}", &[&e]), |()| say("The port is removed.").into());
                 self.ask = asks(text, &["OK"], Then::Close);
             }
             _ => {}
@@ -801,8 +861,8 @@ impl App {
         ui.label((LEFT, y, LIST.0 - LEFT - 8.0, 23.0), say(label), TEXT);
         ui.combo(id(key), (LIST.0, y, LIST.1, 26.0), names, now, help)
     }
-    /// A setting: a tick, or its name and what it is set to. How much further down the next one is.
-    fn row(&mut self, ui: &mut Ui, y: f32, key: &'static str) -> f32 {
+    /// A setting: a tick, or its name and what it is set to. What does nothing as things are is grey, and says why.
+    fn row(&mut self, ui: &mut Ui, y: f32, key: &'static str) {
         if key == list::QUALITY_PRESET {
             let (label, help) = shown::QUALITY_LABEL;
             let mut names = shown::quality_names().to_vec();
@@ -813,18 +873,20 @@ impl App {
             if let Some(i) = self.list(ui, y, key, label, &names, now.unwrap_or(names.len() - 1), say(help)).filter(|i| *i < list::QUALITY.len()) {
                 list::QUALITY[i].1.iter().for_each(|(k, v)| self.set(k, v));
             }
-            return 40.0;
+            return;
         }
-        let Some(s) = self.settings.about(key).copied() else { return 0.0 };
+        let Some(s) = self.settings.about(key).copied() else { return };
         let now = self.settings.get(key);
         let help = shown::help(&s, &self.here);
         let mut v = shown::offered(&s, &now, &self.here);
+        ui.off = shown::idle(key, &self.settings, &self.here).map(|why| say(why).to_string());
         // (One that can't be here has nothing to tick: it is shown, and says why.)
-        if matches!(s.kind, Kind::Switch) && v.len() == 2 {
+        if matches!(s.kind, Kind::Switch) && (v.len() == 2 || ui.off.is_some()) {
             if let Some(on) = ui.check(id(key), (LEFT, y + 1.0, 540.0, 22.0), say(s.label), now == "on", &help) {
                 self.set(key, if on { "on" } else { "off" });
             }
-            return 36.0;
+            ui.off = None;
+            return;
         }
         // (The best first.)
         if key == "graphics.render_scale" {
@@ -838,9 +900,10 @@ impl App {
         if let Some(i) = self.list(ui, y, key, s.label, &names, at, &help) {
             self.custom_rate = i >= v.len();
             if let Some(to) = v.get(i) {
-                self.set(key, to);
+                self.choose(key, to);
             }
         }
+        ui.off = None;
         if key == LIMIT && self.custom_rate {
             let help = say("Enter a number from 20 to 1000.");
             let shown = if now.parse::<u32>().is_ok() { now } else { String::new() };
@@ -853,7 +916,6 @@ impl App {
                 }
             }
         }
-        40.0
     }
     /// A folder: its name, its place, and what can be done with it. Which button was pressed.
     fn folder(&mut self, ui: &mut Ui, y: f32, label: &str, shown: &str, buttons: &[&'static str]) -> Option<&'static str> {
@@ -889,16 +951,10 @@ impl App {
     }
 
     fn settings_page(&mut self, ui: &mut Ui, name: &str) {
-        let mut y = FIRST;
-        for k in PAGES.iter().find(|p| p.name == name).map_or(&[][..], |p| p.keys) {
-            // (A card that could do DLSS, without NVIDIA's file for it.)
-            if *k == "graphics.smoothing" && self.here.can.dlss_file {
-                let button = format!("{}...", say("Download DLSS"));
-                if self.buttons(ui, LIST.0 + LIST.1 + 12.0, y - 3.0, &[("dlss", button, self.dlss.is_none() && !self.running)]).is_some() {
-                    self.pressed("dlss");
-                }
-            }
-            y += self.row(ui, y, k);
+        let keys: Vec<&'static str> = PAGES.iter().find(|p| p.name == name).map_or(&[][..], |p| p.keys).iter().copied().filter(|k| *k != LANGUAGE).collect();
+        let step = STEPS[(keys.len() > MANY) as usize];
+        for (i, k) in keys.into_iter().enumerate() {
+            self.row(ui, FIRST + i as f32 * step, k);
         }
     }
 
@@ -922,25 +978,27 @@ impl App {
         match self.parts.as_ref().map(|l| (game::wrong(l), game::odd(l))) {
             None => y += 16.0,
             Some((l, odd)) if l.is_empty() => {
-                y = ui.paragraph(LEFT, y, room, say(if self.whole { "Every file is undamaged." } else { "The game's files are fine." }), TEXT);
+                y = ui.paragraph(LEFT, y, room, &if self.whole { say("Every file is intact.").to_string() } else { fill("Game found, version {}", &[game::VERSION]) }, TEXT);
                 // (A release that couldn't be tried, or something small that is missing in it.)
                 y = self.about_files(ui, y + 2.0, room, &odd, TEXT);
             }
             Some((l, _)) => y = self.about_files(ui, y, room, &l, BAD),
         }
-        y = (y + 16.0).max(140.0);
+        y = (y + 10.0).max(136.0);
+        self.row(ui, y, LANGUAGE);
+        y = self.about_shaders(ui, y + STEPS[0]) + 14.0;
         if let Some(on) = self.switch(ui, y, "Safe Mode", self.safe, "Starts once in a window with default settings.") {
             self.safe = on;
         }
         y += 30.0;
         if update::possible(&self.root) {
-            if let Some(on) = self.switch(ui, y, "Check for Updates", self.updates(), "Looks for a new version at every start.") {
+            if let Some(on) = self.switch(ui, y, "Check for Updates", self.updates(), "Looks for a new version when the launcher starts.") {
                 let f = self.paths.user.join(NO_CHECK);
                 let _ = if on { std::fs::remove_file(f) } else { files::replace(&f, b"") };
             }
             y += 30.0;
         }
-        for (w, label) in [(Where::Desktop, "Desktop Shortcut"), (Where::Menu, if cfg!(windows) { "Start Menu Shortcut" } else { "Menu Entry" })] {
+        for (w, label) in [(Where::Desktop, "Desktop Shortcut"), (Where::Menu, if cfg!(windows) { "Start Menu Shortcut" } else { "App Menu Shortcut" })] {
             if !shortcuts::offered(w) {
                 continue;
             }
@@ -954,6 +1012,34 @@ impl App {
             y += 30.0;
         }
     }
+    /// Whether the shaders are prepared, and the button that has it done, or stopped. How far down that goes.
+    fn about_shaders(&mut self, ui: &mut Ui, y: f32) -> f32 {
+        if !self.ready() {
+            return y;
+        }
+        ui.label((LEFT, y, LIST.0 - LEFT - 8.0, 23.0), say("Shaders"), TEXT);
+        let text = match (self.preparing, self.card) {
+            (Some(f), _) => fill("Preparing shaders, {} %", &[&percent(f)]),
+            (_, Card::Bare) => say("Not prepared yet, takes a few minutes").into(),
+            (_, Card::Prepared) => say("Ready").into(),
+            (_, Card::AsFarAsItGoes) => say("Ready, except for some shaders").into(),
+            _ => String::new(),
+        };
+        let button = match (self.preparing, self.card) {
+            (Some(_), _) => Some("Stop"),
+            (_, Card::Bare) => Some("Prepare Shaders"),
+            _ => None,
+        };
+        let mut wide = 0.0;
+        if let Some(b) = button {
+            wide = (ui.width(say(b)) + 20.0).max(96.0);
+            if ui.button(id("prepare"), (LEFT + WIDE - wide, y - 1.0, wide, 26.0), say(b), false, self.preparing.is_some() || self.can_prepare()) {
+                self.pressed("prepare");
+            }
+        }
+        ui.label((LIST.0, y, WIDE + LEFT - LIST.0 - wide - 12.0, 23.0), &text, TEXT);
+        y + 26.0
+    }
     /// What there is to say of the game's files, with the names of those it is about. How far down that goes.
     fn about_files(&self, ui: &mut Ui, mut y: f32, room: f32, l: &[Wrong], colour: canvas::Colour) -> f32 {
         for w in l {
@@ -962,7 +1048,7 @@ impl App {
                 y = ui.paragraph(LEFT + 12.0, y, WIDE - 12.0, f, TEXT);
             }
             if w.files.len() > NAMED {
-                y = ui.paragraph(LEFT + 12.0, y, WIDE - 12.0, say("All of them are in the logs."), TEXT);
+                y = ui.paragraph(LEFT + 12.0, y, WIDE - 12.0, say("The logs list all of them."), TEXT);
             }
         }
         y
@@ -1004,7 +1090,7 @@ impl App {
         }
         self.row(ui, 138.0, "saves.backups");
         let rows: Vec<Vec<String>> = self.backups.iter().map(|b| vec![fill("Backup of {}", &[&when(b.when)]), b.saves.len().to_string()]).collect();
-        let head = say(if rows.is_empty() { "No Backup" } else { "Save Backups" }).to_string();
+        let head = say(if rows.is_empty() { "No Backup" } else { "Backups" }).to_string();
         let table = ui.table(id("backups"), (LEFT, 176.0, WIDE, 284.0), &[(head, 400.0), (say("Saves").to_string(), 200.0)], &rows, None);
         let works = !self.running && !self.backups.is_empty();
         let mut back = table.opened.filter(|_| works).map(|(i, _)| i);
@@ -1022,7 +1108,7 @@ impl App {
             let when = when(b.when);
             match saves::restore(&b.folder, &folder, &self.paths.user.join(keeping::BACKUPS), SystemTime::now(), most) {
                 Ok(()) => self.say(fill("Restored the backup of {}.", &[&when])),
-                Err(e) => self.fail(fill("The backup can't be put back. Nothing was changed. {}", &[&e.to_string()])),
+                Err(e) => self.fail(fill("The backup can't be restored. Nothing was changed. {}", &[&e.to_string()])),
             }
             self.look_at_saves();
         }
@@ -1039,7 +1125,7 @@ impl App {
         let c = l[table.chosen].0;
         let mut catch = table.opened.and_then(|(i, column)| key(l[i].0, column));
         let (for_keys, for_pad) = (key(c, 1), key(c, 2));
-        let buttons = [("change key", format!("{}...", say("Keyboard & Mouse")), for_keys.is_some()), ("change button", format!("{}...", say("Controller")), for_pad.is_some()), ("reset keys", say("Reset").into(), true)];
+        let buttons = [("change key", say("Change Key...").to_string(), for_keys.is_some()), ("change button", say("Change Button...").to_string(), for_pad.is_some()), ("reset keys", say("Reset Bindings").to_string(), true)];
         match self.buttons(ui, LEFT, 470.0, &buttons) {
             Some("change key") => catch = for_keys,
             Some("change button") => catch = for_pad,
@@ -1053,6 +1139,14 @@ impl App {
         self.catching = catch.or(self.catching.take());
     }
 
+    /// A value was chosen from its list.
+    pub fn choose(&mut self, key: &str, to: &str) {
+        match to {
+            // (NVIDIA's file for it isn't here: it is offered right away, and DLSS is chosen once it is.)
+            "dlss" if self.here.can.dlss_file => self.pressed("dlss"),
+            _ => self.set(key, to),
+        }
+    }
     /// For tests: a page by its name.
     pub fn turn_to(&mut self, tab: &str) {
         self.tab = TABS.iter().position(|t| t.starts_with(tab)).unwrap_or(0);

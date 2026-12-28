@@ -30,6 +30,8 @@ pub enum Told {
     Checking(f32),
     /// The game's program looked at this PC: settings that suit it, and what the card is called. (What the card can do it wrote down: `config::device`.)
     Measured(Result<(Vec<(String, String)>, String), String>),
+    /// Whether the graphics card is prepared, or with which code the game's program ended instead of saying so.
+    There(Result<bool, u32>),
     /// So much of what the graphics driver has to make for play is there (0 to 1); all of that; and: it has ended, with this code.
     Preparing(f32),
     Ready,
@@ -134,8 +136,18 @@ impl Work {
             }))
         });
     }
-    /// Has the game's program get everything ready for this graphics card (`iss --prepare`), unless it is at it already. With everything there that is over in a moment. Once it says so it goes on
-    /// with what play was never seen to need, and is left at that until the game begins or the launcher ends.
+    /// Asks the game's program whether everything is ready for this graphics card (`iss --prepared`). It makes nothing.
+    pub fn is_prepared(&self, program: &Path) {
+        let mut c = start(program);
+        c.arg("--prepared").stdout(Stdio::piped());
+        self.on(move |t| {
+            t.tell(Told::There(match c.output() {
+                Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == "ready")),
+                r => Err(r.ok().and_then(|o| o.status.code()).map_or(exit::CRASH as u32, |c| c as u32)),
+            }))
+        });
+    }
+    /// Has the game's program get everything ready for this graphics card (`iss --prepare`), unless it is at it already. With everything there that is over in a moment.
     pub fn prepare(&self, program: &Path) {
         let mut l = self.prepares.lock().unwrap();
         if l.is_some() {
@@ -167,7 +179,7 @@ impl Work {
     }
     /// Ends that, if it goes on: what it has made by then is kept. (In order, by closing its standard input, where it says that it listens: what the graphics driver is at just then would count as
     /// something it crashed in. After the owner's First Light port. Without a launcher it ends the same way.)
-    fn leave_it(&self) {
+    pub fn leave_it(&self) {
         if let Some(mut c) = self.prepares.lock().unwrap().take() {
             drop(c.stdin.take());
             for _ in 0..if self.listens.load(Relaxed) { 500 } else { 0 } {

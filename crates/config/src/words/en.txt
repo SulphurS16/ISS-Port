@@ -1,5 +1,5 @@
 # Every text the port shows, a line each. The other files have the English one, a tab, and theirs.
-# Short, without colons and semicolons (the owner, 2026-12-24). What the owner's First Light port shows too is worded as there (2026-12-26).
+# Short, without colons and semicolons (the owner, 2026-12-24), and like any PC game's (2026-12-28): the owner's other ports take them over from here.
 
 # Pages
 PC Settings
@@ -7,19 +7,20 @@ Settings
 Game
 Display
 Graphics
-Image
 Effects
+Audio
+Interface
 Controls
-Keys and Buttons
-General
+Key Bindings
 Saves
 Trophies
-Frame rate, resolution, screen and window.
-Quality, ray tracing and the camera.
-Anti-aliasing, upscaling, HUD and menus.
-Blur, glow and other effects.
-Mouse, button prompts, keys and buttons.
-Sound, language and more.
+Window, resolution, frame rate and HDR.
+Upscaling, quality, ray tracing and the camera.
+Sharpening, blur, glow and other effects.
+Volume and speakers.
+HUD, menus, overlay and language.
+Mouse and button prompts.
+Every key, mouse button and controller button.
 Save folder, backups and PS4 saves.
 {} of {} trophies earned.
 
@@ -28,63 +29,61 @@ Window Mode
 Alt+Enter switches between a window and the whole screen.
 Monitor
 The screen the game is on.
+You have only one screen.
 Resolution
-The size of the picture.
+Automatic matches your screen.
 Refresh Rate
-The screen's rate in fullscreen.
+How often your screen shows a new picture.
+Only used in Fullscreen.
 Frame Rate Limit
-The most frames per second.
+The highest FPS the game may reach, frames in between included.
 V-Sync
-Stops tearing. Off has the least delay.
-Low Latency
-Starts each frame as late as possible for faster response.
+Stops screen tearing. Off reacts fastest.
 Frames In Between
-Draws more frames for smoother motion when the card has time.
-Performance Overlay
-Shows the frame rate and more in the corner.
+Extra real frames drawn by the graphics card. Automatic adds them when it has power to spare.
+Low Latency
+Makes the game react faster to what you press.
+HDR
+Brighter lights and richer colors on an HDR screen.
+Turn on HDR in your system's display settings first.
 HDR Brightness
-How bright white is in HDR.
+The brightness of white in HDR.
+Only used with HDR.
 
 # Graphics
+Upscaling
+Raises the FPS by rendering fewer pixels and filling in the rest. Also smooths edges.
+Upscaling Quality
+Native AA renders at full resolution and looks best. Ultra Performance is fastest.
+Only used with Upscaling.
+Render Scale
+Higher is sharper, lower is faster.
+Only used without Upscaling.
 Quality Preset
-Sets filtering, shadows and detail together.
-Texture Filtering
-Keeps textures sharp at an angle.
+Sets textures, shadows and detail together.
 Texture Quality
-Low needs less graphics memory.
+Low uses less VRAM.
+Texture Filtering
+Keeps textures sharp at an angle, such as roads.
 Shadow Quality
 How sharp shadows are.
 Shadow Distance
-How far shadows reach.
+How far away shadows are drawn.
 Detail Distance
-How far away models keep their detail.
-Ray-Traced AO
-Truer shading in corners.
+How far away objects keep their detail.
 Ray-Traced Shadows
-Truer shadows of the sun.
+More realistic shadows from the sun. Needs a fast graphics card.
+Ray-Traced AO
+More realistic shading in corners. Needs a fast graphics card.
 This graphics card has no ray tracing.
 Field of View
 How much you see at once.
 Camera Distance
 How far the camera stays behind you.
 
-# Image
-Anti-Aliasing
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.
-Render Scale
-Lower is faster. Higher is smoother.
+# Effects
 Sharpening
 Makes the picture crisper.
-HUD Size
-The size of the HUD.
-HUD Edge Distance
-How far the HUD stays from the screen's edges.
-HUD Width
-Where the HUD sits on wide screens.
-Menu Size
-The size of the menus.
-
-# Effects
 Motion Blur
 Blurs fast movement.
 Depth of Field
@@ -98,25 +97,57 @@ Darker corners of the picture.
 Film Grain
 Fine noise over the picture.
 
+# Audio
+Volume
+How loud the game is.
+Audio Device
+Where the sound comes out.
+Speaker Setup
+Automatic matches your audio device.
+Mute in Background
+Mutes the game while another window is in front.
+The game already pauses in the background.
+
+# Interface
+HUD Size
+The size of the HUD.
+HUD Width
+How far the HUD spreads out on an ultrawide screen.
+Only used on an ultrawide screen.
+HUD Edge Distance
+How far the HUD stays from the edges of the screen.
+Menu Size
+The size of the menus.
+Performance Overlay
+Shows the FPS and more in the corner.
+Language
+The language of voices, subtitles and menus.
+Skip Intro Logos
+Starts at the title screen.
+Pause in Background
+Pauses the game while another window is in front.
+Needs a game restart.
+
 # Controls
 Mouse Sensitivity
 How fast the mouse turns the camera.
 Vertical Sensitivity
-How fast the mouse turns the camera up and down.
+How fast the mouse looks up and down.
 Invert Mouse X
 Moving the mouse right looks left.
 Invert Mouse Y
 Moving the mouse forward looks down.
 Button Prompts
-The buttons the game shows. Automatic follows the last device used.
-Rebind Keys
+The buttons the game shows. Automatic follows what you play with.
+Keyboard & Mouse
+Controller
 Choose an action, then press its new key or mouse button.
-Rebind Controller
 Choose an action, then press its new controller button.
+Change Key...
+Change Button...
 Reset Bindings
 Puts all keys and mouse buttons back to default.
 Puts all controller buttons back to default.
-Controller
 
 # What the player does, as the game's own options name it
 Move Forward
@@ -133,7 +164,7 @@ Melee
 Karmic Actions
 Interact
 Karmic Attack
-Ping
+Scan
 Pause Menu
 D-pad Up
 D-pad Left
@@ -146,47 +177,26 @@ Fires a strong shot.
 Your power's special attack.
 Jumps. Hold it in the air to glide.
 Dashes. With neon, hold it for light speed.
-Strikes who is near.
-Subdues or executes enemies who are down.
-Drains power and does the touchpad's part.
-The strongest attack once it is charged.
-Shows what is near and where to go.
+Hits nearby enemies.
+Subdues or executes enemies on the ground.
+Drains power. Also works as the touchpad.
+Your strongest attack, once charged.
+Shows what is nearby and where to go.
 Map, upgrades and options.
 Used where the game asks for it.
 
-# General
-Speaker Setup
-Automatic follows the audio device.
-Audio Device
-The device that plays the sound.
-Volume
-How loud the game is.
-Mute in Background
-Mutes the game while another window is in front.
-Pause in Background
-Pauses the game while another window is in front.
-Skip Intro Logos
-Starts at the title screen.
-Language
-The language of voices and texts.
-Processor Cores
-The cores the game runs on.
-Log Controls
-Writes pressed keys and buttons to the log.
-Needs a restart.
-
 # Saves
 Save Folder
-Where saves are kept.
-Save Backups
+Where your saves are kept.
+Backups to Keep
 How many backups to keep.
 Restore a Backup
-Puts your saves back as they were.
+Restores your saves from a backup.
 Restore this backup?
-Your saves of now are backed up first.
+Your current saves are backed up first.
 Restored the backup of {}.
-The backup can't be put back. Nothing was changed. {}
-There is no backup yet.
+The backup can't be restored. Nothing was changed. {}
+There are no backups yet.
 Import PS4 Save
 Put decrypted PS4 saves in {}.
 There is no PS4 save in {}.
@@ -199,15 +209,17 @@ Save Game
 Load Game
 Delete a Save
 New Save
-Keeps the saves that are there.
+Keeps your other saves.
 Saved by the game at a checkpoint.
 Saved by you.
-There is no save.
-Is this the one?
-Write over this save?
-The disk is too full to save.
+There are no saves.
+Load this save?
+Delete this save?
+Save the game?
+Overwrite this save?
+There isn't enough space to save.
 This save is damaged.
-Something is wrong with the saves.
+There is a problem with your saves.
 The game was loaded.
 The save was deleted.
 The game was saved.
@@ -220,7 +232,7 @@ Something went wrong ({}).
 Trophy Earned
 {} of {}
 Quit Game
-Ends the game. The last moments may not be saved.
+Back to the desktop. Unsaved progress is lost.
 Keep Playing
 Quit to Desktop
 Yes
@@ -237,46 +249,46 @@ The website closed in 2018. The next mission opens by itself.
 # What a setting is at
 On
 Off
-Small
-Full
 Fast
 Low
 High
 Max
-Near
+Nearby Only
 Everywhere
-All Cores
-One Half
-Both Halves
+FPS Only
+Detailed
 Custom
 Custom...
 Enter a number from 20 to 1000.
 {} (Custom)
-Same
+Same as Above
 Automatic
 Automatic ({})
 Unlimited
-Display ({})
+Match Screen
+Match Screen ({})
+Match Desktop
 Windowed
 Borderless
 Fullscreen
-Same as Desktop
-Centred
+Centered
 Full Width
+Original (PS4)
+{} %
+{} % (Original)
+{} (Original)
 {} (Ultrawide)
 {} (Super Ultrawide)
 {} % (Supersampling)
 {} % (Native)
-{} % (Ultra Quality)
-{} % (Quality)
-{} % (Balanced)
-{} % (Performance)
-{} % (Ultra Performance)
-Game's Filter
-Keyboard & Mouse
+Native AA
+Quality
+Balanced
+Performance
+Ultra Performance
 Stereo
 Surround
-System Folder
+Saved Games Folder
 
 # The launcher
 Play
@@ -295,54 +307,59 @@ Open
 Check Files
 Stop
 Checking the game's files, {} %
-Every file is undamaged.
-The game's files are fine.
+Every file is intact.
+Game found, version {}
 Choose the folder that holds the game and its update.
 The game isn't in this folder.
-The update {} is missing. It goes in a folder named {}.
+Update {} is missing. Put it in a folder named {}.
 {} is missing.
 {} is still encrypted. The port needs decrypted files.
 {} is damaged.
 {} files are missing.
 {} files are damaged.
-All of them are in the logs.
-It holds {}. The port needs inFAMOUS Second Son.
-{} is untested but should play.
-The port doesn't know this release's program yet. Please report it.
+The logs list all of them.
+This is {}. The port needs inFAMOUS Second Son.
+{} is untested but should work.
+This version of the game isn't supported yet. Please report it.
 The update is version {}. The port needs {}.
 Safe Mode
 Starts once in a window with default settings.
 Desktop Shortcut
 Start Menu Shortcut
-Menu Entry
+App Menu Shortcut
 Check for Updates
-Looks for a new version at every start.
+Looks for a new version when the launcher starts.
 Restore
 Cancel
 Close
 Backup of {}
+Backups
 No Backup
 There is no PS4 save in that folder.
-Press the new key for {}. Escape keeps {}.
-Press the new button for {}. Escape keeps {}.
+Press the new key for {}. Esc keeps {}.
+Press the new button for {}. Esc keeps {}.
 All keys and buttons are back to default.
 Put all settings back to default?
 All settings are back to default.
-The settings can't be read now.
-The settings can't be written. {}
+The settings can't be read.
+The settings can't be saved. {}
 Remove the port from this PC? The game's files stay.
 Delete saves too
 The port is removed.
-The port is removed. Delete what is left by hand. {}
-Settings are chosen for {}.
+The port is removed. Delete the rest by hand. {}
+Settings chosen for your {}.
 Choosing settings for this PC...
-Preparing for your graphics card, {} %
-Play now? The game may stutter until your graphics card is prepared.
-Play Now
-Wait
-The game starts when your graphics card is prepared, {} %
-Settings and saves came along from {}.
-Settings and saves didn't all come along. {}
+Shaders
+Not prepared yet, takes a few minutes
+Preparing shaders, {} %
+Ready
+Ready, except for some shaders
+Prepare Shaders
+The shaders are ready.
+The shaders aren't prepared yet. The game may stutter without them.
+Play Anyway
+Settings and saves were carried over from {}.
+Some settings or saves weren't carried over. {}
 The shortcut can't be changed. {}
 Version {} is out.
 Downloading version {}, {} %
@@ -352,12 +369,13 @@ The update was interrupted. The old version is back.
 The new version didn't start. The old one is back.
 Close the game first.
 The download stopped. {}
-The download isn't right. Nothing was changed.
-The disk can't take the update. {}
-Download DLSS
+The download is damaged. Nothing was changed.
+The update can't be installed. {}
+The file can't be saved. {}
 Download
-Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.
+DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.
 License
+Not Now
 Downloading DLSS, {} %
 DLSS is ready.
 There are no logs yet.
@@ -365,21 +383,21 @@ There are no logs yet.
 # How the game ended
 The game is running.
 The game can't be started. {}
-The game didn't end properly last time. Safe Mode may help.
-The game was ended from outside.
-The game was started in a way it doesn't know.
-The graphics card stopped answering. A current driver may help.
+The game didn't close properly last time. Safe Mode may help.
+The game was closed by another program.
+The game was started the wrong way. Use the launcher.
+The graphics driver stopped responding. Updating it may help.
 The game is already running.
 The game's files weren't found.
-The game's files aren't right.
+The game's files are incomplete or damaged.
 The port needs inFAMOUS Second Son with update 1.07.
-The game needs Vulkan 1.3. A current graphics driver may help.
+The game needs Vulkan 1.3. Updating your graphics driver may help.
 The port can't write to its folder. The disk may be full.
-Another program is in the way of the game. Close overlays and try again.
-This PC's processor is too old for the game.
-The PC ran out of memory. Close other programs and try again.
+Another program is blocking the game. Close overlays and try again.
+Your processor is too old for the game.
+Your PC ran out of memory. Close other programs and try again.
 The game couldn't start. The logs show what happened.
-The game stopped because of a fault. The logs show what happened.
+The game stopped because of an error. The logs show what happened.
 The game crashed. The logs show what happened.
 
 # Keys, mouse buttons and buttons (caps.rs)

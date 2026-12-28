@@ -1,5 +1,9 @@
 //! A large buffer with memory behind only those of its pages that somebody uses: a game's block of memory of gigabytes, of which programs read a few
 //! hundred megabytes. What programs read elsewhere in it is zeros, what they write there is lost.
+//!
+//! **As long as the card has room, memory once put behind a page stays there**, though nobody uses it any more. Each time some comes or goes the driver takes 0.2 to 45 ms, and while it does whoever asks it
+//! for anything else waits too: the main thread for a picture, the sender for its queue (found on 2026-12-28 in a run through the whole city: 9 of its 13 frames of more than 17 ms).
+//! A card with room for all of it has all of it from the start (`Gpu::buffer` instead of `Gpu::spread`): who uses what is counted all the same, and nothing comes or goes.
 
 use super::resources::shared;
 use super::memory::Kind;
@@ -49,12 +53,18 @@ impl Pages {
         self.slabs[i] = Some(if m < self.per_slab { vec![(m, self.per_slab - m)] } else { vec![] });
         ((i as u32, 0), m, true)
     }
-    /// One more user for pages [from, to): what has to be put behind those that had none, and the slabs to be made for it.
-    fn take(&mut self, from: u64, to: u64) -> (Vec<Run>, Vec<u32>) {
-        let (mut runs, mut new) = (vec![], vec![]);
+    /// One more user for pages [from, to): what has to be put behind those that had none, and the slabs to be made for it; and which of them nobody else uses, though something is behind them.
+    fn take(&mut self, from: u64, to: u64) -> (Vec<Run>, Vec<u32>, Vec<(u64, u32)>) {
+        let (mut runs, mut new, mut again) = (vec![], vec![], Vec::<(u64, u32)>::new());
         let mut i = from;
         while i < to {
             if self.of[i as usize].1.is_some() {
+                if self.of[i as usize].0 == 0 {
+                    match again.last_mut() {
+                        Some(r) if r.0 + r.1 as u64 == i => r.1 += 1,
+                        _ => again.push((i, 1)),
+                    }
+                }
                 self.of[i as usize].0 += 1;
                 i += 1;
                 continue;
@@ -70,21 +80,15 @@ impl Pages {
             runs.push((i, m, Some(at)));
             i += m as u64;
         }
-        (runs, new)
+        (runs, new, again)
     }
-    /// One user fewer: what has nothing behind it from now on. The memory is free once `freed` is told.
-    fn give(&mut self, from: u64, to: u64) -> Vec<(u64, (u32, u32))> {
-        let mut l = vec![];
-        for i in from..to {
-            let p = &mut self.of[i as usize];
-            p.0 = p.0.saturating_sub(1);
-            if p.0 == 0
-                && let Some(m) = p.1.take()
-            {
-                l.push((i, m));
-            }
-        }
-        l
+    /// One user fewer.
+    fn give(&mut self, from: u64, to: u64) {
+        self.of[from as usize..to as usize].iter_mut().for_each(|p| p.0 = p.0.saturating_sub(1));
+    }
+    /// What nobody uses has nothing behind it from now on. The memory is free once `freed` is told.
+    fn unused(&mut self) -> Vec<(u64, (u32, u32))> {
+        self.of.iter_mut().enumerate().filter(|(_, p)| p.0 == 0).filter_map(|(i, p)| Some((i as u64, p.1.take()?))).collect()
     }
     /// Pages of memory nobody uses any more; the slabs that are empty now.
     fn freed(&mut self, l: &[(u64, (u32, u32))]) -> Vec<u32> {
@@ -124,6 +128,8 @@ pub struct Parts {
     buffer: &'static Buffer,
     page: u64,
     bits: u32,
+    /// All of it has memory for good.
+    whole: bool,
     all: Mutex<(Pages, Vec<Option<Memory>>)>,
 }
 
@@ -144,32 +150,39 @@ impl Gpu {
 }
 
 impl Parts {
-    /// `buffer`: from `Gpu::spread`.
+    /// `buffer`: from `Gpu::spread`, or one that has all its memory.
     pub fn new(buffer: &'static Buffer) -> Parts {
         // SAFETY: our buffer.
         let req = unsafe { buffer.gpu.dev.get_buffer_memory_requirements(buffer.raw) };
         let page = req.alignment.max(1 << 16);
-        Parts { buffer, page, bits: req.memory_type_bits, all: Mutex::new((Pages::new(buffer.size.div_ceil(page), (SLAB / page).max(1) as u32), vec![])) }
+        let mut pages = Pages::new(buffer.size.div_ceil(page), (SLAB / page).max(1) as u32);
+        let whole = buffer.has_memory();
+        if whole {
+            // (Where it lies there nobody asks.)
+            pages.of.fill((0, Some((0, 0))));
+        }
+        Parts { buffer, page, bits: req.memory_type_bits, whole, all: Mutex::new((pages, vec![])) }
     }
     fn pages(&self, (from, to): (u64, u64)) -> (u64, u64) {
         (from / self.page, to.min(self.buffer.size).div_ceil(self.page))
     }
     /// Bytes of memory behind it now.
     pub fn held(&self) -> u64 {
-        self.all.lock().1.iter().flatten().count() as u64 * SLAB.max(self.page)
+        if self.whole { self.buffer.size } else { self.all.lock().1.iter().flatten().count() as u64 * SLAB.max(self.page) }
     }
 
-    /// Sees to it that there is memory behind stretches of the buffer (from, to), once more for each time it is asked. Returns those that had none:
+    /// Sees to it that there is memory behind stretches of the buffer (from, to), once more for each time it is asked. Returns those that nobody else uses:
     /// anything may stand there. Waits until it is there.
     /// Err: there is no more memory, and nothing has changed.
     pub fn back(&self, l: &[(u64, u64)]) -> Result<Vec<(u64, u64)>, String> {
         let g = self.buffer.gpu;
         let mut all = self.all.lock();
         let (pages, slabs) = &mut *all;
-        let (mut new, mut done) = (vec![], Ok(()));
+        let (mut new, mut again, mut done) = (vec![], vec![], Ok(()));
         for r in l.iter().filter(|r| r.1 > r.0) {
             let (from, to) = self.pages(*r);
-            let (runs, made) = pages.take(from, to);
+            let (runs, made, there) = pages.take(from, to);
+            again.extend(there);
             for s in made {
                 let req = vk::MemoryRequirements { size: SLAB.max(self.page), alignment: self.page, memory_type_bits: self.bits };
                 slabs.resize(slabs.len().max(s as usize + 1), None);
@@ -181,15 +194,25 @@ impl Parts {
             new.extend(runs);
         }
         if let Err(e) = done.and_then(|()| self.bind(&new, slabs)) {
-            let mut gone = vec![];
-            for r in l.iter().filter(|r| r.1 > r.0) {
-                let (from, to) = self.pages(*r);
-                gone.extend(pages.give(from, to));
-            }
-            self.free(&gone, pages, slabs);
+            // (All that nobody uses goes with it: there may be enough then.)
+            self.give(l, pages);
+            let _ = self.sweep(pages, slabs);
             return Err(e);
         }
-        Ok(new.iter().map(|r| (r.0 * self.page, (r.0 + r.1 as u64) * self.page)).collect())
+        Ok(new.iter().map(|r| (r.0, r.1)).chain(again).map(|r| (r.0 * self.page, (r.0 + r.1 as u64) * self.page)).collect())
+    }
+    fn give(&self, l: &[(u64, u64)], pages: &mut Pages) {
+        for r in l.iter().filter(|r| r.1 > r.0) {
+            let (from, to) = self.pages(*r);
+            pages.give(from, to);
+        }
+    }
+    /// What nobody uses gives its memory back.
+    fn sweep(&self, pages: &mut Pages, slabs: &mut [Option<Memory>]) -> Result<(), String> {
+        let gone = pages.unused();
+        let r = self.bind(&runs(&gone), slabs);
+        self.free(&gone, pages, slabs);
+        r
     }
     /// Bytes of a page.
     pub fn page(&self) -> u64 {
@@ -207,19 +230,12 @@ impl Parts {
         let (from, to) = self.pages((from, to));
         self.all.lock().0.of[from as usize..to as usize].iter().all(|p| p.1.is_some())
     }
-    /// One user fewer for such stretches; memory nobody uses any more goes back. The device must be done with it.
+    /// One user fewer for such stretches; memory nobody uses any more goes back once the card is short of it. The device must be done with it.
     pub fn let_go(&self, l: &[(u64, u64)]) -> Result<(), String> {
         let mut all = self.all.lock();
         let (pages, slabs) = &mut *all;
-        let mut gone = vec![];
-        for r in l.iter().filter(|r| r.1 > r.0) {
-            let (from, to) = self.pages(*r);
-            gone.extend(pages.give(from, to));
-        }
-        gone.sort_unstable();
-        self.bind(&runs(&gone), slabs)?;
-        self.free(&gone, pages, slabs);
-        Ok(())
+        self.give(l, pages);
+        if self.whole || self.buffer.gpu.memory.roomy() { Ok(()) } else { self.sweep(pages, slabs) }
     }
     fn bind(&self, l: &[Run], slabs: &[Option<Memory>]) -> Result<(), String> {
         if l.is_empty() {
@@ -240,7 +256,7 @@ impl Parts {
         // SAFETY: our buffer and memory; nothing uses these pages (the caller's word for those that go), and what comes waits until they are there.
         unsafe {
             let fence = err("fence", g.dev.create_fence(&Default::default(), None))?;
-            let r = g.with_queue(|q| g.dev.queue_bind_sparse(q, &[vk::BindSparseInfo::default().buffer_binds(&buffers)], fence)).and_then(|_| g.dev.wait_for_fences(&[fence], true, u64::MAX));
+            let r = g.with_binds(|q| g.dev.queue_bind_sparse(q, &[vk::BindSparseInfo::default().buffer_binds(&buffers)], fence)).and_then(|_| g.dev.wait_for_fences(&[fence], true, u64::MAX));
             g.dev.destroy_fence(fence, None);
             err("memory behind a buffer", r)
         }
@@ -255,23 +271,31 @@ mod tests {
     fn pages_come_and_go() {
         let mut p = Pages::new(1000, 256);
         // More than a slab, in two.
-        let (runs, new) = p.take(10, 310);
-        assert_eq!((runs, new), (vec![(10, 256, Some((0, 0))), (266, 44, Some((1, 0)))], vec![0, 1]));
+        let (runs, new, again) = p.take(10, 310);
+        assert_eq!((runs, new, again), (vec![(10, 256, Some((0, 0))), (266, 44, Some((1, 0)))], vec![0, 1], vec![]));
         // What overlaps is used twice, only the rest is new.
-        assert_eq!(p.take(300, 320), (vec![(310, 10, Some((1, 44)))], vec![]));
-        let gone = p.give(10, 310);
+        assert_eq!(p.take(300, 320), (vec![(310, 10, Some((1, 44)))], vec![], vec![]));
+        p.give(10, 310);
+        // What nobody uses keeps what is behind it, and has it at once when it is asked for again.
+        assert_eq!(p.take(100, 110), (vec![], vec![], vec![(100, 10)]));
+        assert_eq!(p.take(105, 115), (vec![], vec![], vec![(110, 5)]));
+        p.give(100, 110);
+        p.give(105, 115);
+        let gone = p.unused();
         assert_eq!((gone.len(), runs_of(&gone)), (290, vec![(10, 290, None)]));
         assert_eq!(p.freed(&gone), vec![0]);
         // The hole that is left is used again, the smallest that is long enough first.
         assert_eq!(p.take(500, 510).0, vec![(500, 10, Some((1, 0)))]);
-        let gone = p.give(300, 320);
+        p.give(300, 320);
+        let gone = p.unused();
         assert_eq!(runs_of(&gone), vec![(300, 20, None)]);
         assert_eq!((p.freed(&gone), p.slabs[1].clone()), (vec![], Some(vec![(10, 246)])));
         assert_eq!(p.take(0, 256).0, vec![(0, 246, Some((1, 10))), (246, 10, Some((0, 0)))]);
         // Given back more often than taken: nothing happens.
-        assert!(p.give(900, 910).is_empty());
-        let mut all = p.give(0, 1000);
-        all.sort_unstable();
+        p.give(900, 910);
+        assert!(p.unused().is_empty());
+        p.give(0, 1000);
+        let all = p.unused();
         assert_eq!((p.freed(&all), p.slabs.iter().flatten().count()), (vec![0, 1], 0));
     }
     fn runs_of(l: &[(u64, (u32, u32))]) -> Vec<Run> {

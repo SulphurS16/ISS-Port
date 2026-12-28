@@ -848,7 +848,9 @@ fn passed(n: u64, submitted: u64, timing: super::between::Took) {
     let done = c.g.finished();
     for (_, frame, submitted, t) in o.extract_if(.., |x| x.0 <= done) {
         if let Some([a, b]) = super::between::when(t) {
-            crate::meter::worked(b.wrapping_sub(a) as f64 * c.g.caps.timestamps_ns / 1e6);
+            let ms = b.wrapping_sub(a) as f64 * c.g.caps.timestamps_ns / 1e6;
+            crate::meter::worked(ms);
+            super::between::worked(ms);
             crate::begins::passed(frame, submitted, [a, b]);
         }
     }
@@ -1120,7 +1122,7 @@ fn hand_over_apart(i: u32) {
     super::between::passed_by();
     super::size::handed_over();
     super::behind::tidy();
-    let timed = crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || sys::spans::on();
+    let timed = crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || sys::spans::on() || super::between::rests();
     let number = handed_over();
     crate::begins::mark(number, Mark::Ended);
     for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed, number });
@@ -1172,7 +1174,7 @@ pub fn submit(shown: Option<u32>) {
     let lamps = shown.and_then(|_| super::casts::keep_lamps(&mut l));
     let all = shown.and_then(|_| TARGETS.lock().unwrap().take()).map(|(name, only)| (name, take_targets(&mut l, &only)));
     // (Where pictures between are made the frames are timed for them already.)
-    let timing = if (crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped()) && !super::between::on() { super::between::timed(&mut l) } else { None };
+    let timing = if (crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || super::between::rests()) && !super::between::on() { super::between::timed(&mut l) } else { None };
     if shown.is_some() {
         super::between::newest();
     }

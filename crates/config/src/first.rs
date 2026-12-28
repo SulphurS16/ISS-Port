@@ -51,10 +51,12 @@ pub fn choose(d: &Device) -> Vec<(&'static str, String)> {
     let most: u64 = [1_100_000, 2_100_000, 3_700_000, if d.video >= 15_000 { 8_300_000 } else { 4_000_000 }][n];
     let points = d.picture[0] as u64 * d.picture[1] as u64;
     if points > most {
-        let fits = |percent: i32| points as f64 * crate::list::scale(percent).powi(2) <= most as f64 * 1.02;
-        let scale = [67, 58, 50, 33].into_iter().find(|p| fits(*p)).unwrap_or(33);
-        l.push(("graphics.render_scale", scale.to_string()));
-        l.extend(d.upscaler.map(|u| ("graphics.smoothing", u.to_string())));
+        let fits = |quality: &str| points as f64 * crate::list::ratio(quality).powi(2) <= most as f64 * 1.02;
+        let quality = ["quality", "balanced", "performance", "ultra_performance"].into_iter().find(|q| fits(q)).unwrap_or("ultra_performance");
+        match d.upscaler {
+            Some(u) => l.extend([("graphics.upscaling", u.to_string()), ("graphics.upscaling_quality", quality.to_string())]),
+            None => l.push(("graphics.render_scale", ((crate::list::ratio(quality) * 10.0).round() as i32 * 10).max(50).to_string())),
+        }
     }
     l
 }
@@ -76,15 +78,16 @@ mod tests {
         // 24 GB, 24 threads, 32 GB: everything at the screen's own size, 4K too.
         for picture in [[2560, 1440], [3840, 2160]] {
             let d = device(true, 24_564, 24, 32_768, picture);
-            assert_eq!([of(&d, "graphics.render_scale"), of(&d, "graphics.shadows")], [None, Some("high".into())]);
+            assert_eq!([of(&d, "graphics.upscaling"), of(&d, "graphics.shadows")], [None, Some("high".into())]);
         }
         // 8 GB: 1440p as it is, 4K from two thirds.
-        assert_eq!(of(&device(true, 8192, 12, 16_384, [2560, 1440]), "graphics.render_scale"), None);
-        assert_eq!(of(&device(true, 8192, 12, 16_384, [3840, 2160]), "graphics.render_scale"), Some("67".into()));
+        assert_eq!(of(&device(true, 8192, 12, 16_384, [2560, 1440]), "graphics.upscaling"), None);
+        assert_eq!(of(&device(true, 8192, 12, 16_384, [3840, 2160]), "graphics.upscaling_quality"), Some("quality".into()));
         // Graphics in the processor (a Steam Deck's screen fits; a 1080p one from a half or so).
-        assert_eq!(of(&device(false, 4096, 8, 16_384, [1280, 800]), "graphics.render_scale"), None);
+        assert_eq!(of(&device(false, 4096, 8, 16_384, [1280, 800]), "graphics.upscaling"), None);
         let d = device(false, 2048, 8, 16_384, [1920, 1080]);
-        assert_eq!([of(&d, "graphics.render_scale"), of(&d, "graphics.smoothing")], [Some("67".into()), Some("fsr".into())]);
+        assert_eq!([of(&d, "graphics.upscaling"), of(&d, "graphics.upscaling_quality")], [Some("fsr".into()), Some("quality".into())]);
+        assert_eq!(of(&Device { upscaler: None, ..d }, "graphics.render_scale"), Some("70".into()));
         // The weakest part decides.
         assert_eq!(size_of(&device(true, 24_564, 4, 32_768, [1920, 1080])), 1);
         assert_eq!(size_of(&device(true, 24_564, 24, 8192, [1920, 1080])), 1);

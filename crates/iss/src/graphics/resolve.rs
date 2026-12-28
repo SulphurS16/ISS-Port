@@ -130,7 +130,7 @@ struct Making {
     key: Key,
     thread: JoinHandle<Result<Box<dyn Backend>, String>>,
 }
-/// The makers' libraries aren't made for two threads at once: one is made after another, and let go so. (Intel's takes more than a second to begin; whoever
+/// The makers' libraries aren't made for two threads at once: one is made after another, let go and at work so. (Intel's takes more than a second to begin; whoever
 /// goes through the choices faster than that had it at work twice.)
 static ONE: Mutex<()> = Mutex::new(());
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
@@ -138,12 +138,15 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 }
 /// The upscalers asked for so far: what is no longer wished for when its turn comes isn't made.
 static WISHES: AtomicU32 = AtomicU32::new(0);
-/// Lets go of what isn't used any more, apart from the frames: another one may be under way.
-fn let_go(l: Vec<Made>) {
-    if !l.is_empty() {
+/// Lets go of what isn't used any more, once no recording names any of it and the card is through with it, apart from the frames: another one may be under way. (By the count of submissions until
+/// 2026-12-28: eight more, which with pictures between frames is hardly two frames.)
+struct Old(Option<Made>);
+impl Drop for Old {
+    fn drop(&mut self) {
+        let m = self.0.take();
         let _ = std::thread::Builder::new().name("upscaler".into()).spawn(move || {
             let _one = one_at_a_time();
-            drop(l);
+            drop(m);
         });
     }
 }
@@ -151,8 +154,6 @@ fn let_go(l: Vec<Made>) {
 struct State {
     made: Option<Made>,
     making: Option<Making>,
-    /// Those that rest, until the card is done with them.
-    old: Vec<(u64, Made)>,
     /// Views of the lit pictures it was given.
     views: Vec<(Arc<Texture>, View)>,
 }
@@ -165,13 +166,9 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     let mut s = STATE.lock().unwrap();
     let s = s.get_or_insert_default();
     let g = core().g;
-    let done = g.finished();
-    let (old, rest) = std::mem::take(&mut s.old).into_iter().partition(|o| o.0 <= done);
-    s.old = rest;
-    let_go(old.into_iter().map(|o: (u64, Made)| o.1).collect());
     if m == Method::Off {
         if let Some(x) = s.made.take() {
-            s.old.push((g.next_submission() + 8, x));
+            g.let_go(Old(Some(x)));
         }
         return false;
     }
@@ -180,7 +177,7 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
         return true;
     }
     if let Some(x) = s.made.take() {
-        s.old.push((g.next_submission() + 8, x));
+        g.let_go(Old(Some(x)));
     }
     let making = match s.making.take() {
         Some(x) if (x.method, x.key) == (m, key) => x,
@@ -543,9 +540,12 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
         say!("fed: {:?} drawn {:.3} {:.3} points off (shift {:.3?}), {:.1} ms, sees {:.2} degrees{}{}{}", size, f.jitter.0, f.jitter.1, shift, f.dt_ms, f.fov_y.to_degrees(), if f.reset { ", anew" } else { "" }, if same { "" } else { ", its own way" }, if i.over.is_some() { ", over" } else { "" });
     }
     let mut r = Ok(());
+    // (An old one may just be let go. After the owner's The Last Guardian port.)
+    let one = one_at_a_time();
     // (The makers' libraries take it in the general layout.)
     c.writing(&[&i.lit.image], |c| c.lend(|cb| r = m.backend.evaluate(cb, &f)));
     r.map_err(|e| format!("{e} (drawn {:.3} {:.3} points off, {:.1} ms, sees {:.1} degrees)", f.jitter.0, f.jitter.1, f.dt_ms, f.fov_y.to_degrees()))?;
+    drop(one);
     m.fresh = false;
     c.buffers(Access::All, Access::All);
     if let Some(o) = &i.over {
@@ -573,12 +573,7 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     c.writing(&[&o.lit.image, &o.motion.image], |c| c.compute(p, &words, b.width.div_ceil(8), b.height.div_ceil(8), 1));
     // The depth is drawn: programs can't write to such a picture.
     let depth = o.depth.image.desc.format;
-    static DRAWN: std::sync::OnceLock<Result<Pipeline, String>> = std::sync::OnceLock::new();
-    let drawn = DRAWN.get_or_init(|| {
-        let module = |b: &[u8]| g.module(&b.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect::<Vec<_>>());
-        let (v, f) = (module(include_bytes!("../../programs/over.vert.spv"))?, module(include_bytes!("../../programs/over.frag.spv"))?);
-        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), constants: [&[]; 2], topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
-    });
+    let drawn = drawn(depth);
     let all = Rect { x: 0, y: 0, width: b.width, height: b.height };
     c.begin(&Pass { colors: [const { None }; 8], depth: Some((o.depth.target(0, 0, 1, depth)?, Load::Discard, Load::Clear([0.0; 4]), false)), width: b.width, height: b.height, layers: 1 });
     c.pipeline(drawn.as_ref().map_err(|e| e.clone())?);
@@ -592,6 +587,27 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     c.end();
     c.buffers(Access::All, Access::All);
     Ok(c.finish())
+}
+/// The depth brought to the size shown. (All of the engine's scenes have theirs in one format: made at the start with the port's other programs.)
+fn drawn(depth: Format) -> &'static Result<Pipeline, String> {
+    static DRAWN: Mutex<Vec<(Format, &'static Result<Pipeline, String>)>> = Mutex::new(Vec::new());
+    let mut l = DRAWN.lock().unwrap();
+    if let Some(p) = l.iter().find(|x| x.0 == depth) {
+        return p.1;
+    }
+    let make = || {
+        let g = core().g;
+        let module = |b: &[u8]| g.module(&b.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect::<Vec<_>>());
+        let (v, f) = (module(include_bytes!("../../programs/over.vert.spv"))?, module(include_bytes!("../../programs/over.frag.spv"))?);
+        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), constants: [&[]; 2], topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
+    };
+    l.push((depth, Box::leak(Box::new(make()))));
+    l[l.len() - 1].1
+}
+/// The same ahead of play.
+pub(super) fn drawn_ahead() {
+    // (With marks beside the depth and without.)
+    [Format::D32F, Format(20)].into_iter().for_each(|f| _ = drawn(f));
 }
 /// It can't be used any more: the game smooths its edges itself again.
 pub fn failed(why: &str) {

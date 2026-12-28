@@ -245,7 +245,7 @@ pub fn tidy() {
     if l.is_empty() {
         return;
     }
-    super::pictures::later(Box::new(move || {
+    super::pictures::sometime(Box::new(move || {
         // (A little at a time: whoever takes a piece meanwhile waits for it.)
         const STEP: u64 = 4 << 20;
         for (from, to) in l {

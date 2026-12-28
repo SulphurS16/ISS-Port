@@ -111,6 +111,8 @@ static STATE: Mutex<State> = Mutex::new(State {
 static OFFERED: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
+/// The player doesn't want DLSS's file fetched in this run.
+static LATER: AtomicBool = AtomicBool::new(false);
 /// Buttons held as something of ours closed: the game doesn't hear them until they are let go. (What goes back here isn't to go back there too.)
 static SPENT: AtomicU32 = AtomicU32::new(0);
 
@@ -218,8 +220,8 @@ pub fn wheel(by: f32) {
     STATE.lock().unwrap().wheel += by;
 }
 
-const NAMES: [&str; 17] = [
-    "pc", "display", "graphics", "image", "effects", "controls", "keys", "controller", "general", "saves", "backups", "bring", "import", "told", "trophies", "quit", "settings",
+const NAMES: [&str; 19] = [
+    "pc", "display", "graphics", "effects", "audio", "interface", "controls", "bindings", "keys", "controller", "saves", "backups", "bring", "import", "told", "trophies", "quit", "settings", "dlss",
 ];
 /// The page of what the game asks the system for.
 const DIALOG: &str = "dialog";
@@ -237,12 +239,8 @@ fn page(name: &'static str) -> Page {
     if let Some(p) = list::PAGES.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
         let mut rows = of(p);
         match name {
-            "controls" => rows.extend([
-                to("keys", "Rebind Keys", "Choose an action, then press its new key or mouse button."),
-                to("controller", "Rebind Controller", "Choose an action, then press its new controller button."),
-            ]),
             "saves" => rows.extend([
-                to("backups", "Restore a Backup", "Puts your saves back as they were."),
+                to("backups", "Restore a Backup", "Restores your saves from a backup."),
                 press("page import", "Import PS4 Save", &fill("Put decrypted PS4 saves in {}.", &[config::keeping::IMPORT])),
             ]),
             _ => {}
@@ -250,13 +248,22 @@ fn page(name: &'static str) -> Page {
         return whole(name, words(p.name), rows);
     }
     let (title, rows) = match name {
-        "keys" => ("Rebind Keys", [vec![heading("Rebind Keys")], section("keys"), vec![all_default("keys", "Puts all keys and mouse buttons back to default.")]].concat()),
-        "controller" => ("Rebind Controller", [vec![heading("Rebind Controller")], section("controller"), vec![all_default("controller", "Puts all controller buttons back to default.")]].concat()),
-        "backups" => ("Restore a Backup", listed("Restore a Backup", "bring", keeping::backups(), words("There is no backup yet."))),
+        "bindings" => (
+            list::BINDINGS.0,
+            vec![
+                heading(list::BINDINGS.0),
+                to("keys", "Keyboard & Mouse", "Choose an action, then press its new key or mouse button."),
+                to("controller", "Controller", "Choose an action, then press its new controller button."),
+            ],
+        ),
+        "keys" => ("Keyboard & Mouse", [vec![heading("Keyboard & Mouse")], section("keys"), vec![all_default("keys", "Puts all keys and mouse buttons back to default.")]].concat()),
+        "controller" => ("Controller", [vec![heading("Controller")], section("controller"), vec![all_default("controller", "Puts all controller buttons back to default.")]].concat()),
+        "dlss" => ("DLSS", dlss_rows()),
+        "backups" => ("Restore a Backup", listed("Restore a Backup", "bring", keeping::backups(), words("There are no backups yet."))),
         "import" => ("Import PS4 Save", listed("Import PS4 Save", "take", keeping::others(), &fill("There is no PS4 save in {}.", &[config::keeping::IMPORT]))),
         "bring" => {
             let c = keeping::chosen();
-            let help = format!("{}\n{}\n\n{}", c.label, c.help, words("Your saves of now are backed up first."));
+            let help = format!("{}\n{}\n\n{}", c.label, c.help, words("Your current saves are backed up first."));
             ("Restore a Backup", vec![heading("Restore this backup?"), press("back", "No", ""), press("restore", "Yes", &help)])
         }
         "told" => ("Saves", vec![heading("Saves"), press("back", "OK", &keeping::said())]),
@@ -269,20 +276,35 @@ fn page(name: &'static str) -> Page {
         }
         "quit" => (
             "Quit Game",
-            vec![heading("Quit Game"), press("back", "Keep Playing", ""), press("quit", "Quit to Desktop", words("Ends the game. The last moments may not be saved."))],
+            vec![heading("Quit Game"), press("back", "Keep Playing", ""), press("quit", "Quit to Desktop", words("Back to the desktop. Unsaved progress is lost."))],
         ),
         _ => {
             let l = crate::trophies::all();
             let earned = l.iter().filter(|t| t.when.is_some()).count();
             let mut rows = vec![heading("Settings")];
-            rows.extend(list::PAGES.iter().map(|p| to(&p.name.to_ascii_lowercase(), p.name, p.help)));
+            // (Keys and buttons in front of the last, as in the launcher.)
+            let (last, first) = list::PAGES.split_last().expect("pages");
+            rows.extend(first.iter().map(|p| to(&p.name.to_ascii_lowercase(), p.name, p.help)));
+            rows.push(to("bindings", list::BINDINGS.0, list::BINDINGS.1));
+            rows.push(to(&last.name.to_ascii_lowercase(), last.name, last.help));
             rows.push(heading("Game"));
             rows.push(press("page trophies", "Trophies", &fill("{} of {} trophies earned.", &[&earned.to_string(), &l.len().to_string()])));
-            rows.push(to("quit", "Quit Game", "Ends the game. The last moments may not be saved."));
+            rows.push(to("quit", "Quit Game", "Back to the desktop. Unsaved progress is lost."));
             ("PC Settings", rows)
         }
     };
     whole(name, words(title), rows)
+}
+/// DLSS was chosen without NVIDIA's file for it: the question whether to fetch that, how far it is, what came of it.
+fn dlss_rows() -> Vec<Row> {
+    let press = |id: &str, label: String, help: &str| Row::new(id, &label, help, What::Press(String::new()));
+    let ask = words("DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.");
+    match crate::fetch::stands() {
+        crate::fetch::Stands::Not => vec![press("fetch", words("Download").into(), ask), press("later", words("Not Now").into(), "")],
+        crate::fetch::Stands::Going(n) => vec![press("back", words("Back").into(), &fill("Downloading DLSS, {} %", &[&n.to_string()]))],
+        crate::fetch::Stands::There => vec![press("back", words("OK").into(), words("DLSS is ready."))],
+        crate::fetch::Stands::Wrong(e) => vec![press("fetch", words("Download").into(), &e), press("later", words("Not Now").into(), "")],
+    }
 }
 /// A row that sets a whole page back (its settings: a part of their names).
 fn all_default(part: &str, help: &str) -> Row {
@@ -314,7 +336,7 @@ fn turn_quality(by: Option<i32>) {
     }
 }
 fn row(s: &Setting) -> Row {
-    config::shown::row(s, settings::get().get(s.key), &Here)
+    config::shown::row(s, settings::get().get(s.key), settings::get(), &Here)
 }
 fn turned(s: &Setting, by: i32) -> String {
     config::shown::turned(s, settings::get().get(s.key), by, &Here)
@@ -376,8 +398,9 @@ fn panels(title: &str, place: Place, strength: f32, size: f32, out: &mut Vec<Dra
         out.push(Draw::Box { at: all, colour: [0.0, 0.0, 0.0, 0.45 * strength], clip: all });
     }
     let stands = if theirs { 1.0 } else { strength };
-    panel(LIST, stands, 0.9, out);
-    panel(HELP, stands, 0.9, out);
+    // (Whole: the game's own page lies behind them, and its letters shone through until 2026-12-28.)
+    panel(LIST, stands, 1.0, out);
+    panel(HELP, stands, 1.0, out);
     out.push(Draw::Text { x: -612.0, y: 381.0, style: Style { font: 1, size: TITLE }, colour: [ACCENT[0], ACCENT[1], ACCENT[2], strength], text: upper(title), clip: LIST });
 }
 
@@ -536,7 +559,18 @@ fn drawn(size: f32) -> Vec<Draw> {
             Done::Reset(id) if id == list::QUALITY_PRESET => turn_quality(None),
             Done::Turn(id, by) => {
                 if let Some(x) = of(id) {
-                    set(id, turned(x, *by));
+                    let v = turned(x, *by);
+                    // (Without NVIDIA's file for it DLSS is offered to be fetched; whoever doesn't want that now goes on past it.)
+                    if id == "graphics.upscaling" && v == "dlss" && upscale::available(upscale::Method::Dlss).is_err() {
+                        if LATER.load(Relaxed) {
+                            set(id, turned(x, by * 2));
+                        } else {
+                            let place = s.place;
+                            s.go("dlss", place);
+                        }
+                    } else {
+                        set(id, v);
+                    }
                 }
             }
             Done::Pull(id, full) => {
@@ -555,6 +589,11 @@ fn drawn(size: f32) -> Vec<Draw> {
             }
             Done::Press(id) if id == "quit" => crate::quit(),
             Done::Press(id) if id == "back" => last = s.open.pop(),
+            Done::Press(id) if id == "fetch" => crate::fetch::begin(),
+            Done::Press(id) if id == "later" => {
+                LATER.store(true, Relaxed);
+                last = s.open.pop();
+            }
             Done::Press(id) if id == "restore" => {
                 keeping::bring_back();
                 // (Back to the page of saves, with what came of it over that.)

@@ -108,6 +108,10 @@ impl Line {
         self.on_the_way.clear();
         (self.quiet, self.at) = (true, None);
     }
+    /// Frames wait for it, and no longer line is let grow yet than there may be: the display holds them.
+    pub fn holds(&self) -> bool {
+        !self.quiet && self.pace.early < EARLIEST
+    }
     /// So many pictures may stand in line when a frame begins; `pictures`: shown from one frame to the next.
     pub fn most(&self, pictures: u32) -> usize {
         ((pictures <= 1) as u32 + self.pace.early.min(pictures + 1)) as usize

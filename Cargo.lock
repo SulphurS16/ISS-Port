@@ -85,6 +85,7 @@ dependencies = [
 name = "config"
 version = "0.1.0"
 dependencies = [
+ "files",
  "keys",
  "pages",
  "saves",
@@ -226,6 +227,7 @@ dependencies = [
  "files",
  "keys",
  "miniz_oxide",
+ "pages",
  "saves",
  "sdl",
  "serde_json",

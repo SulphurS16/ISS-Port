@@ -13,7 +13,7 @@
 use super::calls::rd;
 use super::core;
 use crate::moves::Four;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering::*};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
@@ -72,44 +72,62 @@ fn gathered() -> bool {
         rd::<usize>(s) != 0 && rd::<u8>(s + SEES) != 0 && rd::<i32>(s + GATHERED) == 2
     }
 }
-/// Whether all of the frame behind `number` is known.
+/// Whether all of the frame behind `number` is known. (Once it is about to be handed over that is so without a word of its figures, too: it draws none.)
 pub fn there(number: u64) -> bool {
-    KNOWN.lock().unwrap().as_ref().is_some_and(|k| k.number == number) && gathered()
+    (KNOWN.lock().unwrap().as_ref().is_some_and(|k| k.number == number) || OVER.load(Acquire) == number) && gathered()
 }
-/// Waits for that, not for long.
-pub fn wait(number: u64) {
-    let k = KNOWN.lock().unwrap();
-    let late = THERE.wait_timeout_while(k, Duration::from_millis(5), |k| k.as_ref().is_none_or(|k| k.number != number)).unwrap().1;
-    if late.timed_out() {
-        return;
+static OVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Waits for that until `over`: the frame behind is about to be handed over, so all of it is there by then, or it has none. (Until 2026-12-28 for 5 ms, by the clock. Where the game took longer, on a busy
+/// PC or a slow one, everybody was sent on as they had gone before, in one picture and not in the next: figures, faces and lights jumped. That was one figure in ten or more in tours. Found by the
+/// owner's First Light port, its 3ec1b35.)
+pub fn wait(number: u64, over: &dyn Fn() -> bool) {
+    let mut k = KNOWN.lock().unwrap();
+    while k.as_ref().is_none_or(|k| k.number != number) && !over() {
+        k = THERE.wait_timeout(k, Duration::from_millis(1)).unwrap().0;
     }
+    drop(k);
     // (What is seen is there first as a rule: the bones are of that.)
-    for _ in 0..20 {
-        if gathered() {
-            return;
-        }
+    while !gathered() && !over() {
         std::thread::sleep(Duration::from_micros(100));
+    }
+    if over() {
+        OVER.store(number, Release);
     }
 }
 /// The figures of the frame behind `number`.
 pub fn figures(number: u64) -> Option<Figures> {
     KNOWN.lock().unwrap().as_ref().filter(|k| k.number == number).map(|k| k.figures.clone())
 }
-/// Where these parts stand in it: four rows each, the place less its camera's (on the screen: as it is). (Only what the main view sees: a thing that is in a
-/// mirror image as well stands in the list twice, the second time less the place of a camera below the ground.)
+/// By a part: where it stands.
+pub type Places = gnm::quick::Map<Part, [f32; 16]>;
+/// Where all parts stand that the main view sees, in a frame (none: it isn't known any more) and in the one behind it: four rows each, the place less its camera's (on the screen: as it is). (A thing that is
+/// in a mirror image as well stands in the engine's list twice, the second time less the place of a camera below the ground.)
 ///
 /// # Safety
-/// When it is `there`, and before the frame behind that one begins.
-pub unsafe fn places(wanted: &HashSet<Part>) -> HashMap<Part, [f32; 16]> {
-    let mut l = HashMap::with_capacity(wanted.len());
-    if wanted.is_empty() {
-        return l;
+/// With `there`: when the frame behind `number` is, and before the one behind that begins.
+pub unsafe fn with_places<R>(number: u64, there: bool, f: impl FnOnce(Option<&Places>, &Places) -> R) -> R {
+    // (Of the last two frames asked for, each with its number. Their room is used again: some thousand parts want a megabyte, and new pages of the system's for it took longer than all else.)
+    static STOOD: Mutex<Option<[(u64, Places); 2]>> = Mutex::new(None);
+    let mut s = STOOD.lock().unwrap();
+    let [now, next] = s.get_or_insert_with(Default::default);
+    next.1.clear();
+    if there {
+        // SAFETY: the caller's word.
+        unsafe { read_places(&mut next.1) };
     }
-    // SAFETY: the engine's list, which nobody changes any more in that time.
+    next.0 = if there { number + 1 } else { 0 };
+    let r = f((now.0 == number && number > 0).then_some(&now.1), &next.1);
+    std::mem::swap(now, next);
+    r
+}
+/// # Safety
+/// The engine's list has to be whole, and nobody may change it meanwhile.
+unsafe fn read_places(l: &mut Places) {
+    // SAFETY: the caller's word.
     unsafe {
         let (at, n) = (rd::<usize>(host::at(ENTRIES)), rd::<i32>(host::at(ENTRIES_NUMBER)).max(0) as usize);
         if at == 0 {
-            return l;
+            return;
         }
         let mut s = rd::<usize>(host::at(SEEN) + STRETCHES);
         for _ in 0..n {
@@ -117,15 +135,11 @@ pub unsafe fn places(wanted: &HashSet<Part>) -> HashMap<Part, [f32; 16]> {
                 break;
             }
             for e in (rd::<u16>(s + FIRST) as usize..rd::<u16>(s + END) as usize).take_while(|i| *i < n).map(|i| at + i * ENTRY) {
-                let part = (rd::<usize>(e + 0x10), rd::<usize>(e + 0x18));
-                if wanted.contains(&part) {
-                    l.insert(part, rd::<[f32; 16]>(e + 0x40));
-                }
+                l.insert((rd::<usize>(e + 0x10), rd::<usize>(e + 0x18)), rd::<[f32; 16]>(e + 0x40));
             }
             s = rd(s);
         }
     }
-    l
 }
 
 host::for_game! {

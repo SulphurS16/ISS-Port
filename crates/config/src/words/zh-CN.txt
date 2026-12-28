@@ -2,203 +2,215 @@ PC Settings	PC 设置
 Settings	设置
 Game	游戏
 Display	显示
-Graphics	图像
-Image	画面
+Graphics	画面
 Effects	特效
+Audio	声音
+Interface	界面
 Controls	操作
-Keys and Buttons	按键设置
-General	一般
+Key Bindings	按键绑定
 Saves	存档
 Trophies	奖杯
-Frame rate, resolution, screen and window.	FPS、分辨率、屏幕和窗口
-Quality, ray tracing and the camera.	画质、光线追踪与摄影机
-Anti-aliasing, upscaling, HUD and menus.	抗锯齿、升频、HUD 和菜单
-Blur, glow and other effects.	模糊、光晕等特效
-Mouse, button prompts, keys and buttons.	鼠标、按键提示、按键设置
-Sound, language and more.	音效、语言等
-Save folder, backups and PS4 saves.	存档文件夹、备份和 PS4 存档
-{} of {} trophies earned.	已获得 {} / {} 个奖杯
-Window Mode	窗口模式
-Alt+Enter switches between a window and the whole screen.	Alt+Enter 切换窗口和全屏
+Window, resolution, frame rate and HDR.	显示模式、分辨率、FPS 和 HDR。
+Upscaling, quality, ray tracing and the camera.	Upscaling、画质、Ray Tracing 和镜头。
+Sharpening, blur, glow and other effects.	锐化、模糊、泛光等特效。
+Volume and speakers.	音量和扬声器。
+HUD, menus, overlay and language.	HUD、菜单、Overlay 和语言。
+Mouse and button prompts.	鼠标和按键提示。
+Every key, mouse button and controller button.	键盘、鼠标和手柄的所有按键。
+Save folder, backups and PS4 saves.	存档文件夹、备份和 PS4 存档。
+{} of {} trophies earned.	已获得 {} / {} 个奖杯。
+Window Mode	显示模式
+Alt+Enter switches between a window and the whole screen.	按 Alt+Enter 可在窗口和全屏之间切换。
 Monitor	显示器
-The screen the game is on.	显示游戏的屏幕
+The screen the game is on.	选择用哪台显示器玩游戏。
+You have only one screen.	当前只有一台显示器。
 Resolution	分辨率
-The size of the picture.	画面的大小
+Automatic matches your screen.	设为“自动”时使用屏幕的分辨率。
 Refresh Rate	刷新率
-The screen's rate in fullscreen.	全屏时的屏幕刷新率
+How often your screen shows a new picture.	屏幕每秒刷新画面的次数。
+Only used in Fullscreen.	仅在全屏时可用。
 Frame Rate Limit	FPS 上限
-The most frames per second.	每秒最多画面数（FPS）
-V-Sync	垂直同步
-Stops tearing. Off has the least delay.	防止画面撕裂。关闭时延迟最低
-Low Latency	低延迟
-Starts each frame as late as possible for faster response.	尽量推迟每个画面开始，反应更快
-Frames In Between	中间画面
-Draws more frames for smoother motion when the card has time.	显卡有余力时补充画面，更流畅
-Performance Overlay	性能显示
-Shows the frame rate and more in the corner.	在角落显示 FPS 等信息
+The highest FPS the game may reach, frames in between included.	限制游戏的最高 FPS，Frames In Between 也计算在内。
+V-Sync	V-Sync
+Stops screen tearing. Off reacts fastest.	防止画面撕裂。关闭时延迟最低。
+Frames In Between	Frames In Between
+Extra real frames drawn by the graphics card. Automatic adds them when it has power to spare.	由显卡额外渲染的真实帧。设为“自动”时，显卡有余力才会添加。
+Low Latency	Low Latency
+Makes the game react faster to what you press.	降低操作延迟，让游戏响应更快。
+HDR	HDR
+Brighter lights and richer colors on an HDR screen.	让 HDR 屏幕上的光线更明亮，色彩更丰富。
+Turn on HDR in your system's display settings first.	请先在系统的显示设置中开启 HDR。
 HDR Brightness	HDR 亮度
-How bright white is in HDR.	HDR 中白色的亮度
+The brightness of white in HDR.	调整 HDR 画面中白色的亮度。
+Only used with HDR.	仅在开启 HDR 时可用。
+Upscaling	Upscaling
+Raises the FPS by rendering fewer pixels and filling in the rest. Also smooths edges.	以较低分辨率渲染再放大画面，提升 FPS，同时减少锯齿。
+Upscaling Quality	Upscaling 质量
+Native AA renders at full resolution and looks best. Ultra Performance is fastest.	Native AA 以原生分辨率渲染，画质最好。Ultra Performance 最流畅。
+Only used with Upscaling.	仅在开启 Upscaling 时可用。
+Render Scale	Render Scale
+Higher is sharper, lower is faster.	越高越清晰，越低越流畅。
+Only used without Upscaling.	仅在关闭 Upscaling 时可用。
 Quality Preset	画质预设
-Sets filtering, shadows and detail together.	一起设置过滤、阴影和细节
-Texture Filtering	纹理过滤
-Keeps textures sharp at an angle.	让斜视角的纹理保持清晰
+Sets textures, shadows and detail together.	一键调整纹理、阴影和细节。
 Texture Quality	纹理质量
-Low needs less graphics memory.	低所需的显存较少
+Low uses less VRAM.	设为“低”可减少显存占用。
+Texture Filtering	纹理过滤
+Keeps textures sharp at an angle, such as roads.	提升路面等倾斜视角下的纹理清晰度。
 Shadow Quality	阴影质量
-How sharp shadows are.	阴影的清晰度
+How sharp shadows are.	调整阴影的清晰度。
 Shadow Distance	阴影距离
-How far shadows reach.	阴影延伸的距离
+How far away shadows are drawn.	调整阴影的显示距离。
 Detail Distance	细节距离
-How far away models keep their detail.	模型保持细节的距离
-Ray-Traced AO	光线追踪环境光遮蔽
-Truer shading in corners.	角落的阴影更真实
-Ray-Traced Shadows	光线追踪阴影
-Truer shadows of the sun.	太阳的阴影更真实
-This graphics card has no ray tracing.	此显卡不支持光线追踪
-Field of View	视野角度
-How much you see at once.	一次可见的范围
-Camera Distance	摄影机距离
-How far the camera stays behind you.	镜头在你身后的距离
-Anti-Aliasing	抗锯齿
-Smooths edges. DLSS, FSR and XeSS also upscale at a lower Render Scale.	平滑边缘。DLSS、FSR 和 XeSS 还可放大低绘制比例
-Render Scale	绘制比例
-Lower is faster. Higher is smoother.	越低越快，越高越平滑
+How far away objects keep their detail.	调整远处物体保留细节的距离。
+Ray-Traced Shadows	Ray Tracing 阴影
+More realistic shadows from the sun. Needs a fast graphics card.	让阳光投下的阴影更真实。需要高性能显卡。
+Ray-Traced AO	Ray Tracing AO
+More realistic shading in corners. Needs a fast graphics card.	让角落的阴影更真实。需要高性能显卡。
+This graphics card has no ray tracing.	这张显卡不支持 Ray Tracing。
+Field of View	视野
+How much you see at once.	数值越大，能看到的范围越广。
+Camera Distance	镜头距离
+How far the camera stays behind you.	调整镜头与角色的距离。
 Sharpening	锐化
-Makes the picture crisper.	让画面更清晰
-HUD Size	抬头显示器大小
-The size of the HUD.	HUD 的大小
-HUD Edge Distance	抬头显示器边距
-How far the HUD stays from the screen's edges.	HUD 与屏幕边缘的距离
-HUD Width	抬头显示器宽度
-Where the HUD sits on wide screens.	宽屏上 HUD 的位置
-Menu Size	菜单大小
-The size of the menus.	菜单的大小
+Makes the picture crisper.	让画面更清晰锐利。
 Motion Blur	动态模糊
-Blurs fast movement.	模糊快速移动的画面
+Blurs fast movement.	快速移动时产生模糊效果。
 Depth of Field	景深
-Blurs what is out of focus.	模糊焦点以外的事物
+Blurs what is out of focus.	模糊焦点以外的景物。
 Bloom	泛光
-A glow around bright lights.	明亮光源周围的光晕
+A glow around bright lights.	让强光周围产生光晕。
 Lens Flares	镜头光晕
-Reflections of bright lights in the lens.	强光在镜头上的反射
+Reflections of bright lights in the lens.	强光射入镜头时产生的光斑。
 Vignette	暗角
-Darker corners of the picture.	让画面四角变暗
+Darker corners of the picture.	让画面四角变暗。
 Film Grain	胶片颗粒
-Fine noise over the picture.	为画面加上细微噪点
+Fine noise over the picture.	为画面添加细微的颗粒感。
+Volume	音量
+How loud the game is.	调整游戏的音量。
+Audio Device	音频设备
+Where the sound comes out.	选择播放声音的设备。
+Speaker Setup	扬声器设置
+Automatic matches your audio device.	设为“自动”时根据音频设备决定。
+Mute in Background	后台静音
+Mutes the game while another window is in front.	切换到其他窗口时将游戏静音。
+The game already pauses in the background.	游戏在后台时会自动暂停。
+HUD Size	HUD 大小
+The size of the HUD.	调整 HUD 的大小。
+HUD Width	HUD 宽度
+How far the HUD spreads out on an ultrawide screen.	调整 HUD 在超宽屏上向两侧展开的程度。
+Only used on an ultrawide screen.	仅在超宽屏上可用。
+HUD Edge Distance	HUD 边距
+How far the HUD stays from the edges of the screen.	调整 HUD 与屏幕边缘的距离。
+Menu Size	菜单大小
+The size of the menus.	调整菜单的大小。
+Performance Overlay	性能 Overlay
+Shows the FPS and more in the corner.	在屏幕角落显示 FPS 等信息。
+Language	语言
+The language of voices, subtitles and menus.	语音、字幕和菜单的语言。
+Skip Intro Logos	跳过开场 Logo
+Starts at the title screen.	启动后直接进入标题画面。
+Pause in Background	后台暂停
+Pauses the game while another window is in front.	切换到其他窗口时暂停游戏。
+Needs a game restart.	重启游戏后生效。
 Mouse Sensitivity	鼠标灵敏度
-How fast the mouse turns the camera.	鼠标转动视角的速度
+How fast the mouse turns the camera.	调整鼠标转动视角的速度。
 Vertical Sensitivity	垂直灵敏度
-How fast the mouse turns the camera up and down.	鼠标上下转动视角的速度
-Invert Mouse X	鼠标左右反转
-Moving the mouse right looks left.	鼠标右移时向左看
-Invert Mouse Y	鼠标上下反转
-Moving the mouse forward looks down.	鼠标前移时向下看
+How fast the mouse looks up and down.	调整鼠标上下转动视角的速度。
+Invert Mouse X	反转鼠标 X 轴
+Moving the mouse right looks left.	鼠标右移时视角转向左侧。
+Invert Mouse Y	反转鼠标 Y 轴
+Moving the mouse forward looks down.	鼠标前移时视角转向下方。
 Button Prompts	按键提示
-The buttons the game shows. Automatic follows the last device used.	游戏显示的按钮。自动会跟随最后使用的设备
-Rebind Keys	更改按键
-Choose an action, then press its new key or mouse button.	选择操作，然后按下新的按键或鼠标键
-Rebind Controller	更改控制器按键
-Choose an action, then press its new controller button.	选择一个动作，再按下新的控制器按钮
-Reset Bindings	重置按键设置
-Puts all keys and mouse buttons back to default.	将所有按键和鼠标按钮恢复为默认
-Puts all controller buttons back to default.	将所有控制器按钮恢复为默认
-Controller	控制器
-Move Forward	向前移动
-Move Back	向后移动
-Move Left	向左移动
-Move Right	向右移动
+The buttons the game shows. Automatic follows what you play with.	游戏中显示的按键图标。设为“自动”时随你使用的设备切换。
+Keyboard & Mouse	键盘和鼠标
+Controller	手柄
+Choose an action, then press its new key or mouse button.	选择一项操作，然后按下新的按键或鼠标键。
+Choose an action, then press its new controller button.	选择一项操作，然后按下新的手柄按键。
+Change Key...	更改按键...
+Change Button...	更改手柄按键...
+Reset Bindings	恢复默认按键
+Puts all keys and mouse buttons back to default.	将所有键盘和鼠标按键恢复为默认。
+Puts all controller buttons back to default.	将所有手柄按键恢复为默认。
+Move Forward	前进
+Move Back	后退
+Move Left	左移
+Move Right	右移
 Main Attack	主要攻击
-Zoom	缩放
+Zoom	瞄准
 Heavy Attack	重攻击
 Special Power	特殊能力
 Jump	跳跃
 Dash	冲刺
-Melee	近战
-Karmic Actions	善恶行动
+Melee	近战攻击
+Karmic Actions	业力行动
 Interact	互动
-Karmic Attack	善恶攻击
-Ping	探测
+Karmic Attack	业力攻击
+Scan	扫描
 Pause Menu	暂停菜单
-D-pad Up	方向键上
-D-pad Left	方向键左
-D-pad Right	方向键右
-Left Stick (Press)	左摇杆（按下）
-Walks, runs and climbs.	行走、奔跑和攀爬
-Shoots where you aim.	射向你瞄准的地方
-Aims closer while held.	按住时拉近瞄准
-Fires a strong shot.	射出强力一击
-Your power's special attack.	当前力量的特殊攻击
-Jumps. Hold it in the air to glide.	跳跃。在空中按住可滑翔
-Dashes. With neon, hold it for light speed.	冲刺。使用霓虹时按住可达光速
-Strikes who is near.	攻击附近的敌人
-Subdues or executes enemies who are down.	制服或处决倒地的敌人
-Drains power and does the touchpad's part.	吸取力量并代替触摸板
-The strongest attack once it is charged.	充能后最强的攻击
-Shows what is near and where to go.	显示附近的事物和目的地
-Map, upgrades and options.	地图、升级和选项
-Used where the game asks for it.	在游戏要求时使用
-Speaker Setup	扬声器配置
-Automatic follows the audio device.	自动跟随音频设备
-Audio Device	音频设备
-The device that plays the sound.	播放声音的设备
-Volume	音量
-How loud the game is.	游戏的音量
-Mute in Background	后台时静音
-Mutes the game while another window is in front.	其他窗口在前台时静音
-Pause in Background	后台时暂停
-Pauses the game while another window is in front.	其他窗口在前台时暂停
-Skip Intro Logos	跳过开场标志
-Starts at the title screen.	从标题画面开始
-Language	语言
-The language of voices and texts.	语音和文字的语言
-Processor Cores	处理器核心
-The cores the game runs on.	游戏使用的核心
-Log Controls	记录操作
-Writes pressed keys and buttons to the log.	将按下的按键写入日志
-Needs a restart.	需要重新启动
+D-pad Up	十字键上
+D-pad Left	十字键左
+D-pad Right	十字键右
+Left Stick (Press)	按下左摇杆
+Walks, runs and climbs.	行走、奔跑和攀爬。
+Shoots where you aim.	向瞄准的位置射击。
+Aims closer while held.	按住可拉近视角瞄准。
+Fires a strong shot.	发射强力的一击。
+Your power's special attack.	当前能力的特殊攻击。
+Jumps. Hold it in the air to glide.	跳跃。在空中按住可滑翔。
+Dashes. With neon, hold it for light speed.	冲刺。使用霓虹能力时，按住可光速奔跑。
+Hits nearby enemies.	攻击附近的敌人。
+Subdues or executes enemies on the ground.	制服或处决倒地的敌人。
+Drains power. Also works as the touchpad.	吸收能量，也可代替触摸板。
+Your strongest attack, once charged.	攒满后可使用的最强攻击。
+Shows what is nearby and where to go.	显示附近的目标和前进方向。
+Map, upgrades and options.	地图、升级和选项。
+Used where the game asks for it.	在游戏提示时使用。
 Save Folder	存档文件夹
-Where saves are kept.	存放存档的位置
-Save Backups	存档备份
-How many backups to keep.	保留的备份数量
-Restore a Backup	还原备份
-Puts your saves back as they were.	将存档恢复原状
-Restore this backup?	要还原这个备份吗？
-Your saves of now are backed up first.	会先备份当前的存档
-Restored the backup of {}.	已还原 {} 的备份
-The backup can't be put back. Nothing was changed. {}	无法还原备份。未做任何更改。{}
-There is no backup yet.	尚无备份
+Where your saves are kept.	存档的保存位置。
+Backups to Keep	存档备份
+How many backups to keep.	保留的备份数量。
+Restore a Backup	恢复备份
+Restores your saves from a backup.	从备份中恢复存档。
+Restore this backup?	要恢复这个备份吗？
+Your current saves are backed up first.	会先备份当前的存档。
+Restored the backup of {}.	已恢复 {} 的备份。
+The backup can't be restored. Nothing was changed. {}	无法恢复备份，未做任何更改。{}
+There are no backups yet.	还没有备份。
 Import PS4 Save	导入 PS4 存档
-Put decrypted PS4 saves in {}.	请将解密的 PS4 存档放入 {}
-There is no PS4 save in {}.	{} 中没有 PS4 存档
-{} is imported.	已导入 {}
-{} saves are imported.	已导入 {} 个存档
+Put decrypted PS4 saves in {}.	请将解密后的 PS4 存档放入 {} 文件夹。
+There is no PS4 save in {}.	{} 文件夹中没有 PS4 存档。
+{} is imported.	已导入 {}。
+{} saves are imported.	已导入 {} 个存档。
 The save can't be imported. {}	无法导入存档。{}
-It is still encrypted or from another game.	它仍然加密，或属于其他游戏
-All ten save slots are full.	十个存档栏位都已满
+It is still encrypted or from another game.	文件尚未解密，或属于其他游戏。
+All ten save slots are full.	10 个存档位都已占满。
 Save Game	保存游戏
-Load Game	载入游戏
+Load Game	读取存档
 Delete a Save	删除存档
-New Save	新存档
-Keeps the saves that are there.	保留现有的存档
-Saved by the game at a checkpoint.	由游戏在检查点保存
-Saved by you.	由你保存
-There is no save.	没有存档
-Is this the one?	是这个吗？
-Write over this save?	要覆盖这个存档吗？
-The disk is too full to save.	磁盘空间不足，无法保存
-This save is damaged.	这个存档已损坏
-Something is wrong with the saves.	存档有问题
-The game was loaded.	已载入游戏
-The save was deleted.	已删除存档
-The game was saved.	已保存游戏
-Please wait.	请稍候
-Message	消息
+New Save	新建存档
+Keeps your other saves.	其他存档不受影响。
+Saved by the game at a checkpoint.	在检查点自动保存。
+Saved by you.	手动保存。
+There are no saves.	没有存档。
+Load this save?	要读取这个存档吗？
+Delete this save?	要删除这个存档吗？
+Save the game?	要保存游戏吗？
+Overwrite this save?	要覆盖这个存档吗？
+There isn't enough space to save.	空间不足，无法保存。
+This save is damaged.	这个存档已损坏。
+There is a problem with your saves.	存档出现问题。
+The game was loaded.	已读取存档。
+The save was deleted.	已删除存档。
+The game was saved.	已保存游戏。
+Please wait.	请稍候。
+Message	提示
 Error	错误
-Something went wrong ({}).	发生错误（{}）
+Something went wrong ({}).	出现错误（{}）。
 Trophy Earned	获得奖杯
 {} of {}	{} / {}
 Quit Game	退出游戏
-Ends the game. The last moments may not be saved.	结束游戏。最后片刻可能不会保存
+Back to the desktop. Unsaved progress is lost.	返回桌面。未保存的进度将会丢失。
 Keep Playing	继续游戏
 Quit to Desktop	退出到桌面
 Yes	是
@@ -208,152 +220,158 @@ Select	选择
 Change	更改
 Back	返回
 Default	默认
-Press a key	请按一个键
-Press a button	请按一个按钮
-The website closed in 2018. The next mission opens by itself.	网站已于2018年关闭，下一个任务会自动开启
+Press a key	请按下新按键
+Press a button	请按下手柄按键
+The website closed in 2018. The next mission opens by itself.	网站已于 2018 年关闭，下一个任务会自动开启。
 On	开启
 Off	关闭
-Small	小
-Full	完整
 Fast	快速
 Low	低
 High	高
 Max	最高
-Near	仅近处
-Everywhere	全部
-All Cores	所有核心
-One Half	其中一半
-Both Halves	两半
+Nearby Only	仅近处
+Everywhere	全场景
+FPS Only	仅 FPS
+Detailed	详细
 Custom	自定义
 Custom...	自定义...
-Enter a number from 20 to 1000.	请输入 20 到 1000 之间的数字
+Enter a number from 20 to 1000.	请输入 20 到 1000 之间的数字。
 {} (Custom)	{}（自定义）
-Same	与水平相同
+Same as Above	同上
 Automatic	自动
 Automatic ({})	自动（{}）
 Unlimited	无限制
-Display ({})	跟随显示器（{}）
-Windowed	窗口
+Match Screen	屏幕刷新率
+Match Screen ({})	屏幕刷新率（{}）
+Match Desktop	与桌面相同
+Windowed	窗口化
 Borderless	无边框窗口
 Fullscreen	全屏
-Same as Desktop	与桌面相同
-Centred	居中
+Centered	居中
 Full Width	全宽
+Original (PS4)	原版（PS4）
+{} %	{}%
+{} % (Original)	{}%（原版）
+{} (Original)	{}（原版）
 {} (Ultrawide)	{}（超宽屏）
-{} (Super Ultrawide)	{}（超级超宽屏）
-{} % (Supersampling)	{} %（超级采样）
-{} % (Native)	{} %（原生）
-{} % (Ultra Quality)	{} %（超高质量）
-{} % (Quality)	{} %（质量）
-{} % (Balanced)	{} %（平衡）
-{} % (Performance)	{} %（性能）
-{} % (Ultra Performance)	{} %（超级性能）
-Game's Filter	游戏默认过滤
-Keyboard & Mouse	键盘和鼠标
+{} (Super Ultrawide)	{}（极宽屏）
+{} % (Supersampling)	{}%（超采样）
+{} % (Native)	{}%（原生）
+Native AA	Native AA
+Quality	Quality
+Balanced	Balanced
+Performance	Performance
+Ultra Performance	Ultra Performance
 Stereo	立体声
-Surround	环绕音效
-System Folder	系统文件夹
+Surround	环绕声
+Saved Games Folder	系统存档文件夹
 Play	开始游戏
-Open Logs	打开日志
+Open Logs	查看日志
 Join the Discord	加入 Discord
 Uninstall	卸载
 Uninstall...	卸载...
 Update	更新
-Undo Update	撤销更新
+Undo Update	恢复旧版本
 Reset	重置
-Reset Settings...	重置设置...
+Reset Settings...	恢复默认设置...
 Game Folder	游戏文件夹
-The folder that holds the game and its update.	存放游戏及其更新的文件夹
-Choose...	选择...
+The folder that holds the game and its update.	存放游戏及其更新的文件夹。
+Choose...	浏览...
 Open	打开
-Check Files	检查文件
+Check Files	验证文件
 Stop	停止
-Checking the game's files, {} %	正在检查游戏文件，{} %
-Every file is undamaged.	所有文件都完好
-The game's files are fine.	游戏文件完好
-Choose the folder that holds the game and its update.	请选择存放游戏及其更新的文件夹
-The game isn't in this folder.	这个文件夹里没有游戏
-The update {} is missing. It goes in a folder named {}.	缺少更新 {}。请放入名为 {} 的文件夹
-{} is missing.	缺少 {}
-{} is still encrypted. The port needs decrypted files.	{} 仍处于加密状态。移植版需要解密后的文件
-{} is damaged.	{} 已损坏
-{} files are missing.	缺少 {} 个文件
-{} files are damaged.	{} 个文件已损坏
-All of them are in the logs.	全部都在日志中
-It holds {}. The port needs inFAMOUS Second Son.	内容是 {}。需要 inFAMOUS Second Son
-{} is untested but should play.	{} 未经测试，但应该可以运行
-The port doesn't know this release's program yet. Please report it.	此版本的程序尚未支持。请反馈
-The update is version {}. The port needs {}.	更新版本为 {}。移植版需要 {}
+Checking the game's files, {} %	正在验证游戏文件，{}%
+Every file is intact.	所有文件均完好无损。
+Game found, version {}	已找到游戏，版本 {}
+Choose the folder that holds the game and its update.	请选择存放游戏及其更新的文件夹。
+The game isn't in this folder.	这个文件夹中没有游戏。
+Update {} is missing. Put it in a folder named {}.	缺少更新 {}。请将其放入名为 {} 的文件夹。
+{} is missing.	缺少 {}。
+{} is still encrypted. The port needs decrypted files.	{} 尚未解密。移植版需要解密后的文件。
+{} is damaged.	{} 已损坏。
+{} files are missing.	缺少 {} 个文件。
+{} files are damaged.	{} 个文件已损坏。
+The logs list all of them.	完整列表请查看日志。
+This is {}. The port needs inFAMOUS Second Son.	这是 {}。移植版需要 inFAMOUS Second Son。
+{} is untested but should work.	{} 未经测试，但应该可以正常运行。
+This version of the game isn't supported yet. Please report it.	暂不支持这个版本的游戏。请向我们反馈。
+The update is version {}. The port needs {}.	现有更新为 {}。移植版需要 {}。
 Safe Mode	安全模式
-Starts once in a window with default settings.	以默认设置在窗口中启动一次
+Starts once in a window with default settings.	以默认设置在窗口中启动一次。
 Desktop Shortcut	桌面快捷方式
 Start Menu Shortcut	开始菜单快捷方式
-Menu Entry	菜单项
-Check for Updates	检查更新
-Looks for a new version at every start.	每次启动时查找新版本
-Restore	还原
+App Menu Shortcut	应用菜单快捷方式
+Check for Updates	自动检查更新
+Looks for a new version when the launcher starts.	启动器打开时检查新版本。
+Restore	恢复
 Cancel	取消
 Close	关闭
-Backup of {}	{}的备份
-No Backup	无备份
-There is no PS4 save in that folder.	该文件夹中没有 PS4 存档
-Press the new key for {}. Escape keeps {}.	按下{}的新按键。Esc 保留 {}
-Press the new button for {}. Escape keeps {}.	按下{}的新按键。Esc 保留 {}
-All keys and buttons are back to default.	所有按键已恢复默认
-Put all settings back to default?	将所有设置恢复默认？
-All settings are back to default.	所有设置已恢复默认
-The settings can't be read now.	目前无法读取设置
-The settings can't be written. {}	无法写入设置。{}
-Remove the port from this PC? The game's files stay.	是否要从此电脑删除移植版？游戏文件会保留
+Backup of {}	{} 的备份
+Backups	存档备份
+No Backup	没有备份
+There is no PS4 save in that folder.	这个文件夹中没有 PS4 存档。
+Press the new key for {}. Esc keeps {}.	请为“{}”按下新按键。按 Esc 可保留 {}。
+Press the new button for {}. Esc keeps {}.	请为“{}”按下新的手柄按键。按 Esc 可保留 {}。
+All keys and buttons are back to default.	所有按键均已恢复默认。
+Put all settings back to default?	要将所有设置恢复为默认吗？
+All settings are back to default.	所有设置均已恢复默认。
+The settings can't be read.	无法读取设置。
+The settings can't be saved. {}	无法保存设置。{}
+Remove the port from this PC? The game's files stay.	要从这台电脑上卸载移植版吗？游戏文件会保留。
 Delete saves too	同时删除存档
-The port is removed.	移植版已删除
-The port is removed. Delete what is left by hand. {}	移植版已删除。请手动删除剩余内容。{}
-Settings are chosen for {}.	已为 {} 选择设置
-Choosing settings for this PC...	正在为这台电脑选择设置...
-Preparing for your graphics card, {} %	正在为你的显卡准备，{} %
-Play now? The game may stutter until your graphics card is prepared.	现在要玩吗？显卡准备好之前可能会卡顿
-Play Now	立即游玩
-Wait	等待
-The game starts when your graphics card is prepared, {} %	显卡准备好后游戏就会开始，{} %
-Settings and saves came along from {}.	已从 {} 带来设置和存档
-Settings and saves didn't all come along. {}	部分设置和存档未能带过来。{}
+The port is removed.	移植版已卸载。
+The port is removed. Delete the rest by hand. {}	移植版已卸载。请手动删除剩余文件。{}
+Settings chosen for your {}.	已根据你的 {} 选择合适的设置。
+Choosing settings for this PC...	正在为这台电脑选择合适的设置...
+Shaders	Shader
+Not prepared yet, takes a few minutes	尚未准备，需要几分钟
+Preparing shaders, {} %	正在准备 Shader，{}%
+Ready	已就绪
+Ready, except for some shaders	部分 Shader 无法准备
+Prepare Shaders	准备 Shader
+The shaders are ready.	Shader 已就绪。
+The shaders aren't prepared yet. The game may stutter without them.	Shader 尚未准备。直接开始的话，游戏可能会卡顿。
+Play Anyway	直接开始
+Settings and saves were carried over from {}.	已从 {} 继承设置和存档。
+Some settings or saves weren't carried over. {}	部分设置或存档未能继承。{}
 The shortcut can't be changed. {}	无法更改快捷方式。{}
-Version {} is out.	版本 {} 已发布
-Downloading version {}, {} %	正在下载版本 {}，{} %
+Version {} is out.	新版本 {} 已发布。
+Downloading version {}, {} %	正在下载版本 {}，{}%
 Installing...	正在安装...
-Version {} is installed.	版本 {} 已安装
-The update was interrupted. The old version is back.	更新被中断。已恢复旧版本
-The new version didn't start. The old one is back.	新版本未能启动。已恢复旧版本
-Close the game first.	请先关闭游戏
-The download stopped. {}	下载已停止。{}
-The download isn't right. Nothing was changed.	下载内容不正确。未做任何更改
-The disk can't take the update. {}	磁盘无法完成更新。{}
-Download DLSS	下载 DLSS
+Version {} is installed.	版本 {} 已安装。
+The update was interrupted. The old version is back.	更新中断，已恢复旧版本。
+The new version didn't start. The old one is back.	新版本无法启动，已恢复旧版本。
+Close the game first.	请先关闭游戏。
+The download stopped. {}	下载中断。{}
+The download is damaged. Nothing was changed.	下载的文件已损坏，未做任何更改。
+The update can't be installed. {}	无法安装更新。{}
+The file can't be saved. {}	无法保存文件。{}
 Download	下载
-Download DLSS from NVIDIA? By doing so you accept NVIDIA's license.	从 NVIDIA 下载 DLSS？下载即表示接受 NVIDIA 的许可协议
+DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS 需要 NVIDIA 提供的文件。现在下载吗？下载即表示你接受 NVIDIA 的许可协议。
 License	许可协议
-Downloading DLSS, {} %	正在下载 DLSS，{} %
-DLSS is ready.	DLSS 已就绪
-There are no logs yet.	尚无日志
-The game is running.	游戏正在运行
+Not Now	以后再说
+Downloading DLSS, {} %	正在下载 DLSS，{}%
+DLSS is ready.	DLSS 已就绪。
+There are no logs yet.	还没有日志。
+The game is running.	游戏正在运行。
 The game can't be started. {}	无法启动游戏。{}
-The game didn't end properly last time. Safe Mode may help.	游戏上次未正常结束。可尝试安全模式
-The game was ended from outside.	游戏被外部强制结束
-The game was started in a way it doesn't know.	游戏以无法识别的方式启动
-The graphics card stopped answering. A current driver may help.	显卡停止响应。更新驱动可能有帮助
-The game is already running.	游戏已在运行
-The game's files weren't found.	找不到游戏文件
-The game's files aren't right.	游戏文件不正确
-The port needs inFAMOUS Second Son with update 1.07.	需要 inFAMOUS Second Son 和更新 1.07
-The game needs Vulkan 1.3. A current graphics driver may help.	游戏需要 Vulkan 1.3。更新显卡驱动程序可能有帮助
-The port can't write to its folder. The disk may be full.	移植版无法写入其文件夹。磁盘可能已满。
-Another program is in the way of the game. Close overlays and try again.	有其他程序妨碍游戏。请关闭叠加层后重试
-This PC's processor is too old for the game.	此电脑的处理器过旧，无法运行游戏
-The PC ran out of memory. Close other programs and try again.	电脑内存不足。请关闭其他程序后重试
-The game couldn't start. The logs show what happened.	游戏无法启动。日志中有原因
-The game stopped because of a fault. The logs show what happened.	游戏因错误而停止。日志中有原因
-The game crashed. The logs show what happened.	游戏崩溃了。日志中有原因
-Space	空格键
+The game didn't close properly last time. Safe Mode may help.	游戏上次没有正常关闭。可以试试安全模式。
+The game was closed by another program.	游戏被其他程序关闭了。
+The game was started the wrong way. Use the launcher.	游戏的启动方式不正确。请使用启动器。
+The graphics driver stopped responding. Updating it may help.	显卡驱动停止响应。更新驱动可能会有帮助。
+The game is already running.	游戏已经在运行了。
+The game's files weren't found.	找不到游戏文件。
+The game's files are incomplete or damaged.	游戏文件不完整或已损坏。
+The port needs inFAMOUS Second Son with update 1.07.	移植版需要已更新到 1.07 的 inFAMOUS Second Son。
+The game needs Vulkan 1.3. Updating your graphics driver may help.	游戏需要 Vulkan 1.3。更新显卡驱动可能会有帮助。
+The port can't write to its folder. The disk may be full.	移植版无法写入自己的文件夹。磁盘可能已满。
+Another program is blocking the game. Close overlays and try again.	其他程序干扰了游戏运行。请关闭 Overlay 后重试。
+Your processor is too old for the game.	你的处理器太旧，无法运行游戏。
+Your PC ran out of memory. Close other programs and try again.	电脑内存不足。请关闭其他程序后重试。
+The game couldn't start. The logs show what happened.	游戏无法启动。原因请查看日志。
+The game stopped because of an error. The logs show what happened.	游戏因错误而停止。原因请查看日志。
+The game crashed. The logs show what happened.	游戏崩溃了。原因请查看日志。
+Space	空格
 Enter	Enter
 Backspace	Backspace
 Esc	Esc
@@ -366,10 +384,10 @@ Page Up	Page Up
 Delete	Delete
 End	End
 Page Down	Page Down
-Right Arrow	向右键
-Left Arrow	向左键
-Down Arrow	向下键
-Up Arrow	向上键
+Right Arrow	方向键右
+Left Arrow	方向键左
+Down Arrow	方向键下
+Up Arrow	方向键上
 Num Lock	Num Lock
 Menu Key	菜单键
 Left Ctrl	左 Ctrl
@@ -392,10 +410,10 @@ LMB	左键
 RMB	右键
 MMB	中键
 Numpad {}	小键盘 {}
-D-pad Down	方向键下
+D-pad Down	十字键下
 Cross	× 键
 Circle	○ 键
 Square	□ 键
 Triangle	△ 键
 Mouse	鼠标
-Move	移动
+Move	移动键

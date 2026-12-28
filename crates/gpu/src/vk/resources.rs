@@ -129,6 +129,10 @@ impl View {
 }
 
 impl Buffer {
+    /// Whether it has memory of its own. (`Gpu::spread`'s has none at first.)
+    pub(crate) fn has_memory(&self) -> bool {
+        self.memory.size > 0
+    }
     /// The processor's view of it; null for device memory.
     pub fn ptr(&self) -> *mut u8 {
         self.memory.ptr

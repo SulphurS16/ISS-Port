@@ -126,12 +126,21 @@ pub struct Key {
 }
 pub const NO_RECORD: u8 = 0xFF;
 
+/// When a program is made: at once, when nothing else waits, or only by whoever asks for it.
+#[derive(Clone, Copy, PartialEq)]
+enum When {
+    Now,
+    Later,
+    Never,
+}
+
 /// A pipeline an earlier run made, by its programs' hashes: the store from which the next runs make them before any draw needs
 /// them (`Programs::keep_pipelines`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Kept {
-    vertex: u64,
-    pixel: u64,
+pub struct Kept {
+    pub vertex: u64,
+    /// 0: none.
+    pub pixel: u64,
     blend: [u32; 8],
     mask: u32,
     colors: [u8; 8],
@@ -159,6 +168,8 @@ fn topology(n: u8) -> Topology {
 pub struct Planned {
     key: Key,
     made: OnceLock<Option<Pipeline>>,
+    /// The same that reads its buffers' formats while running, where only that is there (`instead`).
+    instead: OnceLock<Option<&'static Planned>>,
 }
 
 impl Planned {
@@ -170,14 +181,9 @@ impl Planned {
         if let Some(x) = self.made.get() {
             return x.as_ref();
         }
-        // (The programs for just these formats are still being made, by a helper, who was told at the first draw: until then the draw takes the ones that read them
-        // while running, if those are there. A set nobody knew before would otherwise hold a frame up.)
-        if self.key.formats != [0; 2] && !p.there(&self.key) {
-            let plain = Key { formats: [0; 2], ..self.key };
-            if p.there(&plain) {
-                p.plain.fetch_add(1, Relaxed);
-                return p.plan(&plain, false).get(p);
-            }
+        if let Some(x) = self.instead(p) {
+            p.plain.fetch_add(1, Relaxed);
+            return x.get(p);
         }
         let t = std::time::Instant::now();
         let slow = |t: std::time::Instant| {
@@ -201,6 +207,18 @@ impl Planned {
         p.note(t);
         slow(t);
         r
+    }
+    /// Formats nobody foresaw: the draw takes the programs that read them while running, which are prepared for every one, for as long as this run lasts. Nothing is compiled for them beside that, for
+    /// NVIDIA's driver then keeps whoever wants something that is ready waiting for it, 15 to 65 ms. (After the owner's SOTC port, ff9a465, 2026-12-28. Until then only what was already in memory
+    /// counted, where hardly any lies, and the frame waited for a compiler.) None: what the key asks for is there, or nothing of either is.
+    fn instead(&self, p: &Programs) -> Option<&'static Planned> {
+        if self.key.formats == [0; 2] {
+            return None;
+        }
+        *self.instead.get_or_init(|| {
+            let plain = Key { formats: [0; 2], ..self.key };
+            (!p.ready(&self.key) && p.ready(&plain)).then(|| p.plan(&plain, false))
+        })
     }
 }
 
@@ -312,11 +330,20 @@ fn other_shapes(l: Vec<(u32, Shape, Class)>) -> Vec<Vec<(u32, Shape, Class)>> {
         Shape::Cube => Some(Shape::D2Array),
         _ => None,
     };
-    let other: Vec<(u32, Shape, Class)> = l.into_iter().filter_map(|(r, s, c)| Some((r, flat(s)?, c))).collect();
-    // (Many with many such: all of them, and the first few by themselves.)
-    let mut out: Vec<_> = other.iter().take(4).map(|x| vec![*x]).collect();
+    let other: Vec<(u32, Shape, Class)> = l.iter().filter_map(|&(r, s, c)| Some((r, flat(s)?, c))).collect();
+    // (Many with many such: all of them, and the first few by themselves and in pairs.)
+    let few = &other[..other.len().min(4)];
+    let mut out: Vec<_> = few.iter().map(|x| vec![*x]).collect();
+    if other.len() > 2 {
+        out.extend(few.iter().enumerate().flat_map(|(i, x)| few[i + 1..].iter().map(|y| vec![*x, *y])));
+    }
     if other.len() > 1 {
         out.push(other);
+    }
+    // (A program that takes what it reads as whole numbers may be given pictures of light.)
+    let light: Vec<_> = l.iter().filter(|x| x.2 != Class::Float).map(|&(r, s, _)| (r, s, Class::Float)).collect();
+    if !light.is_empty() {
+        out.push(light);
     }
     out
 }
@@ -402,13 +429,14 @@ impl Programs {
 
     /// A program of the game's, translated once however often it comes; helpers begin with it at once.
     pub fn add(&self, name: &str, source: shaders::Program) -> &'static Program {
-        self.put(name, source, false)
+        self.put(name, source, When::Now)
     }
     /// A program read from a package before the game uses it: helpers make it when nothing else waits.
     pub fn add_later(&self, name: &str, source: shaders::Program) -> &'static Program {
-        self.put(name, source, true)
+        self.put(name, source, When::Later)
     }
-    fn put(&self, name: &str, source: shaders::Program, later: bool) -> &'static Program {
+    fn put(&self, name: &str, source: shaders::Program, when: When) -> &'static Program {
+        let later = when != When::Now;
         let h = source.key();
         let mut l = self.by_hash.lock();
         if let Some(p) = l.get(&h) {
@@ -460,6 +488,9 @@ impl Programs {
             p.looks.store(0, Relaxed);
         }
         l.insert(h, p);
+        if when == When::Never {
+            return p;
+        }
         let kept = self.kept_with(h, &l);
         drop(l);
         if later {
@@ -497,6 +528,7 @@ impl Programs {
                     let planned = self.slots.lock().pop_front();
                     if let Some(s) = planned {
                         drop(q);
+                        let s = s.instead(self).unwrap_or(s);
                         s.made.get_or_init(|| self.make(&s.key).map_err(|e| gpu::say(2, &e)).ok());
                         q = self.queue.lock();
                         continue;
@@ -593,11 +625,10 @@ impl Programs {
     pub fn make_once(&self, source: &shaders::Program) -> Result<bool, String> {
         let h = source.key();
         let images = self.known.read().0.get(&h).cloned().unwrap_or_default();
-        // (For each set of formats its buffers are known with; for any where none is.)
+        // (For each set of formats its buffers are known with, and in any case as one that reads them while running: what a draw nobody foresaw takes, `Planned::instead`. Until 2026-12-28 that one was
+        // made only where no set was known.)
         let mut sets = if FORMATS.load(Relaxed) { self.sets.of(h) } else { vec![] };
-        if sets.is_empty() {
-            sets.push(vec![]);
-        }
+        sets.push(vec![]);
         let mut new = false;
         let light = self.uses.is_light(h);
         for f in &sets {
@@ -609,7 +640,13 @@ impl Programs {
             }
         }
         for v in self.others(source, h, &images) {
-            new |= self.make_form(source, h, v, &[])?;
+            for f in &sets {
+                new |= self.make_form(source, h, v.clone(), f)?;
+            }
+        }
+        // (Its corners alone, for ray tracing, which can be switched on at any time.)
+        if self.g.caps.rays && source.stage == Stage::Vertex {
+            new |= self.make_form(source, h, Variant { images, corners: true, ..Default::default() }, &[])?;
         }
         Ok(new)
     }
@@ -643,9 +680,18 @@ impl Programs {
         if flat.is_empty() || source.stage == Stage::Compute { Ok(false) } else { self.make_form(source, h, Variant { images: flat, ..Default::default() }, &[]) }
     }
     fn make_form(&self, source: &shaders::Program, h: u64, v: Variant, formats: &[u32]) -> Result<bool, String> {
-        let key = sets::key(kind_key(form_key(h, &v), kind_of(source.stage)), formats);
+        let key = sets::key(kind_key(form_key(h, &v), if v.corners { CORNERS_KIND } else { kind_of(source.stage) }), formats);
         if self.store_made.name(key).is_some_and(|n| self.g.is_kept(&n)) && self.store_made.has_said(h) {
             return Ok(false);
+        }
+        // (Without parts a program that draws is made with the one it is drawn with: `make_whole`. Only what is said of it is of use before.)
+        if !self.g.caps.parts && source.stage != Stage::Compute && !v.corners {
+            let new = !self.store_made.has_said(h);
+            if new {
+                self.translated.fetch_add(1, Relaxed);
+                self.store_made.put_said(h, &source.translate(&self.options, &Variant::default())?);
+            }
+            return Ok(new);
         }
         self.translated.fetch_add(1, Relaxed);
         let s = source.translate(&self.options, &v)?;
@@ -659,7 +705,7 @@ impl Programs {
         let d = PipelineDesc { samples: 1, clamp_depth: true, ..Default::default() };
         match source.stage {
             Stage::Compute => self.store_made.put_name(key, self.g.compute(&m, if s.wave64 { 64 } else { self.options.subgroup_size })?.name()),
-            _ if !self.g.caps.parts => {}
+            _ if v.corners => self.store_made.put_name(key, self.g.compute(&m, 0)?.name()),
             Stage::Pixel => self.store_made.put_name(key, self.g.part_pixel(&PipelineDesc { pixel: Some(&m), constants: [&[], formats], ..d })?.name()),
             _ => self.store_made.put_name(key, self.g.part_front(&PipelineDesc { vertex: Some(&m), constants: [formats, &[]], ..d })?.name()),
         }
@@ -693,9 +739,12 @@ impl Programs {
             }
         }
     }
-    /// A form's part of its kind, for each set of formats its buffers are known to have, or as it reads them while running where none is known.
+    /// A form's part of its kind, for each set of formats its buffers are known to have and that was made before, or as it reads them while running. (What a draw of this run brought isn't compiled now:
+    /// `Planned::instead`. Until 2026-12-28 helpers made some 120 such parts in the first seconds, up to 0.7 s each, and whoever wanted anything of the driver waited behind them.)
     fn parts_known(&self, p: &Program, f: &'static Form) -> bool {
-        let (kind, l) = (kind_of(p.source.stage), sets::numbers(&p.sets));
+        let kind = kind_of(p.source.stage);
+        let made = |n: &u16| self.store_made.name(sets::key(kind_key(f.key, kind), self.sets.words(*n))).is_some_and(|x| self.g.is_kept(&x));
+        let l: Vec<u16> = sets::numbers(&p.sets).into_iter().filter(made).collect();
         if l.is_empty() { self.part(f, kind, 0).is_some() } else { l.iter().all(|n| self.part(f, kind, *n).is_some()) }
     }
     /// What can be made of a program before any draw: its compute pipeline, or its module and the part of its kind.
@@ -713,7 +762,7 @@ impl Programs {
         let v = Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() };
         let kept = |formats: &[u32]| self.store_made.name(sets::key(kind_key(form_key(p.hash, &v), kind_of(p.source.stage)), formats)).is_some_and(|n| self.g.is_kept(&n));
         let l = sets::numbers(&p.sets);
-        if l.is_empty() { kept(&[]) } else { l.iter().all(|n| kept(self.sets.words(*n))) }
+        kept(&[]) || !l.is_empty() && l.iter().all(|n| kept(self.sets.words(*n)))
     }
     /// The formats of a draw's buffers as its registers lead to them, by the number of their set, for `Key::formats`; 0: they aren't known, or the program has met too
     /// many: it reads them while running. (So it does while a helper is still at its translation, which says where they stand: the next draws know.)
@@ -735,6 +784,21 @@ impl Programs {
         let (v, p): (&'static Program, Option<&'static Program>) = unsafe { (&*(k.vertex as *const Program), (k.pixel as *const Program).as_ref()) };
         let there = |f: Option<&'static Form>, kind, formats| f.is_some_and(|f| self.parts.read().contains_key(&(f as *const Form as usize, kind, formats)));
         there(self.vertex_form(v, k, false), if k.lines { LINES_PART } else { FRONT_PART }, k.formats[0]) && p.is_none_or(|p| there(self.pixel_form(p, v, k, false), PIXEL_PART, k.formats[1]))
+    }
+    /// Whether nobody would have to wait for a compiler: both its parts are made, or lie in the store. (Asked once for each pipeline.)
+    fn ready(&self, k: &Key) -> bool {
+        if self.there(k) {
+            return true;
+        }
+        if !self.g.caps.parts {
+            return false;
+        }
+        // SAFETY: as in `there`.
+        let (v, p): (&'static Program, Option<&'static Program>) = unsafe { (&*(k.vertex as *const Program), (k.pixel as *const Program).as_ref()) };
+        let lies = |f: Option<&'static Form>, kind, n: u16| {
+            f.is_some_and(|f| self.parts.read().contains_key(&(f as *const Form as usize, kind, n)) || self.store_made.name(sets::key(kind_key(f.key, kind), self.sets.words(n))).is_some_and(|x| self.g.is_kept(&x)))
+        };
+        lies(self.vertex_form(v, k, true), if k.lines { LINES_PART } else { FRONT_PART }, k.formats[0]) && p.is_none_or(|p| lies(self.pixel_form(p, v, k, true), PIXEL_PART, k.formats[1]))
     }
     /// The form of its vertex program a draw takes. `new`: made if there is none yet.
     fn vertex_form(&self, v: &'static Program, k: &Key, new: bool) -> Option<&'static Form> {
@@ -829,9 +893,19 @@ impl Programs {
     }
 
     /// Reads the pipelines earlier runs made from a file, to make each again as soon as its programs are there; new ones go there.
-    pub fn keep_pipelines(&self, file: std::path::PathBuf) {
+    ///
+    /// `shipped`: those the port's own test runs met. They count on cards that can't join a pipeline from parts (AMD's RX 400 and 500 and Vega): there every pair of programs is a pipeline of its own, which
+    /// takes a compiler up to half a second, and a pair can only be made ahead of play where it is known. (2026-12-28. Until then such a card had nothing ready that draws, and said it had.)
+    pub fn keep_pipelines(&self, file: std::path::PathBuf, shipped: &str) {
+        let shipped = if self.g.caps.parts {
+            ""
+        } else {
+            // (With a pipeline for each set of formats besides there would be several times as many.)
+            FORMATS.store(false, Relaxed);
+            shipped
+        };
         let mut s = self.store.lock();
-        for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+        for l in shipped.lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
             let n: Vec<u64> = l.split_whitespace().filter_map(|x| u64::from_str_radix(x, 16).ok()).collect();
             let [vertex, pixel, rest @ ..] = &n[..] else { continue };
             let [b0, b1, b2, b3, b4, b5, b6, b7, mask, c0, c1, c2, c3, c4, c5, c6, c7, depth, topology, lines, r0, r1, ref cut @ ..] = rest[..] else { continue };
@@ -857,6 +931,42 @@ impl Programs {
         s.file = std::fs::OpenOptions::new().append(true).create(true).open(&file).map_err(|e| gpu::say(1, &format!("pipelines made can't be kept: {e}"))).ok();
     }
 
+    /// The pipelines known from lists, where the card needs each in one piece (`keep_pipelines`); none where it joins them from parts.
+    /// The second time, `true`, for those one of whose programs looks for light in display values from some moment on (`Variant::degamma`): made once all others are.
+    pub fn whole_ones(&self) -> Vec<(Kept, bool)> {
+        if self.g.caps.parts {
+            return vec![];
+        }
+        let l: Vec<Kept> = self.store.lock().known.iter().copied().collect();
+        let light = l.iter().filter(|k| self.uses.is_light(k.vertex) || self.uses.is_light(k.pixel)).map(|k| (*k, true)).collect::<Vec<_>>();
+        l.into_iter().map(|k| (k, false)).chain(light).collect()
+    }
+    /// Has the driver make one of them, for the store: with its programs, as they lie in the game's packages.
+    pub fn make_whole(&self, k: &Kept, light: bool, vertex: &shaders::Program, pixel: Option<&shaders::Program>) -> Result<(), String> {
+        let v = self.put("vs", vertex.clone(), When::Never);
+        let p = pixel.map(|p| self.put("ps", p.clone(), When::Never));
+        if light {
+            [Some(v), p].into_iter().flatten().filter(|x| self.uses.is_light(x.hash)).for_each(|x| x.degamma.store(true, Relaxed));
+        }
+        self.make(&Programs::key_of(k, v, p)).map(drop)
+    }
+    fn key_of(k: &Kept, v: &'static Program, p: Option<&'static Program>) -> Key {
+        Key {
+            vertex: v as *const Program as usize,
+            pixel: p.map_or(0, |p| p as *const Program as usize),
+            blend: k.blend,
+            mask: k.mask,
+            colors: k.colors.map(Format),
+            depth: Format(k.depth),
+            topology: topology(k.topology),
+            lines: k.lines,
+            again: v.again() as u8 | (p.is_some_and(|p| p.again()) as u8) << 1 | (v.degamma() as u8) << 2 | (p.is_some_and(|p| p.degamma()) as u8) << 3,
+            record: k.record,
+            cut: k.cut,
+            formats: [0; 2],
+        }
+    }
+
     /// The pipelines kept from earlier runs that a program just there completes.
     fn kept_with(&self, h: u64, programs: &HashMap<u64, &'static Program>) -> Vec<Key> {
         let s = self.store.lock();
@@ -868,20 +978,7 @@ impl Programs {
                 // (One for each set of formats its programs are known with; as they read them while running where none is.)
                 let known = |p: Option<&'static Program>| Some(p.map_or(vec![], |p| sets::numbers(&p.sets))).filter(|l| !l.is_empty()).unwrap_or(vec![0]);
                 let (fronts, pixels) = (known(Some(v)), known(p));
-                let one = Key {
-                    vertex: v as *const Program as usize,
-                    pixel: p.map_or(0, |p| p as *const Program as usize),
-                    blend: k.blend,
-                    mask: k.mask,
-                    colors: k.colors.map(Format),
-                    depth: Format(k.depth),
-                    topology: topology(k.topology),
-                    lines: k.lines,
-                    again: v.again() as u8 | (p.is_some_and(|p| p.again()) as u8) << 1 | (v.degamma() as u8) << 2 | (p.is_some_and(|p| p.degamma()) as u8) << 3,
-                    record: k.record,
-                    cut: k.cut,
-                    formats: [0; 2],
-                };
+                let one = Programs::key_of(k, v, p);
                 Some(fronts.iter().flat_map(|a| pixels.iter().map(|b| Key { formats: [*a, *b], ..one })).collect::<Vec<_>>())
             })
             .flatten()
@@ -1041,7 +1138,9 @@ impl Programs {
                     self.in_frame.0.fetch_add(1, Relaxed);
                 }
                 let known = self.store_made.name(key).and_then(|n| self.g.compute_known(&n, lanes));
-                let x = known.map_or_else(|| { self.unprepared(f, &[]); self.words(f) }.and_then(|w| self.g.compute(&self.g.module(&w)?, lanes)).inspect(|x| self.store_made.put_name(key, x.name())), Ok).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
+                // (Where the driver hands no finished work out, it finds what it once made by itself.)
+                let made = self.store_made.name(key).is_some_and(|n| self.g.is_kept(&n));
+                let x = known.map_or_else(|| { if !made { self.unprepared(f, &[]) }; self.words(f) }.and_then(|w| self.g.compute(&self.g.module(&w)?, lanes)).inspect(|x| self.store_made.put_name(key, x.name())), Ok).map_err(|e| gpu::say(2, &format!("{}: {e}", p.name))).ok()?;
                 self.g.call_pipeline(&x, || p.name.clone());
                 Some(x)
             })
@@ -1171,7 +1270,7 @@ impl Programs {
         if let Some(p) = l.get(k) {
             return p;
         }
-        let s: &'static Planned = Box::leak(Box::new(Planned { key: *k, made: OnceLock::new() }));
+        let s: &'static Planned = Box::leak(Box::new(Planned { key: *k, made: OnceLock::new(), instead: OnceLock::new() }));
         l.insert(*k, s);
         drop(l);
         if !begin {
@@ -1221,7 +1320,7 @@ impl Programs {
             .into_iter()
             .flatten()
             .collect();
-            gpu::say(0, &format!("not prepared: {} ({:016x}, {}){}", f.program.name, f.program.hash, ["used everywhere", "used somewhere", "never seen used"][self.uses.rarity(f.program.hash).min(2)], if how.is_empty() { String::new() } else { format!(": {}", how.join(", ")) }));
+            gpu::say(0, &format!("not prepared: {} ({:016x}, {}){}", f.program.name, f.program.hash, ["used everywhere", "used somewhere", "never seen used"][self.uses.rarity(f.program.hash).min(2)], if how.is_empty() { String::new() } else { format!(": {}", how.join(", ")) } + if self.store_made.has_said(f.program.hash) { "" } else { "; nothing of it was" }));
         }
     }
     /// A draw's pipeline joined from parts; None: one of them can't be had.
@@ -1349,4 +1448,60 @@ fn blend(w: u32, mask: u8) -> Blend {
     let color = [factor(w), factor(w >> 8), op(w >> 5)];
     let alpha = if w >> 29 & 1 != 0 { [factor(w >> 16), factor(w >> 24), op(w >> 21)] } else { color };
     Blend { enable: w >> 30 & 1 != 0, color, alpha, mask }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shaders::package;
+
+    /// How far the rule goes for pictures that aren't of the kind their program's code suggests (`other_shapes`), against those play has put right:
+    /// `ISS_CACHE=<the game's art/cache> cargo test -p gnm --release -- --ignored shapes_by_rule --nocapture`.
+    #[test]
+    #[ignore]
+    fn shapes_by_rule() {
+        let of = |n: &str, l: &str| l.split(',').nth(if n == "shape" { 1 } else { 2 }).unwrap().parse::<usize>().unwrap();
+        let mut list: HashMap<u64, Vec<(u32, Shape, Class)>> = include_str!("../../../data/images-put-right.txt")
+            .lines()
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                let k = u64::from_str_radix(w.next()?, 16).ok()?;
+                Some((k, w.map(|x| (x.split(',').next().unwrap().parse().unwrap(), SHAPES[of("shape", x)], CLASSES[of("class", x)])).collect()))
+            })
+            .collect();
+        let all = list.len();
+        let (mut right, mut wrong, mut seen, mut forms) = (0, vec![], HashSet::new(), HashMap::<usize, usize>::new());
+        for e in std::fs::read_dir(std::env::var("ISS_CACHE").unwrap()).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if !name.ends_with(".xpps") || name.ends_with(".hires.xpps") {
+                continue;
+            }
+            for (stage, head, code) in package::find(&e.path()) {
+                let Ok(p) = shaders::Program::new(stage, &head, &code) else { continue };
+                if !seen.insert(p.key()) {
+                    continue;
+                }
+                // (`ISS_ALL=1`: how many forms the rule asks for in all, which takes a while.)
+                let want = list.remove(&p.key());
+                if want.is_none() && std::env::var("ISS_ALL").is_err() {
+                    continue;
+                }
+                let Ok(s) = p.translate(&Options::default(), &Variant::default()) else { continue };
+                let is: Vec<_> = s.sources.iter().map(|x| (x.image.resource, x.image.shape, x.image.class)).collect();
+                *forms.entry(other_shapes(is.clone()).len()).or_default() += 1;
+                let Some(want) = want else { continue };
+                if other_shapes(is.clone()).iter().any(|l| l.len() == want.len() && l.iter().all(|x| want.contains(x))) {
+                    right += 1;
+                } else {
+                    let was: Vec<_> = want.iter().map(|w| is.iter().find(|i| i.0 == w.0).map(|i| (i.1, i.2))).collect();
+                    wrong.push(format!("{:016x} {:?}: {want:?} where its code says {was:?}, of {} pictures {:?}", p.key(), stage, is.len(), is.iter().map(|x| x.1).collect::<Vec<_>>()));
+                }
+            }
+        }
+        println!("{all} programs put right: {right} by rule, {} not, {} not found", wrong.len(), list.len());
+        wrong.iter().for_each(|w| println!("  {w}"));
+        let mut l: Vec<_> = forms.into_iter().collect();
+        l.sort();
+        println!("programs by how many further forms the rule asks for: {l:?}, {} forms", l.iter().map(|x| x.0 * x.1).sum::<usize>());
+    }
 }

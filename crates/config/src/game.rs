@@ -168,7 +168,7 @@ pub fn notes(l: &[Part]) -> Vec<String> {
 }
 /// The whole in one line.
 pub fn line(l: &[Part]) -> String {
-    problems(l).into_iter().chain(notes(l)).next().unwrap_or_else(|| say("The game's files are fine.").into())
+    problems(l).into_iter().chain(notes(l)).next().unwrap_or_else(|| fill("Game found, version {}", &[VERSION]))
 }
 
 /// What a folder says it is: the game's number, its name, its version, and whether it is an update ("gp" with the console's makers, the game itself is "gd").
@@ -406,21 +406,21 @@ pub fn check(dir: &Path, every: Option<Told>) -> Option<Vec<Part>> {
     // (Its program tells for sure which it is; what the folder says of itself may be missing.)
     l.push(match () {
         _ if known && tried => part("game", State::Right, None),
-        _ if known => part("game", State::Odd, Some(fill("{} is untested but should play.", &[&t.id]))),
+        _ if known => part("game", State::Odd, Some(fill("{} is untested but should work.", &[&t.id]))),
         _ if !t.id.is_empty() && !RELEASES.contains(&t.id.as_str()) => {
-            part("game", State::Wrong, Some(fill("It holds {}. The port needs inFAMOUS Second Son.", &[format!("{} {}", t.name, t.id).trim()])))
+            part("game", State::Wrong, Some(fill("This is {}. The port needs inFAMOUS Second Son.", &[format!("{} {}", t.name, t.id).trim()])))
         }
         _ if old && !updates && !merged => {
-            part("game", State::Wrong, Some(fill("The update {} is missing. It goes in a folder named {}.", &[VERSION, &format!("{}-patch", if t.id.is_empty() { TITLE_ID } else { &t.id })])))
+            part("game", State::Wrong, Some(fill("Update {} is missing. Put it in a folder named {}.", &[VERSION, &format!("{}-patch", if t.id.is_empty() { TITLE_ID } else { &t.id })])))
         }
         _ if old && updates => part("game", State::Wrong, Some(fill("The update is version {}. The port needs {}.", &[&t.version, VERSION]))),
-        _ if !tried => part("game", State::Odd, Some(fill("{} is untested but should play.", &[&t.id]))),
+        _ if !tried => part("game", State::Odd, Some(fill("{} is untested but should work.", &[&t.id]))),
         _ => part("game", State::Right, None),
     });
     l.push(match program {
         Ok(true) => part("program", State::Right, None),
         // (Another release's, or one that was changed a little.)
-        Ok(false) => part("program", State::Odd, if tried { Some(fill("{} is untested but should play.", &["eboot.bin"])) } else { None }),
+        Ok(false) => part("program", State::Odd, if tried { Some(fill("{} is untested but should work.", &["eboot.bin"])) } else { None }),
         Err(e) => part("program", State::Wrong, Some(e)),
     });
     let listed: HashMap<&str, File> = files().map(|f| (f.path, f)).collect();
@@ -591,25 +591,25 @@ mod tests {
         assert_eq!(of(&check(&d, None).unwrap()), (exit::NO_GAME, "The game isn't in this folder.".into()));
         assert_eq!(line(&check(Path::new(""), None).unwrap()), "Choose the folder that holds the game and its update.");
         dump(&d.join("a"), "CUSA00001", "01.00", "gd");
-        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "It holds A Game CUSA00001. The port needs inFAMOUS Second Son.".into()));
+        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "This is A Game CUSA00001. The port needs inFAMOUS Second Son.".into()));
         std::fs::remove_dir_all(d.join("a")).unwrap();
         // This one, without its update, then with an older one.
         dump(&d.join("b"), TITLE_ID, "01.00", "gd");
-        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "The update 1.07 is missing. It goes in a folder named CUSA00004-patch.".into()));
+        assert_eq!(of(&check(&d, None).unwrap()), (exit::GAME_VERSION, "Update 1.07 is missing. Put it in a folder named CUSA00004-patch.".into()));
         dump(&d.join("b-patch"), TITLE_ID, "01.04", "gp");
         assert_eq!(line(&check(&d, None).unwrap()), "The update is version 1.04. The port needs 1.07.");
         // Merged into the game's folder, which still says the old version: the update's own files tell that it is there.
         let game = d.join("m");
         dump(&game, "CUSA00223", "01.00", "gd");
         let said = |d: &Path| check(d, None).unwrap()[0].clone();
-        assert_eq!((said(&game).state, said(&game).says), (State::Wrong, vec!["The update 1.07 is missing. It goes in a folder named CUSA00223-patch.".into()]));
+        assert_eq!((said(&game).state, said(&game).says), (State::Wrong, vec!["Update 1.07 is missing. Put it in a folder named CUSA00223-patch.".into()]));
         std::fs::create_dir_all(game.join("art/cache")).unwrap();
         std::fs::write(game.join("art/cache/lang_english_text_p.xpps"), vec![0; 2000]).unwrap();
-        assert_eq!((said(&game).state, said(&game).says), (State::Odd, vec!["CUSA00223 is untested but should play.".into()]));
+        assert_eq!((said(&game).state, said(&game).says), (State::Odd, vec!["CUSA00223 is untested but should work.".into()]));
         std::fs::remove_dir_all(game).unwrap();
         // America's: the update beside it is looked for by its own number.
         dump(&d.join("c"), "CUSA00223", "01.00", "gd");
-        assert_eq!(line(&check(&d.join("c"), None).unwrap()), "The update 1.07 is missing. It goes in a folder named CUSA00223-patch.");
+        assert_eq!(line(&check(&d.join("c"), None).unwrap()), "Update 1.07 is missing. Put it in a folder named CUSA00223-patch.");
         std::fs::remove_dir_all(d.join("c")).unwrap();
         // The right one by its word, with a program that is none and next to none of its files.
         dump(&d.join("b-patch"), TITLE_ID, "01.07", "gp");

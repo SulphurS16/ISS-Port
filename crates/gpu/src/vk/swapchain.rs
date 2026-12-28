@@ -192,6 +192,9 @@ impl Swapchain {
                 self.images.push(i);
                 self.ready.push(err("semaphore", g.dev.create_semaphore(&Default::default(), None))?);
             }
+            // (What the driver really does: one without "the newest picture at each step" (AMD's on Windows) waits for the display instead, and whoever paces the frames has to know. Until 2026-12-28 it
+            // was taken for what had been asked for.)
+            let mode = if pm == vk::PresentModeKHR::FIFO { Present::Wait } else { mode };
             (self.width, self.height, self.mode, self.hdr) = (e.width, e.height, mode, wide.map(|w| w.1));
             gpu_log!(0, "swapchain {}x{} {:?} {:?}, {} images, {pm:?}", e.width, e.height, f.format, f.color_space, self.images.len());
             if self.reflex.is_some() {

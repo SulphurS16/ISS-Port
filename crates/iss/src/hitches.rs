@@ -5,15 +5,40 @@
 use crate::graphics::{core, pictures};
 use crate::{display, packages, say};
 use std::collections::VecDeque;
-use std::sync::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
-/// Longer than this (milliseconds), and so many times as long as the middle of the last ones.
-const LONG: f32 = 18.0;
+/// Longer than this (milliseconds), and so many times as long as the middle of the last ones. (`ISS_LONG`, for tests: another number.)
+static LONG: LazyLock<f32> = LazyLock::new(|| std::env::var("ISS_LONG").ok().and_then(|v| v.parse().ok()).unwrap_or(18.0));
 const TIMES: f32 = 2.2;
 /// So many are told one by one.
-const MOST: u32 = 200;
+const MOST: u32 = 400;
+
+/// For tests (`ISS_TIMES=1`): when each frame of the game's was done and how long it had taken, and when each picture came to the window (`times.txt` in the run's folder: `f <s> <ms>`, `p <s> <which>`:
+/// 0 a frame, 1 and so on one between two). `tools/run/pace.py` reads it.
+static TIMES_OF: LazyLock<Option<Mutex<(String, Option<std::fs::File>)>>> = LazyLock::new(|| {
+    let f = std::env::var("ISS_TIMES").is_ok_and(|v| v == "1").then(|| std::fs::File::create(crate::places::get().own.join("times.txt")).ok())?;
+    Some(Mutex::new((String::new(), f)))
+});
+fn write(line: std::fmt::Arguments) {
+    use std::io::Write as _;
+    if let Some(t) = &*TIMES_OF {
+        let mut t = t.lock().unwrap();
+        let (text, file) = &mut *t;
+        let _ = std::fmt::Write::write_fmt(text, line);
+        if text.len() > 1 << 16 {
+            file.as_mut().map(|f| f.write_all(text.as_bytes()));
+            text.clear();
+        }
+    }
+}
+/// A picture came to the window: a frame (0) or the so manieth between two.
+pub fn picture(at: Instant, which: u32) {
+    if TIMES_OF.is_some() {
+        write(format_args!("p {:.5} {which}\n", crate::log::seconds() - at.elapsed().as_secs_f64()));
+    }
+}
 
 /// What was waited for by now, in microseconds since the start: finished programs, how many of these, textures, the display, a limit and the card, loading what is around the player.
 type Waited = [u64; 5];
@@ -38,6 +63,9 @@ fn middle(l: &VecDeque<f32>) -> f32 {
 }
 /// A frame of the game's is over, on its main thread.
 pub fn frame(length: Duration) {
+    if TIMES_OF.is_some() {
+        write(format_args!("f {:.5} {:.3}{}\n", crate::log::seconds(), length.as_secs_f64() * 1e3, if packages::HOLDS.load(Relaxed) { " held" } else { "" }));
+    }
     let now = waited();
     let mut s = SEEN.lock().unwrap();
     let s = &mut *s;
@@ -48,7 +76,7 @@ pub fn frame(length: Duration) {
     }
     let ms = length.as_secs_f32() * 1e3;
     let usual = middle(&s.lengths);
-    let long = s.lengths.len() >= 12 && ms > LONG && ms > TIMES * usual;
+    let long = s.lengths.len() >= 12 && ms > *LONG && ms > TIMES * usual;
     s.lengths.push_back(ms);
     if s.lengths.len() > 24 {
         s.lengths.pop_front();

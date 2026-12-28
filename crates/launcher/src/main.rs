@@ -4,6 +4,7 @@
 //!   iss-launcher                  the window
 //!   iss-launcher --ended CODE     the same, with what is to say about the game's end (the game's program opens it so when nobody else would tell)
 //!   iss-launcher --play           prepares the game and then starts it (the game's program opens it so when it was started by itself and isn't prepared yet)
+//!   iss-launcher --fetch-dlss     without a window: fetches NVIDIA's file for DLSS, for the game's own page (how far it is in percent, a line each, then `ready`, or what is wrong)
 //!   iss-launcher --updated        the same as the first, after an update (the launcher before waits for its window)
 //!   iss-launcher --script FILE    for tests, without a window: see `script`
 //!
@@ -43,6 +44,7 @@ fn main() {
         ["--script", file] => return script(own, Path::new(file)),
         ["--ended", code] => opened = code.parse().map_or(opened, Opened::Ended),
         ["--play"] => opened = Opened::ToPlay,
+        ["--fetch-dlss"] => return fetch_dlss(&own),
         ["--updated"] => updated = true,
         _ => {}
     }
@@ -53,6 +55,26 @@ fn main() {
             let _ = std::fs::write(own.with_file_name("launcher-error.txt"), text);
         }
         std::process::exit(1);
+    }
+}
+
+/// For the game, which reaches no network itself.
+fn fetch_dlss(own: &Path) {
+    use std::io::Write;
+    let tell = |t: &str| {
+        let mut o = std::io::stdout();
+        let _ = writeln!(o, "{t}").and_then(|()| o.flush());
+    };
+    let folder = config::carry::here(own).0.made.join(dlss::FOLDER);
+    let last = std::cell::Cell::new(u32::MAX);
+    match dlss::fetch(&folder, |f| {
+        let n = (f * 100.0) as u32;
+        if last.replace(n) != n {
+            tell(&n.to_string());
+        }
+    }) {
+        Ok(()) => tell("ready"),
+        Err(e) => tell(&e),
     }
 }
 
@@ -68,7 +90,7 @@ fn devices(wanted: &str) -> Here {
     let mut rates: Vec<u32> = m.iter().map(|m| m.rate.round() as u32).collect();
     rates.sort();
     rates.dedup();
-    Here { names: l.iter().map(|s| s.name.clone()).collect(), sizes, rates, size: Some(s.desktop.size), rate: (s.desktop.rate * 1e3) as u32, sounds, ..Here::default() }
+    Here { names: l.iter().map(|s| s.name.clone()).collect(), sizes, rates, size: Some(s.desktop.size), rate: (s.desktop.rate * 1e3) as u32, sounds, hdr: Some(s.hdr), ..Here::default() }
 }
 
 /// The keys the launcher itself goes by, by their places (USB's numbers).
@@ -423,7 +445,7 @@ fn picture(app: &mut App, paper: &mut Paper, fonts: &dyn Words, (w, h): (u32, u3
 }
 
 /// The same without a window, by a file's lines, for tests: `from play` or `from CODE` (first: why it was opened), `size W H SCALE`, `at X Y`, `click X Y`, `wheel N`,
-/// `key NAME`, `text ...`, `page NAME`, `set KEY VALUE`, `catch KEY` (an input given to the control that waits), `picked game|saves|import PATH`, `wait MS [NAME...]` (what comes
+/// `key NAME`, `text ...`, `page NAME`, `set KEY VALUE`, `choose KEY VALUE` (from its list), `catch KEY` (an input given to the control that waits), `picked game|saves|import PATH`, `wait MS [NAME...]` (what comes
 /// until then, or until one of these came), `ended CODE`, `value KEY`, `said`, `shot FILE`. What it finds goes to FILE.out. (`ISS_HOME`: the player's things in that folder.)
 fn script(own: PathBuf, file: &Path) {
     let text = files::read(file).ok().flatten().unwrap_or_default();
@@ -482,6 +504,10 @@ fn script(own: PathBuf, file: &Path) {
             "text" => i.text = rest.to_string(),
             "page" => app.turn_to(rest),
             "set" => app.give(rest.split_once(' ').unwrap_or((rest, ""))),
+            "choose" => {
+                let (k, v) = rest.split_once(' ').unwrap_or((rest, ""));
+                app.choose(k, v);
+            }
             "catch" => app.caught((rest != "none").then(|| rest.to_string())),
             "picked" => {
                 let (w, p) = rest.split_once(' ').unwrap_or((rest, ""));

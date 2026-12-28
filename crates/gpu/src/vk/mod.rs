@@ -16,6 +16,7 @@ mod spread;
 mod swapchain;
 
 pub use anti_lag::Step as LagStep;
+pub use binary::SAYS_COMPILED;
 pub use commands::{Commands, For, Pass, Submission};
 pub use fault::TELL_MORE;
 pub use memory::{MappedRange, Memory, SPARING};
@@ -71,6 +72,8 @@ pub struct Gpu {
     pub(crate) cache: vk::PipelineCache,
     /// Compiled pipelines kept by the port (`binary`), where the device can.
     pub(crate) binaries: Option<binary::Binaries>,
+    /// The same where the driver hands none out.
+    pub(crate) apart: Option<binary::Apart>,
     /// What the driver crashed on, and what it is compiling now.
     pub(crate) guard: crate::guard::Guard,
     pub(crate) queries: query::Queries,
@@ -83,6 +86,8 @@ pub struct Gpu {
     /// The second queue's family: one for compute alone where the device has one, else drawing's own; whether it keeps time.
     pub(crate) side_family: u32,
     pub(crate) side_times: bool,
+    /// A queue of that family that only puts memory behind buffers (`spread`).
+    pub(crate) binds: Option<Mutex<vk::Queue>>,
     /// Recordings to be used again; those for the second queue where it is of a family of its own.
     pub(crate) stock: Mutex<commands::Stock>,
     pub(crate) stock_beside: Mutex<commands::Stock>,
@@ -150,6 +155,8 @@ pub(crate) enum Garbage {
     Buffer(vk::Buffer, Memory, u64),
     Pipeline(vk::Pipeline, Vec<std::sync::Arc<Part>>),
     Tree(vk::AccelerationStructureKHR),
+    /// Somebody else's: it goes as it is dropped.
+    Other(Box<dyn std::any::Any + Send>),
 }
 
 /// Where the compiled pipelines are kept (`binary`), and whether this program may add to them (no two may at once); set before `Gpu::new`. None: not kept.
@@ -590,6 +597,7 @@ impl Gpu {
                 let n = |size: usize| (size - 16) / 4;
                 match ty {
                     vk::StructureType::PHYSICAL_DEVICE_FEATURES_2 => join(&raw mut want as *mut u8, (p as *const u8).add(16), &raw const f as *const u8, 0, std::mem::size_of::<vk::PhysicalDeviceFeatures>() / 4),
+                    vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_1_FEATURES => join(&raw mut w11 as *mut u8, p as *const u8, &raw const f11 as *const u8, 16, n(std::mem::size_of::<vk::PhysicalDeviceVulkan11Features>())),
                     vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_2_FEATURES => join(&raw mut w12 as *mut u8, p as *const u8, &raw const f12 as *const u8, 16, n(std::mem::size_of::<vk::PhysicalDeviceVulkan12Features>())),
                     vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_3_FEATURES => join(&raw mut w13 as *mut u8, p as *const u8, &raw const f13 as *const u8, 16, n(std::mem::size_of::<vk::PhysicalDeviceVulkan13Features>())),
                     _ => {}
@@ -615,8 +623,10 @@ impl Gpu {
             let shows = 1 + two as u32;
             let shows = (families[family as usize].queue_count > shows && !without("show_queue")).then_some(shows);
             let mut queues = vec![vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..1 + two as usize + shows.is_some() as usize])];
+            // (And one more there, by which memory is put behind buffers: on drawing's queue that stood behind what was being drawn.)
+            let binds_too = side_family.is_some_and(|f| f != family && families[f as usize].queue_count >= 2 && families[f as usize].queue_flags.contains(vk::QueueFlags::SPARSE_BINDING) && !without("bind_queue"));
             if let Some(f) = side_family.filter(|&f| f != family) {
-                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..2]));
+                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..2 + binds_too as usize]));
             }
             let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_features(&want).push_next(&mut w11).push_next(&mut w12).push_next(&mut w13);
             if robust {
@@ -747,9 +757,11 @@ impl Gpu {
                 (khr::calibrated_timestamps::Device::new(&instance, &dev), domains)
             });
             let binaries = if keep { binary::Binaries::new(&instance, &dev, BINARIES.lock().clone(), &identity) } else { None };
-            if let Some(b) = &binaries {
-                let (n, bytes) = b.held();
-                gpu_log!(0, "compiled pipelines kept by the port: {n} ({} MiB)", bytes >> 20);
+            // (Not for what a test wants compiled anew.)
+            let cold = std::env::var("GPU_COLD").is_ok_and(|v| v == "1");
+            let apart = BINARIES.lock().clone().filter(|_| binaries.is_none() && !cold).map(|p| binary::Apart::new(&dev, &p, &identity));
+            if let Some((n, bytes)) = binaries.as_ref().map(|b| b.held()).or(apart.as_ref().map(|b| b.held())) {
+                gpu_log!(0, "compiled pipelines kept by the port: {n} ({} MiB){}", bytes >> 20, if apart.is_some() { ", each in a cache of the driver's" } else { "" });
             }
             let driver: String = caps.driver.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect();
             let guard = crate::guard::Guard::new(BINARIES.lock().clone().filter(|b| b.1).map(|b| b.0), &driver);
@@ -765,6 +777,7 @@ impl Gpu {
                 }
                 None => None,
             };
+            let binds = side_family.filter(|_| binds_too && !pretended).map(|f| Mutex::new(dev.get_device_queue(f, 1)));
             let table = {
                 let i = &p_index;
                 let read = i.max_descriptor_set_update_after_bind_sampled_images.min(i.max_per_stage_descriptor_update_after_bind_sampled_images);
@@ -819,12 +832,14 @@ impl Gpu {
                 layout,
                 cache,
                 binaries,
+                apart,
                 guard,
                 queries,
                 timeline,
                 open: open::Open::default(),
                 side,
                 side_family: side_family.unwrap_or(family),
+                binds,
                 side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
                 stock: Default::default(),
                 stock_beside: Default::default(),
@@ -853,7 +868,7 @@ impl Gpu {
     }
     /// Pipelines made from binaries the port kept, compiled and kept, compiled and not kept (`binary`); None without them.
     pub fn binaries(&self) -> Option<[u64; 3]> {
-        self.binaries.as_ref().map(|b| b.counts.each_ref().map(|c| c.load(Relaxed)))
+        self.binaries.as_ref().map(|b| &b.counts).or(self.apart.as_ref().map(|b| &b.counts)).map(|c| c.each_ref().map(|c| c.load(Relaxed)))
     }
 
     /// Milliseconds making them from binaries took all threads together: reading, unpacking, the driver's binaries, its pipelines.
@@ -866,14 +881,17 @@ impl Gpu {
         if let Some(b) = &self.binaries {
             b.version(v);
         }
+        if let Some(b) = &self.apart {
+            b.version(v);
+        }
     }
     /// Whether the store may still hold what older versions made and nobody asks for any more.
     pub fn unsettled(&self) -> bool {
-        self.binaries.as_ref().is_some_and(|b| b.unsettled())
+        self.binaries.as_ref().is_some_and(|b| b.unsettled()) || self.apart.as_ref().is_some_and(|b| b.unsettled())
     }
     /// All this version wants ready has been asked for in this run: what older ones left goes. How many pipelines that were.
     pub fn settled(&self) -> usize {
-        self.binaries.as_ref().map_or(0, |b| b.settled())
+        self.binaries.as_ref().map_or(0, |b| b.settled()) + self.apart.as_ref().map_or(0, |b| b.settled())
     }
     /// Kept pipelines the driver refused for good, and those it took when it was asked again.
     pub fn refusals(&self) -> [u32; 2] {
@@ -882,7 +900,7 @@ impl Gpu {
 
     /// Whether the store has the finished form of that name (`Pipeline::name`).
     pub fn is_kept(&self, name: &[u8]) -> bool {
-        self.binaries.as_ref().is_some_and(|b| b.has(name))
+        self.binaries.as_ref().is_some_and(|b| b.has(name)) || self.apart.as_ref().is_some_and(|b| b.has(name))
     }
 
     /// The device as the vendors' libraries want it; for nothing else.
@@ -1021,6 +1039,11 @@ impl Gpu {
         self.garbage.put(g, self.open.last() + 2);
     }
 
+    /// The same with something that isn't this crate's: dropped by the cleaner's thread, once no recording names it any more and the device is through with it.
+    pub fn let_go(&self, what: impl std::any::Any + Send) {
+        self.retire(Garbage::Other(Box::new(what)));
+    }
+
     /// Has what the device no longer uses freed. Called once a frame.
     pub fn collect(&self) {
         *self.clean.0.lock() = true;
@@ -1040,7 +1063,13 @@ impl Gpu {
             self.make_ready();
             self.free_garbage();
             self.memory.tidy(&self.dev);
+            self.memory.ahead(&self.dev);
         }
+    }
+    /// From now on memory lies ready before it is needed (`memory`), so many blocks of 32 MiB for what is on its way to the card among it. The first of it is taken by a thread of its own, at once.
+    pub fn keep_ready(&'static self, blocks: usize) {
+        self.memory.keep_ready(blocks);
+        let _ = std::thread::Builder::new().name("memory ahead".into()).spawn(move || while self.memory.ahead(&self.dev) {});
     }
 
     /// What was let go and isn't gone yet: waiting for recordings, for the device; how many recordings are neither sent nor thrown away. (What waits and goes on growing is a leak.)
@@ -1070,6 +1099,7 @@ impl Gpu {
                         self.memory.free(&self.dev, m);
                     }
                     Garbage::Tree(t) => self.trees.destroy_acceleration_structure(t, None),
+                    Garbage::Other(x) => drop(x),
                     Garbage::Pipeline(p, parts) => {
                         self.dev.destroy_pipeline(p, None);
                         drop(parts);
@@ -1090,6 +1120,10 @@ impl Gpu {
     /// How much memory the card has.
     pub fn memory_of_the_card(&self) -> u64 {
         self.memory.card()
+    }
+    /// How much of it the system leaves this program, and how much that uses.
+    pub fn card_budget(&self) -> Option<(u64, u64)> {
+        self.memory.card_budget()
     }
     /// Bytes the system counts of the card's memory for this program beyond our own blocks: what the driver takes for itself.
     pub fn beside(&self) -> Option<i64> {

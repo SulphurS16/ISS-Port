@@ -29,8 +29,7 @@ inherits = "release"
 incremental = true
 codegen-units = 256
 
-# What players get (`tools/release/package.py`): in one piece, with the lines of the code in a file of its own that stays here.
+# What players get (`tools/release/package.py`): `release` itself with the release's own flags, without LTO and without PGO (the owner, 2026-12-28: the game runs well without them), so what is measured with
+# `release` is what players have. The lines of the code lie in a file of their own that stays here.
 [profile.dist]
 inherits = "release"
-codegen-units = 1
-lto = "fat"

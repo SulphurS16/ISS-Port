@@ -5,7 +5,6 @@
 //! tests have it: 1920x1080 at 60, nothing in between; or, with `ISS_PLAYER=1`, as a player gets it. (After the owner's First Light port, `crates/ifl/src/settings.rs`.)
 
 use crate::{graphics, say, screens};
-pub use config::list::scale;
 use gnm::gpu::Present;
 use settings::{Setting, Settings};
 use std::sync::OnceLock;
@@ -88,7 +87,7 @@ pub fn sizes() -> ((u32, u32), f64) {
     let s = get();
     let own = screens::own_size().filter(|_| !TEST.load(Relaxed));
     let [w, h] = s.size("display.resolution").or(own).unwrap_or([1920, 1080]);
-    ((w, h), scale(s.number("graphics.render_scale").unwrap_or(100)) * 100.0)
+    ((w, h), config::list::scene(s) * 100.0)
 }
 /// The screen or the window may be another one now: the picture goes along.
 pub fn sizes_again() {
@@ -117,12 +116,14 @@ pub fn rate(thousandths: u32) {
 /// The limit as it is now: with `display` it goes with the screen's rate.
 fn limit() {
     let Some(s) = SETTINGS.get().filter(|_| !LIMIT_SET.load(Relaxed)) else { return };
+    // (With the display's own rate a hair under it: without V-Sync a display that waits for its pictures (G-SYNC, FreeSync) does so only below its highest rate, and one that doesn't shows each once. Until
+    // 2026-12-28 it was rounded up, to 166 on one of 165.08, for V-Sync was on from the start and held the frames.)
     let n = match s.get("display.frame_limit").as_str() {
-        "none" => 0,
-        "display" => Some(RATE.load(Relaxed).div_ceil(1000)).filter(|n| *n > 0).unwrap_or(60),
-        n => n.parse::<u32>().unwrap_or(60),
+        "none" => 0.0,
+        "display" => Some(RATE.load(Relaxed) as f64 / 1e3 - 0.05).filter(|n| *n > 1.0).unwrap_or(60.0),
+        n => n.parse::<f64>().unwrap_or(60.0),
     };
-    crate::display::LIMIT.store(n, Relaxed);
+    crate::display::limit_to(n);
 }
 /// Another program is in front.
 pub static BEHIND: AtomicBool = AtomicBool::new(false);
@@ -231,15 +232,20 @@ fn put(key: &str) {
         "display.pictures_between" => {
             graphics::between::set(match s.get(key).as_str() {
                 "auto" => graphics::between::AUTO,
-                n => n.parse().unwrap_or(0),
+                // (So many times the game's own frames.)
+                n => n.strip_suffix('x').and_then(|n| n.parse::<u32>().ok()).map_or(0, |n| n.saturating_sub(1)),
             });
             Ok(())
         }
-        "graphics.render_scale" => {
-            graphics::size::scene(scale(number(key)) * 100.0);
+        // (How large the scene is goes by the upscaler's quality, or without one by the render scale.)
+        "graphics.upscaling" | "graphics.upscaling_quality" | "graphics.render_scale" => {
+            graphics::size::scene(config::list::scene(s) * 100.0);
+            if key == "graphics.upscaling" { upscale::Method::parse(&s.get(key)).map(graphics::resolve::choose).ok_or("no such way".into()) } else { Ok(()) }
+        }
+        "display.hdr" => {
+            graphics::hdr::wish(s.on(key));
             Ok(())
         }
-        "graphics.smoothing" => upscale::Method::parse(match s.get(key).as_str() { "game" => "off", m => m }).map(graphics::resolve::choose).ok_or("no such way".into()),
         k if k.starts_with("controls.mouse_") => {
             let sideways = number("controls.mouse_sensitivity") as f64 / 100.0;
             let up = s.number("controls.mouse_sensitivity_up_down").map_or(sideways, |n| n as f64 / 100.0);

@@ -10,7 +10,7 @@
 use super::size;
 use crate::say;
 use host::{for_game, ours};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 
 /// The window's display takes HDR10 pictures now (`screen` asks it).
 static TAKEN: AtomicBool = AtomicBool::new(false);
@@ -18,6 +18,16 @@ static TAKEN: AtomicBool = AtomicBool::new(false);
 pub static PLAIN: AtomicBool = AtomicBool::new(false);
 /// The system has the display the window is on set to HDR.
 static SET: AtomicBool = AtomicBool::new(false);
+/// Whether the system has said so.
+static ASKED: AtomicBool = AtomicBool::new(false);
+pub fn of_the_screen() -> Option<bool> {
+    ASKED.load(Relaxed).then(|| SET.load(Relaxed))
+}
+/// The player wants HDR where the screen has it (the switch in PC Settings and in the launcher; the game's own option goes with it).
+static WISHED: AtomicBool = AtomicBool::new(true);
+pub fn wish(on: bool) {
+    WISHED.store(on, Relaxed);
+}
 /// What the system says of that display: whether it is set to HDR, ordinary white there and the brightest it shows, in nits. (For the window's thread.)
 pub fn system(set: bool, (white, most): (f32, f32)) {
     static LAST: std::sync::Mutex<Option<(bool, f32, f32)>> = std::sync::Mutex::new(None);
@@ -25,6 +35,7 @@ pub fn system(set: bool, (white, most): (f32, f32)) {
     if *last != Some((set, white, most)) {
         *last = Some((set, white, most));
         SET.store(set, Relaxed);
+        ASKED.store(true, Relaxed);
         super::bend::screen(white, most);
         say!("the screen is {}, ordinary white at {white:.0} nits, its brightest {most:.0}", if set { "set to HDR" } else { "an ordinary one" });
     }
@@ -63,7 +74,19 @@ for_game! {
             let can = TAKEN.load(Relaxed) || anyway();
             ((renderer + CAN) as *mut u8).write(can as u8);
             let is = ((renderer + IS[0]) as *const u8).read() != 0;
-            let shall = can && (anyway() || ((renderer + CHOSEN) as *const i32).read() != 0);
+            // (Two switches for one thing. Where the game's own turns while its list of options is open, the player has turned it, and it counts here too; else it goes with the port's.)
+            static WAS: AtomicI32 = AtomicI32::new(-1);
+            let theirs = (renderer + CHOSEN) as *mut i32;
+            let (now, was) = ((theirs.read() != 0) as i32, WAS.load(Relaxed));
+            if was >= 0 && now != was && crate::menus::is_options(crate::menus::top_name()) {
+                let _ = crate::settings::set("display.hdr", if now != 0 { "on" } else { "off" });
+            }
+            let wished = WISHED.load(Relaxed) as i32;
+            if now != wished {
+                theirs.write(wished);
+            }
+            WAS.store(wished, Relaxed);
+            let shall = can && (anyway() || WISHED.load(Relaxed));
             if ((renderer + HELD) as *const i32).read() < 1 && is != shall {
                 IS.iter().for_each(|h| ((renderer + h) as *mut u8).write(shall as u8));
                 ON.store(shall, Relaxed);

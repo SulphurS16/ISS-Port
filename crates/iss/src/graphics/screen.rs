@@ -89,6 +89,8 @@ static SCREEN: OnceLock<Screen> = OnceLock::new();
 static SIZE: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 static STALE: AtomicBool = AtomicBool::new(false);
 static MODE: Mutex<Present> = Mutex::new(Present::Wait);
+/// Whether pictures really wait for the display's steps: a driver may not have the way asked for.
+static WAITS: AtomicBool = AtomicBool::new(true);
 /// The display's step, in nanoseconds.
 static STEP: AtomicU64 = AtomicU64::new(16_666_667);
 /// The game's frames so far.
@@ -101,6 +103,7 @@ pub fn open(surface: Surfaces, size: (u32, u32), mode: Present) -> Result<(), St
     let g = core().g;
     let mut c = g.swapchain(surface()?, size, mode, false)?;
     c.reflex(*REFLEX.lock().unwrap());
+    WAITS.store(c.mode == Present::Wait, Relaxed);
     hdr::taken(|| c.offers_hdr10());
     sized(size.0, size.1);
     STALE.store(false, Relaxed);
@@ -278,7 +281,7 @@ impl Screen {
         let until = Instant::now() + if hurried || d.rests { Duration::ZERO } else if between { PATIENCE / 3 } else { PATIENCE };
         // (Images for the pictures between, which wait for their moment. As many all the time: with their number, which goes by the room there is, the window's images were made again in the middle of
         // play.)
-        let more = if super::between::on() { 2 } else { 0 };
+        let more = if super::between::may() { 2 } else { 0 };
         let (images, next) = loop {
             let Some(mut images) = self.images(until) else { return Ok(d.nothing(hurried || between)) };
             // (The display may be switched to HDR and back while the game runs.)
@@ -305,6 +308,7 @@ impl Screen {
                     STALE.store(true, Relaxed);
                     return Ok(false);
                 }
+                WAITS.store(images.mode == Present::Wait, Relaxed);
             }
             // (A pretended display has no more room than a real one: its line and what is drawn for it take the images.)
             let full = PRETENDS.is_some() && images.mode == Present::Wait && self.open.load(Relaxed) as usize + self.line.0.lock().unwrap().on_the_way.len() + 2 > images.images.len();
@@ -376,7 +380,7 @@ impl Screen {
             };
             let between = p.of.1 != 0;
             // (With V-Sync and as many as the display takes, its own steps are the most even there are.)
-            let paced = *MODE.lock().unwrap() == Present::Wait && rate.fills(self.a_step());
+            let paced = WAITS.load(Relaxed) && (rate.fills(self.a_step()) || self.tied());
             let mut late = false;
             if p.held && !paced {
                 core().g.wait(p.submission);
@@ -432,6 +436,9 @@ impl Screen {
                 }
             }
             self.open.fetch_sub(1, Relaxed);
+            if PRETENDS.is_none() || !WAITS.load(Relaxed) {
+                crate::hitches::picture(now, p.of.1);
+            }
             rate.picture(now);
             crate::meter::picture(now);
             self.counts[between as usize].fetch_add(1, Relaxed);
@@ -447,6 +454,7 @@ impl Screen {
             sys::time::sleep_until(next);
             let h = self.line.0.lock().unwrap().came(next, step);
             if let Some(h) = h {
+                crate::hitches::picture(next, h.of.1);
                 self.evenly.lock().unwrap().picture(h.moment, next, h.film);
             }
             self.line.1.notify_all();
@@ -487,6 +495,13 @@ impl Screen {
             }
             self.line.1.notify_all();
         }
+    }
+    /// Whether the display paces the frames by when each begins (`begin`): then a picture goes out as soon as it is there. Held for its moment besides, each wait fed the other: the pictures were held for
+    /// as long as the slowest of the last ones had needed, and the next frame waited until an earlier one was on the screen. After a few late frames, as where a part of the city comes in, all came late,
+    /// for seconds. (Found by the owner's SOTC port, 443beee: half the display's rate for five to eight seconds. 2026-12-28.)
+    fn tied(&self) -> bool {
+        let all = crate::display::limit() >= 1e9 / STEP.load(Relaxed) as f64 - 0.5;
+        all && begins::way() == begins::Way::Own && super::between::pictures() == 1 && self.line.0.lock().unwrap().holds()
     }
     /// With V-Sync the display takes a picture at each of its steps now.
     fn paces(&self) -> bool {

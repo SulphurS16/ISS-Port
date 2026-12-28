@@ -118,8 +118,19 @@ pub fn on_the_card(at: usize, size: usize) -> bool {
 /// The same for the second of the game's blocks.
 pub fn card_block(at: usize, size: usize) -> bool {
     let c = core();
-    let empty = if std::env::var("ISS_SPREAD").is_ok_and(|v| v == "0") || std::env::var("ISS_ON_CARD").is_ok_and(|v| v == "0") { None } else { c.g.spread(size as u64).inspect_err(|e| say!("all of the game's block lies on the card: {e}")).ok() };
-    if let Some(b) = empty {
+    // (A card with room for it has all of the block's memory from the start: nothing of it comes and goes in play. The game takes some 3.5 GB beside it at 2560x1440 and 6 at 3840x2160.)
+    let whole = match std::env::var("ISS_SPREAD").as_deref() {
+        Ok("0") => true,
+        Ok(_) => false,
+        _ => c.g.card_budget().is_some_and(|(budget, used)| budget.saturating_sub(used) >= size as u64 + (7 << 30)),
+    };
+    let block = if std::env::var("ISS_ON_CARD").is_ok_and(|v| v == "0") {
+        None
+    } else {
+        let all = if whole { c.g.buffer(size as u64).inspect_err(|e| say!("the card has no room for all of the game's block at once: {e}")).ok() } else { None };
+        all.or_else(|| c.g.spread(size as u64).inspect_err(|e| say!("all of the game's block lies on the card: {e}")).ok())
+    };
+    if let Some(b) = block {
         c.space.add(at as u64, b, Twin::Same);
         if let Some((b, _)) = c.space.find(at as u64) {
             let _ = c.writes.set((at as u64, (at + size) as u64, behind::written));
@@ -620,7 +631,8 @@ for_game! {
         const REGISTERED: i32 = 0xd;
         let state = || unsafe { *((package + 0xc4) as *const i32) };
         let before = state();
-        own::register()(package);
+        // SAFETY: the engine's package, on its thread.
+        unsafe { crate::packages::registers(package, |p| own::register()(p)) };
         if before != REGISTERED && state() == REGISTERED {
             let _s = sys::spans::span("a package told to the card's side", 0);
             // SAFETY: as above.

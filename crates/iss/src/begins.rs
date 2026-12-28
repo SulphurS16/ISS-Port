@@ -143,6 +143,12 @@ pub fn passed(frame: u64, submitted: u64, [begun, ended]: [u64; 2]) {
         s.learned.passed(latency::Passed { frame, between: false, submitted, begun, ended });
     }
 }
+/// Frames go another way from here on (pictures between them, or none any more): what was learned of the last ones says nothing of these.
+pub fn anew() {
+    if let Some(s) = STATE.lock().unwrap().as_mut() {
+        s.learned = latency::Begins::new(sys::time::per_second());
+    }
+}
 /// Frames, the card's rest in front of them (milliseconds), when the last ended.
 static RESTED: Mutex<(u32, f64, u64)> = Mutex::new((0, 0.0, 0));
 /// How long the card had nothing to do between two frames since this was last asked, on average (where frames are timed).

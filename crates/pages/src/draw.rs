@@ -127,13 +127,33 @@ impl Look {
     }
 }
 
+/// The pieces of a text between which a line may be broken, each with whether a blank stands in front of it: its words, and where a language has no blanks (Chinese, Japanese) each sign, but none
+/// in front of a mark that closes something or behind one that opens it. (Korean has blanks, and is broken there alone.)
+pub fn pieces(text: &str) -> Vec<(bool, &str)> {
+    let east = |c: char| matches!(c as u32, 0x2E80..=0xA4CF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x2_0000..=0x3_FFFF);
+    const NOT_FIRST: &str = "、。，．・？！：；）」』】〕〉》％ー～…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々,.!?)]}%";
+    const NOT_LAST: &str = "（「『【〔〈《([{";
+    let mut out: Vec<(bool, &str)> = vec![];
+    for word in text.split_whitespace() {
+        let (mut from, mut last, mut blank) = (0, None::<char>, !out.is_empty());
+        for (i, c) in word.char_indices() {
+            if last.is_some_and(|l| (east(l) || east(c)) && !NOT_LAST.contains(l)) && !NOT_FIRST.contains(c) {
+                out.push((blank, &word[from..i]));
+                (from, blank) = (i, false);
+            }
+            last = Some(c);
+        }
+        out.push((blank, &word[from..]));
+    }
+    out
+}
 /// A text in lines no wider than `width`; what its lines were broken by goes, but for the ends the text itself has.
 pub fn wrapped(letters: &dyn Letters, style: Style, text: &str, width: f32) -> Vec<String> {
     let mut out = Vec::new();
     for part in text.split('\n') {
         let mut line = String::new();
-        for word in part.split_whitespace() {
-            let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        for (blank, word) in pieces(part) {
+            let longer = format!("{line}{}{word}", if blank && !line.is_empty() { " " } else { "" });
             if !line.is_empty() && letters.width(style, &longer) > width {
                 out.push(std::mem::replace(&mut line, word.to_string()));
             } else {
@@ -363,6 +383,10 @@ pub(crate) mod tests {
         assert_eq!(wrapped(&Plain, s, "one two three four", 40.0), ["one two", "three", "four"]);
         assert_eq!(wrapped(&Plain, s, "one\n\ntwo", 40.0), ["one", "", "two"]);
         assert_eq!(wrapped(&Plain, s, "unbreakable", 20.0), ["unbreakable"]);
+        // (Chinese and Japanese have no blanks; a line never begins with a mark that closes. Korean is broken at its blanks.)
+        assert_eq!(wrapped(&Plain, s, "一二三四五六七。八", 35.0), ["一二三四五六", "七。八"]);
+        assert_eq!(pieces("Upscaling 質量。 「好」"), [(false, "Upscaling"), (true, "質"), (false, "量。"), (true, "「好」")]);
+        assert_eq!(pieces("그래픽 카드"), [(false, "그래픽"), (true, "카드")]);
         assert_eq!(fitting(&Plain, s, "one two three", 40.0), "one t...");
     }
     #[test]

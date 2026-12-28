@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub const FILE: &str = "nvngx_dlss.dll";
-/// Where the game looks for the upscalers' libraries, beside the programs.
+/// Where the game looks for the upscalers' libraries: beside the programs, and among the player's things, where this one goes, so that every later version of the port finds it. (Beside the programs until
+/// 2026-12-28: a new version unzipped somewhere else had to fetch it again.)
 pub const FOLDER: &str = "upscalers";
 /// NVIDIA's repository at the release the port was made with: the file, its size and SHA-256, the licence.
 const FROM: &str = "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Windows_x86_64/rel/nvngx_dlss.dll";
@@ -18,7 +19,7 @@ pub const LICENCE: &str = "https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE
 
 /// Fetches it into `folder`. `far`: how far it is, 0 to 1.
 pub fn fetch(folder: &Path, far: impl Fn(f32)) -> Result<(), String> {
-    let cant = |e: std::io::Error| fill("The disk can't take the update. {}", &[&e.to_string()]);
+    let cant = |e: std::io::Error| fill("The file can't be saved. {}", &[&e.to_string()]);
     let from = crate::update::here_only("ISS_DLSS_URL").unwrap_or_else(|| FROM.to_string());
     std::fs::create_dir_all(folder).map_err(cant)?;
     let (part, to) = (folder.join(format!("{FILE}.part")), folder.join(FILE));
@@ -26,7 +27,7 @@ pub fn fetch(folder: &Path, far: impl Fn(f32)) -> Result<(), String> {
     let sum: String = Sha256::digest(std::fs::read(&part).map_err(cant)?).iter().map(|b| format!("{b:02x}")).collect();
     if sum != SUM {
         let _ = std::fs::remove_file(&part);
-        return Err(say("The download isn't right. Nothing was changed.").into());
+        return Err(say("The download is damaged. Nothing was changed.").into());
     }
     std::fs::rename(&part, &to).map_err(cant)
 }

@@ -158,6 +158,14 @@ mod tests {
     fn known() -> HashSet<&'static str> {
         include_str!("words/en.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect()
     }
+    /// What every player knows by its English name (the owner, 2026-12-28; docs/WORDS.md).
+    const STAYS: [&str; 18] = [
+        "Frames In Between", "Upscaling", "Render Scale", "V-Sync", "Low Latency", "Ray-Traced", "Ray Tracing", "Anti-Aliasing", "HDR", "HUD", "Overlay", "Shader", "FPS", "DLSS", "FSR", "XeSS", "Native AA",
+        "Ultra Performance",
+    ];
+    fn plain(t: &str) -> String {
+        t.to_lowercase().replace('-', " ")
+    }
     /// The owner's wishes (2026-12-24): every language has every text, short, without a colon or a semicolon.
     #[test]
     fn every_language_has_every_text_and_none_has_a_colon() {
@@ -178,6 +186,9 @@ mod tests {
                 if [from, to].iter().any(|t| t.contains([':', ';', '\u{ff1a}', '\u{ff1b}'])) {
                     bad.push(format!("{name}, a colon or a semicolon in {to}"));
                 }
+                if let Some(t) = STAYS.iter().find(|t| plain(from).contains(&plain(t)) && !plain(to).contains(&plain(t).replace("traced", "trac").replace("tracing", "trac"))) {
+                    bad.push(format!("{name}, {t} stays English, {from} / {to}"));
+                }
                 if long(to) > if ends(from) || from.contains("{}") { 100 } else { 40 } {
                     bad.push(format!("{name}, too long ({}), {to}", long(to)));
                 }
@@ -197,8 +208,9 @@ mod tests {
     #[test]
     fn everything_that_is_said_is_on_the_list() {
         let (known, mut bad) = (known(), Vec::new());
-        let settings = crate::list::all().iter().flat_map(|s| [s.label, s.help]);
-        let pages = crate::list::PAGES.iter().flat_map(|p| [p.name, p.help]);
+        // (Two stand in the file alone, which is English.)
+        let settings = crate::list::all().iter().filter(|s| !crate::list::HIDDEN.contains(&s.key)).flat_map(|s| [s.label, s.help]);
+        let pages = crate::list::PAGES.iter().flat_map(|p| [p.name, p.help]).chain([crate::list::BINDINGS.0, crate::list::BINDINGS.1]);
         for t in settings.chain(pages).chain((0..=u8::MAX).filter_map(|c| crate::exit::said(c as u32))).filter(|t| !t.is_empty()) {
             if !known.contains(t) {
                 bad.push(t.to_string());

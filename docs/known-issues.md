@@ -8,7 +8,6 @@
 - Real controllers and their motion have not been tested.
 - The releases CUSA00263, CUSA00223, CUSA00305 and CUSA00309 of the game have not been tested.
 - The port's own texts in 20 languages have not been read by native speakers.
-- Right after some cuts in cutscenes the first frame can be too dark.
-- The game can stutter while its shaders are not prepared yet.
+- The game can stutter if you play without preparing the shaders.
 
 Found something else? Here is [how to report a bug](report-a-bug.md).

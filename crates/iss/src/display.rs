@@ -7,8 +7,19 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
-/// Frames a second at most; 0: no limit.
-pub static LIMIT: AtomicU32 = AtomicU32::new(60);
+/// Frames a second at most, in thousandths; 0: no limit.
+static LIMIT: AtomicU32 = AtomicU32::new(60_000);
+/// So many a second from now on (0: as many as there can be). To the thousandth, for a display's own rate is no whole number as a rule.
+pub fn limit_to(a_second: f64) {
+    LIMIT.store((a_second * 1e3).round().clamp(0.0, 1e7) as u32, Relaxed);
+}
+/// The limit there is, all pictures shown together; without one: the most there is.
+pub fn limit() -> f64 {
+    match LIMIT.load(Relaxed) {
+        0 => f64::MAX,
+        n => n as f64 / 1e3,
+    }
+}
 /// Frames shown since the start.
 pub static SHOWN: AtomicU64 = AtomicU64::new(0);
 /// For a test: how many of the next frames come late, and by how many milliseconds.
@@ -162,13 +173,10 @@ pub fn shown() {
     // shows every second picture; the engine also asks that for some moments of its own, which is not the player's wish.)
     // SAFETY: a byte of the engine's renderer.
     let locked = unsafe { *(host::at(0xf1bcd0 + 0xdf0ef8) as *const u8) } != 0;
-    let limit = match LIMIT.load(Relaxed) {
-        n if locked && (n == 0 || n > 30) => 30,
-        n => n,
-    };
+    let limit = if locked { limit().min(30.0) } else { limit() };
     // (With V-Sync the display itself holds the frames, where the limit isn't lower than its rate: `screen::paces`. A film with a load under it needs none either, but not thousands.)
-    let paced = crate::graphics::screen::paces() && (limit == 0 || limit as f64 >= crate::settings::screen_rate() as f64 / 1e3 - 0.5);
-    let step = (limit > 0 && !paced).then(|| Duration::from_secs(1) * crate::graphics::between::share() / limit);
+    let paced = crate::graphics::screen::paces() && limit >= crate::settings::screen_rate() as f64 / 1e3 - 0.5;
+    let step = (limit < f64::MAX && !paced).then(|| Duration::from_secs_f64(crate::graphics::between::share() as f64 / limit));
     if crate::packages::hurries() {
         // (Nobody plays, and a load goes on by one small step after another, many of them one a frame. But no frame is shorter than a millisecond, which no part of the
         // game is made for.)

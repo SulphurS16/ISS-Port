@@ -19,6 +19,8 @@ pub static SPARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// the driver for one takes milliseconds, whoever needs memory waits meanwhile, and while it lasts the driver holds up everything else that is asked of it. (From the owner's First Light port,
 /// 2b3b3b9. Until 2026-12-24 empty blocks went back at once.)
 const REST: [Duration; 3] = [Duration::from_secs(20), Duration::from_secs(10), Duration::from_secs(3)];
+/// The largest single pieces play takes one after another as the game's buffers grow (`gnm::arena`): one lies ready.
+const STRETCH: u64 = 256 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -102,6 +104,8 @@ pub(crate) struct Allocator {
     limits: [u64; 2],
     /// Blocks of the card's memory refused for a limit or the system's budget.
     pub refused: std::sync::atomic::AtomicU64,
+    /// So many blocks lie ready for what is on its way to the card (`ready`); 0: nothing is kept ready.
+    kept: std::sync::atomic::AtomicUsize,
 }
 type Heaps = [u64; vk::MAX_MEMORY_HEAPS];
 type Seen = (Instant, Heaps, Heaps, u64);
@@ -115,7 +119,7 @@ impl Allocator {
         if limits != [0; 2] {
             gpu_log!(0, "the card taken for a smaller one: {} MiB (GPU_CARD_MB), of which the system leaves {} (GPU_BUDGET_MB; 0: as it is)", limits[0] >> 20, limits[1] >> 20);
         }
-        Allocator { props, blocks: Mutex::new(Vec::new()), direct, addresses, used: Default::default(), direct_used: Default::default(), direct_refused: Default::default(), budget, budget_seen: Default::default(), limits, refused: Default::default() }
+        Allocator { props, blocks: Mutex::new(Vec::new()), direct, addresses, used: Default::default(), direct_used: Default::default(), direct_refused: Default::default(), budget, budget_seen: Default::default(), limits, refused: Default::default(), kept: Default::default() }
     }
 
     /// How much of a heap the system leaves this program and how much it uses (asked at most four times a second, with what has been taken since): none without the
@@ -264,7 +268,8 @@ impl Allocator {
         let align = req.alignment.max(1);
         let size = req.size.next_multiple_of(align.min(4096));
         let sparing = self.on_card(ty) && SPARING.load(std::sync::atomic::Ordering::Relaxed);
-        let (block, alone) = if !self.on_card(ty) { (SMALL, SMALL / 4 + 1) } else if sparing { SPARED[linear as usize] } else { (BLOCK, BLOCK / 4 + 1) };
+        // (What is copied from comes in pieces of 16 MiB, two to a block. Until 2026-12-28 each was a call into the driver of its own.)
+        let (block, alone) = if !self.on_card(ty) { (SMALL, SMALL + 1) } else if sparing { SPARED[linear as usize] } else { (BLOCK, BLOCK / 4 + 1) };
         let big = size >= alone;
         let mut blocks = self.blocks.lock();
         if big {
@@ -308,13 +313,20 @@ impl Allocator {
                 return Ok(Some(Memory { raw: x.raw, offset: at, size, ptr: if x.ptr.is_null() { x.ptr } else { x.ptr.wrapping_add(at as usize) }, block: b as u32 }));
             }
         }
-        let t = self.props.memory_types[ty as usize];
-        let mappable = t.property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
-        let direct = mappable && t.property_flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
-        let heap = self.props.memory_heaps[t.heap_index as usize].size;
+        let heap = self.props.memory_heaps[self.props.memory_types[ty as usize].heap_index as usize].size;
         let bytes = if big { size } else { block.min(heap / 16).max(size) };
         // (From here on without the others waiting: the driver takes its time.)
         drop(blocks);
+        let Some((raw, ptr)) = self.taken(dev, ty, linear, bytes, spill)? else { return Ok(None) };
+        let holes = if bytes > size { vec![(size, bytes - size)] } else { vec![] };
+        let i = self.put(Block { raw, size: bytes, ptr, ty, linear, holes, whole: big, empty: None });
+        Ok(Some(Memory { raw, offset: 0, size, ptr, block: i as u32 }))
+    }
+    /// A block from the driver, mapped where it can be. None: there is no room, or it is refused.
+    fn taken(&self, dev: &ash::Device, ty: u32, linear: bool, bytes: u64, spill: bool) -> Result<Option<(vk::DeviceMemory, *mut u8)>, String> {
+        let t = self.props.memory_types[ty as usize];
+        let mappable = t.property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+        let direct = mappable && t.property_flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
         if self.too_much(ty, bytes, spill) && (self.give_back(dev, t.heap_index) == 0 || self.too_much(ty, bytes, spill)) {
             return Ok(None);
         }
@@ -352,20 +364,72 @@ impl Allocator {
             {
                 s.3 += bytes;
             }
-            let holes = if bytes > size { vec![(size, bytes - size)] } else { vec![] };
-            let block = Block { raw, size: bytes, ptr, ty, linear, holes, whole: big, empty: None };
-            let mut blocks = self.blocks.lock();
-            let i = match blocks.iter().position(|b| b.is_none()) {
-                Some(i) => {
-                    blocks[i] = Some(block);
-                    i
-                }
-                None => {
-                    blocks.push(Some(block));
-                    blocks.len() - 1
-                }
-            };
-            Ok(Some(Memory { raw, offset: 0, size, ptr, block: i as u32 }))
+            Ok(Some((raw, ptr)))
+        }
+    }
+    /// Among the others: at which place.
+    fn put(&self, block: Block) -> usize {
+        let mut blocks = self.blocks.lock();
+        match blocks.iter().position(|b| b.is_none()) {
+            Some(i) => {
+                blocks[i] = Some(block);
+                i
+            }
+            None => {
+                blocks.push(Some(block));
+                blocks.len() - 1
+            }
+        }
+    }
+
+    // **Ready before anybody needs it** (2026-12-28). A call into the driver for a block takes 2 to 140 ms in the middle of play, whoever needs the memory waits, and everybody else who asks the driver for
+    // something too: a scene stood still for a moment now and then (found by the owner's SOTC, Demon's Souls and The Last Guardian ports; here 102 calls of more than 2 ms in one tour of 14 minutes). So
+    // blocks for what is on its way to the card are there from the start and stay, and of each kind of the card's memory in use the next block is taken ahead, by a thread nobody waits for.
+
+    /// From now on so many blocks lie ready for what is on its way to the card. (For play; whoever only prepares programs needs none.)
+    pub fn keep_ready(&self, blocks: usize) {
+        self.kept.store(blocks, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// The kind of memory that is copied from, where it lies in the PC's.
+    fn copied_from(&self) -> Option<u32> {
+        self.types(Kind::Staging, u32::MAX).first().copied().filter(|t| !self.on_card(*t))
+    }
+    /// One block more of what is to lie ready, where one is missing. False: all is there.
+    pub fn ahead(&self, dev: &ash::Device) -> bool {
+        let kept = self.kept.load(std::sync::atomic::Ordering::Relaxed);
+        if kept == 0 {
+            return false;
+        }
+        let from = self.copied_from();
+        let sparing = SPARING.load(std::sync::atomic::Ordering::Relaxed);
+        // (Asked before the blocks are held.)
+        let room = !sparing && self.card_budget().is_none_or(|(budget, used)| used + 4 * BLOCK < budget / 100 * 80);
+        let device = self.types(Kind::Device, u32::MAX).first().copied();
+        let next = {
+            let blocks = self.blocks.lock();
+            let these = |ty: u32, linear: bool, whole: bool| blocks.iter().flatten().filter(move |b| b.ty == ty && b.linear == linear && b.whole == whole && (!whole || b.size == STRETCH));
+            let empty = |ty: u32, linear: bool, whole: bool| these(ty, linear, whole).filter(|b| b.empty.is_some()).count();
+            match (from, device.filter(|_| room)) {
+                // (So many in all, used or not, and one more only where none of them is empty: a new part of the city takes some for a moment, and for each that was made then and given back later the driver
+                // was asked twice.)
+                (Some(ty), _) if these(ty, true, false).count() < kept || empty(ty, true, false) == 0 => Some((ty, true, SMALL, false)),
+                (_, Some(ty)) if empty(ty, false, false) == 0 => Some((ty, false, BLOCK, false)),
+                (_, Some(ty)) if empty(ty, true, false) == 0 => Some((ty, true, BLOCK, false)),
+                (_, Some(ty)) if empty(ty, true, true) == 0 => Some((ty, true, STRETCH, true)),
+                _ => None,
+            }
+        };
+        let Some((ty, linear, bytes, whole)) = next else { return false };
+        match self.taken(dev, ty, linear, bytes, true) {
+            Ok(Some((raw, ptr))) => {
+                self.put(Block { raw, size: bytes, ptr, ty, linear, holes: vec![(0, bytes)], whole, empty: Some(Instant::now()) });
+                true
+            }
+            // (There is none now: nobody asks again and again.)
+            _ => {
+                self.keep_ready(0);
+                false
+            }
         }
     }
 
@@ -397,22 +461,35 @@ impl Allocator {
         }
     }
 
-    /// Gives one block back that has rested long enough (called again and again by the cleaner's thread, which nobody waits for). One of each kind always stays; where the card is nearly full
-    /// none of its own rests at all.
+    /// The card has so much left that what was taken of it may stay, used or not: the next part of the city wants it again, and each call for it into the driver holds up all others for a moment.
+    pub fn roomy(&self) -> bool {
+        self.card_budget().is_some_and(|(budget, used)| used <= budget / 100 * 70)
+    }
+    /// Gives one block back that has rested long enough (called again and again by the cleaner's thread, which nobody waits for). One of each kind always stays, and what lies ready (`ahead`); where the
+    /// card is nearly full none of its own rests at all, and where it has room all of its own stay (until 2026-12-28 for ten seconds: a run through the city stood still for up to 18 ms where they went).
     pub fn tidy(&self, dev: &ash::Device) {
-        let tight = self.limits[0] != 0 || self.card_budget().is_some_and(|(budget, used)| used > budget / 100 * 70);
+        let roomy = self.roomy();
+        let tight = !roomy && self.card_budget().is_some();
+        let from = self.copied_from();
         let gone = {
             let mut blocks = self.blocks.lock();
             let long = |x: &Block| {
                 let direct = self.props.memory_types[x.ty as usize].property_flags.contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
                 let rest = match (self.on_card(x.ty), tight) {
+                    (true, _) if roomy => return false,
                     (true, true) => Duration::ZERO,
                     (true, false) => REST[1 + direct as usize],
                     (false, _) => REST[0],
                 };
                 x.empty.is_some_and(|t| t.elapsed() >= rest)
             };
-            let last = |x: &Block| !x.whole && blocks.iter().flatten().filter(|y| y.ty == x.ty && y.linear == x.linear && !y.whole && y.empty.is_some()).count() < 2;
+            let kept = self.kept.load(std::sync::atomic::Ordering::Relaxed);
+            let ready = |x: &Block| match x.whole {
+                true if kept == 0 || tight || x.size != STRETCH => 0,
+                _ => 1,
+            };
+            let copied_from = |x: &Block| x.linear && !x.whole && from == Some(x.ty);
+            let last = |x: &Block| copied_from(x) && blocks.iter().flatten().filter(|y| copied_from(y)).count() <= kept || blocks.iter().flatten().filter(|y| y.ty == x.ty && y.linear == x.linear && y.whole == x.whole && (!x.whole || y.size == x.size) && y.empty.is_some()).count() <= ready(x);
             let found = blocks.iter().position(|b| b.as_ref().is_some_and(|x| long(x) && !last(x)));
             found.and_then(|i| blocks[i].take())
         };
@@ -440,7 +517,11 @@ impl Allocator {
         if t.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL | vk::MemoryPropertyFlags::HOST_VISIBLE) {
             self.direct_used.fetch_sub(b.size, std::sync::atomic::Ordering::Relaxed);
         }
+        let t0 = Instant::now();
         // SAFETY: nothing lies in it, and nobody finds it any more.
         unsafe { dev.free_memory(b.raw, None) };
+        if t0.elapsed().as_micros() > 2000 {
+            gpu_log!(0, "a block of {} MiB (type {}) took {:.1} ms to give back", b.size >> 20, b.ty, t0.elapsed().as_secs_f64() * 1e3);
+        }
     }
 }

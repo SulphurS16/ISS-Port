@@ -42,23 +42,23 @@ pub const GAVE_UP: u8 = 102;
 pub fn says(code: u32) -> &'static str {
     match u8::try_from(code).unwrap_or(255) {
         FINE => "",
-        ENDED => "The game was ended from outside.",
-        ARGUMENTS => "The game was started in a way it doesn't know.",
-        CARD_LOST => "The graphics card stopped answering. A current driver may help.",
+        ENDED => "The game was closed by another program.",
+        ARGUMENTS => "The game was started the wrong way. Use the launcher.",
+        CARD_LOST => "The graphics driver stopped responding. Updating it may help.",
         RUNNING => "The game is already running.",
         NO_GAME => "The game's files weren't found.",
-        GAME_UNUSABLE => "The game's files aren't right.",
+        GAME_UNUSABLE => "The game's files are incomplete or damaged.",
         GAME_VERSION => "The port needs inFAMOUS Second Son with update 1.07.",
-        GRAPHICS => "The game needs Vulkan 1.3. A current graphics driver may help.",
+        GRAPHICS => "The game needs Vulkan 1.3. Updating your graphics driver may help.",
         FOLDER => "The port can't write to its folder. The disk may be full.",
-        ADDRESSES => "Another program is in the way of the game. Close overlays and try again.",
-        PROCESSOR => "This PC's processor is too old for the game.",
-        NO_MEMORY => "The PC ran out of memory. Close other programs and try again.",
+        ADDRESSES => "Another program is blocking the game. Close overlays and try again.",
+        PROCESSOR => "Your processor is too old for the game.",
+        NO_MEMORY => "Your PC ran out of memory. Close other programs and try again.",
         START => "The game couldn't start. The logs show what happened.",
-        OTHER_PROGRAM => "The port doesn't know this release's program yet. Please report it.",
+        OTHER_PROGRAM => "This version of the game isn't supported yet. Please report it.",
         CRASH => "The game crashed. The logs show what happened.",
         // (What it noticed itself, and numbers of the system's own.)
-        _ => "The game stopped because of a fault. The logs show what happened.",
+        _ => "The game stopped because of an error. The logs show what happened.",
     }
 }
 /// The same; none for a good end.

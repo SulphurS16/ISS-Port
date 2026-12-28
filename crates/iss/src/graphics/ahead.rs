@@ -31,7 +31,7 @@ pub fn key(p: &gnm::shaders::Program) -> u64 {
 pub fn remember(file: PathBuf) {
     let mut m: HashMap<u64, Vec<Vec<(u8, u8)>>> = HashMap::new();
     // (What many runs on this port's first PC saw, and this player's.)
-    for l in super::LISTS[3].lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
+    for l in super::lists()[3].lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
         let mut w = l.split_whitespace();
         let Some(k) = w.next().and_then(|k| u64::from_str_radix(k, 16).ok()) else { continue };
         let from: Option<Vec<(u8, u8)>> = w.map(|x| x.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).collect();
@@ -60,21 +60,39 @@ pub fn fetched(key: u64, from: &[(u8, u8)]) {
     }
 }
 /// How a vertex program's inputs may be fetched: as earlier runs saw it joined, or else as the usual meshes are laid out. An input's place in the
-/// table of buffers is its number's place among those the mesh has (0 the position, 1 the normal...): three kinds of mesh explain 215 of the 237
-/// ways met in play, the fourth 7 more.
-pub fn ways(p: &gnm::shaders::Program) -> Vec<Vec<(u8, u8)>> {
-    const MESHES: [&[u8]; 4] = [&[0, 1, 4, 5, 6, 7, 8], &[0, 1, 2, 3, 4, 5, 6, 7], &[0, 1, 4, 6, 7, 8], &[0, 3, 4, 5, 6, 8]];
+/// table of buffers is its number's place among those the mesh has (0 the position, 1 the normal...), or its place among the program's own. (The rule has all of the 257 ways play has met by
+/// 2026-12-28, `fed_by_rule`; with four kinds of mesh alone it lacked 21.)
+/// `all`: both, to be prepared. (Until 2026-12-28 the usual ones only where none was known: a mesh of the ordinary kind had to wait where a program had been met with a rare one. After the owner's SOTC
+/// port, 5020d3d.)
+pub fn ways(p: &gnm::shaders::Program, all: bool) -> Vec<Vec<(u8, u8)>> {
     let known = FETCHES.lock().unwrap().as_ref().and_then(|(m, _)| m.get(&key(p)).cloned()).unwrap_or_default();
-    if !known.is_empty() {
+    if !known.is_empty() && !all {
         return known;
     }
-    let mut l: Vec<Vec<(u8, u8)>> = vec![];
-    for m in MESHES {
-        let way: Option<Vec<(u8, u8)>> = p.vertex_inputs.iter().map(|v| Some((m.iter().position(|n| *n == v.semantic)? as u8, 0))).collect();
-        l.extend(way.filter(|w| !l.contains(w)));
+    let mut l = known;
+    for w in by_rule(p) {
+        if !l.contains(&w) {
+            l.push(w);
+        }
     }
     if l.is_empty() {
         l.push(vec![]);
+    }
+    l
+}
+/// The same by rule alone.
+fn by_rule(p: &gnm::shaders::Program) -> Vec<Vec<(u8, u8)>> {
+    const MESHES: [&[u8]; 8] = [
+        &[0, 1, 4, 5, 6, 7, 8], &[0, 1, 2, 3, 4, 5, 6, 7], &[0, 1, 4, 6, 7, 8], &[0, 3, 4, 5, 6, 8], &[0, 1, 4, 5, 6, 7, 10, 11], &[0, 1, 2, 3, 4, 6], &[0, 2, 1, 3], &[0, 1, 4, 2],
+    ];
+    // (Or one after the other as the program asks for them; and four that lie two by two in the same buffers.)
+    let mut l: Vec<Vec<(u8, u8)>> = vec![(0..p.vertex_inputs.len() as u8).map(|i| (i, 0)).collect()];
+    if p.vertex_inputs.iter().map(|v| v.semantic).eq([0, 1, 3, 4]) {
+        l.push(vec![(0, 0), (1, 0), (2, 3), (3, 3)]);
+    }
+    for m in MESHES {
+        let way: Option<Vec<(u8, u8)>> = p.vertex_inputs.iter().map(|v| Some((m.iter().position(|n| *n == v.semantic)? as u8, 0))).collect();
+        l.extend(way.filter(|w| !l.contains(w)));
     }
     l
 }
@@ -118,7 +136,7 @@ fn read(path: &std::path::Path) {
         }
         // (Vertex programs that fetch their inputs are joined with the fetching program the draw names.)
         if !p.vertex_inputs.is_empty() {
-            for from in ways(&p) {
+            for from in ways(&p, false) {
                 if let Ok(j) = p.with_fetch(&from) {
                     core().programs.add_later("vs", j);
                     given += 1;
@@ -136,3 +154,49 @@ fn read(path: &std::path::Path) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gnm::shaders::{Program, package};
+
+    /// How far the rule goes that says how meshes are fed (`by_rule`), against what play joined:
+    /// `ISS_GAME=<the game's folder> ISS_FED=<fetches.txt of a run> cargo test -p iss --release -- --ignored fed_by_rule --nocapture`.
+    #[test]
+    #[ignore]
+    fn fed_by_rule() {
+        let mut met: HashMap<u64, Vec<Vec<(u8, u8)>>> = HashMap::new();
+        for l in std::fs::read_to_string(std::env::var("ISS_FED").unwrap()).unwrap().lines() {
+            let mut w = l.split_whitespace();
+            let k = u64::from_str_radix(w.next().unwrap(), 16).unwrap();
+            met.entry(k).or_default().push(w.map(|x| x.split_once(',').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap()).collect());
+        }
+        let mut done = HashSet::new();
+        let (mut right, mut wrong, mut most) = (0, HashMap::<String, u32>::new(), HashMap::<usize, u32>::new());
+        let folders = config::game::find(std::path::Path::new(&std::env::var("ISS_GAME").unwrap()));
+        for e in folders.iter().flat_map(|f| std::fs::read_dir(f.join("art/cache")).into_iter().flatten().flatten()) {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if !name.ends_with(".xpps") || name.ends_with(".hires.xpps") {
+                continue;
+            }
+            for (stage, head, code) in package::find(&e.path()) {
+                let Ok(p) = Program::new(stage, &head, &code) else { continue };
+                if p.vertex_inputs.is_empty() || !done.insert(key(&p)) {
+                    continue;
+                }
+                let rule = by_rule(&p);
+                *most.entry(rule.len()).or_default() += 1;
+                for w in met.get(&key(&p)).into_iter().flatten() {
+                    if rule.contains(w) {
+                        right += 1;
+                    } else {
+                        *wrong.entry(format!("inputs {:?} came by {w:?}", p.vertex_inputs.iter().map(|v| v.semantic).collect::<Vec<_>>())).or_default() += 1;
+                    }
+                }
+            }
+        }
+        println!("{} programs that are fed, by rule in so many ways {most:?}; of the ways met {right} by rule, {} not", done.len(), wrong.values().sum::<u32>());
+        let mut l: Vec<_> = wrong.into_iter().collect();
+        l.sort_by_key(|x| std::cmp::Reverse(x.1));
+        l.iter().for_each(|(w, n)| println!("  {n} x {w}"));
+    }
+}

@@ -18,7 +18,7 @@ Every key and button can be changed in the game and in the launcher.
 | Karmic actions | T | Y |
 | Drain power, interact | E | View |
 | Karmic attack | X or Down | D-pad down |
-| Ping | Tab | Right stick pressed |
+| Scan | Tab | Right stick pressed |
 | D-pad | Arrow keys | D-pad |
 | Pause menu | Esc | Menu |
 

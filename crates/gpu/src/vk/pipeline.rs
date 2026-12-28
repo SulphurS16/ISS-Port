@@ -162,10 +162,9 @@ impl Gpu {
         }
         let mut info = vk::ComputePipelineCreateInfo::default().stage(stage).layout(self.layout);
         let at: *mut vk::ComputePipelineCreateInfo = &mut info;
-        let cache = if self.binaries.is_some() { vk::PipelineCache::null() } else { self.cache };
         // SAFETY: the create info above.
         let next = unsafe { &raw mut (*at).p_next };
-        let mut run = move |extra: u64| {
+        let mut run = move |extra: u64, cache: vk::PipelineCache| {
             // SAFETY: the create info above, alive through the call.
             let mut i = unsafe { *at };
             let mut f2 = vk::PipelineCreateFlags2CreateInfoKHR::default().flags(vk::PipelineCreateFlags2KHR::from_raw(i.flags.as_raw() as u64 | extra));
@@ -177,7 +176,7 @@ impl Gpu {
             self.compiled(ours, || unsafe { self.dev.create_compute_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1))
         };
         // SAFETY: as above.
-        let (raw, name) = unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("compute pipeline: {}", why(e)))?;
+        let (raw, name) = unsafe { self.kept_or_made(ours, at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("compute pipeline: {}", why(e)))?;
         Ok(Pipeline { gpu: self, raw, compute: true, parts: vec![], name })
     }
     /// `f` asks the driver to compile the pipeline the port knows by `ours`; 0: only to take what was kept of one. (What the driver crashes in is left out: `guard`.)
@@ -194,13 +193,19 @@ impl Gpu {
     ///
     /// # Safety
     /// As `Binaries::made`.
-    unsafe fn kept_or_made(&self, info: *const std::ffi::c_void, next: *mut *const std::ffi::c_void, known: Option<&[u8]>, run: &mut dyn FnMut(u64) -> Result<vk::Pipeline, vk::Result>) -> Result<(vk::Pipeline, Option<Vec<u8>>), vk::Result> {
-        match (&self.binaries, known) {
+    unsafe fn kept_or_made(
+        &self, ours: u64, info: *const std::ffi::c_void, next: *mut *const std::ffi::c_void, known: Option<&[u8]>, run: &mut dyn FnMut(u64, vk::PipelineCache) -> Result<vk::Pipeline, vk::Result>,
+    ) -> Result<(vk::Pipeline, Option<Vec<u8>>), vk::Result> {
+        let none = vk::PipelineCache::null();
+        match (&self.binaries, &self.apart, known) {
             // SAFETY: the caller's promise.
-            (Some(b), Some(k)) => unsafe { b.known(k, next, run) }.map(|p| (p, Some(k.to_vec()))).ok_or(vk::Result::PIPELINE_COMPILE_REQUIRED),
+            (Some(b), _, Some(k)) => unsafe { b.known(k, next, &mut |x| run(x, none)) }.map(|p| (p, Some(k.to_vec()))).ok_or(vk::Result::PIPELINE_COMPILE_REQUIRED),
             // SAFETY: the caller's promise.
-            (Some(b), None) => unsafe { b.made(info, next, run) },
-            (None, _) => run(0).map(|p| (p, None)),
+            (Some(b), _, None) => unsafe { b.made(info, next, &mut |x| run(x, none)) },
+            // (By its name alone none can be made from the driver's cache: that wants its programs.)
+            (None, _, Some(_)) => Err(vk::Result::PIPELINE_COMPILE_REQUIRED),
+            (None, Some(a), None) if ours != 0 => a.made(ours, &mut |c| run(0, c)),
+            (None, _, None) => run(0, if self.apart.is_some() { none } else { self.cache }).map(|p| (p, None)),
         }
     }
 
@@ -344,10 +349,9 @@ impl Gpu {
         let plain = part.is_some_and(|p| p == Lib::VERTEX_INPUT_INTERFACE || p == Lib::FRAGMENT_OUTPUT_INTERFACE);
         let ours = if known.is_some() || plain { 0 } else { of_a_pipeline(d, part) };
         let at: *mut vk::GraphicsPipelineCreateInfo = &mut info;
-        let cache = if self.binaries.is_some() { vk::PipelineCache::null() } else { self.cache };
         // SAFETY: the create info above.
         let next = unsafe { &raw mut (*at).p_next };
-        let mut run = move |extra: u64| {
+        let mut run = move |extra: u64, cache: vk::PipelineCache| {
             // SAFETY: the create info above, alive through the call.
             let mut i = unsafe { *at };
             let mut f2 = vk::PipelineCreateFlags2CreateInfoKHR::default().flags(vk::PipelineCreateFlags2KHR::from_raw(i.flags.as_raw() as u64 | extra));
@@ -359,7 +363,7 @@ impl Gpu {
             self.compiled(ours, || unsafe { self.dev.create_graphics_pipelines(cache, &[i], None) }.map(|p| p[0]).map_err(|e| e.1))
         };
         // SAFETY: as above.
-        unsafe { self.kept_or_made(at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("{}: {}", if part.is_some() { "part of a pipeline" } else { "pipeline" }, why(e)))
+        unsafe { self.kept_or_made(ours, at as *const std::ffi::c_void, next, known, &mut run) }.map_err(|e| format!("{}: {}", if part.is_some() { "part of a pipeline" } else { "pipeline" }, why(e)))
     }
 }
 

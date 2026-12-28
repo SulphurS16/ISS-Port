@@ -239,7 +239,7 @@ impl Driver {
                 self.show();
                 say!("heading: {left:.1} degrees off");
             }
-            "limit" => display::LIMIT.store(number(0, None)? as u32, Relaxed),
+            "limit" => display::limit_to(number(0, None)? as f64),
             // (Keys and the mouse, as the window would tell them.)
             "key" | "keydown" | "keyup" => {
                 let b = keys::bound(w.first().ok_or("which key?")?)?;

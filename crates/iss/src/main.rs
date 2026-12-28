@@ -6,6 +6,7 @@
 //!       code that says the same (0: it can). `--whole` reads every byte.
 //!   iss --probe-hardware [<width>x<height>]    this device in a line, then the settings that suit it, a line each (`setting = value`).
 //!   iss --prepare    has the graphics driver make what the game will need of it and keeps that (`prepare`); once for each card and driver.
+//!   iss --prepared    says `ready` if all of that is there for this card, driver and port, and makes nothing.
 //!   iss --version
 //!
 //! `--game`: where the player's copy lies, if not where the settings say. `--own`: everything of the player's in that folder (`config::paths` has where it lies
@@ -33,6 +34,7 @@ mod display;
 mod drive;
 mod effects;
 mod even;
+mod fetch;
 mod fighter;
 mod files;
 mod first;
@@ -320,6 +322,18 @@ fn asked() -> Option<u8> {
                 }
             }
         }
+        ["--prepared"] => {
+            let paths = Paths::here();
+            let notes = notes(&paths);
+            places::set(places::Places { game: Vec::new(), add_ons: Vec::new(), own: paths.user, made: paths.made, notes });
+            match gnm::gpu::Gpu::new(&[], false, None) {
+                Ok(g) => println!("{}", if prepare::there(&g.caps) { "ready" } else { "not ready" }),
+                Err(e) => {
+                    println!("{e}");
+                    return Some(exit::GRAPHICS);
+                }
+            }
+        }
         ["--prepare"] => {
             let paths = Paths::here();
             let folder = PathBuf::from(config::list::open(&paths.settings()).0.get("game.folder"));
@@ -455,7 +469,7 @@ fn main() {
         }
     }
     if let Some(n) = w.limit {
-        display::LIMIT.store(n, Relaxed);
+        display::limit_to(n as f64);
     }
     if let Some(f) = &w.record
         && let Err(e) = audio::record(f)
@@ -489,7 +503,16 @@ fn main() {
     if let Err(e) = graphics::start(&places::get().made, &places::get().notes, w.safe) {
         cant_start(exit::GRAPHICS, &e);
     }
+    // (Whoever starts the game past the launcher gets it with the first time's work done all the same.)
+    let alone = !test && !w.safe && w.own.is_none() && w.window.is_some() && !TOLD_BY_OTHERS.load(Relaxed);
+    if alone && !prepare::is_done() && prepare::by_the_launcher() {
+        runs(false);
+        say!("the game isn't prepared for this graphics card yet: the launcher does that and starts it then");
+        std::process::exit(exit::FINE as i32);
+    }
+    gnm::gpu::SAYS_COMPILED.store(true, Relaxed);
     graphics::read_through();
+    graphics::keep_ready();
     prepare::behind();
 
     let win = w.window.map(|size| open_window(size, w.behind).unwrap_or_else(|e| cant_start(exit::START, &e)));
