@@ -44,6 +44,10 @@ def build(profile):
     flags = [f'--remap-path-prefix={a}={b}' for a, b in ((ROOT, 'iss'), (os.path.abspath(cargo), 'cargo'), (sysroot, 'rust'), (home, 'home'))]
     flags += ['-C', 'force-frame-pointers=yes', '-C', 'target-feature=+crt-static', '-C', 'link-arg=/PDBALTPATH:%_PDB%']
     # (SDL's checks of itself name their source file by its whole path: the function's name instead. By the compiler's own variable, where # stands for =; SDL's build doesn't hand flags on.)
+    # (A CMake that knows Visual Studio, as in tools/env.sh.)
+    shared = 'C:/Ports/Tools/tools/cmake-4.4.3-windows-x86_64/bin/cmake.exe'
+    if 'CMAKE' not in os.environ and os.path.isfile(shared):
+        os.environ['CMAKE'] = shared
     env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS='\x1f'.join(flags), CL=(os.environ.get('CL', '') + ' /DSDL_FILE#__FUNCTION__').strip())
     subprocess.run(['cargo', 'build', '--locked', '--offline', '--profile', profile, '--target', HOST, '--target-dir', TARGET, '-p', 'iss', '-p', 'iss-launcher'], cwd=ROOT, env=env, check=True)
 
