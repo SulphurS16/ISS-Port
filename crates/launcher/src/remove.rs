@@ -40,10 +40,10 @@ pub fn remove(root: &Path, paths: &Paths, saves: Option<&Path>) -> Result<(), St
     // Its programs, and NVIDIA's file for DLSS where the player had it fetched.
     let names = crate::update::installed(root);
     names.iter().for_each(|n| gone(&root.join(n)));
-    let dlss = root.join(crate::dlss::FOLDER);
-    [dlss.join(crate::dlss::FILE), root.join(crate::dlss::FILE), root.join(".update"), root.join(config::paths::PORTABLE)].iter().for_each(|p| gone(p));
+    let (dlss, fetched) = (root.join(crate::dlss::FOLDER), paths.made.join(crate::dlss::FOLDER));
+    [dlss.join(crate::dlss::FILE), fetched.join(crate::dlss::FILE), root.join(crate::dlss::FILE), root.join(".update"), root.join(config::paths::PORTABLE)].iter().for_each(|p| gone(p));
     // Folders that are empty now, the deepest first.
-    let mut folders: Vec<PathBuf> = names.iter().flat_map(|n| Path::new(n).ancestors().skip(1)).filter(|p| !p.as_os_str().is_empty()).map(|p| root.join(p)).chain([dlss]).collect();
+    let mut folders: Vec<PathBuf> = names.iter().flat_map(|n| Path::new(n).ancestors().skip(1)).filter(|p| !p.as_os_str().is_empty()).map(|p| root.join(p)).chain([dlss, fetched]).collect();
     folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
     folders.extend([paths.user.join(keeping::IMPORT), paths.user.clone(), paths.made.clone(), root.to_path_buf()]);
     folders.iter().for_each(|d| drop(std::fs::remove_dir(d)));
@@ -67,7 +67,7 @@ mod tests {
         unsafe { std::env::set_var("ISS_SHORTCUTS", d.join("links")) };
         let list = "iss.exe\nupscalers/a/x.dll\nfiles.txt\n../outside.txt\nuser/saves\n";
         put("port/files.txt", list);
-        for n in ["port/iss.exe", "port/upscalers/a/x.dll", "port/upscalers/nvngx_dlss.dll", "port/portable.txt", "port/user/settings.ini", "port/user/logs/1.log", "port/user/programs/p", "outside.txt", "port/my notes.txt"] {
+        for n in ["port/iss.exe", "port/upscalers/a/x.dll", "port/upscalers/nvngx_dlss.dll", "port/user/upscalers/nvngx_dlss.dll", "port/portable.txt", "port/user/settings.ini", "port/user/logs/1.log", "port/user/programs/p", "outside.txt", "port/my notes.txt"] {
             put(n, "x");
         }
         put("port/user/saves/infamousssUser0/dis.dat", "save");

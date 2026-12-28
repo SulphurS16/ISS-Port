@@ -3,6 +3,7 @@
 //!
 //! (The owner's Bloodborne port's `crates/launcher/src/dlss.rs`.)
 
+use config::device::Can;
 use config::texts::{fill, say};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -16,6 +17,14 @@ const FROM: &str = "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/
 const SIZE: u64 = 58_956_912;
 const SUM: &str = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e";
 pub const LICENCE: &str = "https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt";
+
+/// It is there now: noted among what the card can do, for the launcher the next time.
+pub fn noted(made: &Path) -> Can {
+    let file = made.join(config::device::FILE);
+    let can = Can { dlss: true, dlss_file: false, ..Can::read(&std::fs::read_to_string(&file).unwrap_or_default()) };
+    let _ = files::replace(&file, can.text().as_bytes());
+    can
+}
 
 /// Fetches it into `folder`. `far`: how far it is, 0 to 1.
 pub fn fetch(folder: &Path, far: impl Fn(f32)) -> Result<(), String> {

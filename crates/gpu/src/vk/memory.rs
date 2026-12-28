@@ -15,6 +15,8 @@ const SPARED: [(u64, u64); 2] = [(16 << 20, 2 << 20), (32 << 20, 8 << 20)];
 /// The card has little memory: small pieces lie in small blocks, large ones alone, so that what goes leaves no holes. (More calls into the driver, which larger cards needn't pay. After the
 /// owner's Shadow of the Colossus port, f081983.)
 pub static SPARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How often the driver was asked for a block, and given one back.
+pub static ASKED: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 /// How long a block with nothing in it rests before the system gets it back, in the processor's memory, on the card, and on the card where the processor writes it directly. A call into
 /// the driver for one takes milliseconds, whoever needs memory waits meanwhile, and while it lasts the driver holds up everything else that is asked of it. (From the owner's First Light port,
 /// 2b3b3b9. Until 2026-12-24 empty blocks went back at once.)
@@ -331,6 +333,7 @@ impl Allocator {
             return Ok(None);
         }
         let t0 = Instant::now();
+        ASKED[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: a plain allocation, mapped for its whole life where it can be.
         unsafe {
             let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
@@ -465,11 +468,16 @@ impl Allocator {
     pub fn roomy(&self) -> bool {
         self.card_budget().is_some_and(|(budget, used)| used <= budget / 100 * 70)
     }
+    /// It is nearly full: none of its own rests at all. (Between `roomy` and this nothing changes. The next block is taken ahead up to 80 % (`ahead`), so it can't be one that goes at once. Until the evening
+    /// of 2026-12-28 this began where `roomy` ends, and on cards of 8 and 12 GB the driver was asked for the same 256 MB again and again, 8 to 32 times a second by the arithmetic.)
+    fn tight(&self) -> bool {
+        let most = if SPARING.load(std::sync::atomic::Ordering::Relaxed) { 70 } else { 85 };
+        self.card_budget().is_some_and(|(budget, used)| used > budget / 100 * most)
+    }
     /// Gives one block back that has rested long enough (called again and again by the cleaner's thread, which nobody waits for). One of each kind always stays, and what lies ready (`ahead`); where the
     /// card is nearly full none of its own rests at all, and where it has room all of its own stay (until 2026-12-28 for ten seconds: a run through the city stood still for up to 18 ms where they went).
     pub fn tidy(&self, dev: &ash::Device) {
-        let roomy = self.roomy();
-        let tight = !roomy && self.card_budget().is_some();
+        let (roomy, tight) = (self.roomy(), self.tight());
         let from = self.copied_from();
         let gone = {
             let mut blocks = self.blocks.lock();
@@ -518,6 +526,7 @@ impl Allocator {
             self.direct_used.fetch_sub(b.size, std::sync::atomic::Ordering::Relaxed);
         }
         let t0 = Instant::now();
+        ASKED[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: nothing lies in it, and nobody finds it any more.
         unsafe { dev.free_memory(b.raw, None) };
         if t0.elapsed().as_micros() > 2000 {

@@ -11,7 +11,7 @@ All settings are in the launcher and in the game. There, press F1 on the title s
 - **Low Latency** starts each frame as late as possible for faster response. NVIDIA Reflex and AMD Anti-Lag 2 are choices on cards that have them.
 - **Upscaling** offers DLSS, FSR and XeSS. **Upscaling Quality** goes from Native AA, which looks best, to Ultra Performance, which is fastest.
 - **Render Scale** is for playing without them. Higher is sharper.
-- **Texture Quality** on Low needs less graphics memory.
+- **Texture Quality** on Low uses less graphics memory. It needs a restart of the game.
 - **Performance Overlay** shows the FPS and more in the corner.
 
 DLSS needs a file from NVIDIA. When you choose DLSS, the port offers to download it, once you accept NVIDIA's license. Later versions of the port find it too.

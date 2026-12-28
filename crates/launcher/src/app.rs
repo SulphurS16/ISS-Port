@@ -424,6 +424,14 @@ impl App {
                 self.this_pc_is_known(r);
                 self.look_at_card();
             }
+            // (On a slow PC it may come after Play has given up waiting for it and asked. With everything there the question has its answer.)
+            Told::There(Ok(true)) if self.card == Card::Bare && self.preparing.is_none() => {
+                self.card = Card::Prepared;
+                if self.ask.as_ref().is_some_and(|a| a.then == Then::PlayAnyway) {
+                    self.ask = None;
+                    self.start();
+                }
+            }
             // (Something else has come meanwhile.)
             Told::There(_) if self.card != Card::LookedAt => {}
             // (A card that can't do it is better known now than at Play.)
@@ -441,6 +449,10 @@ impl App {
                 if self.preparing.is_none() || self.running {
                 } else if code == exit::GRAPHICS as u32 {
                     (self.card, self.preparing, self.pressed) = (Card::AsFarAsItGoes, None, None);
+                    self.fail(say(exit::says(code)));
+                } else if code == exit::FOLDER as u32 {
+                    // (No room on the disk for them. With some made the player can go on from there.)
+                    (self.card, self.preparing, self.pressed) = (Card::Bare, None, None);
                     self.fail(say(exit::says(code)));
                 } else if !known.contains(&code) && self.tries < TRIES {
                     // (It crashed, or the driver did under it: on from where it was.)
@@ -477,8 +489,7 @@ impl App {
                 match r {
                     // (Whoever fetched it had chosen it.)
                     Ok(()) => {
-                        (self.here.can.dlss, self.here.can.dlss_file) = (true, false);
-                        let _ = files::replace(&self.paths.made.join(device::FILE), self.here.can.text().as_bytes());
+                        self.here.can = crate::dlss::noted(&self.paths.made);
                         self.set("graphics.upscaling", "dlss");
                         self.say(say("DLSS is ready."));
                     }

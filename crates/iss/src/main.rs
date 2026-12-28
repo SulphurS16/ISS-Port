@@ -352,9 +352,13 @@ fn asked() -> Option<u8> {
             unsafe { prepare::driver_cache(&paths.made) };
             let notes = notes(&paths);
             places::set(places::Places { game, add_ons: Vec::new(), own: paths.user, made: paths.made.clone(), notes: notes.clone() });
-            if let Err(e) = graphics::start(&paths.made, &notes, false).map(|_| until_closed()).and_then(|_| prepare::run()) {
-                println!("{e}");
-                return Some(exit::GRAPHICS);
+            match graphics::start(&paths.made, &notes, false).map(|_| until_closed()).and_then(|_| prepare::run()) {
+                Ok(true) => {}
+                Ok(false) => return Some(exit::FOLDER),
+                Err(e) => {
+                    println!("{e}");
+                    return Some(exit::GRAPHICS);
+                }
             }
         }
         _ => return None,
@@ -503,11 +507,11 @@ fn main() {
     if let Err(e) = graphics::start(&places::get().made, &places::get().notes, w.safe) {
         cant_start(exit::GRAPHICS, &e);
     }
-    // (Whoever starts the game past the launcher gets it with the first time's work done all the same.)
+    // (Whoever starts the game past the launcher is asked by it all the same, as if they had pressed Play there.)
     let alone = !test && !w.safe && w.own.is_none() && w.window.is_some() && !TOLD_BY_OTHERS.load(Relaxed);
     if alone && !prepare::is_done() && prepare::by_the_launcher() {
         runs(false);
-        say!("the game isn't prepared for this graphics card yet: the launcher does that and starts it then");
+        say!("the shaders aren't prepared for this graphics card yet: the launcher asks the player what to do");
         std::process::exit(exit::FINE as i32);
     }
     gnm::gpu::SAYS_COMPILED.store(true, Relaxed);

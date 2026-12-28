@@ -19,7 +19,7 @@ pub use anti_lag::Step as LagStep;
 pub use binary::SAYS_COMPILED;
 pub use commands::{Commands, For, Pass, Submission};
 pub use fault::TELL_MORE;
-pub use memory::{MappedRange, Memory, SPARING};
+pub use memory::{ASKED, MappedRange, Memory, SPARING};
 pub use pipeline::{Module, Part, Pipeline};
 pub use query::{Query, Work};
 pub use rays::{Tree, TreeSize, Triangles, place};
@@ -435,7 +435,8 @@ impl Gpu {
             let mut p_lanes = vk::PhysicalDeviceSubgroupProperties::default();
             let mut p_sizes = vk::PhysicalDeviceSubgroupSizeControlProperties::default();
             let mut p_index = vk::PhysicalDeviceDescriptorIndexingProperties::default();
-            let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut p_float).push_next(&mut p_driver).push_next(&mut p_lanes).push_next(&mut p_sizes).push_next(&mut p_index);
+            let (mut p_piece, mut p_buffer) = (vk::PhysicalDeviceMaintenance3Properties::default(), vk::PhysicalDeviceMaintenance4Properties::default());
+            let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut p_float).push_next(&mut p_driver).push_next(&mut p_lanes).push_next(&mut p_sizes).push_next(&mut p_index).push_next(&mut p_piece).push_next(&mut p_buffer);
             let host = dhas(ash::ext::external_memory_host::NAME) && !without("import");
             if host {
                 p2 = p2.push_next(&mut p_host);
@@ -491,6 +492,7 @@ impl Gpu {
             let caps = Caps {
                 driver: format!("{} {}", p_driver.driver_name_as_c_str().unwrap_or(c"?").to_string_lossy(), p_driver.driver_info_as_c_str().unwrap_or(c"?").to_string_lossy()),
                 name,
+                made_by: binary::sum_of(&identity),
                 dual_source: f.dual_src_blend != 0 && !without("dual_source"),
                 wide_fill: f.fill_mode_non_solid != 0 && !without("wide_fill"),
                 anisotropy: if f.sampler_anisotropy != 0 { limits.max_sampler_anisotropy } else { 1.0 },
@@ -503,6 +505,7 @@ impl Gpu {
                 uniform_align: limits.min_uniform_buffer_offset_alignment.max(16),
                 storage_align: limits.min_storage_buffer_offset_alignment.max(16),
                 direct_memory: if without("direct") { 0 } else { direct },
+                largest: p_piece.max_memory_allocation_size.min(p_buffer.max_buffer_size),
                 video_memory: mem_props.memory_heaps_as_slice().iter().filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).map(|h| h.size).max().unwrap_or(0),
                 discrete: instance.get_physical_device_properties(pdev).device_type == vk::PhysicalDeviceType::DISCRETE_GPU,
                 timestamps_ns: limits.timestamp_period as f64,
@@ -764,6 +767,7 @@ impl Gpu {
                 gpu_log!(0, "compiled pipelines kept by the port: {n} ({} MiB){}", bytes >> 20, if apart.is_some() { ", each in a cache of the driver's" } else { "" });
             }
             let driver: String = caps.driver.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect();
+            let driver = format!("{driver}-{:016x}", caps.made_by);
             let guard = crate::guard::Guard::new(BINARIES.lock().clone().filter(|b| b.1).map(|b| b.0), &driver);
             let fault = fault::Fault::new(&instance, &dev, faults);
             let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
@@ -792,7 +796,7 @@ impl Gpu {
                 Ok(c) => c,
                 Err(_) => err("pipeline cache", dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None))?,
             };
-            gpu_log!(0, "{} ({}), {} MiB, {} MiB written directly", caps.name, caps.driver, caps.video_memory >> 20, caps.direct_memory >> 20);
+            gpu_log!(0, "{} ({}), {} MiB, {} MiB written directly, at most {} MiB in one", caps.name, caps.driver, caps.video_memory >> 20, caps.direct_memory >> 20, caps.largest >> 20);
             // (Which way it is served, for reports from cards nobody here has. After the owner's SOTC port, 6750128.)
             let yes = |b: bool| if b { "yes" } else { "no" };
             gpu_log!(
@@ -892,6 +896,10 @@ impl Gpu {
     /// All this version wants ready has been asked for in this run: what older ones left goes. How many pipelines that were.
     pub fn settled(&self) -> usize {
         self.binaries.as_ref().map_or(0, |b| b.settled()) + self.apart.as_ref().map_or(0, |b| b.settled())
+    }
+    /// What is compiled can't be kept any more: the disk is full, most likely.
+    pub fn is_full(&self) -> bool {
+        self.binaries.as_ref().is_some_and(|b| b.is_full()) || self.apart.as_ref().is_some_and(|b| b.is_full())
     }
     /// Kept pipelines the driver refused for good, and those it took when it was asked again.
     pub fn refusals(&self) -> [u32; 2] {

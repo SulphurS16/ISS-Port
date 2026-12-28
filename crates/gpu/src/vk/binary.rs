@@ -194,6 +194,8 @@ struct File {
     older: Option<std::collections::HashSet<Vec<u8>>>,
     /// How long the data is.
     end: u64,
+    /// Nothing more went into it: the disk is full, most likely.
+    full: bool,
 }
 
 pub(crate) struct Binaries {
@@ -278,6 +280,9 @@ impl Binaries {
     /// that is worth it.) How many that were.
     pub(crate) fn settled(&self) -> usize {
         self.file.lock().settled()
+    }
+    pub(crate) fn is_full(&self) -> bool {
+        self.file.lock().full
     }
 }
 impl File {
@@ -601,6 +606,7 @@ impl Apart {
     pub(crate) fn made(&self, key: u64, make: &mut dyn FnMut(vk::PipelineCache) -> Result<vk::Pipeline, vk::Result>) -> Result<(vk::Pipeline, Option<Vec<u8>>), vk::Result> {
         use std::sync::atomic::Ordering::Relaxed;
         let name = key.to_le_bytes();
+        self.file.lock().asked(&name);
         let had = read(&self.file, &name).and_then(|x| self.whole(&x.0)).unwrap_or_default();
         // SAFETY: a cache of ours, whose data the driver looks at before it takes it.
         let empty = || unsafe { self.dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None) };
@@ -627,29 +633,33 @@ impl Apart {
 
     /// `d` in the file by that name, in place of what was there.
     ///
+    /// (The piece is one of the pipeline's parts like its own one, so it stays as long as any has it. Until the evening of 2026-12-28 it stood by itself, and the first version of the port with another
+    /// translator would have let go of it, and of every pipeline whose program stayed the same.)
+    ///
     /// **NVIDIA's dictionary is in every one** whose program is packed with it (`plain`): 2 MiB, one time out of two before the program. So the 2 MiB from its head on are kept by themselves, once, and
     /// the rest says which they were and where: which piece (8 bytes, zeros: none), where in it (u64), what is left.
     fn keep(&self, name: &[u8], d: &[u8]) -> bool {
-        let (piece, at, rest) = match cut(d) {
-            None => ([0; 8], 0, d.to_vec()),
-            Some(at) => {
-                let p = &d[at..at + PIECE];
-                let own = sum_of(p).max(1).to_le_bytes();
-                let there = self.piece(&own).is_some_and(|x| x[..] == *p) || {
-                    let named = [b"piece ", &own[..]].concat();
-                    let kept = self.file.lock().write(&named, &[(named.clone(), p.to_vec())]);
-                    if kept {
-                        self.pieces.lock().insert(own, std::sync::Arc::new(p.to_vec()));
-                    }
-                    kept
-                };
-                if there { (own, at as u64, [&d[..at], &d[at + PIECE..]].concat()) } else { ([0; 8], 0, d.to_vec()) }
+        let piece = cut(d).map(|at| (at, sum_of(&d[at..at + PIECE]).max(1).to_le_bytes()));
+        // (Another one by that sum: all of it stays together.)
+        let piece = piece.filter(|(at, own)| match self.piece(own) {
+            Some(p) => p[..] == d[*at..*at + PIECE],
+            None => {
+                self.pieces.lock().insert(*own, std::sync::Arc::new(d[*at..*at + PIECE].to_vec()));
+                true
             }
-        };
+        });
         let mut f = self.file.lock();
         // (One that didn't do: another in its place.)
-        f.forget(name);
-        f.write(name, &[(name.to_vec(), [&piece[..], &at.to_le_bytes(), &rest].concat())])
+        f.leave(name);
+        let l = match piece {
+            None => vec![(name.to_vec(), [&[0; 16], d].concat())],
+            Some((at, own)) => {
+                let named = piece_of(&own);
+                let p = if f.binaries.contains_key(&named) { vec![] } else { d[at..at + PIECE].to_vec() };
+                vec![(name.to_vec(), [&own[..], &(at as u64).to_le_bytes(), &d[..at], &d[at + PIECE..]].concat()), (named, p)]
+            }
+        };
+        f.write(name, &l)
     }
 
     /// What `keep` was given.
@@ -667,10 +677,7 @@ impl Apart {
         if let Some(p) = self.pieces.lock().get(own) {
             return Some(p.clone());
         }
-        let name = [b"piece ", &own[..]].concat();
-        let p = std::sync::Arc::new(read(&self.file, &name)?.0);
-        // (Asked for with the first pipeline that has it: it stays as long as one does.)
-        self.file.lock().asked(&name);
+        let p = std::sync::Arc::new(read(&self.file, &piece_of(own))?.0);
         self.pieces.lock().insert(*own, p.clone());
         Some(p)
     }
@@ -686,8 +693,15 @@ impl Apart {
     pub(crate) fn settled(&self) -> usize {
         self.file.lock().settled()
     }
+    pub(crate) fn is_full(&self) -> bool {
+        self.file.lock().full
+    }
 }
 
+/// The name such a piece has in the file, by its sum.
+fn piece_of(own: &[u8; 8]) -> Vec<u8> {
+    [b"piece ", &own[..]].concat()
+}
 /// How large a piece is that many of the driver's caches have in common (`Apart::keep`).
 const PIECE: usize = 2 << 20;
 
@@ -728,7 +742,7 @@ impl File {
         }
         pipeline_record(&mut r, key, l.iter().map(|x| &x.0));
         if write_at(&file.0[0], f.end, &data).is_err() || list.write_all(&r).is_err() {
-            (f.file, f.list) = (None, None);
+            (f.file, f.list, f.full) = (None, None, true);
             return false;
         }
         f.end += data.len() as u64;
@@ -759,7 +773,7 @@ fn mark_record(to: &mut Vec<u8>, version: u64, state: u32) {
     to.extend_from_slice(&state.to_le_bytes());
 }
 /// Some 10 GB a second: eight bytes at a time.
-fn sum_of(d: &[u8]) -> u64 {
+pub(crate) fn sum_of(d: &[u8]) -> u64 {
     let mix = |h: u64, v: u64| (h ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
     let (l, rest) = d.as_chunks::<8>();
     let h = l.iter().fold(d.len() as u64, |h, b| mix(h, u64::from_le_bytes(*b)));

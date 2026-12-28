@@ -52,20 +52,31 @@ pub fn in_rings(at: u64) -> bool {
     at.wrapping_sub(FRAMES_AT as u64) < FRAMES_SIZE as u64
 }
 
-/// Whether the processor wrote what lies there for the frame handed over last: not what lies in the card's own ring (corners of faces and cloth, things
-/// that are left after a look at what is seen), of which the processor's side knows nothing.
-pub fn processors(at: u64) -> bool {
-    if !in_rings(at) {
-        return false;
+/// What of the rings the processor wrote for a frame: not what lies in the card's own ring (corners of faces and cloth, things that are left after a look at what is seen), of which the
+/// processor's side knows nothing.
+#[derive(Clone, Default)]
+pub struct Processors {
+    /// Where that ring's halves begin, how long each is; what the processor put there because its own was full.
+    halves: [u64; 2],
+    long: u64,
+    spilled: Vec<(u64, u64)>,
+}
+impl Processors {
+    /// For the frame handed over last.
+    pub fn now() -> Processors {
+        // SAFETY: the renderer's object: where the ring's halves begin, where the one in use ends, which that is.
+        let (halves, long) = unsafe {
+            let r = ring(CARDS);
+            let which = (*(r.add(5) as *const u32)) as usize & 1;
+            let halves = [0, 1].map(|k| (*r.add(k)).load(Relaxed));
+            (halves, (*r.add(3)).load(Relaxed).saturating_sub(halves[which]))
+        };
+        Processors { halves, long, spilled: SPILLED.lock().unwrap().clone() }
     }
-    // SAFETY: the renderer's object: where the ring's halves begin, where the one in use ends, which that is.
-    let (halves, end) = unsafe {
-        let r = ring(CARDS);
-        let which = (*(r.add(5) as *const u32)) as usize & 1;
-        let halves = [0, 1].map(|k| (*r.add(k)).load(Relaxed));
-        (halves, (*r.add(3)).load(Relaxed).saturating_sub(halves[which]))
-    };
-    !halves.iter().any(|h| at.wrapping_sub(*h) < end) || SPILLED.lock().unwrap().iter().any(|(from, n)| at.wrapping_sub(*from) < *n)
+    /// Whether it wrote what lies there.
+    pub fn wrote(&self, at: u64) -> bool {
+        in_rings(at) && (!self.halves.iter().any(|h| at.wrapping_sub(*h) < self.long) || self.spilled.iter().any(|(from, n)| at.wrapping_sub(*from) < *n))
+    }
 }
 /// What the processor put into the card's ring for the frame handed over last.
 static SPILLED: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
@@ -118,23 +129,33 @@ pub fn on_the_card(at: usize, size: usize) -> bool {
 /// The same for the second of the game's blocks.
 pub fn card_block(at: usize, size: usize) -> bool {
     let c = core();
-    // (A card with room for it has all of the block's memory from the start: nothing of it comes and goes in play. The game takes some 3.5 GB beside it at 2560x1440 and 6 at 3840x2160.)
-    let whole = match std::env::var("ISS_SPREAD").as_deref() {
-        Ok("0") => true,
-        Ok(_) => false,
-        _ => c.g.card_budget().is_some_and(|(budget, used)| budget.saturating_sub(used) >= size as u64 + (7 << 30)),
+    // (A card with room for it has all of the block's memory from the start: nothing of it comes and goes in play. In one piece where its driver hands out pieces that large, some give no more than 2 GiB,
+    // else behind the pages of a buffer that begins empty. The game takes some 3.5 GB beside it at 2560x1440 and 6 at 3840x2160. `ISS_SPREAD`: `0` in one piece, `all` behind all pages, `1` only where used.)
+    let ample = c.g.card_budget().is_some_and(|(budget, used)| budget.saturating_sub(used) >= size as u64 + (7 << 30));
+    let (whole, full) = match std::env::var("ISS_SPREAD").as_deref() {
+        Ok("0") => (true, true),
+        Ok(v) => (false, v == "all"),
+        _ => (ample && c.g.caps.largest >= size as u64, ample),
     };
     let block = if std::env::var("ISS_ON_CARD").is_ok_and(|v| v == "0") {
         None
     } else {
-        let all = if whole { c.g.buffer(size as u64).inspect_err(|e| say!("the card has no room for all of the game's block at once: {e}")).ok() } else { None };
+        let all = if whole { c.g.buffer(size as u64).inspect_err(|e| say!("the card has no room for all of the game's block in one piece: {e}")).ok() } else { None };
         all.or_else(|| c.g.spread(size as u64).inspect_err(|e| say!("all of the game's block lies on the card: {e}")).ok())
     };
     if let Some(b) = block {
         c.space.add(at as u64, b, Twin::Same);
         if let Some((b, _)) = c.space.find(at as u64) {
             let _ = c.writes.set((at as u64, (at + size) as u64, behind::written));
-            behind::start(at as u64, (at + size) as u64, Some(Parts::new(b)));
+            let mut parts = Parts::new(b);
+            // (Nobody uses it yet, but what is there stays: `spread`.)
+            if full {
+                match parts.back(&[(0, size as u64)]).and_then(|_| parts.let_go(&[(0, size as u64)])) {
+                    Ok(()) => parts.stay(),
+                    Err(e) => say!("the card has no memory for all of the game's block: {e}"),
+                }
+            }
+            behind::start(at as u64, (at + size) as u64, Some(parts));
             return true;
         }
     }

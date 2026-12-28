@@ -621,7 +621,7 @@ impl Programs {
         }
     }
     /// Has the driver make a program's pipeline, or its part of one, and keeps nothing of it but in the store: it is there for later runs then (all programs of
-    /// a game once, ahead of play), in every way it is known to be used. False: all of it was in the store already.
+    /// a game once, ahead of play), in every way it is known to be used. False: all of it was in the store already. Err: one of its forms can't be made; the others are there all the same.
     pub fn make_once(&self, source: &shaders::Program) -> Result<bool, String> {
         let h = source.key();
         let images = self.known.read().0.get(&h).cloned().unwrap_or_default();
@@ -629,26 +629,30 @@ impl Programs {
         // made only where no set was known.)
         let mut sets = if FORMATS.load(Relaxed) { self.sets.of(h) } else { vec![] };
         sets.push(vec![]);
-        let mut new = false;
+        let (mut new, mut bad) = (false, None);
+        let mut go = |r: Result<bool, String>| match r {
+            Ok(n) => new |= n,
+            Err(e) => _ = bad.get_or_insert(e),
+        };
         let light = self.uses.is_light(h);
         for f in &sets {
             for degamma in [false, true].into_iter().filter(|d| light || !d) {
-                new |= self.make_form(source, h, Variant { images: images.clone(), degamma, ..Default::default() }, f)?;
+                go(self.make_form(source, h, Variant { images: images.clone(), degamma, ..Default::default() }, f));
                 for w in self.uses.ways(h) {
-                    new |= self.make_form(source, h, variant_of(w, images.clone(), degamma), f)?;
+                    go(self.make_form(source, h, variant_of(w, images.clone(), degamma), f));
                 }
             }
         }
         for v in self.others(source, h, &images) {
             for f in &sets {
-                new |= self.make_form(source, h, v.clone(), f)?;
+                go(self.make_form(source, h, v.clone(), f));
             }
         }
         // (Its corners alone, for ray tracing, which can be switched on at any time.)
         if self.g.caps.rays && source.stage == Stage::Vertex {
-            new |= self.make_form(source, h, Variant { images, corners: true, ..Default::default() }, &[])?;
+            go(self.make_form(source, h, Variant { images, corners: true, ..Default::default() }, &[]));
         }
-        Ok(new)
+        bad.map_or(Ok(new), Err)
     }
     /// What else a program may turn out to be once something is drawn with it, which nothing in its package says: a vertex program cut by a plane; a pixel program with two outputs that blends with the
     /// second; one whose pictures aren't of the shape its code suggests, a compute program too. (The owner's First Light port found on 2026-12-26 that a first session with every program made

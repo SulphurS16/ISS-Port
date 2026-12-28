@@ -74,8 +74,13 @@ impl Made {
             return;
         }
         let r = [&[what][..], &key.to_le_bytes(), &(d.len() as u32).to_le_bytes(), d].concat();
-        if f.write_all(&r).is_ok() {
-            k.all.insert((what, key), d.into());
+        match f.write_all(&r) {
+            Ok(()) => _ = k.all.insert((what, key), d.into()),
+            // (Behind a record cut short nothing would be found again: that is where it ends.)
+            Err(e) => {
+                k.file = None;
+                gpu::say(1, &format!("what is made of the game's programs isn't kept any more: {e}"));
+            }
         }
     }
     /// What a program's translation says of it, by its key.

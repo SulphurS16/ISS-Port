@@ -91,7 +91,7 @@ const RULES: u32 = 3;
 fn holds_for(c: &gnm::gpu::Caps) -> String {
     // (Lines end in more than one way.)
     let lists = crate::graphics::lists().iter().chain([&FIRST]).flat_map(|l| l.lines()).fold(0xcbf2_9ce4_8422_2325u64, |h, l| l.bytes().chain([10]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
-    format!("{} | {} | {:016x} | {lists:016x} | {RULES}\n", c.name, c.driver, gnm::shaders::VERSION)
+    format!("{} | {} | {:016x} | {:016x} | {lists:016x} | {RULES}\n", c.name, c.driver, c.made_by, gnm::shaders::VERSION)
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Which {
@@ -280,6 +280,9 @@ impl Work {
     }
     /// What the game is known to use is there.
     fn all_in_use(&self) {
+        if crate::graphics::core().g.is_full() {
+            return;
+        }
         if !done(Which::InUse) {
             say!("what the game is known to use is there after {:.0} s: {} programs", self.begin.elapsed().as_secs_f64(), self.in_use.load(Relaxed));
         }
@@ -306,7 +309,7 @@ impl Work {
     }
     /// How far it is: done of how many, packages read and programs made. (How many there will be isn't known before the packages are read: as many as the release that was tried has.)
     fn far(&self) -> (usize, usize) {
-        const THERE: usize = 10_575;
+        const THERE: usize = 10_700;
         let (read, first) = (self.read.load(Relaxed), self.upto.load(Relaxed));
         let done = self.made.load(Relaxed) + self.there.load(Relaxed) + self.failed.load(Relaxed);
         let all = first + self.whole.len() + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
@@ -316,15 +319,13 @@ impl Work {
         let (made, there, bad) = (self.made.load(Relaxed), self.there.load(Relaxed), self.failed.load(Relaxed));
         let which = if self.in_play { "that the game is known to use " } else { "" };
         say!("all programs {which}are there{how}: {made} made in {:.0} s, {there} were, {bad} can't be made; {} packages", self.begin.elapsed().as_secs_f64(), self.files.len());
-        if self.in_play {
+        if self.in_play || crate::graphics::core().g.is_full() {
             return;
         }
-        // (Each was asked for: what is left of older versions of the port goes.)
-        if bad == 0 {
-            let n = crate::graphics::core().g.settled();
-            if n > 0 {
-                say!("{n} pipelines older versions of the port made are let go; the room they take is given back at the next start");
-            }
+        // (Each was asked for, those as well that this driver can't make: what is left of older versions of the port goes.)
+        let n = crate::graphics::core().g.settled();
+        if n > 0 {
+            say!("{n} pipelines older versions of the port made are let go; the room they take is given back at the next start");
         }
         note(Which::All);
     }
@@ -341,20 +342,21 @@ fn threads() -> usize {
     };
     std::thread::available_parallelism().map_or(4, |n| n.get()).min(room)
 }
-/// All of them, for whoever waits for it (`--prepare`), what the game is known to use first: behind everything else, so that the PC stays its owner's.
+/// All of them, for whoever waits for it (`--prepare`), what the game is known to use first: behind everything else, so that the PC stays its owner's. False: the disk is full.
 /// (Whoever has it done may end it at any time: what it has made by then is kept.)
-pub fn run() -> Result<(), String> {
+pub fn run() -> Result<bool, String> {
     crate::graphics::own_ahead();
     if done(Which::All) {
         println!("ready");
-        return Ok(());
+        return Ok(true);
     }
+    let full = || crate::graphics::core().g.is_full();
     let w = Work::new(false)?;
     let threads = std::env::var("ISS_PREPARE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(threads);
     std::thread::scope(|s| {
         let work = || {
             sys::thread::set_rank(sys::thread::Rank::Behind);
-            while w.piece() {}
+            while !full() && w.piece() {}
         };
         let l: Vec<_> = (0..threads).map(|i| std::thread::Builder::new().name(format!("prepares {i}")).stack_size(16 << 20).spawn_scoped(s, work)).collect();
         let mut told = Instant::now();
@@ -370,10 +372,13 @@ pub fn run() -> Result<(), String> {
             }
         }
     });
-    w.end("");
+    w.end(if full() { ", as far as the disk had room" } else { "" });
+    let full = full();
     crate::graphics::stop();
-    println!("ready");
-    Ok(())
+    if !full {
+        println!("ready");
+    }
+    Ok(!full)
 }
 
 /// What isn't there yet, while the game runs: by threads behind all others, few of them in play, and only while nothing the game has loaded itself waits to

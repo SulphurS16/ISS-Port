@@ -131,7 +131,7 @@ pub fn report() -> String {
     let (recordings, p) = (c.g.recordings(), c.programs);
     let [waits, goes, unsent] = c.g.resting();
     format!(
-        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}; let go and waiting for {} recordings {}, for the card {}",
+        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}; let go and waiting for {} recordings {}, for the card {}; the driver was asked for {} blocks and given {} back",
         mb(promised),
         mb(used),
         mb((given_out() as u64).saturating_sub(game)),
@@ -142,6 +142,8 @@ pub fn report() -> String {
         crate::graphics::behind::side_holds().map_or(String::new(), |t| format!(", on the processor's side {t}")),
         unsent,
         waits,
-        goes
+        goes,
+        gnm::gpu::ASKED[0].load(Relaxed),
+        gnm::gpu::ASKED[1].load(Relaxed)
     )
 }

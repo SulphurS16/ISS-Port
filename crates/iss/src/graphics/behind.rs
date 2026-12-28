@@ -19,7 +19,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 /// The card's block, where it is the card's: from, to.
 static ON_CARD: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
-/// The memory behind it. None: all of it has (`ISS_SPREAD=0`, to compare, or the card can't leave parts of a buffer empty).
+/// The memory behind it. None: all of it has, and nobody counts who uses what (the card can't leave parts of a buffer empty).
 static BEHIND: OnceLock<Option<Parts>> = OnceLock::new();
 
 /// The card's block lies here.

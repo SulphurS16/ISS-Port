@@ -103,8 +103,9 @@ pub fn goes_through() -> bool {
 }
 /// A frame was handed over: from here on nothing writes over what the one before the last is drawn from but what waits for it itself. True: the next frame may begin at once.
 pub fn handed(frame: u64) -> bool {
-    // (Pictures between two frames are made from the frame's own lists, again and again: they keep to one frame ahead.)
-    let may = EARLY.load(Relaxed) && THROUGH.load(Relaxed) == frame && !between::on() && !crate::packages::HOLDS.load(Relaxed);
+    // (Pictures between two frames are drawn from the first one's lists and memory: at the next lists they are waited for, too. Until the evening of 2026-12-28 the game waited for them before it began
+    // its next frame: it and the card took turns.)
+    let may = EARLY.load(Relaxed) && THROUGH.load(Relaxed) == frame && !crate::packages::HOLDS.load(Relaxed);
     MAY.store(may, Relaxed);
     may
 }
@@ -245,7 +246,9 @@ host::for_game! {
             }
             WAITED[1].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
         }
+        between::let_be(before);
         THROUGH.store(next, Relaxed);
+        crate::display::burden(2);
         crate::graphics::particles::settle(true);
         own::lists_begin()(o);
     }

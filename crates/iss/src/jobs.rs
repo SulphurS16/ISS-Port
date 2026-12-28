@@ -382,6 +382,7 @@ host::for_game! {
             },
             None,
         );
+        crate::graphics::between::all_drawn();
     }
 }
 /// The helpers' numbers, behind the five workers' own: the physics takes a thread's from there. (More workers for all of the jobs can't be: with a sixth and a seventh the physics' steps

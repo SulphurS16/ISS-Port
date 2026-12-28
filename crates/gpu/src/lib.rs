@@ -10,7 +10,7 @@ mod format;
 mod vk;
 
 pub use format::{Format, FormatClass};
-pub use vk::{BINARIES, SAYS_COMPILED, SPARING};
+pub use vk::{ASKED, BINARIES, SAYS_COMPILED, SPARING};
 pub use vk::{
     Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
@@ -20,6 +20,8 @@ pub use vk::{
 pub struct Caps {
     pub name: String,
     pub driver: String,
+    /// A number for the card and the driver's version, by which the store of compiled pipelines goes, too. (Not every driver's name says its version: Intel's for Windows doesn't.)
+    pub made_by: u64,
     pub dual_source: bool,
     pub wide_fill: bool,
     pub anisotropy: f32,
@@ -33,6 +35,8 @@ pub struct Caps {
     /// Bytes of video memory the processor can write directly.
     pub direct_memory: u64,
     pub video_memory: u64,
+    /// The largest single piece of memory, and the largest buffer, the driver is asked for in one.
+    pub largest: u64,
     /// A card of its own, not part of the processor.
     pub discrete: bool,
     pub timestamps_ns: f64,

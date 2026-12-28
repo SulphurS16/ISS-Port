@@ -231,6 +231,14 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
 fn fails(m: Method, why: &str) -> bool {
     say!("{} can't smooth the edges: {why}; the game does it itself", m.vendor_name());
     CHOSEN.store(Method::Off as u32, Relaxed);
+    // (The setting says so too, and the scene has the size it has without one again: a smaller one would only be stretched. By a thread of its own, for whoever asks is at a frame.)
+    std::thread::spawn(|| {
+        if crate::settings::get().get("graphics.upscaling") != "off"
+            && let Err(e) = crate::settings::set("graphics.upscaling", "off")
+        {
+            say!("{e}");
+        }
+    });
     false
 }
 

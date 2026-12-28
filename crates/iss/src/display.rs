@@ -20,6 +20,11 @@ pub fn limit() -> f64 {
         n => n as f64 / 1e3,
     }
 }
+/// The game's own option for 30 frames a second is on: the engine's flag for it.
+pub fn locked() -> bool {
+    // SAFETY: a byte of the engine's renderer.
+    unsafe { *(host::at(0xf1bcd0 + 0xdf0ef8) as *const u8) != 0 }
+}
 /// Frames shown since the start.
 pub static SHOWN: AtomicU64 = AtomicU64::new(0);
 /// For a test: how many of the next frames come late, and by how many milliseconds.
@@ -31,6 +36,17 @@ pub fn hold_up() {
     if LATE[0].load(Relaxed) > 0 && LAST.swap(now, Relaxed) != now {
         LATE[0].fetch_sub(1, Relaxed);
         std::thread::sleep(Duration::from_millis(LATE[1].load(Relaxed) as u64));
+    }
+}
+
+/// For a test (`burden <ms>` in a script): so many microseconds more the game's own thread is at each frame, as on a slower processor: three fifths in its own work, two in its lists.
+pub static BURDEN: AtomicU32 = AtomicU32::new(0);
+pub fn burden(fifths: u32) {
+    if let n @ 1.. = BURDEN.load(Relaxed) {
+        let (from, long) = (Instant::now(), Duration::from_micros((n * fifths / 5) as u64));
+        while from.elapsed() < long {
+            std::hint::spin_loop();
+        }
     }
 }
 
@@ -171,12 +187,12 @@ pub fn shown() {
     }
     // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then
     // shows every second picture; the engine also asks that for some moments of its own, which is not the player's wish.)
-    // SAFETY: a byte of the engine's renderer.
-    let locked = unsafe { *(host::at(0xf1bcd0 + 0xdf0ef8) as *const u8) } != 0;
-    let limit = if locked { limit().min(30.0) } else { limit() };
+    let (locked, limit) = (locked(), limit());
     // (With V-Sync the display itself holds the frames, where the limit isn't lower than its rate: `screen::paces`. A film with a load under it needs none either, but not thousands.)
-    let paced = crate::graphics::screen::paces() && limit >= crate::settings::screen_rate() as f64 / 1e3 - 0.5;
-    let step = (limit < f64::MAX && !paced).then(|| Duration::from_secs_f64(crate::graphics::between::share() as f64 / limit));
+    let paced = crate::graphics::screen::paces() && !locked && limit >= crate::settings::screen_rate() as f64 / 1e3 - 0.5;
+    // (That option is for the game's own frames, the player's limit for all pictures shown.)
+    let all = (limit < f64::MAX && !paced).then(|| crate::graphics::between::share() as f64 / limit);
+    let step = all.into_iter().chain(locked.then_some(1.0 / 30.0)).reduce(f64::max).map(Duration::from_secs_f64);
     if crate::packages::hurries() {
         // (Nobody plays, and a load goes on by one small step after another, many of them one a frame. But no frame is shorter than a millisecond, which no part of the
         // game is made for.)
@@ -195,6 +211,7 @@ pub fn shown() {
     let from = Instant::now();
     crate::begins::begin(crate::graphics::frame::handed_over() + 1);
     held(from);
+    burden(3);
 }
 
 // SAFETY, for all of these: the game's own places.

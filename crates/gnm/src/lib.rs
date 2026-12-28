@@ -260,6 +260,10 @@ impl Core {
 }
 
 impl Uploads {
+    /// Nothing.
+    pub fn none() -> Uploads {
+        Uploads { frame: vec![], buffers: vec![], textures: Default::default() }
+    }
     /// Takes out what goes to memory that nothing under way on the card reads (`free`, by where it goes) and what is written anew each frame: that can be copied beside drawing, before its own
     /// frame begins there. None: there is nothing of the kind.
     pub fn beside(&mut self, free: impl Fn(u64) -> bool) -> Option<Uploads> {

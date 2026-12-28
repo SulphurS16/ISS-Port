@@ -39,7 +39,7 @@ static ALL: [Setting; 51] = [
         "Native AA renders at full resolution and looks best. Ultra Performance is fastest.",
     ),
     now("graphics.render_scale", "Render Scale", Kind::Number(&[], 25, 200), "100", "Higher is sharper, lower is faster."),
-    now("graphics.texture_detail", "Texture Quality", Kind::Choice(&["reduced", "game"]), "game", "Low uses less VRAM."),
+    later("graphics.texture_detail", "Texture Quality", Kind::Choice(&["reduced", "game"]), "game", "Low uses less VRAM."),
     now("graphics.texture_filtering", "Texture Filtering", Kind::Choice(&["game", "4x", "8x", "16x"]), "game", "Keeps textures sharp at an angle, such as roads."),
     now("graphics.shadows", "Shadow Quality", Kind::Choice(&["low", "game", "high", "highest"]), "game", "How sharp shadows are."),
     now("graphics.shadow_distance", "Shadow Distance", Kind::Number(&[], 50, 300), "100", "How far away shadows are drawn."),

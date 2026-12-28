@@ -37,8 +37,9 @@ struct Went(f64, Camera, V3, [f64; 2]);
 /// The camera's way as the last frames had it.
 #[derive(Default)]
 struct Line {
-    /// The clock slow motion doesn't slow (the blur goes by it), and when each of the last cameras was there.
+    /// The clock slow motion doesn't slow (the blur goes by it), whether it stands, and when each of the last cameras was there.
     now: f64,
+    stands: bool,
     went: VecDeque<Went>,
     /// What the frame at hand is given.
     plan: Option<Plan>,
@@ -131,15 +132,16 @@ impl Line {
         self.plan = None;
         self.hero = hero;
         self.now += step;
+        self.stands = step <= 0.0;
         let Some(now) = now else { return self.went.clear() };
         if cut {
             self.went.clear();
         }
-        if step <= 0.0 {
-            // (The clock stands: the camera is where it is now.)
+        if self.stands {
+            // (The camera is where it is now.)
             self.went.pop_back();
         }
-        let leapt = self.leapt(now, step);
+        let leapt = self.leapt(now, step, turned);
         self.went.push_back(Went(self.now, now.clone(), leapt, turned));
         // (Pictures between the frame before and this one look back from there.)
         let ago = self.went[self.went.len().saturating_sub(2)].0 - SPAN;
@@ -151,14 +153,19 @@ impl Line {
             self.plan = self.plan(now, &self.went[self.went.len() - 2].1, self.now, step, size);
         }
     }
-    /// How far leaps have taken it in all with this frame: a step out of all proportion to the one before.
-    fn leapt(&self, now: &Camera, step: f64) -> V3 {
+    /// How far leaps have taken it in all with this frame: a step out of all proportion to the one before. (Less what the mouse did of it: a quick turn swings the camera round whom it follows by half a metre in
+    /// its first frame. Taken for a leap until the evening of 2026-12-28, that way was put right twice: the pictures behind the beginning of each quick turn were smeared, those between two frames most.)
+    fn leapt(&self, now: &Camera, step: f64, turned: [f64; 2]) -> V3 {
         let Some(last) = self.went.back() else { return [0.0; 3] };
-        let one = less(now.place, last.1.place);
+        let by_itself = |from: &Went, to: &Camera, turned: [f64; 2]| {
+            let round = self.hero.map_or(from.1.place, |h| from.1.ahead_at(h));
+            less(to.place, from.1.swung(round, turned[0] - from.3[0], turned[1] - from.3[1]).place)
+        };
+        let one = by_itself(last, now, turned);
         // (As it would have gone on.)
         let usual = match self.went.len() {
             0 | 1 => [0.0; 3],
-            n => less(last.1.place, self.went[n - 2].1.place).map(|x| x * step / (last.0 - self.went[n - 2].0).max(1e-6)),
+            n => by_itself(&self.went[n - 2], &last.1, last.3).map(|x| x * step / (last.0 - self.went[n - 2].0).max(1e-6)),
         };
         if long(one) > 20.0 && long(one) > 3.0 * long(usual) { std::array::from_fn(|k| last.2[k] + one[k] - usual[k]) } else { last.2 }
     }
@@ -199,8 +206,12 @@ impl Line {
         }
         plan(from, before, &there, step, size)
     }
-    /// For one between the last two frames.
+    /// For one between the last two frames. (While the clock stands, in a menu that stops the game, nothing goes anywhere. Until the evening of 2026-12-28 each picture between was blurred by the way the camera
+    /// had gone last, for as long as a menu was open that had been opened while it turned: every second picture smeared.)
     fn between(&self, b: &Between, size: (u32, u32)) -> Option<Plan> {
+        if self.stands {
+            return None;
+        }
         let n = self.went.len();
         let (from, to) = (self.went.get(n.checked_sub(2)?)?.0, self.went[n - 1].0);
         self.plan(b.from, b.before, from + (to - from) * b.parts[0], (to - from) * (b.parts[0] - b.parts[1]), size)
@@ -229,14 +240,31 @@ static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 /// Two halves of a number of 16 bits a point: the motion's format.
 const TWO: Format = Format::RG16F;
 
+/// What the game's own frame at hand is given, if anything.
+pub fn planned() -> Option<Plan> {
+    LINE.lock().unwrap().as_ref().and_then(|l| l.plan).filter(|_| wanted())
+}
+/// Which picture's blur it is: a frame's own, with what was `planned` for it, or one between the last two frames.
+pub enum Of<'a> {
+    Frame(Option<Plan>),
+    Between(Between<'a>),
+}
 /// The commands that hand the blur the camera's real way, behind the step that draws how far everything moved.
-pub fn commands(i: &Inputs, between: Option<Between>) -> Result<Option<Submission>, String> {
+pub fn commands(i: &Inputs, of: Of) -> Result<Option<Submission>, String> {
     let (depth, motion) = i.over.as_ref().map_or((&i.depth, &i.motion), |o| (&o.depth, &o.motion));
     let d = motion.image.desc;
-    let plan = LINE.lock().unwrap().as_ref().and_then(|l| match between {
-        None => l.plan.filter(|_| wanted()),
-        Some(b) => l.between(&b, (d.width, d.height)),
-    });
+    /// (`ISS_BLURS=1`, a test: what each picture's blur is given, by how far it goes at a spot of the ground, five metres off, and far away.)
+    static TELLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_BLURS").is_ok_and(|v| v == "1"));
+    let part = if let Of::Between(b) = &of { b.parts[0] } else { 0.0 };
+    let plan = match of {
+        Of::Frame(p) => p,
+        Of::Between(b) => LINE.lock().unwrap().as_ref().and_then(|l| l.between(&b, (d.width, d.height))),
+    };
+    if *TELLS {
+        let points = |m: &[f32; 12]| [[0.5, 0.8, 10.0 / 500.0], [0.5, 0.5, 0.0]].map(|spot| way(m, spot).map(|w| [w[0] * d.width as f32, w[1] * d.height as f32]).unwrap_or_default());
+        crate::say!("blur of a picture {part:.2} on: {}{}", plan.map_or("the game's own".into(), |p| format!("{:.1?} since the last, {:.1?} in a sixtieth, part {:.3}, own {:.2}", points(&p.frame), points(&p.span), p.part, p.own)),
+            format!("; motion {} depth {} {}x{}", motion.slots.first, depth.slots.first, d.width, d.height));
+    }
     let Some(p) = plan else { return Ok(None) };
     let g = core().g;
     let mut kept = KEPT.lock().unwrap();
@@ -445,6 +473,52 @@ mod tests {
             let most = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(|[x, y]| blur(&p, [x, y, 0.0])).into_iter().fold(0.0, f32::max);
             assert!(most > 1.0 && most < 1.1 * FAR as f32 * SIZE.0 as f32, "{rate} {down}: {most}");
         }
+    }
+    #[test]
+    fn a_quick_turn_out_of_rest_smears_nothing() {
+        // Who stood still turns by 500 degrees a second from one frame to the next, round somebody four metres ahead: the frames from there on, and the pictures between them.
+        let hero = [0.0, 0.0, 180.0];
+        for rate in [60.0, 66.0, 100.0, 165.0, 300.0] {
+            let stands = |round: f64| {
+                let c = at([0.0; 3], round);
+                at([hero[0] - 400.0 * c.ahead[0], hero[1] - 400.0 * c.ahead[1], hero[2]], round)
+            };
+            let round = |i: usize| i.saturating_sub(40) as f64 * 500.0 / rate;
+            let mut l = Line::default();
+            let least = |p: Option<Plan>, spots: &[[f32; 3]]| spots.iter().map(|s| p.map_or(0.0, |p| blur(&p, *s))).fold(0.0, f32::max);
+            // (The ground before his feet, whom it follows, and far off.)
+            let spots = [[0.5, 0.85, 10.0 / 350.0], [0.5, 0.5, 10.0 / 400.0], [0.3, 0.8, 10.0 / 500.0], [0.5, 0.5, 0.0]];
+            for i in 0..60 {
+                l.seen(Some(&stands(round(i))), i == 0, 1.0 / rate, SIZE, [round(i).to_radians(), 0.0], Some(hero));
+                let b = least(l.plan, &spots);
+                assert!(b < 0.006 * SIZE.0 as f32, "{rate} {i}: {b}");
+                if i > 1 {
+                    let (a, b) = (stands(round(i - 1)), stands(round(i)));
+                    for f in [0.25, 0.5, 0.75] {
+                        let p = l.between(&Between { from: &a.between(&b, f, [0.0; 2]), before: &a.between(&b, f - 0.25, [0.0; 2]), parts: [f, f - 0.25] }, SIZE);
+                        let b = least(p, &spots);
+                        assert!(b < 0.006 * SIZE.0 as f32, "{rate} {i} {f}: {b}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_menu_that_stops_the_game_stops_the_blur() {
+        // Turned by mouse at 120 frames a second, then the clock stands for some frames, then goes on.
+        let mut l = Line::default();
+        let turned = |i: usize| (i as f64 * 5.0).to_radians();
+        for i in 0..20 {
+            l.seen(Some(&at([0.0, 0.0, 200.0], i as f64 * 5.0)), i == 0, 1.0 / 120.0, SIZE, [turned(i), 0.0], None);
+        }
+        let (a, b) = (at([0.0, 0.0, 200.0], 90.0), at([0.0, 0.0, 200.0], 95.0));
+        assert!(l.between(&Between { from: &a.between(&b, 0.5, [0.0; 2]), before: &a, parts: [0.5, 0.0] }, SIZE).is_some());
+        for _ in 0..5 {
+            l.seen(Some(&b), false, 0.0, SIZE, [turned(19), 0.0], None);
+            assert!(l.plan.is_none() && l.between(&Between { from: &b, before: &b, parts: [0.5, 0.0] }, SIZE).is_none());
+        }
+        l.seen(Some(&at([0.0, 0.0, 200.0], 100.0)), false, 1.0 / 120.0, SIZE, [turned(20), 0.0], None);
+        assert!(l.between(&Between { from: &b, before: &b, parts: [0.5, 0.0] }, SIZE).is_some());
     }
     #[test]
     fn a_cut_begins_anew() {

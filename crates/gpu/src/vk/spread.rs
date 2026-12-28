@@ -90,6 +90,14 @@ impl Pages {
     fn unused(&mut self) -> Vec<(u64, (u32, u32))> {
         self.of.iter_mut().enumerate().filter(|(_, p)| p.0 == 0).filter_map(|(i, p)| Some((i as u64, p.1.take()?))).collect()
     }
+    /// They have it still: it couldn't be taken from behind them.
+    fn stays(&mut self, l: &[(u64, (u32, u32))]) {
+        l.iter().for_each(|&(i, m)| self.of[i as usize].1 = Some(m));
+    }
+    /// What was to come behind these (`take`) never did.
+    fn never(&mut self, l: &[Run]) -> Vec<(u64, (u32, u32))> {
+        l.iter().flat_map(|&(at, n, _)| at..at + n as u64).filter_map(|i| Some((i, self.of[i as usize].1.take()?))).collect()
+    }
     /// Pages of memory nobody uses any more; the slabs that are empty now.
     fn freed(&mut self, l: &[(u64, (u32, u32))]) -> Vec<u32> {
         let mut empty = vec![];
@@ -128,7 +136,7 @@ pub struct Parts {
     buffer: &'static Buffer,
     page: u64,
     bits: u32,
-    /// All of it has memory for good.
+    /// What memory it has it has for good.
     whole: bool,
     all: Mutex<(Pages, Vec<Option<Memory>>)>,
 }
@@ -194,8 +202,10 @@ impl Parts {
             new.extend(runs);
         }
         if let Err(e) = done.and_then(|()| self.bind(&new, slabs)) {
-            // (All that nobody uses goes with it: there may be enough then.)
             self.give(l, pages);
+            let none = pages.never(&new);
+            self.free(&none, pages, slabs);
+            // (All that nobody uses goes as well: there may be enough then.)
             let _ = self.sweep(pages, slabs);
             return Err(e);
         }
@@ -210,9 +220,17 @@ impl Parts {
     /// What nobody uses gives its memory back.
     fn sweep(&self, pages: &mut Pages, slabs: &mut [Option<Memory>]) -> Result<(), String> {
         let gone = pages.unused();
-        let r = self.bind(&runs(&gone), slabs);
+        // (A driver may refuse even that. Then the pages still lead there, and nobody else may have it.)
+        if let Err(e) = self.bind(&runs(&gone), slabs) {
+            pages.stays(&gone);
+            return Err(e);
+        }
         self.free(&gone, pages, slabs);
-        r
+        Ok(())
+    }
+    /// All that is behind it now stays for good, used or not.
+    pub fn stay(&mut self) {
+        self.whole = true;
     }
     /// Bytes of a page.
     pub fn page(&self) -> u64 {
@@ -291,6 +309,20 @@ mod tests {
         assert_eq!(runs_of(&gone), vec![(300, 20, None)]);
         assert_eq!((p.freed(&gone), p.slabs[1].clone()), (vec![], Some(vec![(10, 246)])));
         assert_eq!(p.take(0, 256).0, vec![(0, 246, Some((1, 10))), (246, 10, Some((0, 0)))]);
+        // What couldn't be taken away stays, and has it at once when it is asked for again; what never came is free at once.
+        let (_, _, again) = p.take(300, 305);
+        assert!(again.is_empty());
+        p.give(300, 305);
+        let gone = p.unused();
+        p.stays(&gone);
+        assert_eq!(p.take(300, 305), (vec![], vec![], vec![(300, 5)]));
+        let (runs, _, _) = p.take(600, 610);
+        p.give(600, 610);
+        let none = p.never(&runs);
+        assert_eq!((none.len(), p.freed(&none), p.of[600].1), (10, vec![], None));
+        p.give(300, 305);
+        let gone = p.unused();
+        p.freed(&gone);
         // Given back more often than taken: nothing happens.
         p.give(900, 910);
         assert!(p.unused().is_empty());

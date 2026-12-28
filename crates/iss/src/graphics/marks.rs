@@ -13,7 +13,7 @@ use super::camera::{Camera, V3};
 use super::core;
 use super::poses::{Part, bits};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// A sign: the thing of the world it hangs on, one or the other; where it stands on the screen; what itself hangs on.
@@ -35,7 +35,11 @@ struct Signs {
     number: u64,
     places: HashMap<usize, [f32; 2]>,
 }
-static SIGNS: std::sync::LazyLock<Mutex<Signs>> = std::sync::LazyLock::new(Default::default);
+/// (Of the last two updates, one in each place: the pictures in front of a frame may still be made when the game is at the next one's.)
+static SIGNS: std::sync::LazyLock<Mutex<[Signs; 2]>> = std::sync::LazyLock::new(Default::default);
+fn newest(l: &[Signs; 2]) -> &Signs {
+    &l[(l[1].number > l[0].number) as usize]
+}
 /// What of them is drawn in the frame at hand.
 #[derive(Default)]
 pub struct Drawn {
@@ -44,7 +48,7 @@ pub struct Drawn {
     /// Letters: where their corners lie, how many numbers, and which sign they belong to.
     pub letters: Vec<(u64, usize, usize)>,
     /// The same of letters that hang on no sign: whose box they are.
-    pub texts: Vec<(u64, usize, Text)>,
+    pub texts: Arc<Vec<(u64, usize, Text)>>,
     /// The same of letters that stand at a place in the world.
     pub in_world: Vec<(u64, usize, V3)>,
     places: HashMap<usize, [f32; 2]>,
@@ -54,6 +58,7 @@ static DRAWN: Mutex<Option<Drawn>> = Mutex::new(None);
 pub const SHIFTED: [[usize; 2]; 2] = [[0x1f0, 0x1f4], [0x214, 0x220]];
 /// A text's box, and what where its letters stand goes by: what it is (its class, its text's number, what it hangs on); where it stands on the screen; how far its text is shifted in it, and
 /// the two rows that turn such a shift into one on the screen.
+#[derive(Clone)]
 pub struct Text {
     at: usize,
     shifted: [usize; 2],
@@ -137,6 +142,7 @@ pub fn shapes(view: usize, range: usize) {
 /// other thing: followed all the same, the game stopped in the Paper Trail's fifth mission.)
 fn sign_of(mut thing: usize) -> Option<usize> {
     let s = SIGNS.lock().unwrap();
+    let s = newest(&s);
     for _ in 0..8 {
         if thing == 0 || s.places.is_empty() {
             return None;
@@ -160,7 +166,7 @@ pub fn letters(at: usize, n: usize, owner: usize, text: Option<(usize, [usize; 2
     if let Some(s) = sign_of(owner) {
         drawn(|d| d.letters.push((at as u64, n * 28, s)));
     } else if let Some(t) = text.and_then(|(t, s, m)| Text::flat(t, s, m)) {
-        drawn(|d| d.texts.push((at as u64, n * 28, t)));
+        drawn(|d| Arc::make_mut(&mut d.texts).push((at as u64, n * 28, t)));
     }
 }
 /// The same at a place in the world.
@@ -183,11 +189,19 @@ pub fn owner(text: usize) -> usize {
     unsafe { rd(text + WHOSE) }
 }
 
-/// What was drawn in the frame that is handed over now.
-pub fn of_this() -> Drawn {
+/// How far the texts of a frame went on to the one behind it, read as that one was handed over; and the last frame's texts. By the frames' numbers.
+static WENT_ON: Mutex<(u64, Vec<Option<[f32; 2]>>)> = Mutex::new((0, Vec::new()));
+static TEXTS: Mutex<Option<(u64, Arc<Vec<(u64, usize, Text)>>)>> = Mutex::new(None);
+/// What was drawn in the frame that is handed over now, of that number. `goes`: the game goes on to its next frame before the pictures in front of this one are made, and moves the texts in it: so how far
+/// those of the frame before went is read now.
+pub fn of_this(number: u64, goes: bool) -> Drawn {
     let mut d = DRAWN.lock().unwrap().take().unwrap_or_default();
     if !d.letters.is_empty() {
-        d.places = SIGNS.lock().unwrap().places.clone();
+        d.places = newest(&SIGNS.lock().unwrap()).places.clone();
+    }
+    let last = std::mem::replace(&mut *TEXTS.lock().unwrap(), goes.then(|| (number, d.texts.clone())));
+    if let Some((n, l)) = last.filter(|l| goes && l.0 + 1 == number) {
+        *WENT_ON.lock().unwrap() = (n, l.iter().map(|t| t.2.way()).collect());
     }
     d
 }
@@ -195,8 +209,18 @@ impl Drawn {
     /// How far the sign of some letters goes on to the frame behind `number`.
     pub fn way(&self, sign: usize, number: u64) -> Option<[f32; 2]> {
         let s = SIGNS.lock().unwrap();
+        let s = &s[number as usize % 2];
         let (now, next) = (self.places.get(&sign)?, s.places.get(&sign).filter(|_| s.number == number)?);
         way(*now, *next)
+    }
+    /// How far each of its texts goes on to the frame behind `number`: as it was read when that one was handed over, or where they are now, as long as it wasn't.
+    pub fn texts_go(&self, number: u64) -> Vec<Option<[f32; 2]>> {
+        let read = || Some(WENT_ON.lock().unwrap()).filter(|w| w.0 == number).map(|w| w.1.clone());
+        read().unwrap_or_else(|| {
+            let l = self.texts.iter().map(|t| t.2.way()).collect();
+            // (It may have been handed over meanwhile, and the game be on its way.)
+            read().unwrap_or(l)
+        })
     }
 }
 
@@ -230,6 +254,7 @@ host::for_game! {
             if HANGS_ON.iter().any(|h| rd::<usize>(o + h) != 0) && core().keeping.load(Relaxed) {
                 let number = super::between::number();
                 let mut s = SIGNS.lock().unwrap();
+                let s = &mut s[number as usize % 2];
                 if s.number != number {
                     s.number = number;
                     s.places.clear();

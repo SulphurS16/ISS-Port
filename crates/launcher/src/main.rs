@@ -65,7 +65,8 @@ fn fetch_dlss(own: &Path) {
         let mut o = std::io::stdout();
         let _ = writeln!(o, "{t}").and_then(|()| o.flush());
     };
-    let folder = config::carry::here(own).0.made.join(dlss::FOLDER);
+    let made = config::carry::here(own).0.made;
+    let folder = made.join(dlss::FOLDER);
     let last = std::cell::Cell::new(u32::MAX);
     match dlss::fetch(&folder, |f| {
         let n = (f * 100.0) as u32;
@@ -73,7 +74,10 @@ fn fetch_dlss(own: &Path) {
             tell(&n.to_string());
         }
     }) {
-        Ok(()) => tell("ready"),
+        Ok(()) => {
+            dlss::noted(&made);
+            tell("ready");
+        }
         Err(e) => tell(&e),
     }
 }

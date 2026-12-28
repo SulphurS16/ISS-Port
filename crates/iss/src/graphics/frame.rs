@@ -749,8 +749,9 @@ static SENT_UP_TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 enum Task {
     /// Work of the compute queue's: its lists, the engine's numbers, what goes onto the card first.
     Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
-    /// A whole frame: its lists, what goes onto the card first, the picture it draws; whether it is to be timed; its number.
-    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64 },
+    /// A whole frame: its lists, what goes onto the card first, the picture it draws and which of the two it is; whether it is to be timed; its number; what is known of it where pictures are made behind it, or else what its blur is
+    /// told.
+    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, blur: Option<super::between::Blur> },
 }
 /// Work waiting for the sender, and whether it is at work.
 static SENDER: Mutex<(VecDeque<Task>, bool)> = Mutex::new((VecDeque::new(), false));
@@ -786,8 +787,8 @@ fn sender() {
                 SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 SENDING[1].fetch_add(1, Relaxed);
             }
-            Task::Whole { lists, uploads, picture, timed, number } => {
-                whole_frame(lists, uploads, picture, timed, number);
+            Task::Whole { lists, uploads, picture, shown, timed, number, now, blur } => {
+                whole_frame(lists, uploads, (shown, picture), timed, number, (now, blur));
                 FINISHING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 FINISHING[1].fetch_add(1, Relaxed);
             }
@@ -802,7 +803,9 @@ pub static HELD_UP: AtomicU32 = AtomicU32::new(0);
 /// Microseconds the sender took for whole frames, and how many.
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
-fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<Image>>, timed: bool, number: u64) {
+fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, blur): (Option<Box<super::between::Now>>, Option<super::between::Blur>)) {
+    // (The pictures in front of it come first.)
+    super::between::close(number, true);
     let _s = sys::spans::span("a frame's commands", number);
     if let n @ 1.. = HELD_UP.load(Relaxed) {
         std::thread::sleep(std::time::Duration::from_millis(n as u64));
@@ -817,10 +820,25 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<
         f.beside = true;
         c.submit_beside(c.build(u, f, None));
     }
-    let mut f = Frame::default();
-    lists.into_iter().for_each(|t| f.add(c, t));
-    let mut l = c.build(uploads, f, None);
-    let timing = if timed { super::between::timed(&mut l) } else { None };
+    let plain = |lists: Vec<Tape>, uploads: gnm::Uploads| {
+        let mut f = Frame::default();
+        lists.into_iter().for_each(|t| f.add(c, t));
+        c.build(uploads, f, None)
+    };
+    let keeps = now.is_some();
+    let mut l = match (now, blur) {
+        (Some(now), _) => super::between::kept(lists, *now, (shown, picture.clone()), Some(uploads), |l, u| plain(l, u.unwrap_or_else(gnm::Uploads::none))),
+        (_, Some(b)) => {
+            let mut u = Some(uploads);
+            b.told(lists, |l| plain(l, u.take().unwrap_or_else(gnm::Uploads::none)))
+        }
+        _ => plain(lists, uploads),
+    };
+    let film = picture.as_ref().and_then(|p| film_picture(p, &mut l));
+    let timing = if timed && !keeps { super::between::timed(&mut l) } else { None };
+    if keeps {
+        super::between::newest();
+    }
     let submitted = sys::time::ticks();
     let s = sys::spans::span("submits", number);
     crate::begins::mark(number, Mark::SubmitBegin);
@@ -837,7 +855,13 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, picture: Option<Arc<
     if let Some(p) = picture.filter(|_| drawn) {
         super::watching::take(&p, None);
     }
+    if let Some(f) = film {
+        filmed(f, n, false, Default::default());
+    }
     c.frame();
+    if keeps {
+        super::between::handed_over(n, number, true);
+    }
 }
 /// A frame that was timed is on its way, and those before it that are done are told of.
 fn passed(n: u64, submitted: u64, timing: super::between::Took) {
@@ -857,8 +881,8 @@ fn passed(n: u64, submitted: u64, timing: super::between::Took) {
 }
 /// (`beside on|off` in a script, to compare.)
 pub static COPIED_BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-/// The end of a frame can be left to the sender: nothing is made of it besides its own picture (an upscaler, pictures between and the like take parts of it apart and
-/// need the game as it stands), and no test wants to know more of it. (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
+/// The end of a frame can be left to the sender: nothing takes it apart (an upscaler and the like do, and need the game as it stands; for pictures between two frames what they need of the game is
+/// written down, `between::Now`), and no test wants to know more of it. (`ISS_FRAMES_APART=0`, `whole off` in a script: to compare.)
 pub static FRAMES_APART: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_FRAMES_APART").as_deref() != Ok("0")));
 fn can_go_apart() -> bool {
     fn none<T>(m: &Mutex<Option<T>>) -> bool {
@@ -867,7 +891,7 @@ fn can_go_apart() -> bool {
     static SERIAL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_SERIAL").is_ok_and(|v| v == "1"));
     FRAMES_APART.load(Relaxed)
         && send_apart()
-        && !super::between::on()
+        && (!super::between::on() || super::between::goes_apart())
         && !super::between::looks_back()
         && !super::resolve::wanted()
         && !super::size::apart()
@@ -876,7 +900,7 @@ fn can_go_apart() -> bool {
         && gnm::trail::COUNTS.load(Relaxed) == 0
         && !gnm::trail::CASTERS.load(Relaxed)
         && WANTED.lock().unwrap().is_empty()
-        && none(&FILM)
+        && FILM.lock().unwrap().as_ref().is_none_or(|f| f.every <= 0.0 && f.pass.is_none() && f.also.is_empty())
         && none(&TARGETS)
         && none(&LOOKED)
         && none(&TRACED)
@@ -1086,9 +1110,14 @@ pub fn done_with(frame: u64) {
         core().g.wait(n);
     }
 }
-/// A frame was handed over: the engine goes on once the card is done with the one before, or at once, where the next one waits for that on its way (`begins`).
+/// A frame was handed over: the engine goes on once the card is done with the one before and with the pictures between the two, or at once, where the next one waits for that on its way (`begins`).
 fn before_the_next(frame: u64) {
-    if AHEAD.load(Relaxed) && !crate::begins::handed(frame) {
+    let ahead = AHEAD.load(Relaxed);
+    if ahead && crate::begins::handed(frame) {
+        return;
+    }
+    super::between::let_be(frame.saturating_sub(1));
+    if ahead {
         let from = Instant::now();
         done_with(frame - 1);
         crate::display::held(from);
@@ -1119,13 +1148,17 @@ fn hand_over_apart(i: u32) {
     super::placement::send_rings();
     super::both::frame();
     let lists = std::mem::take(&mut *LISTS.lock().unwrap());
-    super::between::passed_by();
+    let now = super::between::on().then(|| Box::new(super::between::Now::of(true)));
+    let blur = if now.is_none() { super::between::blur() } else { None };
+    if now.is_none() {
+        super::between::passed_by();
+    }
     super::size::handed_over();
     super::behind::tidy();
     let timed = crate::meter::wants() || crate::begins::way() != crate::begins::Way::Off || display::lapped() || sys::spans::on() || super::between::rests();
     let number = handed_over();
     crate::begins::mark(number, Mark::Ended);
-    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), timed, number });
+    for_the_sender(Task::Whole { lists, uploads: core().uploads(), picture: picture(i), shown: i, timed, number, now, blur });
     drop(s);
     before_the_next(number);
     tell();
@@ -1234,7 +1267,7 @@ pub fn submit(shown: Option<u32>) {
         picked(n);
         timed(n);
         worked(n);
-        super::between::handed_over(n);
+        super::between::handed_over(n, handed_over(), false);
         before_the_next(handed_over());
         tell();
         display::shown();
