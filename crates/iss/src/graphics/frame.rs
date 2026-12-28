@@ -804,12 +804,13 @@ pub static HELD_UP: AtomicU32 = AtomicU32::new(0);
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
 fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, parts): (Option<Box<super::between::Now>>, Option<Box<super::between::Parts>>)) {
-    // (The pictures in front of it come first.)
-    super::between::close(number, true);
-    let _s = sys::spans::span("a frame's commands", number);
+    // (Before all else: so the main thread is first wherever both want the same.)
     if let n @ 1.. = HELD_UP.load(Relaxed) {
         std::thread::sleep(std::time::Duration::from_millis(n as u64));
     }
+    // (The pictures in front of it come first.)
+    super::between::close(number, true);
+    let _s = sys::spans::span("a frame's commands", number);
     let c = core();
     // (What the processor wrote for this frame lies in halves of rings of which the frame the card is at has the other: the second queue copies it meanwhile, and drawing waits for it only if it
     // isn't through by then. In front of the frame's own steps it took 0.1 to 0.7 ms in which nothing else was done.)

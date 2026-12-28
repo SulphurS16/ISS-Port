@@ -340,6 +340,7 @@ impl Kept {
             Some(x) => x.1.clone(),
             None => {
                 let p = Arc::new(core.programs.with_pixel(step, kind.module.as_ref()?).map_err(said).ok()?);
+                gpu::say(0, &format!("rays in the place of {:016x} behind {:016x}", step.pixel().map_or(0, |x| x.hash), step.vertex().hash));
                 kind.made.push((step, p.clone()));
                 p
             }

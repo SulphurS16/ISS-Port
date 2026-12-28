@@ -149,6 +149,8 @@ const LARGEST: usize = 0xdf0f7c;
 /// description lie and which depth it is.
 const TARGETS: u32 = 0xe682b0;
 pub const PICTURE: u32 = 0xf1d4b0;
+/// The context the engine draws in once a frame's passes are begun.
+const BEHIND: u32 = 0xf2bae0;
 const MOTION: u32 = 0xe77444;
 const LIT: u32 = 0xe682a8;
 const SET: usize = 0x78c;
@@ -411,6 +413,12 @@ host::for_game! {
         // SAFETY: as above.
         unsafe { put(For::Scene) };
         own::passes()(frame, context);
+        // (As the frame began (0x1f0be0) the engine aimed the context it draws in behind all passes at the finished picture, by its old description. What comes there without aiming itself went into a picture
+        // nobody looks at any more: the black cover that opens at the end of a load. With an upscaler or a render scale the first picture of a place stood there bare, then the cover came and opened.
+        // Found 2026-12-28 by the last tour.)
+        if new {
+            theirs::draw_to()(host::at(BEHIND), host::at(PICTURE), 0);
+        }
     }
     /// All passes have begun: jobs on other threads fill them now. What is drawn into the scene's passes is of the scene's size; the interface comes last, on
     /// the finished picture. (Settled before the first of those jobs runs: those of the mirror images are let go here too, `early`.)

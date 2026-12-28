@@ -1523,8 +1523,11 @@ static MAKING: Mutex<()> = Mutex::new(());
 pub fn number() -> u64 {
     super::frame::handed_over()
 }
-/// Something done while none of them is being made.
+/// Something done while none of them is being made, on the engine's main thread, which alone hands frames over. (`f` may wait for the sender (`frame::done_so_far`), and the sender asks for this lock at the
+/// beginning of each frame (`close`): so all of it is sent before the lock is taken. Until 2026-12-28 each waited for the other when the main thread was first, and the game stood still for good: found by the last
+/// tour, at a start with finer shadows.)
 pub fn alone<R>(f: impl FnOnce() -> R) -> R {
+    super::frame::all_sent();
     let _m = MAKING.lock().unwrap();
     f()
 }

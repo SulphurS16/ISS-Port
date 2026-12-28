@@ -10,6 +10,7 @@
 
 use super::core;
 use gnm::Core;
+use gnm::programs::Kept;
 use gnm::rays::{Given, Places};
 use gnm::shaders::{SAMPLER_MASK, SAMPLER_SHIFT};
 
@@ -52,6 +53,25 @@ const OCCLUSION: Places = Places { steps: &[0xb8c7_dc10_ca57_c945], on_map: fals
 /// The sun's rounds, near, middle and far.
 const ROUNDS: usize = 3;
 const SUN: Places = Places { steps: &[0x7a9a_51cf_c498_5032, 0x17db_fb6e_e9d6_47e4], on_map: true, most: ROUNDS, program: include_bytes!("../../programs/sun.frag.spv"), rays: 4, given: sun_given };
+
+/// The steps' pixel programs as the list of pipelines in use names them (a program with all that is said of it, not its code alone), and what sends rays in their place. Preparing makes these too: the first
+/// frame with rays waited 66 ms for one and the first in the sun 52 for the other, once on every PC (found 2026-12-28 by the last tour).
+const LISTED: [(u64, &[u8]); 3] = [(0x5fec_594c_c596_7b1e, OCCLUSION.program), (0x055c_5619_78e9_a591, SUN.program), (0x87b7_96b6_3301_5a69, SUN.program)];
+/// Those of the list that are such a step, where the card has rays.
+pub fn ahead() -> Vec<Kept> {
+    if !core().g.caps.rays {
+        return vec![];
+    }
+    // (By the list itself, whatever a test leaves out of what is prepared.)
+    super::LISTS[4].lines().filter_map(Kept::from_line).filter(|k| LISTED.iter().any(|l| l.0 == k.pixel)).collect()
+}
+/// Has the driver make one of them for the store.
+pub fn make(k: &Kept, vertex: &gnm::shaders::Program) -> Result<(), String> {
+    let c = core();
+    let program = LISTED.iter().find(|l| l.0 == k.pixel).ok_or("no such step")?.1;
+    let words: Vec<u32> = program.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    c.programs.make_with_pixel(k, vertex, &c.g.module(&words)?)
+}
 
 fn put(which: usize, places: Option<Places>) -> Result<(), String> {
     // (Without the card there is nothing to switch: tests of the settings alone.)

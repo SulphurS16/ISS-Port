@@ -151,6 +151,27 @@ pub struct Kept {
     cut: bool,
 }
 
+impl Kept {
+    /// Out of a line of such a list: numbers in hex, one behind the other.
+    pub fn from_line(l: &str) -> Option<Kept> {
+        let n: Vec<u64> = l.split_whitespace().filter_map(|x| u64::from_str_radix(x, 16).ok()).collect();
+        let [vertex, pixel, rest @ ..] = &n[..] else { return None };
+        let [b0, b1, b2, b3, b4, b5, b6, b7, mask, c0, c1, c2, c3, c4, c5, c6, c7, depth, topology, lines, r0, r1, ref cut @ ..] = rest[..] else { return None };
+        Some(Kept {
+            vertex: *vertex,
+            pixel: *pixel,
+            blend: [b0, b1, b2, b3, b4, b5, b6, b7].map(|b| b as u32),
+            mask: mask as u32,
+            colors: [c0, c1, c2, c3, c4, c5, c6, c7].map(|c| c as u8),
+            depth: depth as u8,
+            topology: topology as u8,
+            lines: lines != 0,
+            record: [r0 as u8, r1 as u8],
+            cut: cut.first().is_some_and(|c| *c != 0),
+        })
+    }
+}
+
 #[derive(Default)]
 struct Store {
     /// By the hash of each of their programs.
@@ -909,22 +930,7 @@ impl Programs {
             shipped
         };
         let mut s = self.store.lock();
-        for l in shipped.lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()) {
-            let n: Vec<u64> = l.split_whitespace().filter_map(|x| u64::from_str_radix(x, 16).ok()).collect();
-            let [vertex, pixel, rest @ ..] = &n[..] else { continue };
-            let [b0, b1, b2, b3, b4, b5, b6, b7, mask, c0, c1, c2, c3, c4, c5, c6, c7, depth, topology, lines, r0, r1, ref cut @ ..] = rest[..] else { continue };
-            let k = Kept {
-                vertex: *vertex,
-                pixel: *pixel,
-                blend: [b0, b1, b2, b3, b4, b5, b6, b7].map(|b| b as u32),
-                mask: mask as u32,
-                colors: [c0, c1, c2, c3, c4, c5, c6, c7].map(|c| c as u8),
-                depth: depth as u8,
-                topology: topology as u8,
-                lines: lines != 0,
-                record: [r0 as u8, r1 as u8],
-                cut: cut.first().is_some_and(|c| *c != 0),
-            };
+        for k in shipped.lines().chain(std::fs::read_to_string(&file).unwrap_or_default().lines()).filter_map(Kept::from_line) {
             if s.known.insert(k) {
                 s.by_program.entry(k.vertex).or_default().push(k);
                 if k.pixel != 0 {
@@ -1175,7 +1181,14 @@ impl Programs {
     }
     /// A draw's pipeline with another pixel program than its own, one of the port's.
     pub fn with_pixel(&self, x: &Planned, pixel: &Module) -> Result<Pipeline, String> {
-        let k = &x.key;
+        self.with_pixel_of(&x.key, pixel)
+    }
+    /// The same for one of a list, for the store, ahead of play: with its vertex program, as it lies in the game's packages.
+    pub fn make_with_pixel(&self, k: &Kept, vertex: &shaders::Program, pixel: &Module) -> Result<(), String> {
+        let v = self.put("vs", vertex.clone(), When::Never);
+        self.with_pixel_of(&Programs::key_of(k, v, None), pixel).map(drop)
+    }
+    fn with_pixel_of(&self, k: &Key, pixel: &Module) -> Result<Pipeline, String> {
         // SAFETY: programs are never freed; the key was made from references to them.
         let v: &'static Program = unsafe { &*(k.vertex as *const Program) };
         let mut d = PipelineDesc { depth: k.depth, colors: k.colors, topology: k.topology, samples: 1, clamp_depth: true, ..Default::default() };
@@ -1222,8 +1235,10 @@ impl Programs {
         let v = shown.as_ref().unwrap_or(v);
         let s = p.source.translate(&self.options, v)?;
         static TOLD: AtomicUsize = AtomicUsize::new(0);
-        if t.elapsed().as_millis() >= 50 && TOLD.fetch_add(1, Relaxed) < 20 {
-            gpu::say(1, &format!("{} ({what}): translated in {} ms, {} words", p.name, t.elapsed().as_millis(), s.spirv.len()));
+        // (While the game runs every one of them is told: nothing should be left for then.)
+        let slow = t.elapsed().as_millis() >= 50;
+        if (slow || gpu::SAYS_COMPILED.load(Relaxed)) && TOLD.fetch_add(1, Relaxed) < 60 {
+            gpu::say(u32::from(slow) as _, &format!("{} ({what}): translated in {} ms, {} words", p.name, t.elapsed().as_millis(), s.spirv.len()));
         }
         Ok(s)
     }

@@ -85,7 +85,7 @@ pub fn store() -> &'static (PathBuf, bool) {
 }
 
 /// Goes up whenever what is prepared by rule changes (`Programs::make_once`, `ahead::ways`, `graphics::own_ahead`): then there is more to prepare, though the lists are the same.
-const RULES: u32 = 3;
+const RULES: u32 = 4;
 /// What a preparation holds for: the card, its driver, the port's translator, and the lists that say in which forms programs are used. (An update of the port that has learned of another form has it made
 /// before the game starts, not at the moment something is drawn with it.)
 fn holds_for(c: &gnm::gpu::Caps) -> String {
@@ -152,6 +152,8 @@ struct Work {
     next_whole: AtomicUsize,
     /// How many of them are done.
     done_whole: AtomicUsize,
+    /// Behind those: the steps in whose place rays are sent, with the port's program for that.
+    rayed: Vec<gnm::programs::Kept>,
     theirs: HashSet<u64>,
     programs: Mutex<HashMap<u64, Program>>,
 }
@@ -176,9 +178,10 @@ impl Work {
         let upto = AtomicUsize::new(if first == 0 { files.len() } else { first });
         // (In play each is made as its programs are loaded.)
         let whole = if in_play { vec![] } else { crate::graphics::core().programs.whole_ones() };
-        let theirs = whole.iter().flat_map(|k| [k.0.vertex, k.0.pixel]).collect();
+        let rayed = if in_play { vec![] } else { crate::graphics::rays::ahead() };
+        let theirs = whole.iter().flat_map(|k| [k.0.vertex, k.0.pixel]).chain(rayed.iter().map(|k| k.vertex)).collect();
         Ok(Work {
-            files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), all: n(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now(), in_play, whole, next_whole: n(), done_whole: n(), theirs,
+            files, upto, next_file: n(), read: n(), reading: n(), found: Mutex::default(), all: n(), in_use: n(), wanted: n(), made: n(), there: n(), failed: n(), begin: Instant::now(), in_play, whole, next_whole: n(), done_whole: n(), rayed, theirs,
             programs: Mutex::default(),
         })
     }
@@ -235,7 +238,8 @@ impl Work {
     }
     /// One of the pipelines the card needs in one piece. False: none is left.
     fn whole_one(&self) -> bool {
-        let Some((k, light)) = self.whole.get(self.next_whole.fetch_add(1, Relaxed)) else { return false };
+        let i = self.next_whole.fetch_add(1, Relaxed);
+        let Some((k, light)) = self.whole.get(i) else { return self.with_rays(i - self.whole.len()) };
         // (Once a program looks for light all its pipelines are made so: first the others are through.)
         while *light && self.done_whole.load(Acquire) < self.whole.iter().take_while(|x| !x.1).count() {
             std::thread::sleep(Duration::from_millis(2));
@@ -255,6 +259,21 @@ impl Work {
             }
         }
         self.done_whole.fetch_add(1, AcqRel);
+        true
+    }
+    /// One of the steps that send rays. False: none is left.
+    fn with_rays(&self, i: usize) -> bool {
+        let Some(k) = self.rayed.get(i) else { return false };
+        let v = self.programs.lock().unwrap().get(&k.vertex).cloned();
+        match v.map(|v| crate::graphics::rays::make(k, &v)) {
+            Some(Ok(())) => _ = self.made.fetch_add(1, Relaxed),
+            Some(Err(e)) => {
+                say!("a pipeline with rays can't be made: {e}");
+                self.failed.fetch_add(1, Relaxed);
+            }
+            // (Another release may lack it.)
+            None => {}
+        }
         true
     }
     fn put_in_order(&self, o: &mut Found) {
@@ -312,7 +331,7 @@ impl Work {
         const THERE: usize = 10_700;
         let (read, first) = (self.read.load(Relaxed), self.upto.load(Relaxed));
         let done = self.made.load(Relaxed) + self.there.load(Relaxed) + self.failed.load(Relaxed);
-        let all = first + self.whole.len() + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
+        let all = first + self.whole.len() + self.rayed.len() + self.all.load(Relaxed).max(if self.all.load(Relaxed) == 0 { THERE } else { 0 });
         ((read + done).min(all), all)
     }
     fn end(&self, how: &str) {
