@@ -583,8 +583,12 @@ pub fn parts() -> Option<Parts> {
     (resolve::wanted() || size::apart() || crisp::on() || super::shutter::wanted()).then(|| Parts { steps: Steps::now(), size: size(), camera: camera(), cut: cut() })
 }
 impl Parts {
-    pub fn commands(self, lists: Vec<Tape>, mut plain: impl FnMut(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
+    pub fn commands(self, lists: Vec<Tape>, plain: impl FnMut(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
         let before = std::mem::replace(&mut STATE.lock().unwrap().last, self.camera.clone());
+        self.behind(before, lists, plain)
+    }
+    /// The same behind a frame seen from there.
+    fn behind(self, before: Option<Camera>, lists: Vec<Tape>, mut plain: impl FnMut(Vec<Tape>) -> Vec<Submission>) -> Vec<Submission> {
         let (pieces, inputs) = parted(lists, &self.steps, self.size);
         let line = smooths(&pieces).then(|| next_in_line(&before?, self.camera?, self.cut)).flatten();
         let mut l = vec![];
@@ -1670,13 +1674,15 @@ pub fn goes_apart() -> bool {
     MARKED.lock().unwrap().is_none() && AGAIN.lock().unwrap().is_none()
 }
 /// A frame's lists, all of them, made into commands, and kept for the pictures behind it. `picture`: the one of the display's two it is drawn to; `uploads`: as in `build`.
-pub fn kept(lists: Vec<Tape>, now: Now, (shown, picture): (u32, Option<Arc<Image>>), uploads: Option<gnm::Uploads>, plain: impl FnOnce(Vec<Tape>, Option<gnm::Uploads>) -> Vec<Submission>) -> Vec<Submission> {
-    let before = {
-        let mut s = STATE.lock().unwrap();
-        let last = std::mem::replace(&mut s.last, now.camera.clone());
-        last.filter(|_| know_back(&lists, now.size) && now.whole)
+pub fn kept(lists: Vec<Tape>, now: Now, (shown, picture): (u32, Option<Arc<Image>>), mut uploads: Option<gnm::Uploads>, mut plain: impl FnMut(Vec<Tape>, Option<gnm::Uploads>) -> Vec<Submission>) -> Vec<Submission> {
+    let last = std::mem::replace(&mut STATE.lock().unwrap().last, now.camera.clone());
+    let known = last.is_some() && know_back(&lists, now.size) && now.whole;
+    let before = match last {
+        Some(l) if known => l,
+        // Nothing is kept of this one; the port's own steps it gets all the same. (Until 2026-12-29 it went without them: the first two frames of a new size, and the first two whenever pictures between came on, had no
+        // upscaler, no scaling and no sharpening. The scene of the frame before stayed, with the HUD drawn over it once more. `local/run/sd6`, `ks1`.)
+        last => return Parts { steps: now.steps, size: now.size, camera: now.camera, cut: now.cut }.behind(last, lists, |l| plain(l, uploads.take())),
     };
-    let Some(before) = before else { return plain(lists, uploads) };
     let (step, plain) = (now.step, now.plain);
     let (mut l, drawn) = build(lists, &before, now, uploads);
     let took = timed(&mut l);
