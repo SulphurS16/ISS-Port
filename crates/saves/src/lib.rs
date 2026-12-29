@@ -1,12 +1,16 @@
 //! A game's saves, each a folder with its files: copies of all of them at intervals, bringing one of those back, and saves that come from elsewhere.
 //!
-//! Nothing here knows what a save holds. **Nothing gets lost**: before copies are brought back, the saves of that moment are copied too; what is brought back
-//! is whole beside the old ones before it takes their place.
+//! Nothing here knows what a save holds. **Nothing gets lost**: before copies are brought back, the saves of that moment are copied too; what is written or brought back
+//! is whole beside the old ones before it takes their place (`place`).
 //!
 //! (The rules after the owner's SOTC port, `crates/config/src/saves.rs`.)
 
+mod place;
+pub use place::*;
+
+use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A time as `20261224-021503` (UTC), the name of the copies made then.
@@ -34,39 +38,44 @@ pub fn stamped(name: &str) -> Option<SystemTime> {
     u64::try_from(days * 86400 + h * 3600 + min * 60 + s).ok().map(|s| UNIX_EPOCH + Duration::from_secs(s))
 }
 
-/// What lies in a folder of saves: each file by its way from there, in order. (Half written ones, `.new`, aren't there yet.)
-fn files(of: &Path) -> Vec<PathBuf> {
-    fn into(at: &Path, way: &Path, l: &mut Vec<PathBuf>, deep: u32) {
-        for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
-            let (path, way) = (e.path(), way.join(e.file_name()));
+/// What lies in a folder of saves: each file by its way from there, in order, and where it is read now. (Half written ones, `.new`, aren't there yet; what is whole and
+/// waits beside its place is there already.)
+fn files_in(of: &Path) -> BTreeMap<PathBuf, PathBuf> {
+    fn into(at: &Path, way: &Path, l: &mut BTreeMap<PathBuf, PathBuf>, deep: u32) {
+        let mut all: Vec<(PathBuf, String)> = std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| (e.path(), e.file_name().to_string_lossy().into_owned())).collect();
+        // (What waits comes behind what it takes the place of, the newest last.)
+        all.sort_by_key(|(_, name)| beside_what(name).map(|b| b.1));
+        for (path, name) in all {
             if path.is_dir() {
+                let to = match beside_what(&name) {
+                    None => &name,
+                    Some((save, _)) if path.join(WHOLE).is_file() => save,
+                    Some(_) => continue,
+                };
                 if deep < 8 {
-                    into(&path, &way, l, deep + 1);
+                    into(&path, &way.join(to), l, deep + 1);
                 }
-            } else if path.extension().is_none_or(|e| e != "new") {
-                l.push(way);
+            } else if path.extension().is_none_or(|e| e != "new") && name != WHOLE && name != HALF {
+                l.insert(way.join(name), path);
             }
         }
     }
-    let mut l = Vec::new();
+    let mut l = BTreeMap::new();
     into(of, Path::new(""), &mut l, 0);
-    l.sort();
     l
 }
 /// The same files with the same bytes.
 fn alike(a: &Path, b: &Path) -> bool {
-    let (x, y) = (files(a), files(b));
-    x == y && x.iter().all(|f| matches!((std::fs::read(a.join(f)), std::fs::read(b.join(f))), (Ok(a), Ok(b)) if a == b))
+    let (x, y) = (files_in(a), files_in(b));
+    x.keys().eq(y.keys()) && x.values().zip(y.values()).all(|f| matches!((std::fs::read(f.0), std::fs::read(f.1)), (Ok(a), Ok(b)) if a == b))
 }
 fn copied(from: &Path, to: &Path) -> io::Result<()> {
-    for f in files(from) {
-        let to = to.join(&f);
-        std::fs::create_dir_all(to.parent().unwrap_or(&to))?;
-        std::fs::copy(from.join(&f), to)?;
-    }
-    Ok(())
+    std::fs::create_dir_all(to.parent().unwrap_or(to))?;
+    files::patiently(SHORT, || std::fs::copy(from, to)).map(|_| ())
 }
 
+/// In a folder of copies that isn't whole yet, or isn't any more.
+const HALF: &str = ".half";
 /// Saves as they were at some time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Copies {
@@ -78,7 +87,7 @@ pub struct Copies {
 /// All copies there are, the newest first.
 pub fn copies(kept: &Path) -> Vec<Copies> {
     let mut l: Vec<Copies> = std::fs::read_dir(kept).into_iter().flatten().flatten().map(|e| e.path()).filter_map(|p| {
-        let when = stamped(p.file_name()?.to_str()?)?;
+        let when = stamped(p.file_name()?.to_str()?).filter(|_| !p.join(HALF).exists())?;
         let mut saves: Vec<PathBuf> = std::fs::read_dir(&p).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
         saves.sort();
         (!saves.is_empty()).then_some(Copies { folder: p, when, saves })
@@ -87,52 +96,84 @@ pub fn copies(kept: &Path) -> Vec<Copies> {
     l
 }
 /// Copies all saves as they are now, and lets the oldest copies go beyond `most`. None: there is nothing, or nothing new since the last ones.
+///
+/// (A mark says that they aren't whole yet, and goes last. Until 2026-12-29 their folder got its name at the end instead, which Windows refuses while a virus scanner looks at what was just written: `local/run/rain4`.)
 pub fn copy(saves: &Path, kept: &Path, now: SystemTime, most: usize) -> io::Result<Option<PathBuf>> {
-    if files(saves).is_empty() || copies(kept).first().is_some_and(|c| alike(saves, &c.folder)) {
+    // (What was left half done, `half-` before its name in earlier versions.)
+    for p in std::fs::read_dir(kept).into_iter().flatten().flatten().map(|e| e.path()) {
+        if p.join(HALF).exists() || p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("half-")) {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+    let l = files_in(saves);
+    if l.is_empty() || copies(kept).first().is_some_and(|c| alike(saves, &c.folder)) {
         return Ok(None);
     }
     let name = stamp(now);
     // (Several in one second have an order all the same.)
     let to = (1..).map(|n| kept.join(if n == 1 { name.clone() } else { format!("{name}-{n}") })).find(|p| !p.exists()).unwrap();
-    // (Whole before it has its name.)
-    let half = kept.join(format!("half-{name}"));
-    let _ = std::fs::remove_dir_all(&half);
-    copied(saves, &half)?;
-    std::fs::rename(&half, &to)?;
+    std::fs::create_dir_all(&to)?;
+    let half = |p: &Path| files::patiently(SHORT, || std::fs::write(p.join(HALF), ""));
+    let all = half(&to).and_then(|()| l.iter().try_for_each(|(way, lies)| copied(lies, &to.join(way)))).and_then(|()| files::patiently(PATIENCE, || std::fs::remove_file(to.join(HALF))));
+    if let Err(e) = all {
+        let _ = std::fs::remove_dir_all(&to);
+        return Err(e);
+    }
+    // (One that can't go just now goes the next time.)
     for old in copies(kept).into_iter().skip(most.max(1)) {
-        std::fs::remove_dir_all(old.folder)?;
+        let _ = half(&old.folder).and_then(|()| std::fs::remove_dir_all(old.folder));
     }
     Ok(Some(to))
 }
-/// Brings copies back in the place of the saves there are, which are copied first.
+/// Brings copies back in the place of the saves there are, which are copied first. An error: nothing was changed.
 pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: usize) -> io::Result<()> {
-    if files(from).is_empty() {
+    let first = |way: &Path| match (way.components().next(), way.components().count()) {
+        (Some(Component::Normal(n)), 2..) => Some(PathBuf::from(n)),
+        _ => None,
+    };
+    let l: Vec<(PathBuf, PathBuf, PathBuf)> = files_in(from).into_iter().filter_map(|(way, lies)| Some((first(&way)?, way, lies))).collect();
+    if l.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "there are no saves in it"));
     }
-    let beside = |end: &str| {
-        let mut n = saves.file_name().unwrap_or_default().to_owned();
-        n.push(end);
-        saves.with_file_name(n)
+    // Each is whole beside its place before the first goes there.
+    let mut new: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    let mut all = || {
+        std::fs::create_dir_all(saves)?;
+        for (save, way, lies) in &l {
+            if !new.contains_key(save) {
+                new.insert(save.clone(), beside(&saves.join(save))?);
+            }
+            copied(lies, &new[save].join(way.strip_prefix(save).unwrap_or(way)))?;
+        }
+        // (Only now may the oldest copies go: what is brought back could be one of them.)
+        copy(saves, kept, now, most)?;
+        new.values().try_for_each(|p| mark(p, true))
     };
-    let (new, old) = (beside(".new"), beside(".old"));
-    let _ = (std::fs::remove_dir_all(&new), std::fs::remove_dir_all(&old));
-    copied(from, &new)?;
-    // (Only now may the oldest copies go: what is brought back could be one of them.)
-    copy(saves, kept, now, most)?;
-    if saves.exists() {
-        std::fs::rename(saves, &old)?;
-    }
-    if let Err(e) = std::fs::rename(&new, saves) {
-        let _ = std::fs::rename(&old, saves);
+    if let Err(e) = all() {
+        new.values().for_each(|p| drop(gone(p, SHORT)));
         return Err(e);
     }
-    let _ = std::fs::remove_dir_all(&old);
+    // (From here on they are the saves. One that somebody holds is read where it lies until it can go to its place, and one that wasn't among them stays if it can't be taken away.)
+    for save in new.keys() {
+        let _ = settle(&saves.join(save));
+    }
+    for e in std::fs::read_dir(saves)?.flatten().filter(|e| e.path().is_dir()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !new.contains_key(Path::new(beside_what(&name).map_or(name.as_str(), |b| b.0))) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
     Ok(())
+}
+
+/// All saves go along into another folder, those there were stay. What couldn't, and why.
+pub fn go_along(from: &Path, to: &Path) -> Vec<(PathBuf, io::Error)> {
+    files_in(from).into_iter().filter_map(|(way, lies)| copied(&lies, &to.join(&way)).err().map(|e| (way, e))).collect()
 }
 
 /// The folders under `at` with a file of that name: saves somebody put there, in whatever folders they came.
 pub fn found(at: &Path, file: &str) -> Vec<PathBuf> {
-    let mut l: Vec<PathBuf> = files(at).into_iter().filter(|f| f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(file))).filter_map(|f| Some(at.join(f.parent()?))).collect();
+    let mut l: Vec<PathBuf> = files_in(at).into_keys().filter(|f| f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(file))).filter_map(|f| Some(at.join(f.parent()?))).collect();
     l.dedup();
     l
 }

@@ -2,12 +2,14 @@
 //! and bringing those back are the same for every game: `crates/saves`.)
 
 use crate::NAME;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// The file each of the game's saves is made of, and how one begins (a sealed one of the console's wouldn't).
+/// The file each of the game's saves is made of, and the number one begins with, that of its form: the game reads these nine (0x1dd240) and writes the last. (A sealed one of the console's begins with anything.
+/// Until 2026-12-29 First Light's number stood here, 0x8a, and every save of this game was refused.)
 pub const FILE: &str = "dis.dat";
-const BEGINS: [u8; 4] = [0x8a, 0, 0, 0];
+const FORMS: std::ops::RangeInclusive<u32> = 0x73..=0x7b;
 /// The folders beside the saves' own: copies of them, and where the player puts saves from elsewhere.
 pub const BACKUPS: &str = "saves-backups";
 pub const IMPORT: &str = "saves-import";
@@ -65,7 +67,7 @@ pub fn list(at: &Path) -> Vec<Save> {
 pub fn open(save: &Path) -> bool {
     use std::io::Read;
     let mut b = [0u8; 4];
-    std::fs::File::open(save.join(FILE)).and_then(|mut f| f.read_exact(&mut b)).is_ok() && b == BEGINS
+    std::fs::File::open(save.join(FILE)).and_then(|mut f| f.read_exact(&mut b)).is_ok() && FORMS.contains(&u32::from_le_bytes(b))
 }
 /// A save from elsewhere goes to the first place of the player's own that is free; none is written over. What is wrong is said in English (`texts::say`).
 pub fn taken(from: &Path, to: &Path) -> Result<(), String> {
@@ -74,21 +76,23 @@ pub fn taken(from: &Path, to: &Path) -> Result<(), String> {
     }
     let data = std::fs::read(from.join(FILE)).map_err(|e| e.to_string())?;
     // (Ten places are the player's: `infamousssUser0` to `9`.)
-    let free = (0..10).map(|n| to.join(format!("infamousssUser{n}"))).find(|p| !p.join(FILE).is_file()).ok_or("All ten save slots are full.")?;
+    let free = (0..10).map(|n| to.join(format!("infamousssUser{n}"))).find(|p| !saves::is_there(p, FILE)).ok_or("All ten save slots are full.")?;
     let mut about = called(from);
     if about.is_empty() {
         about.push(from.file_name().unwrap_or_default().to_string_lossy().into_owned());
     }
-    // (The game's own data last: with that the save is there.)
+    // (Whole before it is there, as the game's own are.)
     let write = || {
-        std::fs::create_dir_all(&free)?;
-        std::fs::write(free.join("about.txt"), about.join("\n") + "\n")?;
-        std::fs::write(free.join(FILE), &data)?;
+        let new = saves::beside(&free)?;
+        std::fs::write(new.join("about.txt"), about.join("\n") + "\n")?;
+        let mut f = std::fs::File::create(new.join(FILE))?;
+        f.write_all(&data)?;
         // (It is as old as it was: "Continue" goes by that.)
         if let Ok(t) = std::fs::metadata(from.join(FILE)).and_then(|m| m.modified()) {
-            let _ = std::fs::File::options().write(true).open(free.join(FILE)).and_then(|f| f.set_modified(t));
+            let _ = f.set_modified(t);
         }
-        Ok(())
+        drop(f);
+        saves::put(&new, &free, false).map(|_| ())
     };
     write().map_err(|e: std::io::Error| e.to_string())
 }
@@ -102,17 +106,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         let (from, to) = (t.join("import/CUSA00004/infamousssAuto0"), t.join("saves"));
         std::fs::create_dir_all(&from).unwrap();
-        std::fs::write(from.join(FILE), [0x8a, 0, 0, 0, 7]).unwrap();
+        std::fs::write(from.join(FILE), [0x7b, 0, 0, 0, 7]).unwrap();
         std::fs::create_dir_all(to.join("infamousssUser0")).unwrap();
         std::fs::write(to.join("infamousssUser0").join(FILE), "the player's").unwrap();
         assert_eq!(taken(&from, &to), Ok(()));
-        assert_eq!(std::fs::read(to.join("infamousssUser1").join(FILE)).unwrap(), [0x8a, 0, 0, 0, 7]);
+        assert_eq!(std::fs::read(to.join("infamousssUser1").join(FILE)).unwrap(), [0x7b, 0, 0, 0, 7]);
         assert_eq!(called(&to.join("infamousssUser1")), ["infamousssAuto0"]);
         assert_eq!(std::fs::read(to.join("infamousssUser0").join(FILE)).unwrap(), b"the player's");
         let l = list(&t.join("import"));
         assert_eq!((l.len(), l[0].label.as_str(), l[0].by_itself), (1, "infamousssAuto0", true));
-        // A sealed one isn't taken.
-        std::fs::write(from.join(FILE), "sealed").unwrap();
+        // The oldest the game still reads is; a sealed one, an older one and First Light's aren't.
+        for (begins, is) in [([0x73, 0, 0, 0], true), (*b"seal", false), ([0x72, 0, 0, 0], false), ([0x8a, 0, 0, 0], false)] {
+            std::fs::write(from.join(FILE), begins).unwrap();
+            assert_eq!(open(&from), is);
+        }
         assert!(taken(&from, &to).is_err() && !to.join("infamousssUser2").exists());
         std::fs::remove_dir_all(&t).unwrap();
     }

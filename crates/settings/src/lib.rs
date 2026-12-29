@@ -349,9 +349,9 @@ impl Settings {
         if let Some(d) = self.file.parent() {
             std::fs::create_dir_all(d).map_err(say)?;
         }
+        // (A virus scanner that looks at the file just then is waited for.)
         let new = self.file.with_extension("new");
-        std::fs::write(&new, &text).map_err(say)?;
-        std::fs::rename(&new, &self.file).map_err(say)?;
+        files::patiently(std::time::Duration::from_millis(300), || std::fs::write(&new, &text).and_then(|()| std::fs::rename(&new, &self.file))).map_err(say)?;
         l.stamp = std::fs::metadata(&self.file).and_then(|m| m.modified()).ok();
         l.text = text;
         Ok(())

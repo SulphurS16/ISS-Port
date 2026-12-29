@@ -188,10 +188,16 @@ pub fn stop(code: u8, why: Result<i32, &str>) -> ! {
     let here = 0u64;
     say!("  called from: {}", report::callers(&raw const here as u64, 16).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
     in_any_case(code);
+    all_kept();
     audio::stop();
     graphics::rest(code != exit::CARD_LOST);
     tell_the_player(code);
     sys::leave(code as i32)
+}
+/// What of the player's is being written just now is on the disk before the program ends.
+fn all_kept() {
+    saves::at_the_end();
+    trophies::at_the_end();
 }
 /// The end asks the graphics driver for a few last things. One that never answers again (`display::watched`) doesn't keep the program.
 fn in_any_case(code: u8) {
@@ -561,6 +567,7 @@ fn main() {
     let stop = |why: &str| {
         say!("{why}");
         in_any_case(exit::FINE);
+        all_kept();
         audio::stop();
         graphics::stop();
         sys::leave(0)

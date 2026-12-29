@@ -5,6 +5,7 @@ use host::for_game;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use std::sync::OnceLock;
 
 /// Where a file of the program's lies; None: there is no such place.
@@ -16,7 +17,7 @@ pub fn places(f: fn(&str) -> Option<PathBuf>) {
 pub enum Stream {
     /// What the program prints.
     Said,
-    File { file: File, read: Vec<u8>, at: usize, end: bool, error: bool },
+    File { file: File, read: Vec<u8>, at: usize, end: bool, error: bool, new: bool },
 }
 /// The program takes the addresses of these two for its streams.
 static OUT: [u64; 64] = [0; 64];
@@ -38,6 +39,19 @@ fn place(file: &mut File, read: &mut Vec<u8>, at: &mut usize) -> std::io::Result
     *at = 0;
     Ok(())
 }
+/// How many writes have failed, and the system's word for the last. (Who writes a save by these doesn't look. A new file is on the disk once it is closed, too.)
+static FAILED: AtomicU32 = AtomicU32::new(0);
+static WHY: AtomicI32 = AtomicI32::new(0);
+pub fn failed() -> u32 {
+    FAILED.load(Relaxed)
+}
+pub fn why() -> Option<std::io::Error> {
+    Some(WHY.load(Relaxed)).filter(|e| *e != 0).map(std::io::Error::from_raw_os_error)
+}
+fn not_written(e: std::io::Error) {
+    WHY.store(e.raw_os_error().unwrap_or(0), Relaxed);
+    FAILED.fetch_add(1, Relaxed);
+}
 pub(crate) fn write(s: *mut Stream, b: &[u8]) -> usize {
     if is_said(s) {
         say(b);
@@ -47,8 +61,9 @@ pub(crate) fn write(s: *mut Stream, b: &[u8]) -> usize {
     match unsafe { &mut *s } {
         Stream::Said => say(b),
         Stream::File { file, read, at, error, .. } => {
-            if place(file, read, at).and_then(|_| file.write_all(b)).is_err() {
+            if let Err(e) = place(file, read, at).and_then(|_| file.write_all(b)) {
                 *error = true;
+                not_written(e);
                 return 0;
             }
         }
@@ -71,13 +86,17 @@ for_game! {
             _ => o.append(true).read(both).create(true),
         };
         match o.open(path) {
-            Ok(file) => Box::into_raw(Box::new(Stream::File { file, read: Vec::new(), at: 0, end: false, error: false })),
+            Ok(file) => Box::into_raw(Box::new(Stream::File { file, read: Vec::new(), at: 0, end: false, error: false, new: m == b'w' })),
             Err(_) => std::ptr::null_mut(),
         }
     }
     fn fclose(s: *mut Stream) -> i32 {
-        if !is_said(s) && !s.is_null() {
-            drop(unsafe { Box::from_raw(s) });
+        if !is_said(s) && !s.is_null()
+            && let Stream::File { file, new: true, .. } = *unsafe { Box::from_raw(s) }
+            && let Err(e) = file.sync_all()
+        {
+            not_written(e);
+            return -1;
         }
         0
     }
@@ -85,7 +104,7 @@ for_game! {
         if size * n == 0 || is_said(s) || s.is_null() {
             return 0;
         }
-        let Stream::File { file, read, at, end, error } = (unsafe { &mut *s }) else { return 0 };
+        let Stream::File { file, read, at, end, error, .. } = (unsafe { &mut *s }) else { return 0 };
         let to = unsafe { std::slice::from_raw_parts_mut(to, size * n) };
         let mut got = 0;
         while got < to.len() {

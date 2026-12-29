@@ -38,5 +38,6 @@ pub fn fetch(folder: &Path, far: impl Fn(f32)) -> Result<(), String> {
         let _ = std::fs::remove_file(&part);
         return Err(say("The download is damaged. Nothing was changed.").into());
     }
-    std::fs::rename(&part, &to).map_err(cant)
+    // (A virus scanner looks at a new library first.)
+    files::patiently(std::time::Duration::from_secs(10), || std::fs::rename(&part, &to)).map_err(cant)
 }

@@ -9,7 +9,7 @@
 use crate::{places, say};
 use config::keeping::{BACKUPS, FILE, IMPORT, called, describe, taken};
 use config::texts::{fill, say as words};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime};
@@ -34,6 +34,8 @@ pub fn lie_in(at: &str) {
     if to.is_none() && !at.trim().is_empty() {
         return say!("saves: {at} isn't a whole path; they stay where they are");
     }
+    // (Not in the middle of what the game writes.)
+    let _quiet = crate::saves::quiet(Duration::from_secs(5));
     let was = folder();
     *FOLDER.lock().unwrap() = to;
     let now = folder();
@@ -42,21 +44,10 @@ pub fn lie_in(at: &str) {
     }
     say!("saves: they lie in {} now", now.display());
     if saves::found(&now, FILE).is_empty() && !saves::found(&was, FILE).is_empty() {
-        for s in saves::found(&was, FILE) {
-            let r = s.file_name().ok_or_else(|| std::io::Error::other("a folder without a name")).and_then(|n| one(&s, &now.join(n)));
-            if let Err(e) = r {
-                say!("saves: {} can't go along: {e}", s.display());
-            }
+        for (what, e) in saves::go_along(&was, &now) {
+            say!("saves: {} can't go along: {e}", what.display());
         }
     }
-}
-/// One save's folder, its files alone.
-fn one(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for f in std::fs::read_dir(from)?.flatten().map(|f| f.path()).filter(|p| p.is_file()) {
-        std::fs::copy(&f, to.join(f.file_name().unwrap_or_default()))?;
-    }
-    Ok(())
 }
 
 /// When this run last made copies.
@@ -148,8 +139,10 @@ fn tell(what: Result<String, String>) {
 pub fn bring_back() {
     let c = chosen();
     // (Not in the middle of what the game writes.)
-    let r = crate::saves::at_rest(|| saves::restore(&c.at, &folder(), &own(BACKUPS), SystemTime::now(), MOST.load(Relaxed).max(1) as usize));
-    let r = r.unwrap_or_else(|| Err(std::io::Error::other("the game is saving")));
+    let r = match crate::saves::quiet(Duration::from_secs(1)) {
+        Some(_quiet) => saves::restore(&c.at, &folder(), &own(BACKUPS), SystemTime::now(), MOST.load(Relaxed).max(1) as usize),
+        None => Err(std::io::Error::other("the game is saving")),
+    };
     tell(r.map(|()| fill("Restored the backup of {}.", &[&c.label])).map_err(|e| fill("The backup can't be restored. Nothing was changed. {}", &[&e.to_string()])));
 }
 /// A save from elsewhere goes to the first place of the player's own that is free.

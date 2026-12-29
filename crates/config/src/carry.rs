@@ -59,7 +59,8 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         // (Whole or not at all, whatever happens meanwhile.)
         let half = to.with_extension("half");
         std::fs::copy(from, &half)?;
-        std::fs::rename(&half, to)?;
+        // (A virus scanner that looks at it just then is waited for.)
+        files::patiently(std::time::Duration::from_secs(3), || std::fs::rename(&half, to))?;
     }
     Ok(())
 }

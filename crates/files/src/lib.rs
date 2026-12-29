@@ -5,25 +5,31 @@
 
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Tries again for a third of a second what somebody else is in the way of.
-fn patiently<T>(mut f: impl FnMut() -> io::Result<T>, over: impl Fn(&io::Error) -> bool) -> io::Result<T> {
-    let mut tries = 0;
+/// Whether an error says what the system is up to just now, somebody else in the way above all, and not what the file is: trying again may help.
+pub fn in_the_way(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    !matches!(e.kind(), NotFound | NotADirectory | IsADirectory | AlreadyExists | InvalidInput | InvalidData | UnexpectedEof | Unsupported | StorageFull | QuotaExceeded | ReadOnlyFilesystem)
+}
+/// Tries again for so long what somebody else is in the way of. (A virus scanner is through with a small file after some milliseconds.)
+pub fn patiently<T>(long: Duration, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let (since, mut wait) = (Instant::now(), Duration::from_millis(2));
     loop {
         match f() {
-            Err(e) if tries < 10 && !over(&e) => std::thread::sleep(Duration::from_millis(30)),
+            Err(e) if in_the_way(&e) && since.elapsed() < long => std::thread::sleep(wait),
             r => return r,
         }
-        tries += 1;
+        wait = (wait * 2).min(Duration::from_millis(30));
     }
 }
+/// So long for a file of the port's own.
+const LONG: Duration = Duration::from_millis(300);
 
 /// What a file holds. None: there is none. An error: there is one, and it can't be read now.
 pub fn there(p: &Path) -> io::Result<Option<Vec<u8>>> {
-    let gone = |e: &io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
-    match patiently(|| std::fs::read(p), gone) {
-        Err(e) if gone(&e) => Ok(None),
+    match patiently(LONG, || std::fs::read(p)) {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(None),
         r => r.map(Some),
     }
 }
@@ -53,16 +59,13 @@ pub fn replace(p: &Path, contents: &[u8]) -> io::Result<()> {
     let mut name = p.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_os_string();
     name.push(format!(".{}.new", std::process::id()));
     let beside = p.with_file_name(name);
-    let r = patiently(
-        || {
-            let mut f = std::fs::File::create(&beside)?;
-            f.write_all(contents)?;
-            f.sync_all()?;
-            drop(f);
-            std::fs::rename(&beside, p)
-        },
-        |e| matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::ReadOnlyFilesystem),
-    );
+    let r = patiently(LONG, || {
+        let mut f = std::fs::File::create(&beside)?;
+        f.write_all(contents)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&beside, p)
+    });
     if r.is_err() {
         let _ = std::fs::remove_file(&beside);
     }
@@ -77,6 +80,25 @@ mod tests {
         let wide = |mark: [u8; 2], of: fn(u16) -> [u8; 2]| mark.into_iter().chain("a = ü".encode_utf16().flat_map(of)).collect::<Vec<u8>>();
         for b in ["a = ü".as_bytes().to_vec(), "\u{feff}a = ü".as_bytes().to_vec(), wide([0xFF, 0xFE], u16::to_le_bytes), wide([0xFE, 0xFF], u16::to_be_bytes), b"a = \xFC".to_vec()] {
             assert_eq!(text(&b), "a = ü");
+        }
+    }
+
+    #[test]
+    fn what_is_refused_for_a_moment_comes_and_what_is_settled_isnt_waited_for() {
+        let mut n = 0;
+        let r = patiently(Duration::from_secs(5), || {
+            n += 1;
+            // (Windows' words for a file somebody else has.)
+            if n < 4 { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { Ok(n) }
+        });
+        assert_eq!(r.unwrap(), 4);
+        for k in [io::ErrorKind::NotFound, io::ErrorKind::StorageFull] {
+            let mut n = 0;
+            assert!(patiently(Duration::from_secs(5), || -> io::Result<()> { n += 1; Err(k.into()) }).is_err());
+            assert_eq!(n, 1);
+        }
+        if cfg!(windows) {
+            assert!([5, 32, 33].into_iter().all(|n| in_the_way(&io::Error::from_raw_os_error(n))) && !in_the_way(&io::Error::from_raw_os_error(112)));
         }
     }
 

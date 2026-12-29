@@ -16,6 +16,7 @@ use config::texts::{fill, say as words, upper};
 use pages::{Draw, Letters, Rect, Style};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "trophies.txt";
@@ -143,15 +144,38 @@ fn earn(n: u32) {
         say!("trophy {n} ({}) is earned, {} of {}", name.as_deref().unwrap_or("without a name"), l.len(), NAMES.len());
         NOTES.lock().unwrap().0.push_back(name.unwrap_or_else(|| fill("{} of {}", &[&l.len().to_string(), &NAMES.len().to_string()])));
     }
+    WAITS.fetch_add(1, SeqCst);
+    // (Not on the game's own thread: the disk may take a moment, and so may a virus scanner that has the file open.)
+    if let Err(e) = std::thread::Builder::new().name("trophies".into()).spawn(keep) {
+        WAITS.fetch_sub(1, SeqCst);
+        say!("trophies: {FILE} can't be written: {e}");
+    }
+}
+/// How many times the file is still to be written.
+static WAITS: AtomicU32 = AtomicU32::new(0);
+fn keep() {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap();
     let file = places::get().own.join(FILE);
     // (What a file holds that couldn't be read at the start goes along, or nothing is written over it.)
-    match settings::read_there(&file) {
-        Ok(t) => t.iter().flat_map(|t| read(t)).for_each(|(n, t)| _ = l.entry(n).and_modify(|x| *x = t.min(*x)).or_insert(t)),
-        Err(e) => return say!("trophies: {FILE} can't be read ({e}), so nothing is written over it"),
+    let r = settings::read_there(&file).map_err(|e| format!("can't be read ({e}), so nothing is written over it")).and_then(|t| {
+        let mut l = EARNED.lock().unwrap();
+        t.iter().flat_map(|t| read(t)).for_each(|(n, t)| _ = l.entry(n).and_modify(|x| *x = t.min(*x)).or_insert(t));
+        let t = written(&l);
+        drop(l);
+        ::files::replace(&file, t.as_bytes()).map_err(|e| format!("can't be written: {e}"))
+    });
+    if let Err(e) = r {
+        say!("trophies: {FILE} {e}");
     }
-    let new = file.with_extension("new");
-    if let Err(e) = std::fs::write(&new, written(&l)).and_then(|_| std::fs::rename(&new, &file)) {
-        say!("trophies: {FILE} can't be written: {e}");
+    drop(one);
+    WAITS.fetch_sub(1, SeqCst);
+}
+/// The game ends: what was earned is written down first.
+pub fn at_the_end() {
+    let since = Instant::now();
+    while WAITS.load(SeqCst) > 0 && since.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
