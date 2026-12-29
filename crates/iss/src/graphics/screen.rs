@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 
 /// For tests: as if the display took no pictures (`asleep` in a script).
 pub static ASLEEP: AtomicBool = AtomicBool::new(false);
+/// To compare, `turns off` in a script: no picture waits longer than one step, as until 2026-12-29 (`moments`).
+pub static TURNS: AtomicBool = AtomicBool::new(true);
 /// For tests, whose window lies behind all others, where the system takes few of its pictures (`ISS_PRETENDS=<rate>`): with V-Sync a display that isn't there takes one at each of its steps, in their
 /// order, as a real one would, while the window itself waits for nothing. (From the owner's First Light port, 34255c2.)
 static PRETENDS: std::sync::LazyLock<Option<f64>> = std::sync::LazyLock::new(|| std::env::var("ISS_PRETENDS").ok()?.parse().ok().filter(|r| *r > 1.0));
@@ -386,7 +388,7 @@ impl Screen {
                 core().g.wait(p.submission);
                 let (ready, step) = (Instant::now(), before.map_or(Duration::ZERO, |b| p.moment.saturating_duration_since(b)));
                 let needed = ready.saturating_duration_since(p.moment);
-                let turn = moments.turn(needed, step);
+                let turn = moments.turn(needed, step, if TURNS.load(Relaxed) { super::between::pictures() } else { 1 });
                 late = turn == needed;
                 sys::time::sleep_until(p.moment + turn);
             }

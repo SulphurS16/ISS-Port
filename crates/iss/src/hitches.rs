@@ -27,7 +27,8 @@ fn write(line: std::fmt::Arguments) {
         let mut t = t.lock().unwrap();
         let (text, file) = &mut *t;
         let _ = std::fmt::Write::write_fmt(text, line);
-        if text.len() > 1 << 16 {
+        // (In small pieces: what is left at the end is lost.)
+        if text.len() > 1 << 10 {
             file.as_mut().map(|f| f.write_all(text.as_bytes()));
             text.clear();
         }

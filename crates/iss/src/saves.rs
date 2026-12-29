@@ -6,6 +6,7 @@
 
 use crate::say;
 use clib::string;
+use config::keeping::{NAMES, ours as is_ours};
 use host::{for_game, ours, theirs};
 use std::io::Write;
 use std::path::PathBuf;
@@ -51,14 +52,9 @@ theirs! {
     number_of: 0x1e50a0, fn(*const u8) -> i32;
 }
 
-/// The kinds by number: the player's own from 2 on, two by the game itself, two for settings.
+/// What the engine calls the one of this number.
 fn name_of(number: i32) -> String {
-    match number {
-        0..=1 => format!("infamousssAuto{number}"),
-        2..=11 => format!("infamousssUser{}", number - 2),
-        12..=13 => format!("infamousssDpref{}", number - 12),
-        n => format!("infamousssNil{n}"),
-    }
+    usize::try_from(number).ok().and_then(|n| NAMES.get(n)).map_or_else(|| format!("infamousssNil{number}"), |n| n.to_string())
 }
 /// Where they lie: the player's folder for them.
 use crate::keeping::folder;
@@ -71,7 +67,8 @@ pub fn place(rest: &str) -> PathBuf {
     }
 }
 fn there_is(name: &str) -> bool {
-    saves::is_there(&folder().join(name), DATA)
+    let at = folder().join(name);
+    is_ours(name, &at) && saves::is_there(&at, DATA)
 }
 /// The engine's error for one of the system's.
 fn error_for(e: &std::io::Error) -> i32 {
@@ -112,7 +109,7 @@ pub fn about(name: &str) -> About {
 }
 /// The saves there are whose name is like this: % stands for anything.
 pub fn like(pattern: &str) -> Vec<String> {
-    let mut l = saves::names(&folder(), DATA);
+    let mut l = saves::names(&folder(), DATA, is_ours);
     l.retain(|n| is_like(n, pattern));
     l
 }
@@ -132,9 +129,13 @@ pub fn quiet(long: Duration) -> Option<impl Drop> {
         match WRITES.try_lock() {
             Ok(w) if w.is_none() => return Some(w),
             Err(TryLockError::Poisoned(w)) => return Some(w.into_inner()),
-            _ if since.elapsed() >= long => return None,
-            _ => std::thread::sleep(Duration::from_millis(5)),
+            // (Let go of before the rest: the match held it all the while, and whoever is at the save needs it. Found by the owner's First Light port, d77b826.)
+            w => drop(w),
         }
+        if since.elapsed() >= long {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 /// The game ends: what is being written gets the time it needs to be kept.
@@ -153,6 +154,8 @@ fn written(at: PathBuf, what: &[u8]) -> std::io::Result<()> {
 }
 /// Makes the folder a save is written into.
 fn begin(name: &str, title: &str, detail: &str) -> std::io::Result<String> {
+    // (Where another game's of the same name lies, none of ours comes: the player is told.)
+    saves::is_free(&folder(), name, is_ours)?;
     let new = saves::beside(&folder().join(name))?;
     written(new.join("about.txt"), format!("{title}\n{detail}\n").as_bytes())?;
     // SAFETY: the game's picture for its saves, loaded at its start.
@@ -187,12 +190,15 @@ fn finish(path: &str) -> std::io::Result<()> {
 }
 /// What waits beside its place since the last time goes there, and what was begun and never finished goes away.
 pub fn start() {
-    for (at, e) in saves::settle_all(&folder(), true) {
+    for (at, e) in saves::settle_all(&folder(), true, is_ours) {
         say!("the save {} still isn't in its place: {e}", at.display());
     }
     // (Versions before 2026-12-29 gave whole folders another name: after a stop in between the one before may lie beside its place.)
     for p in std::fs::read_dir(folder()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "before")) {
         let at = p.with_extension("");
+        if !at.file_name().and_then(|n| n.to_str()).is_some_and(|n| is_ours(n, &p)) {
+            continue;
+        }
         if at.join(DATA).is_file() {
             let _ = std::fs::remove_dir_all(&p);
         } else if std::fs::rename(&p, &at).is_ok() {
@@ -220,7 +226,7 @@ for_game! {
         };
         let l = unsafe { &mut *to };
         (l.names, l.n) = ([[0; NAME]; 14], 0);
-        let mut all: Vec<(i32, String)> = saves::names(&folder(), DATA).into_iter()
+        let mut all: Vec<(i32, String)> = saves::names(&folder(), DATA, is_ours).into_iter()
             .filter_map(|n| std::ffi::CString::new(n.as_str()).ok().map(|c| (theirs::number_of()(c.as_ptr().cast()), n)))
             .filter(|(i, n)| (from..until).contains(i) && *n == name_of(*i))
             .collect();
@@ -306,6 +312,17 @@ const _: () = assert!(std::mem::offset_of!(Opened, at) == 8 && std::mem::offset_
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Whoever waits until no save is being written leaves the one who is at it alone.
+    #[test]
+    fn waiting_holds_no_save_up() {
+        *WRITES.lock().unwrap() = Some(0);
+        let waits = std::thread::spawn(|| quiet(Duration::from_secs(3)).is_some());
+        std::thread::sleep(Duration::from_millis(60));
+        let since = Instant::now();
+        WRITES.lock().unwrap().take();
+        let held = since.elapsed();
+        assert!(waits.join().unwrap() && held < Duration::from_millis(200), "held up for {held:?}");
+    }
     #[test]
     fn names_are_like_patterns() {
         assert!(is_like("infamousssUser3", "infamousssUser3") && !is_like("infamousssUser3", "infamousssUser"));

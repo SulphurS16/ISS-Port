@@ -518,6 +518,7 @@ impl Driver {
             "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),
             "spans" => crate::stages::note(w.first().unwrap_or(&"frames"), number(1, Some(8.0))? as u64),
             "even" => crate::even::ON.store(rest != "off", Relaxed),
+            "turns" => crate::graphics::screen::TURNS.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
             "trophy" => crate::trophies::as_if(number(0, None)? as u32),

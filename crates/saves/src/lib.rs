@@ -1,7 +1,7 @@
 //! A game's saves, each a folder with its files: copies of all of them at intervals, bringing one of those back, and saves that come from elsewhere.
 //!
 //! Nothing here knows what a save holds. **Nothing gets lost**: before copies are brought back, the saves of that moment are copied too; what is written or brought back
-//! is whole beside the old ones before it takes their place (`place`).
+//! is whole beside the old ones before it takes their place (`place`). **Nothing else is touched**: the player may keep the saves among other things, and which are the game's its own rule says (`Ours`).
 //!
 //! (The rules after the owner's SOTC port, `crates/config/src/saves.rs`.)
 
@@ -38,10 +38,17 @@ pub fn stamped(name: &str) -> Option<SystemTime> {
     u64::try_from(days * 86400 + h * 3600 + min * 60 + s).ok().map(|s| UNIX_EPOCH + Duration::from_secs(s))
 }
 
+/// Whether a save of this name, whose files lie there, is the game's. The player may have chosen a folder with other things in it: those are nobody's business, neither copied nor taken along, and never
+/// removed or written over.
+///
+/// (Until 2026-12-29 everything in it counted as saves. With a folder like Documents all of it was copied at the start, and bringing a backup back removed every folder that wasn't in that. Found in the owner's
+/// First Light port, d77b826, where it goes by the names alone.)
+pub type Ours = fn(&str, &Path) -> bool;
+
 /// What lies in a folder of saves: each file by its way from there, in order, and where it is read now. (Half written ones, `.new`, aren't there yet; what is whole and
-/// waits beside its place is there already.)
-fn files_in(of: &Path) -> BTreeMap<PathBuf, PathBuf> {
-    fn into(at: &Path, way: &Path, l: &mut BTreeMap<PathBuf, PathBuf>, deep: u32) {
+/// waits beside its place is there already.) `ours`: only the game's saves right in it; none: everything, however deep.
+fn files_in(of: &Path, ours: Option<Ours>) -> BTreeMap<PathBuf, PathBuf> {
+    fn into(at: &Path, way: &Path, l: &mut BTreeMap<PathBuf, PathBuf>, deep: u32, ours: Option<Ours>) {
         let mut all: Vec<(PathBuf, String)> = std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| (e.path(), e.file_name().to_string_lossy().into_owned())).collect();
         // (What waits comes behind what it takes the place of, the newest last.)
         all.sort_by_key(|(_, name)| beside_what(name).map(|b| b.1));
@@ -52,26 +59,38 @@ fn files_in(of: &Path) -> BTreeMap<PathBuf, PathBuf> {
                     Some((save, _)) if path.join(WHOLE).is_file() => save,
                     Some(_) => continue,
                 };
-                if deep < 8 {
-                    into(&path, &way.join(to), l, deep + 1);
+                if deep < 8 && ours.is_none_or(|o| o(to, &path)) {
+                    into(&path, &way.join(to), l, deep + 1, None);
                 }
-            } else if path.extension().is_none_or(|e| e != "new") && name != WHOLE && name != HALF {
+            } else if ours.is_none() && path.extension().is_none_or(|e| e != "new") && name != WHOLE && name != HALF {
                 l.insert(way.join(name), path);
             }
         }
     }
     let mut l = BTreeMap::new();
-    into(of, Path::new(""), &mut l, 0);
+    into(of, Path::new(""), &mut l, 0, ours);
     l
 }
 /// The same files with the same bytes.
-fn alike(a: &Path, b: &Path) -> bool {
-    let (x, y) = (files_in(a), files_in(b));
+fn alike(a: &Path, b: &Path, ours: Ours) -> bool {
+    let (x, y) = (files_in(a, Some(ours)), files_in(b, Some(ours)));
     x.keys().eq(y.keys()) && x.values().zip(y.values()).all(|f| matches!((std::fs::read(f.0), std::fs::read(f.1)), (Ok(a), Ok(b)) if a == b))
 }
 fn copied(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
     files::patiently(SHORT, || std::fs::copy(from, to)).map(|_| ())
+}
+/// Which save a file belongs to, by its way from the folder of saves. (None: it lies right in that.)
+fn save_of(way: &Path) -> Option<&str> {
+    match (way.components().next(), way.components().count()) {
+        (Some(Component::Normal(n)), 2..) => n.to_str(),
+        _ => None,
+    }
+}
+/// The place of a save is free for the game's: nothing is there, or the game's own.
+pub fn is_free(saves: &Path, name: &str, ours: Ours) -> io::Result<()> {
+    let at = saves.join(name);
+    if !at.exists() || ours(name, &at) { Ok(()) } else { Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{name} is another game's"))) }
 }
 
 /// In a folder of copies that isn't whole yet, or isn't any more.
@@ -84,29 +103,35 @@ pub struct Copies {
     /// The saves' folders in it.
     pub saves: Vec<PathBuf>,
 }
-/// All copies there are, the newest first.
-pub fn copies(kept: &Path) -> Vec<Copies> {
-    let mut l: Vec<Copies> = std::fs::read_dir(kept).into_iter().flatten().flatten().map(|e| e.path()).filter_map(|p| {
-        let when = stamped(p.file_name()?.to_str()?).filter(|_| !p.join(HALF).exists())?;
-        let mut saves: Vec<PathBuf> = std::fs::read_dir(&p).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+/// All copies there are that have saves of the game's, the newest first.
+pub fn copies(kept: &Path, ours: Ours) -> Vec<Copies> {
+    whole(kept).into_iter().filter_map(|(folder, when)| {
+        let mut saves: Vec<PathBuf> = std::fs::read_dir(&folder).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| ours(n, p))).collect();
         saves.sort();
-        (!saves.is_empty()).then_some(Copies { folder: p, when, saves })
+        (!saves.is_empty()).then_some(Copies { folder, when, saves })
+    }).collect()
+}
+/// The folders of whole copies, the newest first, whatever is in them.
+fn whole(kept: &Path) -> Vec<(PathBuf, SystemTime)> {
+    let mut l: Vec<_> = std::fs::read_dir(kept).into_iter().flatten().flatten().map(|e| e.path()).filter_map(|p| {
+        let when = stamped(p.file_name()?.to_str()?).filter(|_| p.is_dir() && !p.join(HALF).exists())?;
+        Some((p, when))
     }).collect();
-    l.sort_by(|a, b| b.folder.cmp(&a.folder));
+    l.sort_by(|a, b| b.0.cmp(&a.0));
     l
 }
 /// Copies all saves as they are now, and lets the oldest copies go beyond `most`. None: there is nothing, or nothing new since the last ones.
 ///
 /// (A mark says that they aren't whole yet, and goes last. Until 2026-12-29 their folder got its name at the end instead, which Windows refuses while a virus scanner looks at what was just written: `local/run/rain4`.)
-pub fn copy(saves: &Path, kept: &Path, now: SystemTime, most: usize) -> io::Result<Option<PathBuf>> {
+pub fn copy(saves: &Path, kept: &Path, now: SystemTime, most: usize, ours: Ours) -> io::Result<Option<PathBuf>> {
     // (What was left half done, `half-` before its name in earlier versions.)
     for p in std::fs::read_dir(kept).into_iter().flatten().flatten().map(|e| e.path()) {
         if p.join(HALF).exists() || p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("half-")) {
             let _ = std::fs::remove_dir_all(&p);
         }
     }
-    let l = files_in(saves);
-    if l.is_empty() || copies(kept).first().is_some_and(|c| alike(saves, &c.folder)) {
+    let l = files_in(saves, Some(ours));
+    if l.is_empty() || copies(kept, ours).first().is_some_and(|c| alike(saves, &c.folder, ours)) {
         return Ok(None);
     }
     let name = stamp(now);
@@ -120,24 +145,21 @@ pub fn copy(saves: &Path, kept: &Path, now: SystemTime, most: usize) -> io::Resu
         return Err(e);
     }
     // (One that can't go just now goes the next time.)
-    for old in copies(kept).into_iter().skip(most.max(1)) {
-        let _ = half(&old.folder).and_then(|()| std::fs::remove_dir_all(old.folder));
+    for (old, _) in whole(kept).into_iter().skip(most.max(1)) {
+        let _ = half(&old).and_then(|()| std::fs::remove_dir_all(old));
     }
     Ok(Some(to))
 }
-/// Brings copies back in the place of the saves there are, which are copied first. An error: nothing was changed.
-pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: usize) -> io::Result<()> {
-    let first = |way: &Path| match (way.components().next(), way.components().count()) {
-        (Some(Component::Normal(n)), 2..) => Some(PathBuf::from(n)),
-        _ => None,
-    };
-    let l: Vec<(PathBuf, PathBuf, PathBuf)> = files_in(from).into_iter().filter_map(|(way, lies)| Some((first(&way)?, way, lies))).collect();
+/// Brings copies back in the place of the saves there are, which are copied first. What else lies among them stays. An error: nothing was changed.
+pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: usize, ours: Ours) -> io::Result<()> {
+    let l: Vec<(String, PathBuf, PathBuf)> = files_in(from, Some(ours)).into_iter().filter_map(|(way, lies)| Some((save_of(&way)?.to_string(), way, lies))).collect();
     if l.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "there are no saves in it"));
     }
     // Each is whole beside its place before the first goes there.
-    let mut new: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    let mut new: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut all = || {
+        l.iter().try_for_each(|(save, ..)| is_free(saves, save, ours))?;
         std::fs::create_dir_all(saves)?;
         for (save, way, lies) in &l {
             if !new.contains_key(save) {
@@ -146,7 +168,7 @@ pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: us
             copied(lies, &new[save].join(way.strip_prefix(save).unwrap_or(way)))?;
         }
         // (Only now may the oldest copies go: what is brought back could be one of them.)
-        copy(saves, kept, now, most)?;
+        copy(saves, kept, now, most, ours)?;
         new.values().try_for_each(|p| mark(p, true))
     };
     if let Err(e) = all() {
@@ -159,7 +181,8 @@ pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: us
     }
     for e in std::fs::read_dir(saves)?.flatten().filter(|e| e.path().is_dir()) {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !new.contains_key(Path::new(beside_what(&name).map_or(name.as_str(), |b| b.0))) {
+        let save = beside_what(&name).map_or(name.as_str(), |b| b.0);
+        if ours(save, &e.path()) && !new.contains_key(save) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -167,13 +190,19 @@ pub fn restore(from: &Path, saves: &Path, kept: &Path, now: SystemTime, most: us
 }
 
 /// All saves go along into another folder, those there were stay. What couldn't, and why.
-pub fn go_along(from: &Path, to: &Path) -> Vec<(PathBuf, io::Error)> {
-    files_in(from).into_iter().filter_map(|(way, lies)| copied(&lies, &to.join(&way)).err().map(|e| (way, e))).collect()
+pub fn go_along(from: &Path, to: &Path, ours: Ours) -> Vec<(PathBuf, io::Error)> {
+    let l = files_in(from, Some(ours));
+    // (Asked before the first goes: what has come there is the game's from then on.)
+    let taken: BTreeMap<&str, io::Error> = l.keys().filter_map(|w| save_of(w)).filter_map(|n| Some((n, is_free(to, n, ours).err()?))).collect();
+    l.iter().filter_map(|(way, lies)| match save_of(way).and_then(|n| taken.get(n)) {
+        Some(e) => Some((way.clone(), io::Error::new(e.kind(), e.to_string()))),
+        None => copied(lies, &to.join(way)).err().map(|e| (way.clone(), e)),
+    }).collect()
 }
 
 /// The folders under `at` with a file of that name: saves somebody put there, in whatever folders they came.
 pub fn found(at: &Path, file: &str) -> Vec<PathBuf> {
-    let mut l: Vec<PathBuf> = files_in(at).into_keys().filter(|f| f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(file))).filter_map(|f| Some(at.join(f.parent()?))).collect();
+    let mut l: Vec<PathBuf> = files_in(at, None).into_keys().filter(|f| f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(file))).filter_map(|f| Some(at.join(f.parent()?))).collect();
     l.dedup();
     l
 }
@@ -225,28 +254,58 @@ mod tests {
             std::fs::write(saves.join(name).join("data"), what).unwrap();
         };
         let read = |name: &str| std::fs::read_to_string(saves.join(name).join("data")).ok();
-        assert_eq!(copy(&saves, &kept, at(1000), 3).unwrap(), None);
+        // Other things in the folder the player chose, and another game's save of the same name: never copied, never taken away.
+        let ours: Ours = |n, at| ["one", "two", "three"].contains(&n) && std::fs::read_to_string(at.join("data")).is_ok_and(|t| t != "another game's");
+        write("holidays", "pictures");
+        write("letters.new3", "half a letter");
+        write("three", "another game's");
+        std::fs::write(saves.join("note.txt"), "mine").unwrap();
+        let others = || read("holidays").as_deref() == Some("pictures") && read("letters.new3").is_some() && read("three").as_deref() == Some("another game's") && saves.join("note.txt").is_file();
+        assert_eq!(copy(&saves, &kept, at(1000), 3, ours).unwrap(), None);
         write("one", "first");
-        let first = copy(&saves, &kept, at(1000), 3).unwrap().unwrap();
+        let first = copy(&saves, &kept, at(1000), 3, ours).unwrap().unwrap();
+        assert_eq!(std::fs::read_dir(&first).unwrap().count(), 1);
         // Nothing new: no more copies. Half written files don't count.
         std::fs::write(saves.join("one").join("data.new"), "half").unwrap();
-        assert_eq!(copy(&saves, &kept, at(2000), 3).unwrap(), None);
+        assert_eq!(copy(&saves, &kept, at(2000), 3, ours).unwrap(), None);
         std::fs::remove_file(saves.join("one").join("data.new")).unwrap();
         write("one", "second");
         write("two", "another");
-        assert!(copy(&saves, &kept, at(2000), 3).unwrap().is_some());
+        assert!(copy(&saves, &kept, at(2000), 3, ours).unwrap().is_some());
         write("one", "third");
         // Back to the first: what was there last is among the copies then.
-        restore(&first, &saves, &kept, at(3000), 3).unwrap();
-        assert_eq!((read("one").as_deref(), read("two")), (Some("first"), None));
-        let l = copies(&kept);
+        restore(&first, &saves, &kept, at(3000), 3, ours).unwrap();
+        assert_eq!((read("one").as_deref(), read("two"), others()), (Some("first"), None, true));
+        let l = copies(&kept, ours);
         assert_eq!((l.len(), l[0].when, l[0].saves.len()), (3, at(3000), 2));
         assert_eq!(std::fs::read_to_string(l[0].folder.join("one").join("data")).unwrap(), "third");
         // The oldest go; one that is brought back just then still comes whole.
         write("one", "fourth");
-        restore(&first, &saves, &kept, at(4000), 1).unwrap();
-        assert_eq!((read("one").as_deref(), copies(&kept).len()), (Some("first"), 1));
-        assert!(restore(&t.join("nowhere"), &saves, &kept, at(5000), 3).is_err() && read("one").is_some());
+        restore(&first, &saves, &kept, at(4000), 1, ours).unwrap();
+        assert_eq!((read("one").as_deref(), copies(&kept, ours).len()), (Some("first"), 1));
+        assert!(restore(&t.join("nowhere"), &saves, &kept, at(5000), 3, ours).is_err() && read("one").is_some());
+        // An earlier version copied everything: of such a backup only the saves come back, and it goes in its turn.
+        for (n, what) in [("one", "old"), ("holidays", "last year's")] {
+            std::fs::create_dir_all(kept.join("19700101-020000").join(n)).unwrap();
+            std::fs::write(kept.join("19700101-020000").join(n).join("data"), what).unwrap();
+        }
+        std::fs::create_dir_all(kept.join("19700101-030000/holidays")).unwrap();
+        assert_eq!(copies(&kept, ours).iter().map(|c| c.saves.len()).collect::<Vec<_>>(), [1, 1]);
+        restore(&kept.join("19700101-020000"), &saves, &kept, at(20_000), 1, ours).unwrap();
+        assert_eq!((read("one").as_deref(), others(), std::fs::read_dir(&kept).unwrap().count()), (Some("old"), true, 1));
+        // One of the same name that another game's lies in the place of: nothing is changed.
+        std::fs::create_dir_all(kept.join("19700101-040000/three")).unwrap();
+        std::fs::write(kept.join("19700101-040000/three/data"), "ours").unwrap();
+        assert!(restore(&kept.join("19700101-040000"), &saves, &kept, at(21_000), 5, ours).is_err() && others() && read("one").as_deref() == Some("old"));
+        assert!(settle_all(&saves, true, ours).is_empty() && others());
+        assert_eq!(names(&saves, "data", ours), ["one"]);
+        // Into another folder: the game's alone, and not where another game's lies.
+        assert!(go_along(&saves, &t.join("new"), ours).is_empty() && t.join("new/one/data").is_file() && std::fs::read_dir(t.join("new")).unwrap().count() == 1);
+        write("three", "ours");
+        std::fs::create_dir_all(t.join("full/three")).unwrap();
+        std::fs::write(t.join("full/three/data"), "another game's").unwrap();
+        assert_eq!(go_along(&saves, &t.join("full"), ours).len(), 1);
+        assert_eq!((std::fs::read_to_string(t.join("full/three/data")).unwrap().as_str(), t.join("full/one/data").is_file()), ("another game's", true));
         // Saves put somewhere, folders deep.
         std::fs::create_dir_all(t.join("import/CUSA00000/slot/sce_sys")).unwrap();
         std::fs::write(t.join("import/CUSA00000/slot/DATA"), "x").unwrap();

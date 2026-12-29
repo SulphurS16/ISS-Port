@@ -318,7 +318,7 @@ impl App {
         self.look_at_saves();
     }
     fn look_at_saves(&mut self) {
-        self.backups = saves::copies(&self.paths.user.join(keeping::BACKUPS));
+        self.backups = saves::copies(&self.paths.user.join(keeping::BACKUPS), keeping::ours);
     }
     fn game(&self) -> PathBuf {
         PathBuf::from(self.settings.get("game.folder"))
@@ -405,7 +405,11 @@ impl App {
                 self.work.stop_checking();
                 self.look_at_game(false);
             }
-            Told::Picked(For::Saves, Some(p)) => self.set("saves.folder", &p.to_string_lossy()),
+            Told::Picked(For::Saves, Some(p)) => {
+                let to = keeping::place(&p);
+                // (In the port's own folder they lie as they come: among the backups they would go with the oldest of those.)
+                self.keep_saves_in(if to.starts_with(&self.paths.user) { String::new() } else { to.to_string_lossy().into_owned() });
+            }
             Told::Picked(For::Import, Some(p)) => self.import(&p),
             // (Of a folder that isn't the chosen one any more.)
             Told::Checked { dir, .. } if dir != self.game() => {}
@@ -519,6 +523,20 @@ impl App {
             // (What is wrong with the card or its driver, the game would say too.)
             Err(_) if suit => self.fail(say(exit::says(if sys::lacks().is_empty() { exit::GRAPHICS } else { exit::PROCESSOR } as u32))),
             _ => {}
+        }
+    }
+    /// The saves lie there from now on (nothing: in the port's own folder). Those there are go along where there are none yet, and stay where they were besides.
+    ///
+    /// (Until 2026-12-29 only the game saw to that, which at its start knows of no folder but its own: whoever had chosen one and then chose another found none of what they had played since.)
+    fn keep_saves_in(&mut self, to: String) {
+        let was = self.saves();
+        self.set("saves.folder", &to);
+        let now = self.saves();
+        // (A game that runs does it itself, as it hears of it.)
+        if now != was && !self.running && keeping::has(&was) && !keeping::has(&now) {
+            if let Some((_, e)) = saves::go_along(&was, &now, keeping::ours).first() {
+                self.fail(fill("Some settings or saves weren't carried over. {}", &[&e.to_string()]));
+            }
         }
     }
     /// Saves that lie in this folder, however deep: each gets a place of its own among the player's.
@@ -1091,7 +1109,7 @@ impl App {
                 let _ = std::fs::create_dir_all(&folder);
                 self.acts.push(Act::Open(folder.to_string_lossy().into_owned()));
             }
-            Some("Default") => self.set("saves.folder", ""),
+            Some("Default") => self.keep_saves_in(String::new()),
             Some(_) => self.acts.push(Act::Pick(For::Saves, Some(folder.clone()).filter(|f| f.is_dir()))),
             None => {}
         }
@@ -1117,7 +1135,7 @@ impl App {
         if let Some(b) = back.and_then(|i| self.backups.get(i)) {
             let most = self.settings.number("saves.backups").unwrap_or(0).max(1) as usize;
             let when = when(b.when);
-            match saves::restore(&b.folder, &folder, &self.paths.user.join(keeping::BACKUPS), SystemTime::now(), most) {
+            match saves::restore(&b.folder, &folder, &self.paths.user.join(keeping::BACKUPS), SystemTime::now(), most, keeping::ours) {
                 Ok(()) => self.say(fill("Restored the backup of {}.", &[&when])),
                 Err(e) => self.fail(fill("The backup can't be restored. Nothing was changed. {}", &[&e.to_string()])),
             }

@@ -5,7 +5,7 @@
 //! (G-SYNC, FreeSync) shows just that. So each is held until the same time after its moment. One that needs longer is late by itself and leaves the others where they are.
 //!
 //! (After `Even` in the owner's First Light port, `crates/screen/src/even.rs`, there after their Bloodborne port's `pace.rs`: those hold a limit's frames by their beginnings. Here every picture has
-//! its own moment, those between frames too, with a limit and without.)
+//! its own moment, those between frames too, with a limit and without. How long one may wait: `crates/screen/src/moments.rs` there, 0d8fccd.)
 
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,8 @@ impl Moments {
     pub const fn new() -> Moments {
         Moments { needed: [0; LAST], n: 0, after: 0.0 }
     }
-    /// How long after its moment to show a picture that was ready after `needed`, where one comes every `step`.
-    pub fn turn(&mut self, needed: Duration, step: Duration) -> Duration {
+    /// How long after its moment to show a picture that was ready after `needed`, where one comes every `step` and `pictures` of them from one of the game's frames to the next.
+    pub fn turn(&mut self, needed: Duration, step: Duration, pictures: u32) -> Duration {
         let (us, step) = (needed.as_secs_f64() * 1e6, step.as_secs_f64() * 1e6);
         // (Something was loaded: no measure for the next ones.)
         if us > (step * 6.0).max(60_000.0) || step > 100_000.0 {
@@ -38,8 +38,10 @@ impl Moments {
         let most = l[(n - 1).saturating_sub(LATE)] as f64;
         // (It moves slowly, or would be uneven itself.)
         self.after = if self.n <= LATE { most } else { self.after + (most - self.after).clamp(step * -0.003, step * 0.03) };
-        // (No picture waits longer than one step.)
-        Duration::from_secs_f64(self.after.clamp(us, us + step) / 1e6)
+        // (No picture waits longer than from one of the game's frames to the next. Those between two frames can only be made once the next one is known, which is ready soon after them and has to wait until all of
+        // them have had their turn. Until 2026-12-29 the bound was one step. In First Light, where all of them are judged as they are drawn, three or four then came two close together and none for a while. Here
+        // they came evenly all the same, for each is only looked at once the one before it is shown (`screen::run`): 6.04 ms apart at 165 either way, `local/run/tn1` to `tn6`.)
+        Duration::from_secs_f64(self.after.clamp(us, us + step * pictures.max(1) as f64) / 1e6)
     }
 }
 
@@ -106,7 +108,7 @@ mod tests {
     #[test]
     fn pictures_that_need_uneven_times_are_shown_evenly() {
         let mut m = Moments::new();
-        let l: Vec<f64> = (0..600u64).map(|i| m.turn(Duration::from_micros(4_000 + i * 7919 % 3_000), STEP).as_secs_f64() * 1e3).collect();
+        let l: Vec<f64> = (0..600u64).map(|i| m.turn(Duration::from_micros(4_000 + i * 7919 % 3_000), STEP, 1).as_secs_f64() * 1e3).collect();
         let last = &l[200..];
         let uneven = last.windows(2).filter(|w| (w[1] - w[0]).abs() > 0.15).count();
         assert!(uneven < 40, "{uneven} of {} steps", last.len());
@@ -117,18 +119,33 @@ mod tests {
         // Frames are ready after 16 ms, those between them after 11 (spaced 6): both are shown after 16.
         let mut m = Moments::new();
         let step = Duration::from_micros(6_060);
-        let l: Vec<f64> = (0..200).map(|i| m.turn(Duration::from_micros(if i % 2 == 0 { 16_000 } else { 11_000 }), step).as_secs_f64() * 1e3).collect();
+        let l: Vec<f64> = (0..200).map(|i| m.turn(Duration::from_micros(if i % 2 == 0 { 16_000 } else { 11_000 }), step, 2).as_secs_f64() * 1e3).collect();
         assert!(l[100..].iter().all(|x| (x - 16.0).abs() < 0.05), "{:?}", &l[190..]);
+    }
+    #[test]
+    fn three_between_two_frames_come_evenly_too() {
+        // One of the game's frames every 24.24 ms, ready after 8; the three before it are made once it is known, so all four are ready at nearly the same time. They have their moments 6.06 apart.
+        let (mut m, step) = (Moments::new(), 6_060.0);
+        let mut shown = Vec::new();
+        for frame in 0..200u32 {
+            let begins = frame as f64 * 4.0 * step;
+            for (i, ready) in [(1.0, 32_300.0), (2.0, 32_600.0), (3.0, 32_900.0), (4.0, 4.0 * step + 8_000.0)] {
+                let needed = ready - i * step;
+                shown.push(begins + i * step + m.turn(Duration::from_secs_f64(needed / 1e6), Duration::from_secs_f64(step / 1e6), 4).as_secs_f64() * 1e6);
+            }
+        }
+        let apart: Vec<f64> = shown[600..].windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(apart.iter().all(|a| (a - step).abs() < 100.0), "{:?}", &apart[..12]);
     }
     #[test]
     fn a_late_one_stays_alone() {
         let mut m = Moments::new();
-        (0..100).for_each(|_| _ = m.turn(Duration::from_millis(5), STEP));
-        assert_eq!(m.turn(Duration::from_millis(12), STEP), Duration::from_millis(12));
-        assert!(m.turn(Duration::from_millis(5), STEP) < Duration::from_micros(5_700));
+        (0..100).for_each(|_| _ = m.turn(Duration::from_millis(5), STEP, 1));
+        assert_eq!(m.turn(Duration::from_millis(12), STEP, 1), Duration::from_millis(12));
+        assert!(m.turn(Duration::from_millis(5), STEP, 1) < Duration::from_micros(5_700));
         // (Something was loaded.)
-        assert_eq!(m.turn(Duration::from_millis(300), STEP), Duration::from_millis(300));
-        assert!(m.turn(Duration::from_millis(5), STEP) < Duration::from_micros(5_700));
+        assert_eq!(m.turn(Duration::from_millis(300), STEP, 1), Duration::from_millis(300));
+        assert!(m.turn(Duration::from_millis(5), STEP, 1) < Duration::from_micros(5_700));
     }
     #[test]
     fn unevenness_is_told() {

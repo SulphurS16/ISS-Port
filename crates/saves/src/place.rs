@@ -163,21 +163,21 @@ pub fn lies(save: &Path, file: &str) -> PathBuf {
     let waits = all_beside(save).into_iter().find(|x| x.2).map(|x| x.1.join(file));
     waits.filter(|p| p.is_file()).unwrap_or_else(|| save.join(file))
 }
-/// The names of all saves in a folder that have such a file, in order.
-pub fn names(saves: &Path, file: &str) -> Vec<String> {
+/// The names of all saves of the game's in a folder that have such a file, in order.
+pub fn names(saves: &Path, file: &str, ours: crate::Ours) -> Vec<String> {
     let mut l: Vec<String> = std::fs::read_dir(saves).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).map(|n| beside_what(&n).map_or(n.clone(), |x| x.0.to_string())).collect();
     l.sort();
     l.dedup();
-    l.retain(|n| is_there(&saves.join(n), file));
+    l.retain(|n| ours(n, &saves.join(n)) && is_there(&saves.join(n), file));
     l
 }
 /// Whether there is such a save.
 pub fn is_there(save: &Path, file: &str) -> bool {
     save.join(file).is_file() || lies(save, file).is_file()
 }
-/// Everything that waits in a folder of saves goes to its place; what stays, and why. `fresh`: nobody is writing one, so what was begun and never finished goes.
-pub fn settle_all(saves: &Path, fresh: bool) -> Vec<(PathBuf, io::Error)> {
-    let mut l: Vec<(String, PathBuf)> = std::fs::read_dir(saves).into_iter().flatten().flatten().filter_map(|e| Some((beside_what(e.file_name().to_str()?)?.0.to_string(), e.path()))).collect();
+/// Every save of the game's that waits in a folder goes to its place; what stays, and why. `fresh`: nobody is writing one, so what was begun and never finished goes.
+pub fn settle_all(saves: &Path, fresh: bool, ours: crate::Ours) -> Vec<(PathBuf, io::Error)> {
+    let mut l: Vec<(String, PathBuf)> = std::fs::read_dir(saves).into_iter().flatten().flatten().filter_map(|e| Some((beside_what(e.file_name().to_str()?)?.0.to_string(), e.path()))).filter(|(n, p)| ours(n, p)).collect();
     l.sort();
     if fresh {
         for (_, p) in l.iter().filter(|x| !x.1.join(WHOLE).is_file()) {
@@ -191,6 +191,7 @@ pub fn settle_all(saves: &Path, fresh: bool) -> Vec<(PathBuf, io::Error)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ALL: crate::Ours = |_, _| true;
 
     fn folder(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("place-{name}-{}", std::process::id()));
@@ -222,16 +223,16 @@ mod tests {
         assert!(put(&written(&save, "one"), &save, false).unwrap().is_none());
         std::fs::write(save.join("note"), "the player's").unwrap();
         assert!(put(&written(&save, "two"), &save, false).unwrap().is_none());
-        assert_eq!((read(&save), alone(&d), names(&d, "data")), (is("two"), true, vec!["slot".to_string()]));
+        assert_eq!((read(&save), alone(&d), names(&d, "data", ALL)), (is("two"), true, vec!["slot".to_string()]));
         // What isn't part of it stays, or goes if it is to be alone there.
         assert!(save.join("note").is_file());
         assert!(put(&written(&save, "three"), &save, true).unwrap().is_none());
         assert_eq!((read(&save), save.join("note").exists()), (is("three"), false));
         // Begun and never finished: nothing.
         written(&save, "half");
-        assert_eq!((read(&save), names(&d, "data")), (is("three"), vec!["slot".to_string()]));
+        assert_eq!((read(&save), names(&d, "data", ALL)), (is("three"), vec!["slot".to_string()]));
         assert!(settle(&save).is_ok() && !alone(&d));
-        assert!(settle_all(&d, true).is_empty() && alone(&d));
+        assert!(settle_all(&d, true, ALL).is_empty() && alone(&d));
         assert_eq!(read(&save), is("three"));
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -246,13 +247,13 @@ mod tests {
         std::fs::write(new.join(WHOLE), "").unwrap();
         std::fs::rename(new.join("data"), save.join("data")).unwrap();
         assert_eq!(read(&save), is("two"));
-        assert!(settle_all(&d, true).is_empty() && alone(&d));
+        assert!(settle_all(&d, true, ALL).is_empty() && alone(&d));
         assert_eq!(read(&save), is("two"));
         // Everything had, but for the mark.
         std::fs::create_dir_all(d.join("slot.new7")).unwrap();
         std::fs::write(d.join("slot.new7").join(WHOLE), "").unwrap();
         assert_eq!(read(&save), is("two"));
-        assert!(settle_all(&d, true).is_empty() && alone(&d));
+        assert!(settle_all(&d, true, ALL).is_empty() && alone(&d));
         // Of two that wait the newer is the save, and the older never comes after it.
         for (n, data) in [(1, "older"), (2, "newer")] {
             let p = d.join(format!("slot.new{n}"));
@@ -268,9 +269,9 @@ mod tests {
         let p = d.join("other.new1");
         std::fs::create_dir_all(&p).unwrap();
         std::fs::write(p.join("data"), "first").unwrap();
-        assert_eq!(names(&d, "data"), ["slot"]);
+        assert_eq!(names(&d, "data", ALL), ["slot"]);
         std::fs::write(p.join(WHOLE), "").unwrap();
-        assert_eq!(names(&d, "data"), ["other", "slot"]);
+        assert_eq!(names(&d, "data", ALL), ["other", "slot"]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -331,10 +332,10 @@ mod tests {
         assert!(put(&written(&save, "held"), &save, false).unwrap().is_some());
         assert_eq!((read(&save), std::fs::read_to_string(save.join("data")).unwrap()), (is("held"), "soon".into()));
         assert!(put(&written(&save, "next"), &save, false).unwrap().is_some());
-        assert_eq!((read(&save), names(&d, "data")), (is("next"), vec!["slot".to_string()]));
-        assert_eq!(settle_all(&d, true).len(), 1);
+        assert_eq!((read(&save), names(&d, "data", ALL)), (is("next"), vec!["slot".to_string()]));
+        assert_eq!(settle_all(&d, true, ALL).len(), 1);
         drop(held);
-        assert!(settle_all(&d, true).is_empty() && alone(&d));
+        assert!(settle_all(&d, true, ALL).is_empty() && alone(&d));
         assert_eq!((read(&save), std::fs::read_to_string(save.join("data")).unwrap()), (is("next"), "next".into()));
         std::fs::remove_dir_all(&d).unwrap();
     }
