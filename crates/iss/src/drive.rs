@@ -628,13 +628,9 @@ impl Driver {
             "size" => drop(crate::graphics::size::show((number(0, None)? as u32, number(1, None)? as u32))),
             "film" => frame::film(w.first().unwrap_or(&"film"), number(1, Some(300.0))? as u32, number(2, Some(960.0))? as u32, w.get(3..).unwrap_or_default()),
             "end" => {
-                say!("the script ends the game");
                 frame::film_done();
                 // (As a player's end does.)
-                crate::all_kept();
-                audio::stop();
-                crate::graphics::stop();
-                sys::leave(0)
+                crate::close("the script ends the game")
             }
             _ => return Err("it means nothing here".into()),
         }

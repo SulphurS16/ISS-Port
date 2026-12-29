@@ -194,6 +194,17 @@ pub fn stop(code: u8, why: Result<i32, &str>) -> ! {
     tell_the_player(code);
     sys::leave(code as i32)
 }
+/// Ends the program in order: the player closed the window or quit, or a test is over. (The one way for all of them. Until 2026-12-29 this one didn't take back that the game runs, and the launcher said after
+/// every such end that it hadn't closed properly.)
+pub fn close(why: &str) -> ! {
+    say!("{why}");
+    runs(false);
+    in_any_case(exit::FINE);
+    all_kept();
+    audio::stop();
+    graphics::stop();
+    sys::leave(exit::FINE as i32)
+}
 /// What of the player's is being written just now is on the disk before the program ends.
 fn all_kept() {
     saves::at_the_end();
@@ -565,29 +576,21 @@ fn main() {
         drive::start(f);
     }
     let until = w.seconds.map(|n| Instant::now() + Duration::from_secs(n));
-    let stop = |why: &str| {
-        say!("{why}");
-        in_any_case(exit::FINE);
-        all_kept();
-        audio::stop();
-        graphics::stop();
-        sys::leave(0)
-    };
     match win {
         // (The window belongs to this thread; the game ends by itself through `end`.)
         Some(win) => {
             let mut hands = Hands::default();
             loop {
                 win.events(50, |e| match e {
-                    window::Event::Close => stop("the window is closed"),
+                    window::Event::Close => close("the window is closed"),
                     window::Event::Size(w, h) => screens::sized(w, h),
                     e => hands.tell(e),
                 });
                 if until.is_some_and(|t| Instant::now() >= t) {
-                    stop("the time is up");
+                    close("the time is up");
                 }
                 if QUIT.load(Relaxed) {
-                    stop("the player ends the game");
+                    close("the player ends the game");
                 }
                 settings::look();
                 hands.look(&win);
@@ -596,7 +599,7 @@ fn main() {
         None => match until {
             Some(t) => {
                 std::thread::sleep(t.saturating_duration_since(Instant::now()));
-                stop("the time is up");
+                close("the time is up");
             }
             None => clib::threads::join(main),
         },
