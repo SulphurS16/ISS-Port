@@ -1872,7 +1872,7 @@ fn make(f: &mut Handed, next: &Next, n: u32, each: Duration, timed: &mut VecDequ
     let went = d.hero.zip(next.hero).map(|(a, b)| std::array::from_fn::<f64, 3, _>(|k| b[k] - a[k])).filter(|w| w.iter().all(|x| x.abs() < APART.0));
     // (Another size since: nothing leads from the one to the other. Until 2026-12-27 such a picture was taken from the new target, into which nobody had drawn yet: noise for a moment, whenever the
     // resolution was changed in play. Found by the tours with players' settings.)
-    let anew = super::frame::picture(f.shown).is_none_or(|p| !Arc::ptr_eq(&p, &f.picture));
+    let anew = f.number < super::size::since() || super::frame::picture(f.shown).is_none_or(|p| !Arc::ptr_eq(&p, &f.picture));
     if next.cut || anew {
         count(CUT, 1);
         return Ok(());

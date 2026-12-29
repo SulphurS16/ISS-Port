@@ -359,6 +359,11 @@ pub fn begins() {
         unsafe { ((host::at(RENDERER) + CHANGED) as *mut u8).write(1) };
     }
 }
+/// The first frame with the sizes there are now. What an earlier one was drawn into is gone: no picture between it and the next can be drawn from its lists any more (`between`).
+static SINCE: AtomicU64 = AtomicU64::new(0);
+pub fn since() -> u64 {
+    SINCE.load(Relaxed)
+}
 /// All sets were described anew for the frame at hand, whose passes haven't begun.
 static NEW: AtomicBool = AtomicBool::new(false);
 /// The frame at hand takes its sizes, before anything in it is worked out from them: as its lists begin (0x41b8d0). There the engine settles how it gets from the camera to a point of the picture for its lamps
@@ -370,6 +375,7 @@ pub fn settle() {
         return;
     }
     ANEW.store(false, Relaxed);
+    SINCE.store(super::frame::handed_over() + 1, Relaxed);
     // SAFETY: the engine's main thread, before the frame's passes.
     let b = unsafe { describe(s) };
     *BOTH.lock().unwrap() = Some(b);
