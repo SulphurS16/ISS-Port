@@ -32,7 +32,8 @@ pub fn remove(root: &Path, paths: &Paths, saves: Option<&Path>) -> Result<(), St
     let of = |names: &[&str]| -> Vec<PathBuf> { [&paths.user, &paths.made].iter().flat_map(|d| names.iter().map(|n| d.join(n))).collect() };
     paths.sets().iter().chain(&paths.makes()).chain(&of(&MORE)).for_each(|p| gone(p));
     if let Some(s) = saves {
-        // (Only the saves: the player may have chosen a folder with other things in it.)
+        // (Only the saves: the player may have chosen a folder with other things in it. One that waited beside its place goes there first.)
+        let _ = saves::settle_all(s, true);
         saves::found(s, keeping::FILE).iter().for_each(|p| gone(p));
         of(&WITH_SAVES).iter().for_each(|p| gone(p));
         let _ = std::fs::remove_dir(s);

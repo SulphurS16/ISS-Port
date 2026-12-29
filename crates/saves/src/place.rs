@@ -126,6 +126,7 @@ fn over(save: &Path, patience: Duration) -> io::Result<()> {
     for f in under(&new)? {
         let to = save.join(&f);
         files::patiently(patience, || std::fs::create_dir_all(to.parent().unwrap_or(save)))?;
+        unlock(&to);
         files::patiently(patience, || std::fs::rename(new.join(&f), &to))?;
     }
     if !names.is_empty() {
@@ -134,6 +135,18 @@ fn over(save: &Path, patience: Duration) -> io::Result<()> {
         }
     }
     gone(&new, patience)
+}
+/// Windows replaces no file that is write-protected, and one a player copied from somewhere may be.
+fn unlock(p: &Path) {
+    #[cfg(windows)]
+    if let Ok(m) = std::fs::metadata(p) {
+        let mut may = m.permissions();
+        if may.readonly() {
+            may.set_readonly(false);
+            let _ = std::fs::set_permissions(p, may);
+        }
+    }
+    let _ = p;
 }
 /// A folder beside a save's place goes, its mark first: without that it is nothing.
 pub(crate) fn gone(p: &Path, patience: Duration) -> io::Result<()> {
@@ -258,6 +271,28 @@ mod tests {
         assert_eq!(names(&d, "data"), ["slot"]);
         std::fs::write(p.join(WHOLE), "").unwrap();
         assert_eq!(names(&d, "data"), ["other", "slot"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A player's own copy may be write-protected, and so what is brought back of it.
+    #[test]
+    fn a_protected_save_is_replaced_all_the_same() {
+        let d = folder("protected");
+        let save = d.join("slot");
+        assert!(put(&written(&save, "one"), &save, false).unwrap().is_none());
+        let protect = |p: &Path| {
+            let mut may = std::fs::metadata(p).unwrap().permissions();
+            may.set_readonly(true);
+            std::fs::set_permissions(p, may).unwrap();
+        };
+        protect(&save.join("data"));
+        let (new, since) = (written(&save, "two"), std::time::Instant::now());
+        protect(&new.join("data"));
+        assert!(put(&new, &save, true).unwrap().is_none());
+        assert_eq!((read(&save), alone(&d)), (is("two"), true));
+        assert!(put(&written(&save, "three"), &save, false).unwrap().is_none());
+        assert_eq!((read(&save), alone(&d)), (is("three"), true));
+        assert!(since.elapsed() < Duration::from_secs(1));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
