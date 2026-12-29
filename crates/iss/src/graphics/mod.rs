@@ -12,6 +12,7 @@ pub mod camera;
 pub mod casts;
 pub mod contexts;
 pub mod crisp;
+pub mod eye;
 pub mod frame;
 pub mod hdr;
 pub mod line;

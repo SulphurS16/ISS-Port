@@ -388,7 +388,12 @@ host::for_game! {
                 (host::at(0xe5e8c0) as *mut u32).write(0);
             }
         }
-        own::brightness()(picture, a, context, out)
+        let there_is = own::brightness()(picture, a, context, out);
+        if there_is != 0 {
+            // SAFETY: the engine's place for it, just written.
+            unsafe { *out = super::eye::measured(*out) };
+        }
+        there_is
     }
     /// A set of targets is described anew.
     fn again(set: usize) {
