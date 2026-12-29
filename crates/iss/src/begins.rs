@@ -250,6 +250,7 @@ host::for_game! {
         THROUGH.store(next, Relaxed);
         crate::display::burden(2);
         crate::graphics::particles::settle(true);
+        crate::graphics::size::settle();
         own::lists_begin()(o);
     }
 }

@@ -132,10 +132,11 @@ pub fn told() -> Option<String> {
     let n = (none + some).max(1) as f64;
     (none + some > 0).then(|| {
         format!(
-            "  the particles' counts: taken in after {none} frames, {:.2} ms waited for each, and in {some} frames, {:.2} ms waited for each; something could collide in {collide}; {:.0} lights a frame, {lost} without a place",
+            "  the particles' counts: taken in after {none} frames, {:.2} ms waited for each, and in {some} frames, {:.2} ms waited for each; something could collide in {collide}; {:.0} lights a frame, {lost} without a place{}",
             next as f64 / 1e3 / none.max(1) as f64,
             counts as f64 / 1e3 / some.max(1) as f64,
-            lights as f64 / n
+            lights as f64 / n,
+            both::looked_through()
         )
     })
 }

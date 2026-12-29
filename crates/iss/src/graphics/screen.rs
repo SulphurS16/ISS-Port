@@ -14,7 +14,7 @@ use super::line::{Handed, Line, Place};
 use super::moments::{Evenly, Moments};
 use super::{bend, core, hdr};
 use crate::{begins, say};
-use gnm::gpu::{Access, Commands, Image, Mark, Present, Refusal, Region, Surface, Swapchain};
+use gnm::gpu::{Access, Image, Mark, Present, Refusal, Region, Surface, Swapchain};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -331,32 +331,52 @@ impl Screen {
         if std::mem::take(&mut d.rests) {
             say!("the display takes pictures again");
         }
-        let i = &images.images[next];
-        let (p_, w) = (p.desc, (i.desc.width, i.desc.height));
-        let (at, size) = fit((p_.width, p_.height), w);
-        let whole = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [p_.width, p_.height, 1] };
-        let put = |k: &mut Commands, p: &Image| k.blit(p, &whole, i, &Region { offset: at, size, ..whole }, size != [p_.width, p_.height, 1]);
+        let (i, to) = (&images.images[next], &images.views[next]);
+        let (p_, w) = ((p.desc.width, p.desc.height), (i.desc.width, i.desc.height));
+        let place = fit(p_, w);
+        let (light, way) = (bend::now(), bend::way(p, next, i.desc.format));
         let g = core().g;
-        let (light, bent) = (bend::now(), Mutex::new(Ok(())));
-        // (The window's image is taken: it has to be given back drawn.)
+        let seen = SEEN.lock().unwrap().take().and_then(|name| Seen::new(name, i.desc).map_err(|e| say!("the window isn't written down: {e}")).ok());
+        // (The window's image is taken: it has to be given back drawn, and where our program can't do it with a copy.)
         let l = g.surely(gnm::gpu::For::Once, &|k| {
-            k.buffers(Access::All, Access::CopyFrom);
-            k.image(i, Access::Nothing, Access::CopyTo);
+            let does = if way.is_ok() { (Access::Read, Access::Color) } else { (Access::CopyFrom, Access::CopyTo) };
+            k.buffers(Access::All, does.0);
+            k.image(i, Access::Nothing, does.1);
             k.barriers();
-            if size[0] != w.0 || size[1] != w.1 {
-                k.clear_image(i, 0, 0, 1, [0.0; 4], false);
-                k.image(i, Access::CopyTo, Access::CopyTo);
-                k.barriers();
+            match &way {
+                Ok(way) => {
+                    bend::show(k, way, p_, to, w, place, light);
+                    if let Some(s) = &seen {
+                        k.image(&s.image, Access::Nothing, Access::Color);
+                        k.barriers();
+                        bend::show(k, way, p_, &s.view, w, place, light);
+                        k.image(&s.image, Access::Color, Access::CopyFrom);
+                        k.barriers();
+                        k.copy_from_image(&s.image, &Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [w.0, w.1, 1] }, &s.to, 0, false);
+                        k.buffers(Access::CopyTo, Access::Seen);
+                    }
+                }
+                Err(_) => {
+                    k.clear_image(i, 0, 0, 1, [0.0; 4], false);
+                    k.image(i, Access::CopyTo, Access::CopyTo);
+                    k.barriers();
+                    let whole = Region { mip: 0, layer: 0, layers: 1, offset: [0; 3], size: [p_.0, p_.1, 1] };
+                    k.blit(p, &whole, i, &Region { offset: place.0, size: place.1, ..whole }, place.1 != whole.size);
+                }
             }
-            match light {
-                Some(light) => *bent.lock().unwrap() = bend::through(k, p, next, light, put),
-                None => put(k, p),
-            }
-            k.image(i, Access::CopyTo, Access::Present);
-            k.buffers(Access::CopyFrom, Access::All);
+            k.image(i, does.1, Access::Present);
+            k.buffers(does.0, Access::All);
         });
-        bent.into_inner().unwrap()?;
+        if let Err(e) = way {
+            static TOLD: AtomicU32 = AtomicU32::new(0);
+            if TOLD.fetch_add(1, Relaxed) < 4 {
+                say!("the picture is copied into the window as the game wrote it: {e}");
+            }
+        }
         let submission = g.submit_to_window(vec![l], images.signal(next))?;
+        if let Some(s) = seen {
+            s.write(submission);
+        }
         let version = images.version;
         drop(images);
         // (The makers' own ways of beginning frames late count on pictures going out at once.)
@@ -535,6 +555,41 @@ impl Rate {
             self.fills = each < step.mul_f32(if self.fills { 1.08 } else { 1.03 });
         }
         self.fills
+    }
+}
+/// For tests: the next picture once more, just as the window gets it, into an image of the port's own and from there into `<own folder>/<name>.png` (`window <name>` in a script).
+static SEEN: Mutex<Option<String>> = Mutex::new(None);
+pub fn seen(name: &str) {
+    *SEEN.lock().unwrap() = Some(name.into());
+}
+struct Seen {
+    name: String,
+    image: Image,
+    view: gnm::gpu::View,
+    to: gnm::gpu::Buffer,
+}
+impl Seen {
+    fn new(name: String, d: gnm::gpu::ImageDesc) -> Result<Seen, String> {
+        use gnm::gpu::{ViewDesc, ViewKind, usage};
+        let g = core().g;
+        let image = g.image(&gnm::gpu::ImageDesc { usage: usage::COLOR, ..d })?;
+        let view = g.view(&image, &ViewDesc { kind: ViewKind::D2, format: d.format, mip: 0, mips: 1, layer: 0, layers: 1, stencil: false, swizzle: gnm::gpu::IDENTITY, usage: usage::COLOR })?;
+        Ok(Seen { name, image, view, to: g.readback_buffer(d.width as u64 * d.height as u64 * 4)? })
+    }
+    fn write(self, submission: u64) {
+        std::thread::spawn(move || {
+            let (w, h) = (self.image.desc.width, self.image.desc.height);
+            if !core().g.wait(submission) {
+                return;
+            }
+            // SAFETY: the card is done with the buffer, which has four bytes for each point.
+            let mut px = unsafe { std::slice::from_raw_parts(self.to.ptr(), w as usize * h as usize * 4) }.to_vec();
+            if self.image.desc.format == gnm::gpu::Format::BGRA8 {
+                px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+            }
+            let r = std::fs::write(crate::places::get().own.join(format!("{}.png", self.name)), super::frame::png(w, h, &px));
+            say!("the window as {}{}", self.name, r.map_or_else(|e| format!(" can't be written: {e}"), |()| String::new()));
+        });
     }
 }
 impl Drawing {

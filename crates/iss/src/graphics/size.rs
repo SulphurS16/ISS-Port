@@ -32,7 +32,13 @@ pub(super) static SCALE: Own = Own::new("the finished picture scaled", include_b
 
 /// What is shown, and what the scene is drawn as.
 pub type Sizes = ((u32, u32), (u32, u32));
+/// Those the frame at hand has. They change only as a frame begins (`begins`), to what was asked for last: all of a frame has the same, and the engine hears of a change before it settles what this frame
+/// takes over from the one before. (Until 2026-12-29 they changed at any moment. In the middle of a frame the engine didn't know of it any more and mixed the first picture of the new size half and half with the
+/// one before it, which was empty: for one picture the scene had half its light, wherever a setting was changed while playing. `local/run/sc6`.)
 static WISHED: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
+static ASKED: Mutex<Sizes> = Mutex::new(((1920, 1080), (1920, 1080)));
+/// The engine has begun a frame.
+static BEGUN: AtomicBool = AtomicBool::new(false);
 /// The largest size anything may have: a screen of 7680x4320 with the scene twice as fine. (Four layers of eight bytes a point of it, the most a set
 /// has, still have a size the engine can count: 32 bits.)
 pub const MOST: (u32, u32) = (15360, 8640);
@@ -59,7 +65,8 @@ pub fn wished() -> Sizes {
 }
 /// The scene at so many percent of what is shown each way, from the next frame on. False: larger than anything may be.
 pub fn scene(percent: f64) -> bool {
-    choose(wished().0, percent)
+    let shown = ASKED.lock().unwrap().0;
+    choose(shown, percent)
 }
 /// What is shown, from the next frame on. False: as above.
 pub fn show(shown: (u32, u32)) -> bool {
@@ -73,7 +80,10 @@ fn choose(shown: (u32, u32), percent: f64) -> bool {
         return false;
     }
     *PERCENT.lock().unwrap() = percent;
-    *WISHED.lock().unwrap() = (shown, s);
+    *ASKED.lock().unwrap() = (shown, s);
+    if !BEGUN.load(Relaxed) {
+        *WISHED.lock().unwrap() = (shown, s);
+    }
     true
 }
 /// Where the targets' names are: addresses that nothing lies at, from here to the end of what a description can hold (40 bits).
@@ -341,10 +351,29 @@ fn changes(s: Sizes) -> bool {
 /// A frame has begun. Where its sizes are others, the engine hears of it now, before it settles whether its edges are smoothed with the picture before: else it took
 /// for that whatever was drawn at the new size last, an older place's picture for a moment.
 pub fn begins() {
-    if changes(wished()) {
+    BEGUN.store(true, Relaxed);
+    let asked = *ASKED.lock().unwrap();
+    *WISHED.lock().unwrap() = asked;
+    if changes(asked) {
         // SAFETY: a byte of the engine's renderer, on its main thread. (It takes it back as the next frame begins.)
         unsafe { ((host::at(RENDERER) + CHANGED) as *mut u8).write(1) };
     }
+}
+/// All sets were described anew for the frame at hand, whose passes haven't begun.
+static NEW: AtomicBool = AtomicBool::new(false);
+/// The frame at hand takes its sizes, before anything in it is worked out from them: as its lists begin (0x41b8d0). There the engine settles how it gets from the camera to a point of the picture for its lamps
+/// (0x16bfd0), and the light's step looks for them in its tiles by that. (Until 2026-12-29 they were taken as the passes begin, a little later: in the first picture of every new size the lamps stood where they
+/// had been in the old one, and nearly none gave any light. The change of an upscaler or a render scale while playing showed it. `local/run/sc2`, `sc7`.)
+pub fn settle() {
+    let s = wished();
+    if !changes(s) {
+        return;
+    }
+    ANEW.store(false, Relaxed);
+    // SAFETY: the engine's main thread, before the frame's passes.
+    let b = unsafe { describe(s) };
+    *BOTH.lock().unwrap() = Some(b);
+    NEW.store(true, Relaxed);
 }
 
 host::for_game! {
@@ -405,17 +434,12 @@ host::for_game! {
     /// The engine begins a frame's passes, one after another.
     fn passes(frame: usize, context: usize) {
         core().programs.plays();
-        let s = wished();
         *SHOWN.lock().unwrap() = None;
-        let new = changes(s);
-        ANEW.store(false, Relaxed);
+        // (While something loads other loops of the engine's draw, which never come by the lists.)
+        settle();
+        let new = NEW.swap(false, Relaxed);
         if !new && BOTH.lock().unwrap().is_none() {
             return own::passes()(frame, context);
-        }
-        if new {
-            // SAFETY: the engine's main thread, before the passes.
-            let b = unsafe { describe(s) };
-            *BOTH.lock().unwrap() = Some(b);
         }
         // SAFETY: as above.
         unsafe { put(For::Scene) };

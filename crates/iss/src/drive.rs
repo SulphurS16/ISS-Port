@@ -43,7 +43,8 @@
 //!   words on|off (every text of the menus and the HUD into the log as it changes)
 //!   formats|even|ahead on|off (pipelines for the buffers' own formats, even steps of the game's clock, frames handed over before the card is done with the last: to
 //!   compare)
-//!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> (what two frames do: <own folder>/<name>.txt)    end
+//!   window <name> (the next picture just as the window gets it, behind the port's last step: <own folder>/<name>.png)      television on|off (that step as the console's video output, or not)
+//!   shot <name> (a picture: <own folder>/<name>.png)      trace <name> [values] [<frames>] [meanwhile] (what so many frames do, two if not said: <own folder>/<name>.txt; the list goes on meanwhile)    end
 //!
 //! Buttons by name, several with + between them: cross, circle, square, triangle, up, down, left, right, l1, r1, l2, r2, l3, r3,
 //! options, touchpad.
@@ -518,6 +519,8 @@ impl Driver {
             "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),
             "spans" => crate::stages::note(w.first().unwrap_or(&"frames"), number(1, Some(8.0))? as u64),
             "even" => crate::even::ON.store(rest != "off", Relaxed),
+            "window" => crate::graphics::screen::seen(w.first().ok_or("which name?")?),
+            "television" => crate::graphics::bend::TELEVISION.store(rest != "off", Relaxed),
             "turns" => crate::graphics::screen::TURNS.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
@@ -592,8 +595,10 @@ impl Driver {
             "betweens" => frame::shoot_between(w.first().ok_or("which name?")?, number(1, Some(8.0))? as u32, w.get(2..).unwrap_or_default()),
             "targets" => done(&format!("pictures in {}", w.first().unwrap_or(&"")), 120, || frame::shoot_targets(w.first().unwrap_or(&"targets"), w.get(1..).unwrap_or_default())),
             "trace" => {
-                gnm::trail::VALUES.store(w.get(1) == Some(&"values"), Relaxed);
-                done(&format!("steps in {}", w.first().unwrap_or(&"")), 30, || frame::trace(w.first().unwrap_or(&"trace")))
+                gnm::trail::VALUES.store(w.contains(&"values"), Relaxed);
+                let frames = w.iter().skip(1).find_map(|n| n.parse().ok()).unwrap_or(2);
+                let ask = || frame::trace(w.first().unwrap_or(&"trace"), frames);
+                if w.contains(&"meanwhile") { ask() } else { done(&format!("steps in {}", w.first().unwrap_or(&"")), 30, ask) }
             }
             "shot" => done(&format!("picture {rest}"), 30, || frame::shoot(rest)),
             "steps" => crate::steps::search(w.first().unwrap_or(&"steps"), number(1, Some(30.0))? as u32, number(2, Some(120.0))? as u32)?,

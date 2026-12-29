@@ -178,9 +178,12 @@ fn looked(submission: u64) {
 }
 
 /// Asks for a list of everything the next two frames do: `<own folder>/<name>.txt`.
-pub fn trace(name: &str) {
-    *TRACED.lock().unwrap() = Some((name.into(), 3));
+pub fn trace(name: &str, frames: u32) {
+    *TRACED.lock().unwrap() = Some((name.into(), frames.max(1) + 1));
+    TRACED_NEW.store(true, Relaxed);
 }
+/// The frame at hand is recorded in part already: it isn't one of those.
+static TRACED_NEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn traced() {
     use gnm::trail::{TRACING, take_trace};
     let mut t = TRACED.lock().unwrap();
@@ -188,11 +191,11 @@ fn traced() {
     *left -= 1;
     match left {
         // (From here on: what is recorded of the frame already isn't of it.)
-        2 => {
+        _ if TRACED_NEW.swap(false, Relaxed) => {
             TRACING.store(true, Relaxed);
             take_trace(&core().space);
         }
-        1 => gnm::trail::traced(vec![gnm::trail::Step { what: "--- the next frame".into(), arguments: None }]),
+        1.. => gnm::trail::traced(vec![gnm::trail::Step { what: "--- the next frame".into(), arguments: None }]),
         _ => {
             TRACING.store(false, Relaxed);
             let l = take_trace(&core().space);
@@ -1536,12 +1539,12 @@ pub fn save(b: Buffer, w: u32, h: u32, submission: u64, names: Vec<String>) {
         let mut plain = Vec::new();
         if super::hdr::on() {
             plain.extend_from_slice(px);
-            super::hdr::plain(&mut plain, super::bend::now());
-        } else if let Some(light) = super::bend::now() {
+            super::hdr::plain(&mut plain, Some(super::bend::now()));
+        } else {
             plain.extend_from_slice(px);
-            super::bend::bent(&mut plain, light);
+            super::bend::bent(&mut plain, super::bend::now());
         }
-        let png = png(w, h, if plain.is_empty() { px } else { &plain });
+        let png = png(w, h, &plain);
         for n in names {
             match std::fs::write(places::get().own.join(format!("{n}.png")), &png) {
                 Ok(()) => say!("picture {n}"),

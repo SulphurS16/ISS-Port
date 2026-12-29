@@ -76,6 +76,14 @@ fn send(at: u64, n: u64) {
         LOOKED.lock().unwrap().push((at, unsafe { std::slice::from_raw_parts(at as *const u8, n as usize) }.to_vec()));
     }
 }
+/// The game's jobs that look what particles hit, since this was last asked: how many, microseconds, bytes of particles gone through, the longest with its bytes. (Here those lie in the processor's own memory,
+/// as the card brings them back. In the owner's First Light port the job read them out of the card's: 20 ms for 2 MB, found 2026-12-29.)
+static LOOKED_THROUGH: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+pub fn looked_through() -> String {
+    let [n, us, bytes, most] = LOOKED_THROUGH.each_ref().map(|x| x.swap(0, Relaxed));
+    let ms = |us: u64| us as f64 / 1e3;
+    if n == 0 { String::new() } else { format!("; {n} times what they hit was looked for, {:.3} ms and {:.1} KB each, at most {:.2} ms for {:.0} KB", ms(us) / n as f64, bytes as f64 / 1024.0 / n as f64, ms(most >> 32), (most & 0xffff_ffff) as f64 / 1024.0) }
+}
 /// Bytes sent and brought back since this was last asked.
 pub static SENT: AtomicU64 = AtomicU64::new(0);
 pub static BACK: AtomicU64 = AtomicU64::new(0);
@@ -218,11 +226,17 @@ host::for_game! {
     /// frame draws of them along. Both are for the card: the next frame's work goes on from where they are. (Until 2026-12-24 only what is drawn was sent, so a
     /// leaf that fell on a roof was put back once and fell through it in the next frame.)
     fn collide(a: usize) {
+        let from = std::time::Instant::now();
         own::collide()(a);
+        let took = from.elapsed().as_micros() as u64;
         unsafe {
             let effect = rd::<usize>(a);
             let (record, definition) = (rd::<usize>(effect + RECORD), rd::<usize>(effect + DEFINITION));
-            send(rd(effect + PARTICLES), rd::<u32>(definition + BYTES) as u64 * rd::<i32>(record + 4).max(0) as u64);
+            let bytes = rd::<u32>(definition + BYTES) as u64 * rd::<i32>(record + 4).max(0) as u64;
+            send(rd(effect + PARTICLES), bytes);
+            [1, took, bytes].into_iter().zip(&LOOKED_THROUGH).for_each(|(n, sum)| _ = sum.fetch_add(n, Relaxed));
+            // (The longest, with how much it went through: both in one number.)
+            LOOKED_THROUGH[3].fetch_max(took << 32 | bytes.min(u32::MAX as u64), Relaxed);
             if !super::particles::handed_over() {
                 let (first, n) = (rd::<u32>(record + 8) as u64, rd::<u32>(record + 12) as u64);
                 send(rd::<u64>(host::at(EFFECTS) + COLLIDED.0) + first * 0x60, n.min(0x2_0000u64.saturating_sub(first)) * 0x60);

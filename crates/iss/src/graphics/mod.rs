@@ -168,7 +168,9 @@ pub fn lists() -> [&'static str; 5] {
 /// first picture between two frames, or the first moment an effect is switched on, would wait for that.
 pub fn own_ahead() {
     let g = core().g;
-    let l = [&bend::BEND, &crisp::CRISP, &shutter::SHUTTER, &size::SCALE];
+    // (The step into the window first: the first picture there is needs it.)
+    bend::draws_ahead();
+    let l = [&crisp::CRISP, &shutter::SHUTTER, &size::SCALE];
     l.into_iter().chain(resolve::OWN).chain(gnm::own::ALL).for_each(|p| _ = p.pipeline(g));
     resolve::drawn_ahead();
 }
