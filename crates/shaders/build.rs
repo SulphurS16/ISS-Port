@@ -1,4 +1,5 @@
-//! The translator's version for kept translations: a hash of its own source and the analysis' (`keep::VERSION`).
+//! The translator's version for kept translations: a hash of its own source and the analysis' (`keep::VERSION`). Lines that are nothing but a comment don't count: players would prepare all shaders
+//! again for them.
 use std::path::Path;
 
 fn walk(d: &Path, files: &mut Vec<std::path::PathBuf>) {
@@ -24,7 +25,9 @@ fn main() {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for f in files {
         let name = f.strip_prefix(here.parent().unwrap()).unwrap_or(&f).to_string_lossy().replace('\\', "/");
-        for b in name.bytes().chain(std::fs::read(&f).unwrap_or_default()) {
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        let code = text.lines().filter(|l| !l.trim_start().starts_with("//")).flat_map(|l| l.bytes().chain([b'\n']));
+        for b in name.bytes().chain(code) {
             h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
         }
     }

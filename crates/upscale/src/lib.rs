@@ -6,6 +6,9 @@
 //! `amd_fidelityfx_upscaler_vk.dll`, Intel's `libxess.dll`, NVIDIA's `nvngx_dlss.dll` (with the driver's NGX). They are the
 //! owner's, never in Git. Everything here is an extra: without a library, or on a device or system it isn't made for, the method
 //! says why it can't and the game goes on without.
+//!
+//! (The makers' libraries keep their own licenses. The port's, the GNU GPL, has an additional permission to be combined with DLSS
+//! and XeSS: docs/license.md.)
 
 use ash::vk;
 use std::ffi::{CString, c_void};

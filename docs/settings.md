@@ -22,5 +22,3 @@ DLSS needs a file from NVIDIA. When you choose DLSS, the port offers to download
 - You can choose another folder for the saves on the launcher's page **Saves**. They get a folder of their own in it.
 - Every save has backups. **Restore** on the same page puts one back.
 - **Import PS4 Save** takes decrypted saves from a PS4 or from another program.
-
-NVIDIA, DLSS and Reflex are trademarks of NVIDIA Corporation. AMD, FSR and Anti-Lag are trademarks of Advanced Micro Devices, Inc. Intel and XeSS are trademarks of Intel Corporation.

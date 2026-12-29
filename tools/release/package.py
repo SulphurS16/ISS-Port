@@ -9,7 +9,7 @@ holds a path of this PC or its user's name, needs a library that isn't Windows' 
 
 Built with Cargo's `dist` profile (`release`, without LTO and PGO). Beside it `<name>-debug` keeps what turns the addresses of a player's report into places
 of the code. (From the owner's First Light port, `tools/package.py`, which has it from SOTC's.)"""
-import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
+import hashlib, os, re, shutil, struct, subprocess, sys, textwrap, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'local', 'package')
@@ -73,6 +73,19 @@ def imports(path):
     return out
 
 
+def own_license():
+    """The page on the port's own license (the GPL's notice and the permission for DLSS and XeSS) as plain text."""
+    there = [p for p in (os.path.join(ROOT, 'release', 'docs', 'license.md'), os.path.join(ROOT, 'docs', 'license.md')) if os.path.isfile(p)]
+    if not there: stop('docs/license.md is missing')
+    t = open(there[0], encoding='utf-8').read().replace('[LICENSE](', '[LICENSE.txt](')
+    t = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', t).replace('Back to the main page\n\n', '').replace('`', '')
+    if 'Additional permission under GNU GPL version 3 section 7' not in t: stop('the permission for DLSS and XeSS is missing')
+    out = []
+    for l in t.strip().split('\n\n'):
+        out.append(l.lstrip('# ') + '\n' + '-' * len(l.lstrip('# ')) if l.startswith('#') else textwrap.fill(l, 78))
+    return '\n\n'.join(out) + '\n'
+
+
 def main(a):
     profile, make = 'dist', True
     while a:
@@ -96,6 +109,8 @@ def main(a):
         put(src, f'upscalers/{f}')
     # Licences: the port's own, and those of all it is built with.
     put(os.path.join(ROOT, 'LICENSE'), 'licenses/LICENSE.txt')
+    if 'GNU GENERAL PUBLIC LICENSE' not in open(os.path.join(ROOT, 'LICENSE'), encoding='utf-8').read(200): stop('LICENSE is not the GPL')
+    open(os.path.join(d, 'licenses', 'ISS-Port.txt'), 'w', encoding='utf-8', newline='\n').write(own_license())
     put(os.path.join(ROOT, 'THIRD_PARTY.md'), 'licenses/THIRD_PARTY.md')
     put(os.path.join(ROOT, 'assets', 'fonts', 'Inter-LICENSE.txt'), 'licenses/Inter.txt')
     for f, to in (('sdl.txt', 'SDL3.txt'), ('ffmpeg-LGPL-2.1.txt', 'FFmpeg-LGPL-2.1.txt')): put(os.path.join(ROOT, 'licenses', f), f'licenses/{to}')

@@ -7,7 +7,7 @@
 //! The engine draws each map by a job (0x442ba0; long ones with the help of others, 0x443030): a lamp's, one of the sun's rounds from near to far, or the rain's
 //! (from above: where it is dry). The sun's far round, some 3,000 draws with points wider than anybody's step, is kept from the frame (`between::keep_apart`).
 //!
-//! (That they have to be drawn again: the owner's First Light port, `crates/ifl/src/between.rs`, and his Demon's Souls port, `render/between.rs`.)
+//! (That they have to be drawn again: the owner's First Light port, `crates/ifl/src/between.rs`, and their Demon's Souls port, `render/between.rs`.)
 
 use super::calls::{self, rd};
 use super::camera::Light;
