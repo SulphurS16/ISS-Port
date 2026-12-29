@@ -624,6 +624,8 @@ impl Driver {
             "end" => {
                 say!("the script ends the game");
                 frame::film_done();
+                // (As a player's end does.)
+                crate::all_kept();
                 audio::stop();
                 crate::graphics::stop();
                 sys::leave(0)
