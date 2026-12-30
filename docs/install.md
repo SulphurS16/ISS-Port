@@ -22,6 +22,8 @@ The update can be merged into the game's folder or lie beside it in a folder of 
 
 ## Install
 
+The easiest way is the [Reshelve Launcher](https://github.com/SulphurS16/Reshelve-Launcher), one launcher for all my ports. It installs this one and keeps it up to date. By hand it goes like this.
+
 1. Download `ISS-Port-<version>.zip` from the [latest release](https://github.com/SulphurS16/ISS-Port/releases/latest).
 2. Unzip it into a folder of its own, for example `C:\Games\Second Son`.
 3. Start `iss-launcher.exe`. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. The programs are not signed.
