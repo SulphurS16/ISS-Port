@@ -40,7 +40,7 @@ Not affiliated with, endorsed or sponsored by Sony Interactive Entertainment, Su
 
 ## Performance
 
-On the test PC (Ryzen 9 5900X, RTX 4090) at 2560x1440 without upscaling and without a limit the game runs at about 295 frames a second on average over 27 places from the whole game. That is with Frames In Between on Automatic.
+On the test PC (Ryzen 9 5900X, RTX 4090) at 2560x1440 without upscaling and without a limit the game runs at about 295 frames a second on average over 27 places from the whole game. Roaming the open city it runs at 160 to 220, about 190 on average over 8 places. Both are with Frames In Between on Automatic.
 
 Before you play, the launcher prepares the game's shaders on your PC. This takes a few minutes on a fast PC and longer on others. It is needed once, and again after a new graphics driver. You can play without it, but the game may stutter then.
 
