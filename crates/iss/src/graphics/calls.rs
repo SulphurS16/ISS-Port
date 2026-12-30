@@ -14,6 +14,8 @@ use host::{Replace, for_game, ours, theirs};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::*};
 use std::sync::Mutex;
 
+pub mod each;
+
 /// Sony's command buffer: the game takes memory for labels and constants from it, and takes one that holds nothing for empty.
 #[repr(C)]
 pub struct CommandBuffer {
@@ -99,6 +101,10 @@ const EVERYWHERE: [i32; 4] = [0, 0, 16384, 16384];
 
 pub struct Recording {
     c: Context,
+    /// Its list goes to a frame, and whoever makes that frame's commands hasn't taken it yet (`take_over`): until then nobody else may touch it.
+    waits: AtomicBool,
+    /// Its list, where the job that wrote it down has finished it (`written`).
+    done: [Option<Box<gnm::tape::Tape>>; 2],
     /// Something was recorded since it was emptied.
     used: bool,
     /// It is to be emptied before that: by whoever uses it next, not by the main thread for all of them in front of a frame (a quarter of a millisecond where 250 are in use).
@@ -127,13 +133,15 @@ impl Recording {
         self.c.light(stage, *l != 0);
     }
     fn new() -> Recording {
-        Recording { c: Context::new(core()), used: false, full: false, screen: EVERYWHERE, window: EVERYWHERE, generic: EVERYWHERE, depth_control: 0, color_mode: 1, clear: (0.0, 0), arguments: 0, vertices: None, fetch: 0, light: [0; 3] }
+        Recording { c: Context::new(core()), waits: AtomicBool::new(false), done: [None, None], used: false, full: false, screen: EVERYWHERE, window: EVERYWHERE, generic: EVERYWHERE, depth_control: 0, color_mode: 1, clear: (0.0, 0), arguments: 0, vertices: None, fetch: 0, light: [0; 3] }
     }
     fn empty(&mut self) {
         self.c.reset((0, 0));
         (self.used, self.full, self.screen, self.window, self.generic) = (false, false, EVERYWHERE, EVERYWHERE, EVERYWHERE);
         (self.depth_control, self.color_mode, self.clear, self.arguments) = (0, 1, (0.0, 0), 0);
         (self.vertices, self.fetch, self.light) = (None, 0, [0; 3]);
+        // (One that never went to a frame.)
+        self.done = [None, None];
     }
     fn scissor(&mut self) {
         let l = [self.screen, self.window, self.generic];
@@ -157,6 +165,49 @@ impl Recording {
         self.c.viewport(r[0], r[1], r[2], r[3], 1.0, 0.0);
         self.screen = r;
         self.scissor();
+    }
+    #[inline]
+    fn vertex_program(&mut self, registers: usize) {
+        let is = known(registers, gnm::shaders::Stage::Vertex);
+        // (The same once more, as with every other thing in a map of shadows: how it fetches its inputs is held against what it did as it draws.)
+        if let (Some(Known::Fetching(f)), Some(v)) = (is, self.vertices)
+            && std::ptr::eq(f, v)
+            && self.fetch != 0
+        {
+            return;
+        }
+        (self.vertices, self.fetch) = (None, 0);
+        let p = match is {
+            Some(Known::Whole(p)) => Some(*p),
+            Some(Known::Fetching(f)) => {
+                self.vertices = Some(f);
+                None
+            }
+            None => None,
+        };
+        self.c.program(VERTEX, p, 0);
+    }
+    #[inline]
+    fn pixel_program(&mut self, registers: usize) {
+        let mut p = program(registers, gnm::shaders::Stage::Pixel);
+        // While an upscaler smooths the edges, the game's smoothing in a single picture is a plain copy: the game's own, which looks at the same
+        // picture by the same registers.
+        static COPY: AtomicPtr<Program> = AtomicPtr::new(std::ptr::null_mut());
+        match p.map_or(0, |p| p.code) {
+            COPIES => COPY.store(p.map_or(std::ptr::null_mut(), |p| std::ptr::from_ref(p).cast_mut()), Relaxed),
+            // SAFETY: programs are never freed.
+            SMOOTHS if resolve::on() => p = unsafe { COPY.load(Relaxed).as_ref() }.or(p),
+            _ => {}
+        }
+        self.c.program(PIXEL, p, 0);
+    }
+    #[inline]
+    fn draw_indexed(&mut self, count: u32, indices: u64) {
+        if !self.cleared() {
+            self.fetch();
+            self.c.index_buffer(indices);
+            self.c.draw_indexed(0, count);
+        }
     }
     /// Before a draw: the vertex program together with what fetches for it, as the registers name it now.
     #[inline]
@@ -214,6 +265,23 @@ pub fn casting(context: usize, map: u32) {
 /// The recording of the engine's context that has this command buffer.
 #[inline]
 fn of(c: Commands) -> Option<&'static mut Recording> {
+    // (A thread is at one of them for a hundred draws, and asks for it a dozen times for each: the last one is known.)
+    let (last, p) = LAST.get();
+    if last == c as usize {
+        // SAFETY: as in `look_up`; one that was made stays.
+        let r = unsafe { &mut *p };
+        if r.used {
+            return Some(r);
+        }
+    }
+    look_up(c)
+}
+thread_local! {
+    /// The context this thread was at last, and what is recorded for it.
+    static LAST: std::cell::Cell<(usize, *mut Recording)> = const { std::cell::Cell::new((0, std::ptr::null_mut())) };
+}
+#[inline(never)]
+fn look_up(c: Commands) -> Option<&'static mut Recording> {
     let rc = c as usize - context::COMMANDS;
     // (All of them are objects of the program's own: the frame's and those of the compute jobs.)
     let at = host::known(rc);
@@ -234,6 +302,12 @@ fn of(c: Commands) -> Option<&'static mut Recording> {
         }
         let r = &mut *p;
         if !r.used {
+            // (The last frame's commands may be made only now, where the processor has too much to do.)
+            let mut looks = 0u32;
+            while r.waits.load(Acquire) {
+                looks += 1;
+                if looks.is_multiple_of(256) { std::thread::yield_now() } else { std::hint::spin_loop() }
+            }
             if r.full {
                 r.empty();
             }
@@ -247,6 +321,7 @@ fn of(c: Commands) -> Option<&'static mut Recording> {
                 theirs::memory_in_commands()(c, 8, 2);
             }
         }
+        LAST.set((c as usize, p));
         Some(r)
     }
 }
@@ -300,10 +375,50 @@ pub fn goes_over(rc: usize) {
         if let Some(r) = rd::<*mut Recording>(rc + context::OURS).as_mut()
             && r.used
         {
-            frame::add(&mut r.c, rd(rc + context::PASS));
+            let part = rd(rc + context::PASS);
+            // (Those of the passes' pieces, 280 of them, are finished by the jobs that wrote them down. What is there besides is taken by the thread that makes the frame's commands. Both were the
+            // main thread's work, 0.1 ms. A context's next use is in the next frame's lists, long after that.)
+            if super::contexts::is_one(host::at(0xf1bcd0), rc) {
+                r.done.iter_mut().filter_map(Option::take).for_each(|mut t| {
+                    t.part = part;
+                    frame::add_whole(t);
+                });
+                if !r.c.untouched() {
+                    r.waits.store(true, Release);
+                    frame::add_later(std::ptr::from_mut(r) as usize, part);
+                }
+                return;
+            }
+            frame::add(&mut r.c, part);
             r.c.let_go();
         }
     }
+}
+/// A job has written its draws down in a context: it finishes the list while it still has all of it at hand.
+fn written(rc: usize) {
+    // SAFETY: the renderer's context, whose job this thread is just through with: nobody else is at it until that is said.
+    unsafe {
+        if let Some(r) = rd::<*mut Recording>(rc + context::OURS).as_mut()
+            && r.used
+            && r.done[1].is_none()
+            && !gnm::trail::naming()
+        {
+            let mut l = frame::lists_of(&mut r.c, 0);
+            // (What comes in front of it, if there is anything, and the list itself.)
+            let (first, last) = (l.next(), l.next());
+            r.done = if last.is_some() { [first.map(Box::new), last.map(Box::new)] } else { [None, first.map(Box::new)] };
+            r.c.let_go();
+        }
+    }
+}
+/// The list of one that was put off, for the frame it goes to; what comes in front of it first.
+pub fn take_over(recording: usize, part: i32) -> impl Iterator<Item = gnm::tape::Tape> {
+    // SAFETY: a recording of ours, which stays for good and is left alone until it says so (`waits`).
+    let r = unsafe { &mut *(recording as *mut Recording) };
+    let l = frame::lists_of(&mut r.c, part);
+    r.c.let_go();
+    r.waits.store(false, Release);
+    l
 }
 /// For the notes of who does what: how many draws one of the engine's contexts holds.
 pub fn draws_of(context: usize) -> u32 {
@@ -499,8 +614,47 @@ pub fn name_of_compute(head: usize) -> Option<String> {
     }
 }
 impl Fetching {
-    /// The program with its vertices fetched the way the small one at an address does it.
+    /// The program with its vertices fetched the way the small one at an address does it. (Asked for with every other draw of a map of shadows, and nearly always the same as shortly before: each
+    /// thread remembers what it was, with the small one's own words, which are held against what lies there now.)
     fn with(&self, address: u64) -> Option<&'static Program> {
+        const WORDS: usize = 72;
+        struct Seen {
+            of: usize,
+            at: u64,
+            n: usize,
+            words: [u32; WORDS],
+            is: Option<&'static Program>,
+        }
+        thread_local!(static SEEN: std::cell::RefCell<Vec<Seen>> = const { std::cell::RefCell::new(Vec::new()) });
+        const PLACES: usize = 128;
+        let me = std::ptr::from_ref(self) as usize;
+        let place = ((address >> 4) as usize ^ (me >> 5)).wrapping_mul(0x9E37_79B9) >> 12 & (PLACES - 1);
+        // SAFETY, for both: the game's memory, looked up just now.
+        let there = |n: usize| core().space.find(address).is_some_and(|(b, at)| at + n as u64 * 4 <= b.size).then(|| unsafe { std::slice::from_raw_parts(address as *const u32, n) });
+        let known = SEEN.with_borrow(|l| {
+            let s = l.get(place).filter(|s| s.at == address && s.of == me && s.n > 0)?;
+            let now = there(s.n)?;
+            now.iter().zip(&s.words).fold(0, |d, (a, b)| d | (a ^ b)).eq(&0).then_some(s.is)
+        });
+        if let Some(p) = known {
+            return p;
+        }
+        let p = self.made_with(address);
+        // (Until it goes back.)
+        let n = there(WORDS).and_then(|w| w.iter().position(|w| w & 0xFF80_FF00 == 0xBE80_2000)).map_or(0, |i| i + 1);
+        SEEN.with_borrow_mut(|l| {
+            if l.is_empty() {
+                l.extend((0..PLACES).map(|_| Seen { of: 0, at: 0, n: 0, words: [0; WORDS], is: None }));
+            }
+            let s = &mut l[place];
+            (s.of, s.at, s.n, s.is) = (me, address, n, p);
+            if let Some(w) = there(n) {
+                s.words[..n].copy_from_slice(w);
+            }
+        });
+        p
+    }
+    fn made_with(&self, address: u64) -> Option<&'static Program> {
         // (At most 32 inputs, four words for each and a few to wait and return.)
         const MOST: u64 = 160;
         let space = &core().space;
@@ -580,6 +734,21 @@ fn copy(c: &mut Context, to_kind: u32, to: u64, from_kind: u32, from: u64, bytes
 for_game! {
     fn nothing() {}
 
+    /// The job of a context's draws: what it is given to call, then one more is done. (The engine's, but for our part of it.)
+    fn job(rc: usize) {
+        const CALLS: usize = 0xde98;
+        const DONE: u32 = 0x1d0cbc4;
+        // SAFETY: the renderer's context; the count its jobs count up together.
+        unsafe {
+            let f = rd::<usize>(rc + CALLS);
+            if f != 0 {
+                std::mem::transmute::<usize, host::game_fn!(fn(usize))>(f)(rc);
+                written(rc);
+            }
+            (*(host::at(DONE) as *const AtomicU32)).fetch_add(1, AcqRel);
+        }
+    }
+
     // Contexts.
     fn emptied(rc: usize) {
         own::emptied()(rc);
@@ -602,31 +771,12 @@ for_game! {
     // Programs and their registers.
     fn vertex_program(c: Commands, registers: usize) {
         if let Some(r) = of(c) {
-            (r.vertices, r.fetch) = (None, 0);
-            let p = match known(registers, gnm::shaders::Stage::Vertex) {
-                Some(Known::Whole(p)) => Some(*p),
-                Some(Known::Fetching(f)) => {
-                    r.vertices = Some(f);
-                    None
-                }
-                None => None,
-            };
-            r.c.program(VERTEX, p, 0);
+            r.vertex_program(registers);
         }
     }
     fn pixel_program(c: Commands, registers: usize) {
         if let Some(r) = of(c) {
-            let mut p = program(registers, gnm::shaders::Stage::Pixel);
-            // While an upscaler smooths the edges, the game's smoothing in a single picture is a plain copy: the game's own, which looks at the same
-            // picture by the same registers.
-            static COPY: AtomicPtr<Program> = AtomicPtr::new(std::ptr::null_mut());
-            match p.map_or(0, |p| p.code) {
-                COPIES => COPY.store(p.map_or(std::ptr::null_mut(), |p| std::ptr::from_ref(p).cast_mut()), Relaxed),
-                // SAFETY: programs are never freed.
-                SMOOTHS if resolve::on() => p = unsafe { COPY.load(Relaxed).as_ref() }.or(p),
-                _ => {}
-            }
-            r.c.program(PIXEL, p, 0);
+            r.pixel_program(registers);
         }
     }
     fn compute_program(c: Commands, registers: usize) {
@@ -661,38 +811,7 @@ for_game! {
             r.c.user(stage as usize, register as usize, &[v as u32, (v >> 32) as u32]);
         }
     }
-    // Descriptions, as they are bound: each names its picture or sampler from then on.
-    fn constants(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
-        noted(binding, 1 << 31 | stage << 24, first, n, b);
-        own::constants()(binding, stage, first, n, b);
-    }
-    fn buffers(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
-        noted(binding, stage << 24, first, n, b);
-        own::buffers()(binding, stage, first, n, b);
-    }
-    fn vertex_buffers(binding: usize, stage: u32, first: u32, n: u32, b: *const [u32; 4]) {
-        noted(binding, 1 << 30 | stage << 24, first, n, b);
-        own::vertex_buffers()(binding, stage, first, n, b);
-    }
-    fn textures(binding: usize, stage: u32, first: u32, n: u32, t: *mut [u32; 8]) {
-        (0..n as usize).for_each(|i| unsafe { pictures::texture(t.add(i), false) });
-        own::textures()(binding, stage, first, n, t);
-    }
-    fn written_textures(binding: usize, stage: u32, first: u32, n: u32, t: *mut [u32; 8]) {
-        (0..n as usize).for_each(|i| unsafe { pictures::texture(t.add(i), true) });
-        own::written_textures()(binding, stage, first, n, t);
-    }
-    fn samplers(binding: usize, stage: u32, first: u32, n: u32, s: *mut [u32; 4]) {
-        (0..n as usize).for_each(|i| unsafe { pictures::sampler(s.add(i)) });
-        own::samplers()(binding, stage, first, n, s);
-        // (The binding layer lies behind the command buffer in the engine's context.)
-        if stage <= 2
-            && let Some(r) = of((binding - context::BINDING + context::COMMANDS) as Commands)
-        {
-            let w = (0..n as usize).map(|i| unsafe { (*s.add(i))[0] });
-            r.light(stage as usize, first, w);
-        }
-    }
+    // (Descriptions, as they are bound, each of which names its picture or sampler from then on: `each`.)
     fn queue_texture(q: usize, slot: u64, t: *mut [u32; 8]) {
         unsafe { pictures::texture(t, false) };
         own::queue_texture()(q, slot, t);
@@ -919,6 +1038,11 @@ for_game! {
             r.c.bias(slope, constant);
         }
     }
+    fn depth_bounds(from: f32, to: f32, c: Commands) {
+        if let Some(r) = of(c) {
+            r.c.depth_bounds(from, to);
+        }
+    }
     fn primitive(c: Commands, kind: u32) {
         if let Some(r) = of(c) {
             r.c.primitive(kind);
@@ -955,12 +1079,8 @@ for_game! {
         }
     }
     fn draw_indexed(c: Commands, count: u32, indices: u64) {
-        if let Some(r) = of(c)
-            && !r.cleared()
-        {
-            r.fetch();
-            r.c.index_buffer(indices);
-            r.c.draw_indexed(0, count);
+        if let Some(r) = of(c) {
+            r.draw_indexed(count, indices);
         }
     }
     fn arguments(c: Commands, _compute: u32, at: u64) {
@@ -1105,6 +1225,7 @@ for_game! {
         0
     }
     fn submit_and_flip(_n: u32, _lists: usize, _sizes: usize, _c: usize, _d: usize, _handle: i32, buffer: i32, _mode: i32, _number: i64) -> i32 {
+        super::ahead::attacks();
         frame::submit(Some(buffer as u32 & 1));
         0
     }
@@ -1117,6 +1238,7 @@ pub fn the_queue() -> usize {
 ours! {
     emptied(also): 0x11f050, fn(usize), emptied;
     parts: 0x11f2c0, fn(usize, u64, usize, usize) -> u64, parts;
+    job: 0x1ef5c0, fn(usize), job;
 
     vertex_program: 0x625220, fn(Commands, usize), vertex_program;
     vertex_program_again: 0x625300, fn(Commands, usize), vertex_program;
@@ -1126,14 +1248,17 @@ ours! {
     word: 0x626490, fn(Commands, u32, u32, u32), word;
     words: 0x626520, fn(Commands, u32, u32, *const u32, u32), words;
     pointer: 0x626400, fn(Commands, u32, u32, u64), pointer;
-    constants(also): 0x169d0, fn(usize, u32, u32, u32, *const [u32; 4]), constants;
-    buffers(also): 0x16b70, fn(usize, u32, u32, u32, *const [u32; 4]), buffers;
-    vertex_buffers(also): 0x16aa0, fn(usize, u32, u32, u32, *const [u32; 4]), vertex_buffers;
-    textures(also): 0x16d10, fn(usize, u32, u32, u32, *mut [u32; 8]), textures;
-    written_textures(also): 0x16de0, fn(usize, u32, u32, u32, *mut [u32; 8]), written_textures;
-    samplers(also): 0x16eb0, fn(usize, u32, u32, u32, *mut [u32; 4]), samplers;
+    constants: 0x169d0, fn(usize, u32, u32, u32, *const [u32; 4]), each::constants;
+    buffers: 0x16b70, fn(usize, u32, u32, u32, *const [u32; 4]), each::buffers;
+    vertex_buffers: 0x16aa0, fn(usize, u32, u32, u32, *const [u32; 4]), each::vertex_buffers;
+    textures: 0x16d10, fn(usize, u32, u32, u32, *mut [u32; 8]), each::textures;
+    written_textures: 0x16de0, fn(usize, u32, u32, u32, *mut [u32; 8]), each::written_textures;
+    samplers: 0x16eb0, fn(usize, u32, u32, u32, *mut [u32; 4]), each::samplers;
     queue_texture(also): 0x169730, fn(usize, u64, *mut [u32; 8]), queue_texture;
     queue_sampler(also): 0x1697b0, fn(usize, u64, *mut [u32; 4]), queue_sampler;
+
+    before_draw(also): 0x14ad0, fn(usize), each::before_draw;
+    casters(also): 0x43d590, fn(usize, *const usize), each::casters;
 
     placed(also): 0x63ab20, fn(*mut [u32; 8], u32), placed;
     texture_arrived(also): 0x44f5b0, fn(usize, *const *const usize), texture_arrived;
@@ -1165,6 +1290,7 @@ ours! {
     clip_control: 0x626e10, fn(Commands, u32), clip_control;
     clip_plane: 0x626e70, fn(f32, f32, f32, f32, Commands, u32), clip_plane;
     bias_front: 0x627350, fn(f32, f32, Commands), bias;
+    depth_bounds: 0x622d30, fn(f32, f32, Commands), depth_bounds;
     primitive: 0x623740, fn(Commands, u32), primitive;
 
     index_size: 0x624f80, fn(Commands, u32), index_size;
@@ -1213,7 +1339,6 @@ const NOTHING: &[(u32, &str)] = &[
     (0x6221a0, "DCB::setContextRegister"),
     (0x622480, "DCB::setComputeResourceManagement"),
     (0x622c70, "DCB::setDepthEqaaControl"),
-    (0x622d30, "DCB::setDepthBoundsRange"),
     (0x622e60, "DCB::setHardwareScreenOffset"),
     (0x622ee0, "DCB::setGuardBands"),
     (0x623630, "DCB::prefetchIntoL2"),

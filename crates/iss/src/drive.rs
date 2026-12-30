@@ -516,10 +516,18 @@ impl Driver {
             "rooms" => crate::graphics::placement::rooms(number(0, Some(1.0))? as f32),
             "cuts" => crate::graphics::calls::CUTS_RUNS.store(rest != "off", Relaxed),
             "early" => crate::begins::EARLY.store(rest != "off", Relaxed),
+            "copies" => gnm::COPIES_APART.store(rest != "beside", Relaxed),
+            "steps_beside" => gnm::tape::IDLE_BESIDE.store(rest == "off", Relaxed),
+            "lookouts" => sync::lookouts((rest != "off") as u32),
+            "leads" => crate::jobs::LEADS.store(rest != "off", Relaxed),
+            "bounds" => gnm::context::BOUNDS.store(rest != "off", Relaxed),
+            "each" => crate::graphics::calls::each::ON.store(rest != "off", Relaxed),
+            "stops" => gnm::gpu::WHOLE_STOPS.store(rest == "whole", Relaxed),
             "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),
             "spans" => crate::stages::note(w.first().unwrap_or(&"frames"), number(1, Some(8.0))? as u64),
             "even" => crate::even::ON.store(rest != "off", Relaxed),
             "window" => crate::graphics::screen::seen(w.first().ok_or("which name?")?),
+            "finished" => crate::graphics::screen::FINISHED.store(rest != "off", Relaxed),
             "television" => crate::graphics::bend::TELEVISION.store(rest != "off", Relaxed),
             "turns" => crate::graphics::screen::TURNS.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
@@ -649,6 +657,9 @@ fn profile(name: &str, seconds: f32) {
     for f in &found {
         out += &format!("{}|{}|{}|{}\n", f.thread, if f.running { "runs" } else { "waits" }, f.times, names.line(&f.places));
     }
+    // (The innermost places as they are, beside one that is known, for those who look at single instructions of ours.)
+    let exact: String = found.iter().filter(|f| f.running).filter_map(|f| Some(format!("{}|{}|{:x}\n", f.thread, f.times, f.places.first()?))).collect();
+    let _ = std::fs::write(crate::places::get().own.join(format!("{name}-exact.txt")), format!("{:x} is iss::drive::code\n{exact}", code as fn() -> (u64, u64) as usize));
     match std::fs::write(crate::places::get().own.join(format!("{name}.txt")), out) {
         Ok(()) => say!("{looks} looks at the threads in {name}, {frames} frames"),
         Err(e) => say!("{name} can't be written: {e}"),

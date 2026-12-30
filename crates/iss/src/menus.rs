@@ -353,7 +353,17 @@ pub fn is_a_thing(o: usize) -> bool {
 /// One answer of a choice the story asks for ("Turn yourself in", "Sacrifice the tribe"), with L2 or R2 before it; it is in the world only while the choice stands.
 const ANSWER: u64 = 0x9c18_53fd_bbe3_d66c;
 pub fn choosing() -> bool {
-    of_class(0x2a).any(|t| name_of(t) == ANSWER)
+    // (Every thing of the menus and the HUD is looked at for it, 0.05 ms of the main thread: thirty times a second is enough to know.)
+    static LAST: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
+    let mut l = LAST.lock().unwrap();
+    match *l {
+        Some((at, yes)) if at.elapsed() < std::time::Duration::from_millis(33) => yes,
+        _ => {
+            let yes = of_class(0x2a).any(|t| name_of(t) == ANSWER);
+            *l = Some((std::time::Instant::now(), yes));
+            yes
+        }
+    }
 }
 static LINES: Mutex<[(u32, u64); 2]> = Mutex::new([(0, 0); 2]);
 /// Half as wide as that square is.

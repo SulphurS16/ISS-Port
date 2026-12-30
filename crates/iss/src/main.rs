@@ -546,6 +546,7 @@ fn main() {
     keeping::at_the_start();
     often::start();
     graphics::eye::start();
+    memory::taken();
 
     let t = Instant::now();
     let imports = [dialogs::imports(), clib::imports(), display::imports(), files::imports(), graphics::calls::imports(), memory::imports(), movies::imports(), pads::imports(), saves::imports(), sound::imports(), system::imports()].concat();

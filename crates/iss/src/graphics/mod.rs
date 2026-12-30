@@ -105,6 +105,10 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     if sparing {
         say!("  sparing with its memory");
     }
+    // (Programs somebody has seen used are ready before they are, where there is memory for them: a gigabyte of the PC's, some of the card's.)
+    if sys::memory::installed() >= 23 << 30 && g.memory_of_the_card() >= 11 << 30 && std::env::var("PORT_LEAVE").is_err() {
+        gnm::programs::LEAVE.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
     let window = |a: u64| (a >> 32) as usize % gnm::shaders::WINDOWS as usize;
     let c = Core::new(g, window(FIRST)..=window(LAST), Some(PARTICLES))?;
     // (`ISS_TEXTURES`: another choice, for tests.)

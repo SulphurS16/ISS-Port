@@ -248,6 +248,27 @@ impl Core {
             0
         })
     }
+    /// Data on its way to the card, copied while the frame before is drawn (`Uploads::beside`): by the card's engines for copies where they can be had, else on the second queue.
+    pub fn submit_uploads(&'static self, u: Uploads) -> u64 {
+        if !self.g.copies_apart() || !COPIES_APART.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut f = tape::Frame::default();
+            f.beside = true;
+            return self.submit_beside(self.build(u, f, None));
+        }
+        let s = self.g.surely(gpu::For::Copies, &|c| {
+            if let Some(f) = self.frames() {
+                f.copy(c, &u.frame);
+            }
+            self.arena.work(&self.space, c, &u.buffers);
+        });
+        if s.broken() {
+            self.arena.once_more(u.buffers);
+        }
+        self.g.submit_copies(vec![s]).unwrap_or_else(|e| {
+            gpu::say(2, &e);
+            0
+        })
+    }
     pub fn submit(&self, l: Vec<Submission>, wait: &[Semaphore], signal: Option<Semaphore>) -> u64 {
         if l.is_empty() && wait.is_empty() && signal.is_none() {
             return 0;
@@ -258,6 +279,9 @@ impl Core {
         })
     }
 }
+
+/// (`copies apart|beside` in a script, to compare: by the card's engines for copies, or on the second queue.)
+pub static COPIES_APART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 impl Uploads {
     /// Nothing.

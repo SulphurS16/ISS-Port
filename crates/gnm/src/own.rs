@@ -24,6 +24,10 @@ impl Own {
     }
 }
 
+/// For lists of what the card did: which of these a step runs, by where its pipeline lies.
+pub fn name_of(p: &Pipeline) -> Option<&'static str> {
+    ALL.iter().find(|o| matches!(o.made.get(), Some(Some(q)) if std::ptr::eq(q, p))).map(|o| o.name)
+}
 /// Those of this crate, for whoever has all made at the start (`iss::graphics`).
 pub static ALL: [&Own; 5] = [&QUADS, &WAYS, &GATHER, &LAMPS, &STRANDS];
 /// The arguments of an indirect draw of quads -> those of an indexed one of triangles.

@@ -114,6 +114,13 @@ pub fn lap(name: &str) {
     let used = USED.lock().unwrap().take();
     let even = crate::even::told();
     let rested = crate::begins::rested();
+    // (What other programs had of the processor: whether the numbers count at all.)
+    static ALL: Mutex<Option<(Duration, Duration, Instant)>> = Mutex::new(None);
+    let now = sys::worked().zip(sys::worked_by_all()).map(|(own, all)| (own, all, Instant::now()));
+    let others = std::mem::replace(&mut *ALL.lock().unwrap(), now).zip(now).map_or(0.0, |(a, b)| {
+        let more = |x: Duration, y: Duration| y.saturating_sub(x).as_secs_f64();
+        (more(a.1, b.1) - more(a.0, b.0)).max(0.0) / (b.2 - a.2).as_secs_f64().max(1e-3)
+    });
     let took = sys::worked().and_then(|w| TOOK.lock().unwrap().replace((w, Instant::now())).map(|(before, at)| (w.saturating_sub(before).as_secs_f64(), at.elapsed().as_secs_f64())));
     let Some((_, mut l)) = was.filter(|w| w.1.len() > 2) else { return };
     let n = l.len();
@@ -123,7 +130,7 @@ pub fn lap(name: &str) {
     let long: Vec<String> = l.iter().filter_map(|t| { at += t; (*t > 10.0).then(|| format!("{:.1} at {:.2} s", t, (at - t) * 1e-3)) }).take(24).collect();
     l.sort_by(f32::total_cmp);
     let own = used.map_or(String::new(), |(a, b)| format!("; the main thread at work {:.2} ms a frame", (b - a) * 1e3 / (n - 1) as f64));
-    say!("lap {name}: {n} frames, {mean:.2} ms each, the middle one {:.2}, a tenth under {:.2}, a hundredth over {:.2}{own}{}", l[n / 2], l[n / 10], l[n - 1 - n / 100], even.map_or(String::new(), |e| format!("; {e}")) + &rested.map_or(String::new(), |r| format!("; the card rested {r:.2} ms before each")));
+    say!("lap {name}: {n} frames, {mean:.2} ms each, the middle one {:.2}, a tenth under {:.2}, a hundredth over {:.2}{own}; others had {others:.1} threads{}", l[n / 2], l[n / 10], l[n - 1 - n / 100], even.map_or(String::new(), |e| format!("; {e}")) + &rested.map_or(String::new(), |(r, w)| format!("; the card worked {w:.2} ms and rested {r:.2} before each")));
     // (What it takes of the PC, for `tools/everywhere.py`.)
     let late = |ms: f32| l.iter().filter(|t| **t > ms).count();
     let (promised, there) = sys::memory::of_this_program().unwrap_or_default();

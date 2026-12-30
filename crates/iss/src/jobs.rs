@@ -94,11 +94,29 @@ fn put(list: usize) {
     }
     state(list).store(2, Release);
     let fine = (0..n as usize).filter(|i| is_fine(list + JOBS + i * JOB)).count() as u32;
+    let first = LEADS.load(Relaxed) && leads(list + JOBS);
     let mut r = ROW.lock().unwrap();
-    r.push_back((list, 0));
+    if first { r.push_front((list, 0)) } else { r.push_back((list, 0)) }
     FINE_LEFT.fetch_add(fine, SeqCst);
     LEFT.fetch_add(n, SeqCst);
 }
+/// Jobs that make work for others, one of them each time: a view's draws are put in order by one, and its passes wait for that; a pass, or a map of shadows, is cut into pieces by its own first. They
+/// come before all others: the sun's far map, a third of all draws, is the last of the passes to be seen, put in order and cut, and until 2026-12-30 its job stood behind all pieces of the others. Then
+/// everybody waited for it, and its own pieces came when nothing else was left. (`leads off` in a list of steps, to compare.)
+fn leads(job: usize) -> bool {
+    /// What a context's job calls.
+    const CALLS: usize = 0xde98;
+    // SAFETY: a job of the engine's, as in `run`; that of the draws has a context of its own.
+    unsafe {
+        let [what, with] = *((job + 8) as *const [usize; 2]);
+        match host::known(what) as u64 {
+            0x1981b0 => true,
+            DRAWS => matches!(host::known(*((with + CALLS) as *const usize)), 0x198720 | 0x442ba0),
+            _ => false,
+        }
+    }
+}
+pub static LEADS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 fn is_fine(job: usize) -> bool {
     // SAFETY: a job of the engine's, as in `run`.
     FINE.contains(&host::known(unsafe { *((job + 8) as *const usize) }))

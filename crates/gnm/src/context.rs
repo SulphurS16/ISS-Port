@@ -58,6 +58,8 @@ struct Bound {
     slots: u64,
     scratch: Box<[u32]>,
     dirty: bool,
+    /// Whether the program's work goes by its buffers' formats (none: not known yet).
+    typed: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -115,6 +117,7 @@ pub struct Counted {
     pub wide: bool,
 }
 
+static CHECKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_SAME").is_ok_and(|v| v == "1"));
 /// What a kind of draw needs, worked out once (`Context::prepare`).
 #[derive(Clone)]
 pub struct Prepared {
@@ -134,6 +137,8 @@ const COUNTERS: usize = 8;
 /// Whether planes cut triangles where the game says so, and points are counted (off for a test: what they change).
 pub static PLANES: AtomicBool = AtomicBool::new(true);
 pub static POINTS: AtomicBool = AtomicBool::new(true);
+/// Whether what the game keeps to a stretch of depth stays there (`bounds off` in a list of steps, to compare: it is drawn everywhere).
+pub static BOUNDS: AtomicBool = AtomicBool::new(true);
 
 pub struct Context {
     core: &'static Core,
@@ -147,6 +152,8 @@ pub struct Context {
     in_pass: bool,
     /// The pass goes without the depth target that is set: it's smaller, and nothing used it so far.
     left_out: bool,
+    /// Since the last draw nothing was set but registers, how many things and which indices: only those have to be told (`goes_on`).
+    same: bool,
     area: (u32, u32, u32),
     clear_colors: [Option<[f32; 4]>; 8],
     clear_depth: Option<f32>,
@@ -168,6 +175,9 @@ pub struct Context {
     /// How far depth is moved (constant, at most, by the slope), and whether it is.
     offset: [f32; 3],
     offset_on: bool,
+    /// Between which depths something is drawn, and whether only there.
+    bounds: [f32; 2],
+    bounded: bool,
     /// DB_STENCILREFMASK, and whether an operation writes its own value (the highest byte) and not the one compared with.
     stencil_word: u32,
     ops_value: bool,
@@ -240,13 +250,14 @@ impl Context {
         Context {
             core,
             tape: Tape::default(),
-            stages: tables.map(|scratch| Bound { program: None, user: [0; 16], slots: 0, scratch, dirty: false }),
+            stages: tables.map(|scratch| Bound { program: None, user: [0; 16], slots: 0, scratch, dirty: false, typed: None }),
             tables: (0, 0),
             colors: [const { None }; 8],
             depth: None,
             targets_changed: true,
             in_pass: false,
             left_out: false,
+            same: false,
             area: (0, 0, 1),
             clear_colors: [None; 8],
             clear_depth: None,
@@ -272,6 +283,7 @@ impl Context {
                 back: face,
                 stencil_ref: 0,
                 own: 0,
+                bounds: None,
             },
             cut: false,
             plane: 0,
@@ -281,6 +293,8 @@ impl Context {
             constant: [0.0; 4],
             offset: [0.0; 3],
             offset_on: false,
+            bounds: [0.0, 1.0],
+            bounded: false,
             stencil_word: 0xFF_FF00,
             ops_value: false,
             topology: Topology::Triangles,
@@ -336,11 +350,13 @@ impl Context {
         (self.key.blend, self.mask, self.colors_off, self.constant) = (o.key.blend, o.mask, o.colors_off, o.constant);
         (self.raster, self.cut, self.plane) = (o.raster, o.cut, o.plane);
         (self.offset, self.offset_on, self.stencil_word, self.ops_value) = (o.offset, o.offset_on, o.stencil_word, o.ops_value);
+        (self.bounds, self.bounded) = (o.bounds, o.bounded);
         (self.topology, self.quads, self.instances) = (o.topology, o.quads, o.instances);
         (self.viewport, self.scissor, self.scissor_on) = (o.viewport, o.scissor, o.scissor_on);
         (self.clear_colors, self.clear_depth, self.clear_stencil) = Default::default();
         self.repeat = o.repeat;
         self.key_changed = true;
+        self.same = false;
     }
 
     pub fn core(&self) -> &'static Core {
@@ -351,9 +367,13 @@ impl Context {
 
     pub fn program(&mut self, stage: usize, p: Option<&'static Program>, slots: u64) {
         let b = &mut self.stages[stage];
+        if slots == 0 && b.slots == 0 && b.program.map_or(0, |p| p as *const Program as usize) == p.map_or(0, |p| p as *const Program as usize) {
+            return;
+        }
         b.program = p;
         b.slots = slots;
         b.dirty = true;
+        b.typed = None;
         if stage != COMPUTE {
             let a = p.map_or(0, |p| p as *const Program as usize);
             let k = if stage == VERTEX { &mut self.key.vertex } else { &mut self.key.pixel };
@@ -374,6 +394,7 @@ impl Context {
     /// Whether one of the samplers bound for a stage turns display values into light.
     #[inline]
     pub fn light(&mut self, stage: usize, on: bool) {
+        self.same &= !on;
         self.light[stage] = on;
     }
     /// What a stage's registers hold now.
@@ -513,12 +534,15 @@ impl Context {
 
     /// The rectangle drawn to, and what becomes of depth.
     pub fn viewport(&mut self, l: i32, t: i32, r: i32, b: i32, scale: f32, offset: f32) {
+        self.same = false;
         self.viewport = Viewport { x: l as f32, y: t as f32, width: (r - l) as f32, height: (b - t) as f32, min: offset, max: offset + scale };
     }
     pub fn scissor(&mut self, l: i32, t: i32, r: i32, b: i32) {
+        self.same = false;
         self.scissor = [l, t, r, b];
     }
     pub fn scissor_on(&mut self, on: bool) {
+        self.same = false;
         self.scissor_on = on;
     }
     pub fn target_mask(&mut self, m: u32) {
@@ -529,6 +553,7 @@ impl Context {
     }
     /// Whether colours are written at all.
     pub fn colors_on(&mut self, on: bool) {
+        self.same = false;
         if self.colors_off == on {
             self.colors_off = !on;
             self.key_changed = true;
@@ -544,18 +569,28 @@ impl Context {
         }
     }
     pub fn blend_constant(&mut self, c: [f32; 4]) {
+        self.same = false;
         self.constant = c;
     }
     /// DB_DEPTH_CONTROL.
     pub fn depth_control(&mut self, w: u32) {
+        self.same = false;
         let r = &mut self.raster;
         (r.stencil, r.depth_test, r.depth_write) = (w & 1 != 0, w & 2 != 0, w & 4 != 0);
+        self.bounded = w & 8 != 0;
         r.depth_compare = Compare::from_index(w >> 4);
         r.front.compare = (w >> 8 & 7) as u8;
         r.back.compare = if w & 0x80 != 0 { (w >> 20 & 7) as u8 } else { r.front.compare };
     }
+    /// DB_DEPTH_BOUNDS_MIN and its twin: between which depths something is drawn, where that is on (`depth_control`). The engine keeps each of the sun's rounds to the stretch of the picture it is for,
+    /// and lamps' shapes and what is painted on walls to where they reach. (Until 2026-12-30 this was passed over: each round's shadows were worked out for the whole picture, four times.)
+    pub fn depth_bounds(&mut self, from: f32, to: f32) {
+        self.same = false;
+        self.bounds = [from, to];
+    }
     /// DB_STENCIL_CONTROL.
     pub fn stencil_ops(&mut self, w: u32) {
+        self.same = false;
         // Keep, zero, all ones, the reference, the operation's value, up and down to the end, invert, up and down around. (The
         // console can do more, and, or and the like, which no card of ours does: none is used.)
         let op = |v: u32| [0u8, 1, 2, 2, 2, 3, 4, 5, 6, 7][(v & 15).min(9) as usize];
@@ -566,6 +601,7 @@ impl Context {
     }
     /// DB_STENCILREFMASK and its twin for back faces (the engine sets both alike).
     pub fn stencil_ref(&mut self, front: u32, _back: u32) {
+        self.same = false;
         self.stencil_word = front;
     }
     /// The console compares with one value and may write another, ours has one for both: enough unless the same bits are compared
@@ -590,6 +626,7 @@ impl Context {
     }
     /// PA_SU_SC_MODE_CNTL.
     pub fn raster(&mut self, w: u32) {
+        self.same = false;
         let r = &mut self.raster;
         (r.cull_front, r.cull_back, r.front_ccw) = (w & 1 != 0, w & 2 != 0, w & 4 == 0);
         self.offset_on = w >> 11 & 3 != 0;
@@ -603,11 +640,13 @@ impl Context {
     /// ground, for what is below it), and whether depth is held at the near or far plane instead of cut there. (The console has that choice for each
     /// of the two, a PC's card one for both.)
     pub fn clip(&mut self, w: u32) {
+        self.same = false;
         self.raster.clamp = w >> 26 & 3 != 0;
         self.cut = w & 1 != 0;
     }
     /// Where that plane's four numbers lie: a way inwards in the picture's space, and how far along.
     pub fn plane(&mut self, address: u64) {
+        self.same = false;
         self.plane = address;
     }
     /// The user registers a vertex program is given: its own, and where the plane lies that cuts what it draws (`shaders::PLANE_REGISTER`).
@@ -623,6 +662,7 @@ impl Context {
     }
     /// Depth bias: by the slope (in sixteenths) and constant. (Both faces are set alike.)
     pub fn bias(&mut self, slope: f32, constant: f32) {
+        self.same = false;
         self.offset = [constant, 0.0, slope / 16.0];
     }
 
@@ -635,6 +675,7 @@ impl Context {
             6 => Topology::TriangleStrip,
             _ => Topology::Triangles,
         };
+        self.same &= t == self.topology;
         self.topology = t;
         self.quads = kind == 0x13;
         let class = match t {
@@ -972,18 +1013,18 @@ impl Context {
     fn other(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         (self.worked, self.turning) = (true, None);
         self.outside().other(f);
-        self.told = Told::default();
+        (self.told, self.same) = (Told::default(), false);
     }
     /// The same, reading and writing buffers only.
     fn other_anywhere(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         (self.worked, self.turning) = (true, None);
         self.outside().other_anywhere(f);
-        self.told = Told::default();
+        (self.told, self.same) = (Told::default(), false);
     }
 
     /// Whether the next draw looks at depth or stencil, or changes them.
     fn uses_depth(&self) -> bool {
-        self.raster.depth_test || self.raster.depth_write || self.raster.stencil
+        self.raster.depth_test || self.raster.depth_write || self.raster.stencil || self.bounded
     }
     fn begin_pass(&mut self) -> bool {
         if self.in_pass {
@@ -1002,7 +1043,7 @@ impl Context {
             self.counts.barriers += 1;
             self.tape.buffers(Access::All, Access::All);
         }
-        let mut p = Begun { colors: [None; 8], depth: None, size: (u32::MAX, u32::MAX, u32::MAX), keep: Vec::new() };
+        let mut p = Begun { colors: [None; 8], depth: None, size: (u32::MAX, u32::MAX, u32::MAX), keep: Vec::new(), counts: false };
         let mut formats = [Format::NONE; 8];
         for (i, t) in self.colors.iter().enumerate() {
             let Some(t) = t else { continue };
@@ -1071,9 +1112,55 @@ impl Context {
 
     /// Everything a draw needs. False: something is missing, the draw is left out.
     fn ready(&mut self) -> bool {
-        self.ready_for([NO_RECORD; 2])
+        if self.same && self.goes_on() {
+            if *CHECKS {
+                self.checks();
+            }
+            return true;
+        }
+        let ready = self.ready_for([NO_RECORD; 2]);
+        self.same = ready && !crate::watch::on() && [VERTEX, PIXEL].iter().all(|s| self.stages[*s].slots == 0 && !self.light[*s] && self.stages[*s].program.is_none_or(|p| p.settled()));
+        ready
+    }
+    /// Most draws need nothing but other registers than the one before them, and what those lead to is of the same kind: then only they are told. False: it has to be looked at whole.
+    #[inline]
+    fn goes_on(&mut self) -> bool {
+        if self.wait || self.targets_changed || !self.in_pass || self.key_changed || self.left_out && self.uses_depth() {
+            return false;
+        }
+        let of = |s: usize, now: u16| {
+            let b = &self.stages[s];
+            b.program.filter(|_| b.typed != Some(false)).map_or(now, |p| self.core.programs.formats(p, &b.user, &self.core.space))
+        };
+        if [of(VERTEX, self.key.formats[0]), of(PIXEL, self.key.formats[1])] != self.key.formats {
+            return false;
+        }
+        let Some(vertex) = self.stages[VERTEX].program else { return false };
+        let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
+        let (c, told) = (&mut self.tape, &mut self.told);
+        Self::words(c, told, 0, &u, n);
+        if let Some(p) = self.stages[PIXEL].program {
+            Self::words(c, told, 1, &self.stages[PIXEL].user, (p.registers as usize).max(1));
+        }
+        true
+    }
+    /// (`ISS_SAME=1`, a test: the whole way has nothing to add to the short one.)
+    #[cold]
+    fn checks(&mut self) {
+        let (before, passes) = (self.tape.entries_made(), self.counts.passes);
+        let ready = self.ready_for([NO_RECORD; 2]);
+        static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        static RIGHT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if !ready || self.tape.entries_made() != before || self.counts.passes != passes {
+            if SAID.fetch_add(1, Relaxed) < 20 {
+                gpu::say(2, &format!("FAULT: a draw was told less than it needs ({} more, ready {ready})", self.tape.entries_made() - before));
+            }
+        } else if (RIGHT.fetch_add(1, Relaxed) + 1).is_multiple_of(1_000_000) {
+            gpu::say(1, "a million draws more told the short way were right");
+        }
     }
     fn ready_for(&mut self, record: [u8; 2]) -> bool {
+        self.same = false;
         let Some(vertex) = self.stages[VERTEX].program else { return false };
         let cut = self.cut && self.plane != 0 && vertex.registers <= shaders::PLANE_REGISTER && PLANES.load(Relaxed);
         if self.cut != cut {
@@ -1114,7 +1201,12 @@ impl Context {
         }
         // (The formats this draw's buffers have: its pipeline is made for them. Not where the card names the tables they stand in.)
         let formats = if record == [NO_RECORD; 2] {
-            let of = |s: usize| self.stages[s].program.map_or(0, |p| self.core.programs.formats(p, &self.stages[s].user, &self.core.space));
+            let mut of = |s: usize| {
+                let b = &mut self.stages[s];
+                let Some(p) = b.program.filter(|_| b.typed != Some(false)) else { return 0 };
+                b.typed = p.goes_by_formats();
+                self.core.programs.formats(p, &b.user, &self.core.space)
+            };
             [of(VERTEX), of(PIXEL)]
         } else {
             [0; 2]
@@ -1142,14 +1234,15 @@ impl Context {
         self.stencil_values(&mut raster);
         raster.depth_test &= has_depth;
         raster.stencil &= self.key.depth.class() == gpu::FormatClass::DepthStencil;
+        raster.bounds = (self.bounded && has_depth && BOUNDS.load(Relaxed)).then_some(self.bounds);
         self.raster.own = self.reads_own();
         raster.own = self.raster.own;
         self.place(pipeline, &raster);
         let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
-        Self::words(c, told, 0, &u[..n]);
+        Self::words(c, told, 0, &u, n);
         if let Some(p) = self.stages[PIXEL].program {
-            Self::words(c, told, 1, &self.stages[PIXEL].user[..(p.registers as usize).max(1)]);
+            Self::words(c, told, 1, &self.stages[PIXEL].user, (p.registers as usize).max(1));
             if crate::watch::on() {
                 crate::watch::say(self.core, "pixels", &p.name, &self.stages[PIXEL].user);
             }
@@ -1165,10 +1258,17 @@ impl Context {
     fn reads_own(&self) -> u8 {
         static LOOK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("ISS_OWN").is_ok_and(|v| v == "1"));
         let Some(p) = self.stages[PIXEL].program.filter(|_| self.core.g.caps.loops_told || *LOOK || crate::tape::JOIN.load(Relaxed)) else { return 0 };
-        let n = p.own.fetch_add(4, Relaxed);
+        // (Each thread counts by itself when it is time to look again: a count with the program, which all of them were at with every draw, held them up.)
+        thread_local!(static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+        let n = p.own.load(Relaxed);
         let mut own = n & 3;
-        if n >> 2 < 8 || (n >> 2) % 4096 == 0 {
+        let asked = ASKED.get().wrapping_add(1);
+        ASKED.set(asked);
+        if n >> 2 < 8 || asked.is_multiple_of(65536) {
             own |= self.looks_at_own(p) as u32;
+            if n >> 2 < 8 {
+                p.own.fetch_add(4, Relaxed);
+            }
             p.own.fetch_or(own, Relaxed);
         }
         own as u8
@@ -1228,15 +1328,37 @@ impl Context {
 
     /// Tells the card the user registers of a half that it doesn't know yet.
     #[inline]
-    fn words(c: &mut Tape, told: &mut Told, half: usize, w: &[u32]) {
-        let at = half * 16;
+    fn words(c: &mut Tape, told: &mut Told, half: usize, w: &[u32; 16], n: usize) {
+        // (All sixteen at once, those that count: a comparison or a copy of so many as it happens to be is a call each time.)
+        const COUNT: [[u32; 16]; 17] = {
+            let mut l = [[0; 16]; 17];
+            let mut n = 0;
+            while n <= 16 {
+                let mut i = 0;
+                while i < n {
+                    l[n][i] = !0;
+                    i += 1;
+                }
+                n += 1;
+            }
+            l
+        };
+        let (n, at) = (n.min(16), half * 16);
+        let count = &COUNT[n];
+        let t: &mut [u32; 16] = (&mut told.words[at..at + 16]).try_into().unwrap();
+        let mut others = 0;
+        for i in 0..16 {
+            others |= (t[i] ^ w[i]) & count[i];
+        }
         let known = told.known[half] as usize;
-        if w.len() <= known && told.words[at..at + w.len()] == *w {
+        if n <= known && others == 0 {
             return;
         }
-        told.words[at..at + w.len()].copy_from_slice(w);
-        told.known[half] = known.max(w.len()) as u32;
-        c.words(at as u32, w);
+        for i in 0..16 {
+            t[i] ^= (t[i] ^ w[i]) & count[i];
+        }
+        told.known[half] = known.max(n) as u32;
+        c.some_words(at as u32, w, n);
     }
 
     /// Says on the tape how things stand, when it is time: it can be cut there.
@@ -1340,8 +1462,8 @@ impl Context {
         }
         let (u, n) = self.vertex_words(&p.user[0], p.registers[0], p.cut);
         let (c, told) = (&mut self.tape, &mut self.told);
-        Self::words(c, told, 0, &u[..n]);
-        Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
+        Self::words(c, told, 0, &u, n);
+        Self::words(c, told, 1, &p.user[1], p.registers[1]);
         self.counts.draws += 1;
         c.draw_indirect(b, at, true);
         self.stand();
@@ -1429,6 +1551,7 @@ impl Context {
         self.stencil_values(&mut raster);
         raster.depth_test &= has_depth;
         raster.stencil &= self.key.depth.class() == gpu::FormatClass::DepthStencil;
+        raster.bounds = (self.bounded && has_depth && BOUNDS.load(Relaxed)).then_some(self.bounds);
         let count = |s: usize| self.stages[s].program.map_or(0, |p| (p.registers as usize).max(1));
         let settled = [VERTEX, PIXEL].iter().all(|s| self.stages[*s].program.is_none_or(|p| p.settled()));
         Some((Prepared { pipeline: self.pipeline?, raster, indices: (self.index, self.wide), record, cut: self.key.cut, registers: [count(VERTEX), count(PIXEL)], user: [self.stages[VERTEX].user, self.stages[PIXEL].user] }, settled))
@@ -1452,8 +1575,8 @@ impl Context {
             let a = r.address + r_at;
             (u[p.record as usize], u[p.record as usize + 1]) = (a as u32, (a >> 32) as u32);
         }
-        Self::words(c, told, 0, &u[..n_words]);
-        Self::words(c, told, 1, &p.user[1][..p.registers[1]]);
+        Self::words(c, told, 0, &u, n_words);
+        Self::words(c, told, 1, &p.user[1], p.registers[1]);
         self.counts.draws += 1;
         c.draw_counted(b, at, n, n_at, d.most);
         self.stand();
@@ -1673,7 +1796,7 @@ impl Context {
         self.tape.step(s, touches);
         self.counts.dispatches += 1;
         // (It may be moved into other lists of commands: draws that follow tell the card everything anew.)
-        self.told = Told::default();
+        (self.told, self.same) = (Told::default(), false);
     }
     pub fn dispatch(&mut self, x: u32, y: u32, z: u32) {
         if self.strands(What::Groups([x, y, z])) {
@@ -1905,6 +2028,10 @@ impl Context {
         }
     }
 
+    /// Nothing was recorded since the list was finished, and nothing waits to be.
+    pub fn untouched(&self) -> bool {
+        self.tape.entries_made() == 0 && !self.wait && !self.in_pass && self.turned.is_empty() && self.labels == 0 && self.clear_colors.iter().all(|c| c.is_none()) && self.clear_depth.is_none() && self.clear_stencil.is_none()
+    }
     /// The list is whole.
     pub fn finish(&mut self) -> Tape {
         while self.labels > 0 {

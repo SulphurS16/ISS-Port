@@ -2,7 +2,7 @@
 
 use crate::names;
 use host::for_game;
-use std::alloc::{Layout, alloc_zeroed, dealloc};
+use std::alloc::{GlobalAlloc, Layout, System, alloc_zeroed, dealloc};
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 use sys::{Access, memory};
 
@@ -25,6 +25,36 @@ pub fn given_out() -> usize {
 static ALONE_OUT: AtomicUsize = AtomicUsize::new(0);
 pub fn given_out_alone() -> usize {
     ALONE_OUT.load(Relaxed)
+}
+/// Pieces up to this size come from where the port's own do (`sys::pieces`): the engine asks for a thousand a frame, and for tens of thousands as people come in. What was a small piece once stays
+/// one, so larger ones are the system's heap's: those of a part of the city that is gone make room for others.
+const SMALL: usize = 1 << 10;
+/// Bytes of them given out now, with what stands in front of each.
+static SMALL_OUT: AtomicUsize = AtomicUsize::new(0);
+pub fn given_out_small() -> usize {
+    SMALL_OUT.load(Relaxed)
+}
+/// Memory for one that has no pages of its own, all zeroes.
+fn ask(l: Layout) -> *mut u8 {
+    // SAFETY, for all of these: never of size zero.
+    if l.size() <= SMALL {
+        SMALL_OUT.fetch_add(l.size(), Relaxed);
+        return unsafe { alloc_zeroed(l) };
+    }
+    let own = || unsafe { System.alloc_zeroed(l) };
+    // (As below: the system may just be making its page file larger.)
+    let p = own();
+    if !p.is_null() {
+        return p;
+    }
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let p = own();
+        if !p.is_null() {
+            return p;
+        }
+    }
+    if let Some(end) = NONE_LEFT.get() { end() } else { p }
 }
 /// Pieces from this size on have pages of their own from the system: what of them nobody has written to costs nothing, and what is given back is gone at once. (The
 /// system's heap writes zeroes over pieces of up to a megabyte. The engine takes hundreds of that size at the start, places for the parts of packages, and most of
@@ -120,7 +150,7 @@ pub fn take(size: usize, align: usize) -> *mut u8 {
     let Ok(l) = Layout::from_size_align(size + align, align) else { return std::ptr::null_mut() };
     // SAFETY: never of size zero; `Before` lies within the first step.
     unsafe {
-        let p = if far::takes(size) { far::take(size + align) } else { None }.unwrap_or_else(|| alloc_zeroed(l));
+        let p = if far::takes(size) { far::take(size + align) } else { None }.unwrap_or_else(|| ask(l));
         if p.is_null() {
             return p;
         }
@@ -154,7 +184,13 @@ pub unsafe fn give(piece: *mut u8) {
         if far::is(piece as usize) {
             return far::give(piece.sub(back), size + align);
         }
-        dealloc(piece.sub(back), Layout::from_size_align_unchecked(size + align, align));
+        let l = Layout::from_size_align_unchecked(size + align, align);
+        if l.size() <= SMALL {
+            SMALL_OUT.fetch_sub(l.size(), Relaxed);
+            dealloc(piece.sub(back), l);
+        } else {
+            System.dealloc(piece.sub(back), l);
+        }
     }
 }
 /// # Safety

@@ -10,6 +10,14 @@ const ALL: u64 = 5056 << 20;
 /// Addresses the card's descriptions can hold (40 bits), where nothing of the system's lies.
 const PLACES: [usize; 4] = [0x20_0000_0000, 0x30_0000_0000, 0x40_0000_0000, 0x50_0000_0000];
 
+/// (`ISS_TAKEN=1`, a test: as if the system had put something of its own where the port wants its blocks, as it does now and then.)
+pub fn taken() {
+    if std::env::var("ISS_TAKEN").is_ok_and(|v| v == "1") {
+        let n = [0x20, 0x21, 0x22, 0x30].iter().filter(|w: &&usize| memory::take((**w << 32) + (40 << 20), 1 << 16).is_some()).count();
+        crate::say!("{n} places are taken, for a test");
+    }
+}
+
 /// The kind of the block the card works with, and what the other one gets besides.
 const CARDS: u32 = 3;
 const MORE: usize = 128 << 20;

@@ -11,7 +11,22 @@ use std::sync::{Condvar, Mutex};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::time::Instant;
 
-static LISTS: Mutex<Vec<Tape>> = Mutex::new(Vec::new());
+static LISTS: Mutex<Vec<List>> = Mutex::new(Vec::new());
+/// One of the frame's lists: as it is, or still with the context it was written down in, to be taken from there by whoever makes the frame's commands (`calls::take_over`); then also which pass it is of.
+enum List {
+    Whole(Box<Tape>),
+    Later(usize, i32),
+}
+fn taken_over(l: Vec<List>) -> Vec<Tape> {
+    let mut out = Vec::with_capacity(l.len() + 32);
+    for l in l {
+        match l {
+            List::Whole(t) => out.push(*t),
+            List::Later(recording, part) => out.extend(calls::take_over(recording, part)),
+        }
+    }
+    out
+}
 static COUNTS: Mutex<Counts> = Mutex::new(Counts { draws: 0, dispatches: 0, passes: 0, barriers: 0, pipelines: 0, lost: 0, points: 0 });
 /// The submissions of the compute queue's latest work, by its number.
 static QUEUE: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
@@ -645,14 +660,29 @@ fn whole(c: &mut Context) -> Tape {
 }
 /// The next of the frame's lists: which of its passes it is, by the engine's numbers.
 pub fn add(c: &mut Context, part: i32) {
+    let l = lists_of(c, part);
+    LISTS.lock().unwrap().extend(l.map(|t| List::Whole(Box::new(t))));
+}
+/// One that is finished already.
+pub fn add_whole(t: Box<Tape>) {
+    LISTS.lock().unwrap().push(List::Whole(t));
+}
+/// The same, but it stays where it is until the frame's commands are made.
+pub fn add_later(recording: usize, part: i32) {
+    let mut l = LISTS.lock().unwrap();
+    if l.capacity() == 0 {
+        l.reserve(super::contexts::ALL + 16);
+    }
+    l.push(List::Later(recording, part));
+}
+/// A context's list, and what comes in front of it.
+pub fn lists_of(c: &mut Context, part: i32) -> impl Iterator<Item = Tape> + use<> {
     let (mut front, mut t) = (c.front(), whole(c));
     // (What stands in front of it belongs to the same pass. It kept the number of its last use until 2026-12-24: whenever that was by chance the last pass an
     // upscaler looks for, it rested for a frame, a few times in a hundred frames with smoke or fire in them.)
     front.iter_mut().for_each(|f| f.part = part);
     t.part = part;
-    let mut l = LISTS.lock().unwrap();
-    l.extend(front);
-    l.push(t);
+    front.into_iter().chain([t])
 }
 fn build(l: Vec<Tape>) -> Vec<Submission> {
     // (Lists for drawing's queue may use textures the helpers are still unpacking.)
@@ -754,7 +784,7 @@ enum Task {
     Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
     /// A whole frame: its lists, what goes onto the card first, the picture it draws and which of the two it is; whether it is to be timed; its number; what is known of it where pictures are made behind it, or else what
     /// the port's own steps in it take.
-    Whole { lists: Vec<Tape>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, parts: Option<Box<super::between::Parts>> },
+    Whole { lists: Vec<List>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, parts: Option<Box<super::between::Parts>> },
 }
 /// Work waiting for the sender, and whether it is at work.
 static SENDER: Mutex<(VecDeque<Task>, bool)> = Mutex::new((VecDeque::new(), false));
@@ -806,8 +836,10 @@ pub static HELD_UP: AtomicU32 = AtomicU32::new(0);
 /// Microseconds the sender took for whole frames, and how many.
 static FINISHING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// The last of a frame's commands are made, all of them sent, and its picture shown.
-fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, parts): (Option<Box<super::between::Now>>, Option<Box<super::between::Parts>>)) {
-    // (Before all else: so the main thread is first wherever both want the same.)
+fn whole_frame(lists: Vec<List>, mut uploads: gnm::Uploads, (shown, picture): (u32, Option<Arc<Image>>), timed: bool, number: u64, (now, parts): (Option<Box<super::between::Now>>, Option<Box<super::between::Parts>>)) {
+    // (Before all else: the next frame's passes are written down in the same contexts.)
+    let lists = taken_over(lists);
+    // (Then: so the main thread is first wherever both want the same.)
     if let n @ 1.. = HELD_UP.load(Relaxed) {
         std::thread::sleep(std::time::Duration::from_millis(n as u64));
     }
@@ -815,14 +847,12 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u
     super::between::close(number, true);
     let _s = sys::spans::span("a frame's commands", number);
     let c = core();
-    // (What the processor wrote for this frame lies in halves of rings of which the frame the card is at has the other: the second queue copies it meanwhile, and drawing waits for it only if it
+    // (What the processor wrote for this frame lies in halves of rings of which the frame the card is at has the other: it is copied meanwhile, by a queue for that alone, and drawing waits for it only if it
     // isn't through by then. In front of the frame's own steps it took 0.1 to 0.7 ms in which nothing else was done.)
-    if COPIED_BESIDE.load(Relaxed) && c.g.beside_compute_only()
+    if COPIED_BESIDE.load(Relaxed) && (c.g.beside_compute_only() || c.g.copies_apart())
         && let Some(u) = uploads.beside(|to| super::placement::in_rings(to) || super::both::holds(to))
     {
-        let mut f = Frame::default();
-        f.beside = true;
-        c.submit_beside(c.build(u, f, None));
+        c.submit_uploads(u);
     }
     let plain = |lists: Vec<Tape>, uploads: gnm::Uploads| {
         let mut f = Frame::default();
@@ -845,6 +875,7 @@ fn whole_frame(lists: Vec<Tape>, mut uploads: gnm::Uploads, (shown, picture): (u
     }
     let submitted = sys::time::ticks();
     let s = sys::spans::span("submits", number);
+    crate::begins::given(number, submitted);
     crate::begins::mark(number, Mark::SubmitBegin);
     let n = c.submit(l, &[], None);
     crate::begins::mark(number, Mark::SubmitEnd);
@@ -1181,7 +1212,7 @@ pub fn submit(shown: Option<u32>) {
     pictures::flush();
     super::placement::send_rings();
     super::both::frame();
-    let mut lists = std::mem::take(&mut *LISTS.lock().unwrap());
+    let mut lists = taken_over(std::mem::take(&mut *LISTS.lock().unwrap()));
     let sides = shown.and_then(|_| both_sides(&mut lists));
     if shown.is_some() {
         flown();
@@ -1214,6 +1245,7 @@ pub fn submit(shown: Option<u32>) {
     }
     let submitted = sys::time::ticks();
     if shown.is_some() {
+        crate::begins::given(handed_over(), submitted);
         crate::begins::mark(handed_over(), Mark::Ended);
         crate::begins::mark(handed_over(), Mark::SubmitBegin);
     }

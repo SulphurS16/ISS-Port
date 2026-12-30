@@ -914,16 +914,19 @@ pub fn color(w: &[u32; 16]) -> Option<(Arc<Texture>, u32, u32, u32, Format)> {
     let mut g = all();
     let a = g.as_mut()?;
     let fits = |k: &Known, m: u32, _: u32| k.use_ == Use::Color && k.size_of(m) == (width, height) && k.t.format().is_some_and(|x| x == f || x.family() == f.family());
-    if a.at(address, fits).is_none() {
-        a.first_use(address, fits);
-    }
-    let (id, mip, layer) = match a.at(address, fits) {
-        Some((k, m, l)) => (k.id, m, l),
+    let there = |a: &mut All| a.at(address, fits).map(|(k, m, l)| (k.id, m, l));
+    let (id, mip, layer) = match there(a) {
+        Some(x) => x,
         None => {
-            // (A level of one made while running, drawn to before anything else.)
-            a.for_copy(address)?;
-            let (k, m, l) = a.at(address, fits)?;
-            (k.id, m, l)
+            a.first_use(address, fits);
+            match there(a) {
+                Some(x) => x,
+                None => {
+                    // (A level of one made while running, drawn to before anything else.)
+                    a.for_copy(address)?;
+                    there(a)?
+                }
+            }
         }
     };
     let t = core().textures.get(id)?;
@@ -940,11 +943,15 @@ pub fn depth(w: &[u32; 13]) -> Option<(Arc<Texture>, u32, u32, u32)> {
     let mut g = all();
     let a = g.as_mut()?;
     let fits = |k: &Known, m: u32, _: u32| k.use_ == Use::Depth && (w[12] == 0 || k.size_of(m) == (width, height));
-    if a.at(address, fits).is_none() {
-        a.first_use(address, fits);
-    }
-    let (k, mip, layer) = a.at(address, fits)?;
-    let t = core().textures.get(k.id)?;
+    let there = |a: &mut All| a.at(address, fits).map(|(k, m, l)| (k.id, m, l));
+    let (id, mip, layer) = match there(a) {
+        Some(x) => x,
+        None => {
+            a.first_use(address, fits);
+            there(a)?
+        }
+    };
+    let t = core().textures.get(id)?;
     let n = t.image.desc.layers;
     let (first, last) = ((layer + (w[8] & 0x7ff)).min(n - 1), (layer + (w[8] >> 13 & 0x7ff)).min(n - 1));
     Some((t, mip, first, last.max(first) + 1 - first))

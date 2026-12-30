@@ -658,9 +658,9 @@ pub(crate) fn compare(c: Compare) -> vk::CompareOp {
     vk::CompareOp::from_raw(c as i32)
 }
 
-/// A buffer both queues use, where they are of different families (images stay with drawing's).
-pub(super) fn shared<'a>(info: vk::BufferCreateInfo<'a>, both: &'a Option<[u32; 2]>) -> vk::BufferCreateInfo<'a> {
-    match both {
+/// A buffer that several queues use, where they are of different families (images stay with drawing's).
+pub(super) fn shared<'a>(info: vk::BufferCreateInfo<'a>, all: &'a Option<&[u32]>) -> vk::BufferCreateInfo<'a> {
+    match all {
         Some(f) => info.sharing_mode(vk::SharingMode::CONCURRENT).queue_family_indices(f),
         None => info,
     }

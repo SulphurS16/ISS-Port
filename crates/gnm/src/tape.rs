@@ -25,6 +25,8 @@ pub struct Begun {
     pub depth: Option<(*const View, Load, Load, bool)>,
     pub size: (u32, u32, u32),
     pub keep: Vec<Arc<Texture>>,
+    /// Some of its draws are counted by the card.
+    pub counts: bool,
 }
 // SAFETY: the views belong to the textures kept beside them, which don't let go of any while they live.
 unsafe impl Send for Begun {}
@@ -33,7 +35,7 @@ unsafe impl Sync for Begun {}
 impl Begun {
     /// `again`: the pass goes on where another list of commands left off, once that has ended it. `resumed`: it was only put aside there; `aside`: it will be put aside at this one's end (see "One
     /// pass over several lists").
-    fn begin(&self, c: &mut Commands, again: bool, resumed: bool, aside: bool) {
+    fn begin(&self, c: &mut Commands, again: bool, resumed: bool, aside: bool, counts: bool) {
         let load = |l: Load| if again && !resumed { Load::Keep } else { l };
         // SAFETY: see above.
         let v = |p: *const View| unsafe { &*p };
@@ -44,7 +46,7 @@ impl Begun {
             height: self.size.1,
             layers: self.size.2,
         };
-        c.begin_part(&pass, resumed, aside);
+        c.begin_part(&pass, resumed, aside, counts);
     }
     /// Whether a pass draws to the very same as this one and keeps what is there: then this one can go on in its place.
     fn goes_on_in(&self, next: &Begun) -> bool {
@@ -134,6 +136,7 @@ impl Step {
             c.barriers();
         }
         match self.what {
+            What::Groups(_) | What::Indirect { .. } if c.beside() && IDLE_BESIDE.load(std::sync::atomic::Ordering::Relaxed) => {}
             What::Groups([x, y, z]) => c.dispatch(x, y, z),
             What::Indirect { b, at, .. } => c.dispatch_indirect(b, at),
             What::Write { .. } => {}
@@ -144,7 +147,7 @@ impl Step {
         let name = match (&self.what, self.program) {
             (What::Write { shared, .. }, _) => if *shared { "a label" } else { "words" }.to_string(),
             (_, Some(p)) => p.name.replace("a program ", ""),
-            _ => "ours".to_string(),
+            _ => format!("ours {}", self.pipeline.and_then(crate::own::name_of).unwrap_or("")).trim_end().to_string(),
         };
         format!("{} {name}", self.name.as_deref().unwrap_or(""))
     }
@@ -371,6 +374,18 @@ impl Tape {
         self.ops.push(Op::Words { at: at as u8, n: w.len() as u8, from: self.words.len() as u32 });
         self.words.extend_from_slice(w);
     }
+    /// The first `n` of these.
+    #[inline]
+    pub fn some_words(&mut self, at: u32, w: &[u32; 16], n: usize) {
+        self.ops.push(Op::Words { at: at as u8, n: n as u8, from: self.words.len() as u32 });
+        self.words.reserve(16);
+        let len = self.words.len();
+        // SAFETY: there is room for sixteen behind those that are there; the first `n` count.
+        unsafe {
+            (self.words.as_mut_ptr().add(len) as *mut [u32; 16]).write_unaligned(*w);
+            self.words.set_len(len + n.min(16));
+        }
+    }
     #[inline]
     pub fn index_buffer(&mut self, b: &'static Buffer, at: u64, wide: bool) {
         self.ops.push(Op::Index(b, at, wide));
@@ -383,16 +398,20 @@ impl Tape {
     #[inline]
     pub fn draw_indexed(&mut self, count: u32, instances: u32, first: u32, first_instance: u32) {
         self.since += 1;
+        coming(&self.ops);
+        coming(&self.words);
         self.ops.push(Op::DrawIndexed { count, instances, first, first_instance });
     }
     #[inline]
     pub fn draw_indirect(&mut self, b: &'static Buffer, at: u64, indexed: bool) {
         self.since += 1;
+        self.passes.last_mut().unwrap().counts = true;
         self.ops.push(Op::Indirect { b, at, indexed });
     }
     #[inline]
     pub fn draw_counted(&mut self, b: &'static Buffer, at: u64, n: &'static Buffer, n_at: u64, most: u32) {
         self.since += 1;
+        self.passes.last_mut().unwrap().counts = true;
         self.ops.push(Op::Counted(self.counted.len() as u32));
         self.counted.push(Counted { b, at, n, n_at, most });
     }
@@ -593,6 +612,20 @@ impl Tape {
     }
 }
 
+/// A list's memory was read last by a thread on another part of the processor, which has to give up each line of it before it can be written to anew, a tenth of a microsecond away: asked for a few
+/// draws ahead.
+#[inline(always)]
+fn coming<T>(l: &Vec<T>) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let at = l.as_ptr().wrapping_add(l.len()).cast::<u8>().wrapping_add(320);
+        // SAFETY: only a hint: nothing is read or written, whatever lies there.
+        unsafe { std::arch::asm!("prefetchw [{at}]", "prefetchw [{at} + 64]", at = in(reg) at, options(nostack, preserves_flags, readonly)) };
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = l;
+}
+
 impl Op {
     /// What may be told the card within a pass, and the waits of a pass for the one before that draws to the same.
     fn within_a_pass(&self) -> bool {
@@ -611,6 +644,20 @@ pub static JOIN: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync:
 /// Lists that shared a pass with the one before since this was last asked, and those with a pass of their own.
 pub static JOINED: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
 
+/// Whether a pass has draws in it that the card counts, in the lists that share it too.
+fn counts_in(lists: &[Tape], (mut t, mut p): (usize, u32)) -> bool {
+    loop {
+        if lists[t].passes[p as usize].counts {
+            return true;
+        }
+        let Some(next) = lists.get(t + 1).filter(|l| l.joined) else { return false };
+        let (Some((_, q)), Some((_, last))) = (next.opens_with(), lists[t].closes_with()) else { return false };
+        if last != p {
+            return false;
+        }
+        (t, p) = (t + 1, q);
+    }
+}
 /// The pass under way in a recording: by the list and the number it was begun with first; what counts its work (`trail::WORK`).
 #[derive(Default)]
 struct Pen {
@@ -620,7 +667,7 @@ struct Pen {
 impl Pen {
     fn begin(&mut self, lists: &[Tape], (t, p): (usize, u32), again: bool, resumed: bool, aside: bool, c: &mut Commands) {
         lists[t].names(c, p);
-        lists[t].passes[p as usize].begin(c, again, resumed, aside);
+        lists[t].passes[p as usize].begin(c, again, resumed, aside, counts_in(lists, (t, p)));
         (self.open, self.work) = (Some((t, p)), crate::trail::begin_work(c));
     }
     /// It ends; its name.
@@ -726,12 +773,19 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
         n.iter().map(|n| if n.1 > 1 { format!("{} x {}", n.1, n.0) } else { n.0.clone() }).collect::<Vec<_>>().join(", ")
     };
     let alone = times.alone();
+    // (Groups that the card counted are seen by a wait of another kind: for a whole level at once.)
+    let counted = |i: usize| l[i..].iter().take_while(|x| x.2 == l[i].2).any(|x| matches!(lists[x.0 as usize].steps[x.1 as usize].what, What::Indirect { .. }));
     for i in part.clone() {
         let (t, s, on) = l[i];
         if on != level || alone && i > first && lists[t as usize].steps[s as usize].place() != lists[l[i - 1].0 as usize].steps[l[i - 1].1 as usize].place() {
             times.note(c, || format!("level {level}: {}", title(first..i)));
             (level, first) = (on, i);
             c.buffers(Access::Compute, Access::Compute);
+            if counted(i) {
+                c.counts();
+            }
+        } else if i == part.start && counted(i) {
+            c.counts();
         }
         let step = &lists[t as usize].steps[s as usize];
         trail::name(c, || step.title());
@@ -746,6 +800,8 @@ fn play_run(lists: &[Tape], r: &Run, part: Range<usize>, c: &mut Commands, times
 
 /// For tests: every draw is told the card, with nothing in it. What a frame costs the processor then shows even while other programs keep the card busy.
 pub static BARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// For tests: the second queue's steps are left out (particles stand still), so that what they cost the first shows.
+pub static IDLE_BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Microseconds spent putting compute work in order and making commands, and after a frame's last list, since this was last asked.
 pub static BUILT: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
 

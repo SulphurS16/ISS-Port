@@ -2,7 +2,7 @@
 //!
 //! On the evening of 2026-12-23 two test runs held 29 GB of the PC's memory each after a quarter of an hour, and nothing in their logs said so.
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::Relaxed};
@@ -11,7 +11,7 @@ use std::time::Duration;
 /// (Threads count apart, so that they don't wait for each other's.)
 #[repr(align(64))]
 struct Part(AtomicI64);
-static PARTS: [Part; 32] = [const { Part(AtomicI64::new(0)) }; 32];
+static PARTS: [Part; 256] = [const { Part(AtomicI64::new(0)) }; 256];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 thread_local!(static ME: Cell<usize> = const { Cell::new(usize::MAX) });
 
@@ -48,11 +48,15 @@ fn add(n: i64) {
     // (At a thread's very end there may be nothing of its own left.)
     let i = ME.try_with(|m| {
         if m.get() == usize::MAX {
-            m.set(NEXT.fetch_add(1, Relaxed) % PARTS.len());
+            m.set(NEXT.fetch_add(1, Relaxed).min(PARTS.len() - 1));
         }
         m.get()
     });
-    PARTS[i.unwrap_or(0)].0.fetch_add(n, Relaxed);
+    match i {
+        // (Nobody else writes to this one.)
+        Ok(i) if i < PARTS.len() - 1 => PARTS[i].0.store(PARTS[i].0.load(Relaxed) + n, Relaxed),
+        _ => _ = PARTS[PARTS.len() - 1].0.fetch_add(n, Relaxed),
+    }
 }
 /// The last words take some, too.
 static SPARE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
@@ -85,35 +89,37 @@ fn again(size: usize, ask: impl Fn() -> *mut u8) -> *mut u8 {
     }
     none_left()
 }
-// SAFETY: the system's own, counted, and asked more than once.
+/// Where it comes from: small pieces lie ready, the rest is the system's.
+static PIECES: sys::pieces::Pieces = sys::pieces::Pieces;
+// SAFETY: that one, counted, and asked more than once.
 unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         add(l.size() as i64);
         sized(l.size(), 1);
         // SAFETY: the caller's word.
-        let p = unsafe { System.alloc(l) };
-        if p.is_null() { again(l.size(), || unsafe { System.alloc(l) }) } else { p }
+        let p = unsafe { PIECES.alloc(l) };
+        if p.is_null() { again(l.size(), || unsafe { PIECES.alloc(l) }) } else { p }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         add(l.size() as i64);
         sized(l.size(), 1);
         // SAFETY: the caller's word.
-        let p = unsafe { System.alloc_zeroed(l) };
-        if p.is_null() { again(l.size(), || unsafe { System.alloc_zeroed(l) }) } else { p }
+        let p = unsafe { PIECES.alloc_zeroed(l) };
+        if p.is_null() { again(l.size(), || unsafe { PIECES.alloc_zeroed(l) }) } else { p }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         add(-(l.size() as i64));
         sized(l.size(), -1);
         // SAFETY: the caller's word.
-        unsafe { System.dealloc(p, l) }
+        unsafe { PIECES.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
         add(new as i64 - l.size() as i64);
         sized(l.size(), -1);
         sized(new, 1);
         // SAFETY: the caller's word.
-        let q = unsafe { System.realloc(p, l, new) };
-        if q.is_null() { again(new, || unsafe { System.realloc(p, l, new) }) } else { q }
+        let q = unsafe { PIECES.realloc(p, l, new) };
+        if q.is_null() { again(new, || unsafe { PIECES.realloc(p, l, new) }) } else { q }
     }
 }
 
@@ -131,11 +137,12 @@ pub fn report() -> String {
     let (recordings, p) = (c.g.recordings(), c.programs);
     let [waits, goes, unsent] = c.g.resting();
     format!(
-        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}; let go and waiting for {} recordings {}, for the card {}; the driver was asked for {} blocks and given {} back",
+        "  memory: {} MB promised, {} in RAM; the port's heap {} MB, the game's C library {}, small pieces of both cut from {}; {recordings} recordings, {} compute pipelines, {} parts; {} MB behind the card's block{}; let go and waiting for {} recordings {}, for the card {}; the driver was asked for {} blocks and given {} back",
         mb(promised),
         mb(used),
-        mb((given_out() as u64).saturating_sub(game)),
+        mb((given_out() as u64).saturating_sub(clib::heap::given_out_small() as u64)),
         mb(game),
+        mb(sys::pieces::cut_up() as u64),
         p.made.load(Relaxed),
         p.parts_kept(),
         crate::graphics::behind::held(),

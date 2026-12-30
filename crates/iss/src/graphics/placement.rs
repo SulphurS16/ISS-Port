@@ -26,7 +26,7 @@ use host::{Call, for_game, ours, theirs};
 use std::cell::Cell;
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 use sys::{Access, memory};
 
 /// The pools the engine keeps for its two blocks.
@@ -39,17 +39,23 @@ const RINGS: [usize; 5] = [0x28, 0x58, 0x88, 0xb8, 0xe8];
 /// The first is for what the processor writes, the second for what the card writes.
 const PROCESSORS: usize = 0;
 const CARDS: usize = 1;
-const FRAMES_AT: usize = 0x21_0000_0000;
+/// In these 4 GiB lies the frame's block: at their beginning, unless something of the system's is there (`frames_at`).
+const FRAMES_IN: usize = 0x21_0000_0000;
 const FRAMES_SIZE: usize = 160 << 20;
+static FRAMES_FROM: AtomicUsize = AtomicUsize::new(FRAMES_IN);
+#[inline]
+fn frames_at() -> usize {
+    FRAMES_FROM.load(Relaxed)
+}
 /// Where the frame's block lies, which the game fills for the card anew each frame (for tests that look through memory).
 pub fn frames_block() -> (usize, usize) {
-    (FRAMES_AT, FRAMES_SIZE)
+    (frames_at(), FRAMES_SIZE)
 }
 
 /// Whether an address lies in the renderer's rings: made for one frame, and that frame's alone until the one after the next begins.
 #[inline]
 pub fn in_rings(at: u64) -> bool {
-    at.wrapping_sub(FRAMES_AT as u64) < FRAMES_SIZE as u64
+    at.wrapping_sub(frames_at() as u64) < FRAMES_SIZE as u64
 }
 
 /// What of the rings the processor wrote for a frame: not what lies in the card's own ring (corners of faces and cloth, things that are left after a look at what is seen), of which the
@@ -322,7 +328,7 @@ pub fn send_of_rings(from: u64, n: u64) {
         return;
     }
     match FRAMES_VIEW.get().and_then(|v| v.as_ref()).filter(|_| FETCHED.load(Relaxed)) {
-        Some(v) if in_rings(from) && in_rings(from + n - 1) => core().arena.share(v, from - FRAMES_AT as u64, from, n),
+        Some(v) if in_rings(from) && in_rings(from + n - 1) => core().arena.share(v, from - frames_at() as u64, from, n),
         // SAFETY: room handed out for this frame; whoever writes there is done.
         _ => behind::send(from, unsafe { std::slice::from_raw_parts(from as *const u8, n as usize) }),
     }
@@ -503,6 +509,39 @@ fn room(i: usize, size: u64, align: u64) -> Option<u64> {
     Some(begin(before))
 }
 
+/// Small pieces of the processor's ring come out of a stretch that each thread has for itself: each of a frame's 5,500 draws takes one, and ten threads that all count on in the same place hold each
+/// other up, 50 ns a piece.
+const STRETCH: u64 = 8 << 10;
+thread_local! {
+    /// The frame it is of, which half of the ring, where it stands, where it ends.
+    static MINE: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) };
+}
+/// Room for what the processor writes for this frame; 0: there is none left.
+#[inline]
+pub fn room_for_processor(n: u64, a: u64) -> u64 {
+    if n == 0 {
+        return 0;
+    }
+    if n <= STRETCH / 8 && a <= 0x100 && let Some(at) = small_room(n, a) {
+        return at;
+    }
+    room(PROCESSORS, n, a).or_else(|| room(CARDS, n, a).inspect(|at| OVER.lock().unwrap().push((*at, n)))).unwrap_or(0)
+}
+#[inline]
+fn small_room(size: u64, align: u64) -> Option<u64> {
+    // SAFETY: once the renderer stands, whose half changes while nobody else is at it.
+    let (frame, half) = (super::frame::handed_over(), unsafe { half_of(PROCESSORS) });
+    let [f, h, at, end] = MINE.get();
+    let begin = (at + align - 1) & !(align - 1);
+    if f == frame && h == half && begin + size <= end {
+        MINE.set([f, h, begin + size, end]);
+        return Some(begin);
+    }
+    let at = room(PROCESSORS, STRETCH, 0x100)?;
+    MINE.set([frame, half, at + size, at + STRETCH]);
+    Some(at)
+}
+
 /// How much a context gets for its tables at a time. (The engine's own 32 KB for each of at most 254 contexts, which its ring of 10 MB a frame was made for; with twice as many of them,
 /// `contexts`, it ran out in a crowded street, and most write a few KB.)
 const TABLES_PIECE: u64 = 0x2000;
@@ -611,7 +650,7 @@ for_game! {
         }
         let align = align.max(1);
         let at = if TAKES_RINGS.get() && FRAMES.load(Relaxed) + size <= FRAMES_SIZE as u64 {
-            FRAMES_AT as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)
+            frames_at() as u64 + FRAMES.fetch_add(size.next_multiple_of(0x1_0000), Relaxed)
         } else if FOR_BOTH.get() && BOTHS.contains(&size) && let Some(at) = both::take(size, align) {
             at
         } else if pool == host::at(CARD) && size <= TOGETHER.get() {
@@ -696,7 +735,7 @@ for_game! {
     /// (By where it lies: the engine names the pool it believes it in.)
     fn give_piece(pool: usize, at: u64) {
         let block = at >> 32;
-        if block == FRAMES_AT as u64 >> 32 || both::holds(at) || super::size::is_name(at) {
+        if block == FRAMES_IN as u64 >> 32 || both::holds(at) || super::size::is_name(at) {
             return;
         }
         behind::given(at);
@@ -704,10 +743,14 @@ for_game! {
         own::give_piece()(if shared == Some(block) { host::at(SHARED) } else { pool }, at);
     }
     fn start_renderer(r: usize) {
-        let there = memory::take(FRAMES_AT, FRAMES_SIZE).is_some_and(|at| memory::fill(at, FRAMES_SIZE, Access::Write));
+        let place = memory::take_within(FRAMES_IN, FRAMES_SIZE).filter(|at| memory::fill(*at, FRAMES_SIZE, Access::Write));
+        if let Some(at) = place {
+            FRAMES_FROM.store(at, Relaxed);
+        }
+        let there = place.is_some();
         // SAFETY: memory taken just now, for good; nobody writes there yet.
-        FRAMES_VIEW.get_or_init(|| (there && std::env::var("ISS_FETCH").as_deref() != Ok("0")).then(|| unsafe { core().g.import(FRAMES_AT as *mut u8, FRAMES_SIZE as u64) }.inspect_err(|e| say!("the frame's data is copied by the processor: {e}")).ok().map(std::sync::Arc::new)).flatten());
-        let there = there && on_the_card(FRAMES_AT, FRAMES_SIZE);
+        FRAMES_VIEW.get_or_init(|| (there && std::env::var("ISS_FETCH").as_deref() != Ok("0")).then(|| unsafe { core().g.import(frames_at() as *mut u8, FRAMES_SIZE as u64) }.inspect_err(|e| say!("the frame's data is copied by the processor: {e}")).ok().map(std::sync::Arc::new)).flatten());
+        let there = there && on_the_card(frames_at(), FRAMES_SIZE);
         if !there {
             say!("the renderer's rings stay in the game's own blocks");
         }
@@ -718,9 +761,6 @@ for_game! {
     /// Room for what the processor writes for this frame.
     fn processors_room(_r: usize, size: u32, align: u32) -> u64 {
         let (n, a) = (size as u64, align.max(1) as u64);
-        if n == 0 {
-            return 0;
-        }
         if ASKED.load(Relaxed) {
             let c = crate::report::callers(&raw const size as u64, 3);
             let k = std::array::from_fn(|i| c.get(i).copied().unwrap_or(0));
@@ -728,7 +768,7 @@ for_game! {
             let e = l.entry(k).or_default();
             (e.0, e.1, e.2) = (e.0 + 1, e.1 + n, e.2.max(n));
         }
-        room(PROCESSORS, n, a).or_else(|| room(CARDS, n, a).inspect(|at| OVER.lock().unwrap().push((*at, n)))).unwrap_or(0)
+        room_for_processor(n, a)
     }
     /// Room for what the card writes in this frame.
     fn cards_room(_r: usize, size: u32, align: u32) -> u64 {

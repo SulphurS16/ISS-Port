@@ -96,6 +96,42 @@ fn by_rule(p: &gnm::shaders::Program) -> Vec<Vec<(u8, u8)>> {
     }
     l
 }
+/// What the hero's big attacks use and hardly anything else does, by the power each is done with.
+const ATTACKS: &str = include_str!("../../../../data/programs-of-attacks.txt");
+fn of_attack(power: u32) -> impl Iterator<Item = u64> {
+    let mut mine = false;
+    ATTACKS.lines().filter_map(move |l| match l.strip_prefix("attack ") {
+        Some(p) => {
+            mine = p.trim().parse() == Ok(power);
+            None
+        }
+        None => u64::from_str_radix(l, 16).ok().filter(|_| mine),
+    })
+}
+/// The hero's object of powers (a pointer), and in it how far his streak is; the power in force. (`docs/ENGINE.md`, "The good and evil streak".)
+const POWERS: u32 = 0x1d0cfe0;
+const STREAK: usize = 0x1ef30 + 0x28;
+const POWER: u32 = 0xefaddc;
+/// Once a frame, on the game's main thread. A full streak leads to a big attack, which uses 300 to 500 programs nobody has used before within two seconds; so they are taken out of the store as the streak
+/// begins, some blows earlier. (The owner's run of 2026-12-30, 12:03: 232 of them were waited for, 148 ms in all, in the seconds the game was at its slowest anyway.)
+pub fn attacks() {
+    static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    use std::sync::atomic::Ordering::Relaxed;
+    // SAFETY: the engine's own pointer, nothing until the first level, and two of its numbers.
+    let (streak, power) = unsafe {
+        let p: usize = super::calls::rd(host::at(POWERS));
+        if p == 0 {
+            return;
+        }
+        (super::calls::rd::<i32>(p + STREAK), super::calls::rd::<u32>(host::at(POWER)))
+    };
+    if streak < 1 || power > 7 || ASKED.load(Relaxed) & 1 << power != 0 || std::env::var("ISS_ATTACKS").is_ok_and(|v| v == "0") {
+        return;
+    }
+    ASKED.fetch_or(1 << power, Relaxed);
+    let n = core().programs.soon(of_attack(power));
+    say!("a streak begins: {n} programs of its attack made ready");
+}
 static SEEN: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// The game opened a package: its programs are read on a thread of their own, once a run.
@@ -161,6 +197,16 @@ mod tests {
 
     /// How far the rule goes that says how meshes are fed (`by_rule`), against what play joined:
     /// `ISS_GAME=<the game's folder> ISS_FED=<fetches.txt of a run> cargo test -p iss --release -- --ignored fed_by_rule --nocapture`.
+    #[test]
+    fn each_attack_has_its_programs() {
+        let used: HashSet<u64> = super::super::LISTS[1].lines().filter_map(|l| u64::from_str_radix(l.split(' ').next()?, 16).ok()).collect();
+        for power in [0, 1, 3] {
+            let l: Vec<u64> = of_attack(power).collect();
+            assert!(l.len() > 300 && l.iter().all(|k| used.contains(k)), "{power}: {}", l.len());
+        }
+        assert!(of_attack(2).next().is_none() && of_attack(4).next().is_none());
+    }
+
     #[test]
     #[ignore]
     fn fed_by_rule() {

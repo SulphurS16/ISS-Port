@@ -13,11 +13,13 @@ mod reflex;
 mod resources;
 mod rest;
 mod spread;
+#[cfg(test)]
+mod tries;
 mod swapchain;
 
 pub use anti_lag::Step as LagStep;
 pub use binary::SAYS_COMPILED;
-pub use commands::{Commands, For, Pass, Submission};
+pub use commands::{Commands, For, Pass, Submission, WHOLE_STOPS};
 pub use fault::TELL_MORE;
 pub use memory::{ASKED, MappedRange, Memory, SPARING};
 pub use pipeline::{Module, Part, Pipeline};
@@ -86,6 +88,14 @@ pub struct Gpu {
     /// The second queue's family: one for compute alone where the device has one, else drawing's own; whether it keeps time.
     pub(crate) side_family: u32,
     pub(crate) side_times: bool,
+    /// A third queue that only copies, with a count of its own, where the device has a family for that alone, and that family: the parts of the device it runs on do nothing else (`submit_copies`).
+    pub(crate) copier: Option<(Mutex<vk::Queue>, vk::Semaphore)>,
+    pub(crate) copier_family: u32,
+    /// The families buffers are shared by, where there are several.
+    shares: Vec<u32>,
+    /// The last submission of copies, and the last one drawing waited for.
+    pub(crate) copies_last: (AtomicU64, AtomicU64),
+    pub(crate) stock_copies: Mutex<commands::Stock>,
     /// A queue of that family that only puts memory behind buffers (`spread`).
     pub(crate) binds: Option<Mutex<vk::Queue>>,
     /// Recordings to be used again; those for the second queue where it is of a family of its own.
@@ -515,6 +525,7 @@ impl Gpu {
                 present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
                 reflex: f_numbers.present_id != 0 && f_waits.present_wait != 0 && dhas(ash::nv::low_latency2::NAME) && !without("reflex"),
                 anti_lag: lag && f_lag.anti_lag != 0 || anti_lag::pretended(),
+                depth_bounds: f.depth_bounds != 0 && !without("depth_bounds"),
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
                 lanes: if f13.subgroup_size_control != 0 && p_sizes.required_subgroup_size_stages.contains(vk::ShaderStageFlags::COMPUTE) { (p_sizes.min_subgroup_size, p_sizes.max_subgroup_size) } else { (p_lanes.subgroup_size, p_lanes.subgroup_size) },
@@ -630,6 +641,21 @@ impl Gpu {
             let binds_too = side_family.is_some_and(|f| f != family && families[f as usize].queue_count >= 2 && families[f as usize].queue_flags.contains(vk::QueueFlags::SPARSE_BINDING) && !without("bind_queue"));
             if let Some(f) = side_family.filter(|&f| f != family) {
                 queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..2 + binds_too as usize]));
+            }
+            // (And a queue that only copies, on engines of the card that do nothing else: what the processor wrote for a frame goes to the card by it while the one before is drawn. On the queue for
+            // compute that was the work of the same cores that draw, 0.4 ms a frame of them waiting for the bus, and small passes beside it took up to five times as long. 2026-12-30.)
+            // **On NVIDIA's cards alone**, as are the shorter waits (`WHOLE_STOPS`): what both bring was measured there, and nobody here has another maker's card to see that they bring anything on it. The
+            // others keep the ways every one of them has had. (`GPU_WITHOUT=copy_queue,fine_stops`: as they have it.)
+            let measured = p.vendor_id == 0x10de;
+            WHOLE_STOPS.store(!measured || without("fine_stops"), Relaxed);
+            let moving = vk::QueueFlags::VIDEO_DECODE_KHR | vk::QueueFlags::VIDEO_ENCODE_KHR | vk::QueueFlags::OPTICAL_FLOW_NV;
+            let copier_family = families
+                .iter()
+                .position(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER) && !q.queue_flags.intersects(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE | moving) && q.queue_count > 0)
+                .map(|i| i as u32)
+                .filter(|f| measured && !pretended && *f != family && Some(*f) != side_family && !without("copy_queue"));
+            if let Some(f) = copier_family {
+                queues.push(vk::DeviceQueueCreateInfo::default().queue_family_index(f).queue_priorities(&prio[1..2]));
             }
             let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_features(&want).push_next(&mut w11).push_next(&mut w12).push_next(&mut w13);
             if robust {
@@ -782,6 +808,18 @@ impl Gpu {
                 None => None,
             };
             let binds = side_family.filter(|_| binds_too && !pretended).map(|f| Mutex::new(dev.get_device_queue(f, 1)));
+            let copier = match copier_family {
+                Some(f) => {
+                    let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+                    let s = err("timeline", dev.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None))?;
+                    gpu_log!(0, "copies on a queue of family {f}, for copies alone");
+                    Some((Mutex::new(dev.get_device_queue(f, 0)), s))
+                }
+                None => None,
+            };
+            let mut shares = vec![family];
+            shares.extend(side_family.filter(|f| !pretended && *f != family));
+            shares.extend(copier_family);
             let table = {
                 let i = &p_index;
                 let read = i.max_descriptor_set_update_after_bind_sampled_images.min(i.max_per_stage_descriptor_update_after_bind_sampled_images);
@@ -843,6 +881,11 @@ impl Gpu {
                 open: open::Open::default(),
                 side,
                 side_family: side_family.unwrap_or(family),
+                copier,
+                copier_family: copier_family.unwrap_or(family),
+                shares,
+                copies_last: (AtomicU64::new(0), AtomicU64::new(0)),
+                stock_copies: Default::default(),
                 binds,
                 side_times: side_family.is_some_and(|f| families[f as usize].timestamp_valid_bits > 0),
                 stock: Default::default(),
@@ -935,13 +978,17 @@ impl Gpu {
         unsafe { self.dev.get_pipeline_cache_data(self.cache) }.unwrap_or_default()
     }
 
-    /// Drawing's family and the second queue's, where they differ: buffers are shared by both then.
-    pub(crate) fn families(&self) -> Option<[u32; 2]> {
-        (self.side.is_some() && self.side_family != self.family).then_some([self.family, self.side_family])
+    /// The families of the queues there are, where they differ: buffers are shared by all of them then.
+    pub(crate) fn families(&self) -> Option<&[u32]> {
+        (self.shares.len() > 1).then_some(&self.shares[..])
     }
     /// Whether work beside drawing goes to a queue for compute alone: nothing in it may use an image or draw then.
     pub fn beside_compute_only(&self) -> bool {
-        self.families().is_some()
+        self.side.is_some() && self.side_family != self.family
+    }
+    /// Whether there is a queue that only copies (`submit_copies`).
+    pub fn copies_apart(&self) -> bool {
+        self.copier.is_some()
     }
 
     /// The number the next submission gets.
@@ -962,11 +1009,11 @@ impl Gpu {
             }
         }
     }
-    /// The last submission before which all are finished, on both queues.
+    /// The last submission before which all are finished, on all queues.
     pub fn finished(&self) -> u64 {
         let main = self.count(self.timeline).unwrap_or(0);
-        let side = self.side.as_ref().and_then(|(_, s)| self.count(*s)).unwrap_or(0);
-        let v = self.open.finished([main, side]);
+        let [side, copies] = [&self.side, &self.copier].map(|q| q.as_ref().and_then(|(_, s)| self.count(*s)).unwrap_or(0));
+        let v = self.open.finished([main, side, copies]);
         self.finished.fetch_max(v, AcqRel).max(v)
     }
 
@@ -984,13 +1031,15 @@ impl Gpu {
         // SAFETY: the device's own semaphores.
         let count = |s: vk::Semaphore| unsafe { self.dev.get_semaphore_counter_value(s) };
         format!(
-            "submissions: {} given out, {}; drawing's queue is at {:?}, the one beside at {:?}; the last with data {}, the last beside {}",
+            "submissions: {} given out, {}; drawing's queue is at {:?}, the one beside at {:?}, copies at {:?}; the last with data {}, the last beside {}, the last of copies {}",
             self.open.last(),
             self.open.told(),
             count(self.timeline),
             self.side.as_ref().map(|s| count(s.1)),
+            self.copier.as_ref().map(|s| count(s.1)),
             self.uploads_last.load(Acquire),
-            self.side_last.0.load(Acquire)
+            self.side_last.0.load(Acquire),
+            self.copies_last.0.load(Acquire)
         )
     }
     /// Whether the device has finished submission `n`, on the queue it went to.
@@ -1007,10 +1056,11 @@ impl Gpu {
         if self.finished() >= n {
             return true;
         }
-        let on = match (self.open.on(n), &self.side) {
-            (Some(open::BESIDE), Some((_, side))) => *side,
-            (Some(_), _) => self.timeline,
-            (None, _) => return true,
+        let on = match (self.open.on(n), &self.side, &self.copier) {
+            (Some(open::BESIDE), Some((_, side)), _) => *side,
+            (Some(open::COPIES), _, Some((_, copies))) => *copies,
+            (Some(_), ..) => self.timeline,
+            (None, ..) => return true,
         };
         let (s, v) = ([on], [n]);
         let begin = std::time::Instant::now();

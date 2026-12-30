@@ -1418,8 +1418,9 @@ pub fn timed(l: &mut Vec<Submission>) -> Took {
     let (Ok(mut first), Ok(mut last)) = (g.commands(), g.commands()) else { return None };
     first.note_time(a);
     last.note_time(b);
-    // (What puts data onto the card stays in front: `Submission::as_uploads`.)
-    l.insert(1.min(l.len()), first.finish());
+    // (What puts data onto the card stays in front: `Submission::as_uploads`. Where the card copies that by itself there is none, and the first recording may leave a pass open for the second to go on with:
+    // nothing may come between those two.)
+    l.insert(l.iter().take_while(|s| s.uploads()).count(), first.finish());
     l.push(last.finish());
     Some([a, b])
 }

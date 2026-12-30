@@ -106,14 +106,17 @@ impl Swapchain {
             }
         }
         g.wait(g.next_submission() - 1);
-        // (Presents are over once an empty submission behind them on their queue is.)
-        // SAFETY: the queue is held where it is used, the fence is this function's own.
-        unsafe {
-            let Ok(f) = g.dev.create_fence(&Default::default(), None) else { return };
-            if g.with_shows(|q| g.dev.queue_submit(q, &[], f).is_ok()) {
-                let _ = g.dev.wait_for_fences(&[f], true, 5_000_000_000);
+        // (Presents are over once an empty submission behind them on their queue is: on the display's, and on the one that draws (`present`, `behind`).)
+        for beside in [true, false].into_iter().filter(|b| *b || g.shows_beside()) {
+            // SAFETY: the queue is held where it is used, the fence is this function's own.
+            unsafe {
+                let Ok(f) = g.dev.create_fence(&Default::default(), None) else { return };
+                let empty = |q| g.dev.queue_submit(q, &[], f).is_ok();
+                if if beside { g.with_shows(empty) } else { g.with_queue(empty) } {
+                    let _ = g.dev.wait_for_fences(&[f], true, 5_000_000_000);
+                }
+                g.dev.destroy_fence(f, None);
             }
-            g.dev.destroy_fence(f, None);
         }
     }
     /// The images and what goes with them go, `quiet` by now.
@@ -253,14 +256,20 @@ impl Swapchain {
         }
     }
 
-    /// Hands an image over, its work submitted. May wait for the display. `number`: the picture's (`on_screen`), each higher than the one before.
-    pub fn present(&mut self, i: usize, number: u64) -> Result<(), Refusal> {
+    /// Hands an image over, its work submitted. May wait for the display. `number`: the picture's (`on_screen`), each higher than the one before. `behind`: on the queue that drew it, right behind
+    /// that; else on the one for the display alone (`Gpu::shows_beside`), and the image has to be finished by then.
+    ///
+    /// Overlays and recorders of other programs put themselves into this call, and draw on the image or copy it by the queue it is handed over on. RivaTuner's takes the picture for finished once all that
+    /// came on that queue before is, and doesn't wait for what the picture itself waits for: one that the other queue still draws comes down on top of the overlay. (Found by the owner in their First
+    /// Light port, its f074c12, 2026-12-30.)
+    pub fn present(&mut self, i: usize, number: u64, behind: bool) -> Result<(), Refusal> {
         let (w, s, k, n) = ([self.ready[i]], [self.raw], [i as u32], [number]);
         let mut numbers = vk::PresentIdKHR::default().present_ids(&n);
         let info = vk::PresentInfoKHR::default().wait_semaphores(&w).swapchains(&s).image_indices(&k);
         let info = if self.gpu.caps.present_wait { info.push_next(&mut numbers) } else { info };
         // SAFETY: the queue is held; the image was taken and drawn.
-        let suboptimal = self.gpu.with_shows(|q| unsafe { self.gpu.swap.queue_present(q, &info) }).map_err(|e| refusal(e, "present"))?;
+        let hand = |q| unsafe { self.gpu.swap.queue_present(q, &info) };
+        let suboptimal = if behind { self.gpu.with_queue(hand) } else { self.gpu.with_shows(hand) }.map_err(|e| refusal(e, "present"))?;
         if suboptimal {
             // (Shown, but not as well as it could be. Some say so for good: made again only for another size.)
             // SAFETY: plain query.

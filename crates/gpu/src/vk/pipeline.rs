@@ -321,8 +321,8 @@ impl Gpu {
             D::DEPTH_BIAS,
             D::BLEND_CONSTANTS,
         ];
-        // (The last two only where the device has them.)
-        let dynamic: Vec<_> = dynamic.into_iter().chain(self.caps.dynamic_clamp.then_some(D::DEPTH_CLAMP_ENABLE_EXT)).chain(self.caps.loops_told.then_some(D::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT)).collect();
+        // (The last few only where the device has them.)
+        let dynamic: Vec<_> = dynamic.into_iter().chain(self.caps.dynamic_clamp.then_some(D::DEPTH_CLAMP_ENABLE_EXT)).chain(self.caps.depth_bounds.then_some([D::DEPTH_BOUNDS_TEST_ENABLE, D::DEPTH_BOUNDS]).into_iter().flatten()).chain(self.caps.loops_told.then_some(D::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT)).collect();
         let dy = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
         let depth = vk_format(d.depth);
         let stencil = if d.depth.class() == FormatClass::DepthStencil { depth } else { vk::Format::UNDEFINED };

@@ -81,15 +81,18 @@ struct Drawn {
     image: usize,
     submission: u64,
     of: Place,
-    /// The moment it shows, and whether it is held for that.
+    /// The moment it shows, and whether it is held for that; whether it goes out at once, for the makers' own ways of low latency.
     moment: Instant,
     held: bool,
+    at_once: bool,
     film: Option<(usize, i64)>,
 }
 static SCREEN: OnceLock<Screen> = OnceLock::new();
 /// The window's size as it was last told; its images are of another one, or wrong otherwise; how frames wait for the display.
 static SIZE: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 static STALE: AtomicBool = AtomicBool::new(false);
+/// (`finished off` in a list of steps, to compare: whether a picture is handed over only once the card has finished it, `Screen::run`.)
+pub static FINISHED: AtomicBool = AtomicBool::new(true);
 static MODE: Mutex<Present> = Mutex::new(Present::Wait);
 /// Whether pictures really wait for the display's steps: a driver may not have the way asked for.
 static WAITS: AtomicBool = AtomicBool::new(true);
@@ -380,9 +383,10 @@ impl Screen {
         let version = images.version;
         drop(images);
         // (The makers' own ways of beginning frames late count on pictures going out at once.)
-        let held = !hurried && !matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost | begins::Way::AntiLag);
+        let at_once = matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost | begins::Way::AntiLag);
+        let held = !hurried && !at_once;
         self.open.fetch_add(1, Relaxed);
-        self.drawn.lock().unwrap().push_back(Drawn { version, image: next, submission, of, moment, held, film: crate::movies::on_the_screen() });
+        self.drawn.lock().unwrap().push_back(Drawn { version, image: next, submission, of, moment, held, at_once, film: crate::movies::on_the_screen() });
         self.more.notify_one();
         Ok(true)
     }
@@ -412,6 +416,13 @@ impl Screen {
                 late = turn == needed;
                 sys::time::sleep_until(p.moment + turn);
             }
+            // (**Finished first**, wherever the display has a queue of its own: what other programs draw on a picture as it is handed over, RivaTuner's overlay for one, comes under it else
+            // (`Swapchain::present`). What has to go out at once goes behind the work that draws it, on the same queue, as in most games. From the owner's First Light port, f074c12, which had the wait from
+            // here: with Reflex, V-Sync's own steps and on loading screens pictures still went out unfinished until 2026-12-30.)
+            let apart = FINISHED.load(Relaxed) && core().g.shows_beside();
+            if apart && !p.at_once {
+                core().g.wait(p.submission);
+            }
             before = Some(p.moment);
             let now = Instant::now();
             {
@@ -427,7 +438,7 @@ impl Screen {
                     images.reflex_mark(number, Mark::PresentBegin);
                 }
                 begins::presents(number);
-                let went = images.present(p.image, number);
+                let went = images.present(p.image, number, apart && p.at_once);
                 if reflex {
                     images.reflex_mark(number, Mark::PresentEnd);
                 }

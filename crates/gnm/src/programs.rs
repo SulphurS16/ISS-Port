@@ -85,6 +85,10 @@ impl Program {
     pub fn settled(&self) -> bool {
         self.looks.load(Relaxed) == 0
     }
+    /// Whether its work goes by the formats of its buffers. None: it hasn't been looked at yet.
+    pub fn goes_by_formats(&self) -> Option<bool> {
+        self.shader.get().map(|s| s.as_ref().is_some_and(|s| !s.formats.is_empty()))
+    }
     /// Whether it was made again for its images.
     #[inline]
     pub fn again(&self) -> bool {
@@ -313,7 +317,8 @@ pub static BEHIND: OnceLock<fn(bool)> = OnceLock::new();
 const TAKING: usize = 5;
 /// Which of the programs that the store has stay on the disk until they are asked for: 0 those nobody has seen used, 1 also those used only here and there, 2 all. (What the driver has of a program
 /// it keeps, a third of a megabyte of the PC's memory each and some of the card's: more than a gigabyte in the city, where a third of it is drawn with. From the disk one is there in half a
-/// millisecond. After the owner's First Light port. `PORT_LEAVE=<n>`, or `leave <n>` in a script, to compare.)
+/// millisecond. After the owner's First Light port. A PC with memory to spare has the first two made: a fight's first seconds use some hundreds nobody has used before, half a millisecond of some
+/// frame each (`iss`, `graphics::start`; until 2026-12-30 all stayed there on every PC). `PORT_LEAVE=<n>`, or `leave <n>` in a script, to compare.)
 pub static LEAVE: std::sync::LazyLock<AtomicUsize> = std::sync::LazyLock::new(|| AtomicUsize::new(std::env::var("PORT_LEAVE").ok().and_then(|v| v.parse().ok()).unwrap_or(2)));
 /// Programs left there since the start; those of them that a draw asked for.
 pub static LEFT: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
@@ -455,6 +460,20 @@ impl Programs {
     /// A program read from a package before the game uses it: helpers make it when nothing else waits.
     pub fn add_later(&self, name: &str, source: shaders::Program) -> &'static Program {
         self.put(name, source, When::Later)
+    }
+    /// These are about to be used: those that stayed on the disk (`LEAVE`) are taken from there by the helpers. How many that are.
+    pub fn soon(&self, keys: impl Iterator<Item = u64>) -> usize {
+        let there: Vec<_> = {
+            let l = self.by_hash.lock();
+            keys.filter_map(|k| l.get(&k).copied()).filter(|p| p.left.swap(false, Relaxed)).collect()
+        };
+        let n = there.len();
+        if n > 0 {
+            self.later.lock()[0].extend(there);
+            let _q = self.queue.lock();
+            self.more.notify_all();
+        }
+        n
     }
     fn put(&self, name: &str, source: shaders::Program, when: When) -> &'static Program {
         let later = when != When::Now;
@@ -738,12 +757,12 @@ impl Programs {
     }
     /// Opens the store of what earlier runs made, before any program is there. `writes`: what this one makes goes into it.
     pub fn keep_made(&self, file: &std::path::Path, writes: bool) {
-        // (Which translator, told what of the device. Programs changed to look for faults aren't for keeping.)
+        // (Which translator, told what of the device, and what of a pipeline is told while recording. Programs changed to look for faults aren't for keeping.)
         if std::env::var_os("PORT_SHOW").is_some() {
             return;
         }
         let c = &self.g.caps;
-        let mark = format!("{} {:?} {:?}", shaders::VERSION, self.options, (c.parts, c.lanes)).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        let mark = format!("{} {:?} {:?}", shaders::VERSION, self.options, (c.parts, c.lanes, c.depth_bounds)).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
         self.store_made.open(file, mark, writes);
         if writes {
             self.g.version(mark);

@@ -14,12 +14,18 @@ use super::calls::{queue, rd};
 use super::{calls, core, placement};
 use crate::say;
 use gnm::gpu::Buffer;
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex, OnceLock};
 use sys::{Access, memory};
 
-const AT: usize = 0x22_0000_0000;
+/// In these 4 GiB it lies: at their beginning, unless something of the system's is there (`memory::take_within`).
+const IN: usize = 0x22_0000_0000;
 const SIZE: usize = 64 << 20;
+static FROM: AtomicUsize = AtomicUsize::new(IN);
+#[inline]
+fn from() -> usize {
+    FROM.load(Relaxed)
+}
 /// The block as the card sees the processor's side of it. None: there is none (the pieces lie in the shared block then).
 static VIEW: OnceLock<Option<Arc<Buffer>>> = OnceLock::new();
 /// How much of it is given out.
@@ -31,11 +37,15 @@ fn view() -> Option<&'static Arc<Buffer>> {
         if std::env::var("ISS_BOTH").is_ok_and(|v| v == "0") {
             return None;
         }
-        let there = memory::take(AT, SIZE).is_some_and(|at| memory::fill(at, SIZE, Access::Write));
+        let place = memory::take_within(IN, SIZE).filter(|at| memory::fill(*at, SIZE, Access::Write));
+        if let Some(at) = place {
+            FROM.store(at, Relaxed);
+        }
+        let there = place.is_some();
         // SAFETY: memory taken just now, for good.
-        let view = there.then(|| unsafe { core().g.import(AT as *mut u8, SIZE as u64) });
+        let view = there.then(|| unsafe { core().g.import(from() as *mut u8, SIZE as u64) });
         match view {
-            Some(Ok(b)) if placement::on_the_card(AT, SIZE) => Some(Arc::new(b)),
+            Some(Ok(b)) if placement::on_the_card(from(), SIZE) => Some(Arc::new(b)),
             Some(Err(e)) => {
                 say!("the effects and lamps are read over the bus: {e}");
                 None
@@ -50,17 +60,17 @@ fn view() -> Option<&'static Arc<Buffer>> {
 }
 /// Where it lies, for tests that look through memory.
 pub fn block() -> (usize, usize) {
-    (AT, if VIEW.get().is_some_and(|v| v.is_some()) { SIZE } else { 0 })
+    (from(), if VIEW.get().is_some_and(|v| v.is_some()) { SIZE } else { 0 })
 }
 pub fn holds(at: u64) -> bool {
-    at.wrapping_sub(AT as u64) < SIZE as u64
+    at.wrapping_sub(from() as u64) < SIZE as u64
 }
 /// A piece of it; None: there is none, or it is full.
 pub fn take(size: u64, align: u64) -> Option<u64> {
     view()?;
     let begin = |v: u64| v.next_multiple_of(align.max(256));
     let before = GIVEN.fetch_update(AcqRel, Relaxed, |v| (begin(v) + size <= SIZE as u64).then(|| begin(v) + size)).ok()?;
-    Some(AT as u64 + begin(before))
+    Some(from() as u64 + begin(before))
 }
 
 /// What the game has at a place goes to the card before the next work handed over.
@@ -69,7 +79,7 @@ fn send(at: u64, n: u64) {
     if n == 0 || !holds(at) || !holds(at + n - 1) {
         return;
     }
-    core().arena.share(v, at - AT as u64, at, n);
+    core().arena.share(v, at - from() as u64, at, n);
     SENT.fetch_add(n, Relaxed);
     if *placement::LATE {
         // SAFETY: the block's memory, readable all the time.
@@ -213,7 +223,7 @@ host::for_game! {
     fn last_of_effects(q: usize) -> u32 {
         let w = std::mem::take(&mut *WANTED.lock().unwrap());
         if let Some(v) = VIEW.get().and_then(|v| v.as_ref()) {
-            let l: Vec<(u64, u64, u64)> = w.into_iter().filter(|x| x.1 > 0 && holds(x.0) && holds(x.0 + x.1 - 1)).map(|(at, n)| (at, at - AT as u64, n)).collect();
+            let l: Vec<(u64, u64, u64)> = w.into_iter().filter(|x| x.1 > 0 && holds(x.0) && holds(x.0 + x.1 - 1)).map(|(at, n)| (at, at - from() as u64, n)).collect();
             BACK.fetch_add(l.iter().map(|x| x.2).sum(), Relaxed);
             if *placement::LATE {
                 CAME.lock().unwrap().extend(l.iter().map(|x| (x.0, x.0 + x.2)));

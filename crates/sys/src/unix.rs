@@ -282,6 +282,12 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
     None
 }
 
+pub fn worked_by_all() -> Option<std::time::Duration> {
+    // (`cpu`, then hundredths of a second: at work for programs, for polite ones, for the system, idle, waiting for a disk, interrupts of both kinds, ...)
+    let l = std::fs::read_to_string("/proc/stat").ok()?;
+    let n: Vec<u64> = l.lines().next()?.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    (n.len() >= 5).then(|| std::time::Duration::from_millis((n.iter().take(8).sum::<u64>() - n[3] - n[4]) * 10))
+}
 pub fn worked() -> Option<std::time::Duration> {
     // SAFETY: plain numbers in and out.
     unsafe {

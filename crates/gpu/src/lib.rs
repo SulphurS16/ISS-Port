@@ -10,7 +10,7 @@ mod format;
 mod vk;
 
 pub use format::{Format, FormatClass};
-pub use vk::{ASKED, BINARIES, SAYS_COMPILED, SPARING};
+pub use vk::{ASKED, BINARIES, SAYS_COMPILED, SPARING, WHOLE_STOPS};
 pub use vk::{
     Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
@@ -53,6 +53,8 @@ pub struct Caps {
     pub anti_lag: bool,
     /// Whether depth is clamped instead of clipped is set while recording (`Commands::clamp_depth`), not in the pipeline.
     pub dynamic_clamp: bool,
+    /// A draw can be kept to where the depth that is there lies between two (`RasterState::bounds`).
+    pub depth_bounds: bool,
     /// Pixel programs can read a triangle's three corners.
     pub barycentric: bool,
     /// The fewest and most lanes a compute program's subgroup can be asked to have, and how many it has unasked.
@@ -155,14 +157,17 @@ pub enum Access {
     Present,
     /// Indices, constants, indirect arguments.
     Input,
-    /// Everything compute programs do: read and write, their groups counted by the card; and small writes among them.
+    /// Everything compute programs do: read and write; and small writes among them.
     Compute,
     /// Triangles are sorted for rays: read, and the trees written.
     Build,
     /// Rays are sent, by programs of any stage.
     Trace,
-    /// Everything on the card: a full stop between all that comes before and all that comes after.
+    /// All that programs, targets and copies do: a full stop between what comes before and what comes after. How many draws or groups the card counted is seen by those that need it alone
+    /// (`Commands::counts`).
     All,
+    /// Everything there is on the card, for work of others that nobody here knows.
+    Others,
     /// The same, and the processor sees what was written before it is told of anything that comes after (a word in its memory, or that a submission is done). Vulkan shows it nothing unless a barrier
     /// names it (`examples/seen.rs`).
     Seen,
@@ -305,6 +310,8 @@ pub struct RasterState {
     pub stencil_ref: u8,
     /// Which targets of its own pass a draw reads: 1 colours, 2 depth and stencil (`Caps::loops_told`).
     pub own: u8,
+    /// Drawn only where the depth that is there lies between these two (`Caps::depth_bounds`; elsewhere it is drawn everywhere).
+    pub bounds: Option<[f32; 2]>,
 }
 
 /// What happens to a target when a pass begins.

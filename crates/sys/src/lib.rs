@@ -10,6 +10,7 @@ mod own;
 mod own;
 
 pub mod cores;
+pub mod pieces;
 pub mod spans;
 
 /// What may be done with memory.
@@ -33,6 +34,13 @@ pub mod memory {
     /// Address space with nothing in it: exactly there, or anywhere for 0. None: something lies there already.
     pub fn take(at: usize, size: usize) -> Option<usize> {
         own::take(at, pages(size))
+    }
+    /// The same within the 4 GiB from `window` on: at their beginning, or wherever else in them there is room. The system puts a program's stacks and libraries at places chosen by chance, so whoever
+    /// wants one place and no other goes without it once in some thousand starts. (Seen 2026-12-30: what the game writes for each frame had no place of its own then, the card read all of it over the
+    /// bus, and the game ran at 14 frames a second until it was started again.)
+    pub fn take_within(window: usize, size: usize) -> Option<usize> {
+        const STEP: usize = 256 << 20;
+        (0..(4 << 30) / STEP).map(|i| window + i * STEP).filter(|at| at + size <= window + (4 << 30)).find_map(|at| take(at, size))
     }
     /// Puts memory into address space taken before: zeroes, and only as much of it as is touched costs anything.
     pub fn fill(at: usize, size: usize, access: Access) -> bool {
@@ -329,6 +337,11 @@ pub fn worked() -> Option<std::time::Duration> {
     own::worked()
 }
 
+/// The same for every program together: what others had of the processor meanwhile is that less `worked`. (From the owner's First Light port, `crates/sys/src/cores.rs`.)
+pub fn worked_by_all() -> Option<std::time::Duration> {
+    own::worked_by_all()
+}
+
 /// Ends the program at once, whatever its threads are doing: a game's go on until the last moment, and what they use must not be
 /// taken away from under them. (Nothing is tidied up: files that matter have to be written before.)
 pub fn leave(code: i32) -> ! {
@@ -544,6 +557,20 @@ pub fn counter() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_that_is_taken_isnt_the_only_one() {
+        const WINDOW: usize = 0x27_0000_0000;
+        let (n, mine) = (160 << 20, 0x1_0000);
+        // Something of the system's in the first place and in the second.
+        let theirs: Vec<usize> = [32 << 20, (256 << 20) + (1 << 20)].iter().filter_map(|o| memory::take(WINDOW + o, mine)).collect();
+        let at = memory::take_within(WINDOW, n).unwrap();
+        assert!(at >= WINDOW + (512 << 20) && at + n <= WINDOW + (4 << 30));
+        assert!(memory::fill(at, n, Access::Write) && memory::give_back(at, n));
+        theirs.into_iter().for_each(|t| assert!(memory::give_back(t, mine)));
+        let at = memory::take_within(WINDOW, n).unwrap();
+        assert!(at == WINDOW && memory::give_back(at, n));
+    }
 
     #[test]
     fn memory_is_taken_filled_and_given_back() {

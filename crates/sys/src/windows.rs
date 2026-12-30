@@ -676,6 +676,17 @@ pub fn memory_of_this_program() -> Option<(u64, u64)> {
     (ok != 0).then_some((c.PrivateUsage as u64, c.WorkingSetSize as u64))
 }
 
+pub fn worked_by_all() -> Option<std::time::Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 3];
+    let [idle, kernel, user] = &mut t;
+    // SAFETY: room for each of the three it writes.
+    let ok = unsafe { GetSystemTimes(idle, kernel, user) };
+    let ticks = |t: &FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+    // (100 ns each. Being idle counts among the system's own.)
+    (ok != 0).then(|| std::time::Duration::from_nanos((ticks(&t[1]) + ticks(&t[2])).saturating_sub(ticks(&t[0])) * 100))
+}
 pub fn worked() -> Option<std::time::Duration> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetProcessTimes;

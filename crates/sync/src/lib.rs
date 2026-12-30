@@ -201,7 +201,22 @@ pub struct Idle {
     asleep: AtomicU32,
     /// All of them, awake or not.
     all: AtomicU32,
+    /// One of them looks out for the rest.
+    lookout: AtomicU32,
     patience: Patience,
+}
+/// So long (microseconds) the first of them that has nothing to do looks out: longer than any stretch of a busy frame without work for them. Having the system wake somebody costs who asks for it
+/// 5 us, a dozen times a frame on a game's main thread, and whoever is woken comes some 10 later. One who looks out comes by itself, and wakes the next. Only where the processor runs twelve
+/// threads and more at once.
+const LOOKOUT: u64 = 1000;
+static LOOKOUTS: AtomicU32 = AtomicU32::new(1);
+/// (To compare: 0 for none.)
+pub fn lookouts(n: u32) {
+    LOOKOUTS.store(n, Relaxed);
+}
+fn may_look_out() -> bool {
+    static ROOM: OnceLock<bool> = OnceLock::new();
+    LOOKOUTS.load(Relaxed) != 0 && *ROOM.get_or_init(|| std::thread::available_parallelism().is_ok_and(|n| n.get() >= 12))
 }
 impl Default for Idle {
     fn default() -> Idle {
@@ -210,7 +225,7 @@ impl Default for Idle {
 }
 impl Idle {
     pub const fn new() -> Idle {
-        Idle { asleep: AtomicU32::new(0), all: AtomicU32::new(0), patience: Patience::new() }
+        Idle { asleep: AtomicU32::new(0), all: AtomicU32::new(0), lookout: AtomicU32::new(0), patience: Patience::new() }
     }
     fn key(&self) -> usize {
         self as *const _ as usize
@@ -222,14 +237,36 @@ impl Idle {
         }
         let t = Instant::now();
         self.all.fetch_add(1, SeqCst);
-        if !self.patience.awake(&there) {
+        let looks_out = may_look_out() && self.lookout.compare_exchange(0, 1, SeqCst, SeqCst).is_ok();
+        let came = if looks_out {
+            let most = longest.min(Duration::from_micros(LOOKOUT));
+            let came = loop {
+                if (0..16).any(|_| {
+                    std::hint::spin_loop();
+                    there()
+                }) {
+                    break true;
+                }
+                if t.elapsed() >= most {
+                    break false;
+                }
+            };
+            self.lookout.store(0, SeqCst);
+            // (Whoever brought something until here counted on this one.)
+            came || there()
+        } else {
+            self.patience.awake(&there)
+        };
+        if !came {
             self.asleep.fetch_add(1, SeqCst);
             // SAFETY: the closures neither panic nor park.
             unsafe { park(self.key(), || !there(), || {}, |_, _| {}, DEFAULT_PARK_TOKEN, Some(t + longest)) };
             self.asleep.fetch_sub(1, SeqCst);
         }
         self.all.fetch_sub(1, SeqCst);
-        self.patience.took(t.elapsed());
+        if !looks_out {
+            self.patience.took(t.elapsed());
+        }
     }
     /// How many have nothing to do now.
     pub fn many(&self) -> u32 {
@@ -237,6 +274,8 @@ impl Idle {
     }
     /// Wakes at most `n` of those asleep. (What they look for is there already.)
     pub fn wake(&self, n: u32) {
+        // (The one who looks out comes by itself.)
+        let n = n.saturating_sub(self.lookout.load(SeqCst));
         for _ in 0..n.min(self.asleep.load(SeqCst)) {
             // SAFETY: as in `wait`.
             unsafe { unpark_one(self.key(), |_| DEFAULT_UNPARK_TOKEN) };

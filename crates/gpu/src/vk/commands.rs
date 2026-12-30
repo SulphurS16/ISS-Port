@@ -1,7 +1,7 @@
 //! Recording and submitting. One recording has one thread; different ones are made in parallel.
 
 use super::pipeline::{compare_index, stencil_op};
-use super::open::{BESIDE, MAIN};
+use super::open::{BESIDE, COPIES, MAIN};
 use super::resources::{Buffer, Image, View, compare};
 use super::{Gpu, Pipeline, err};
 use crate::gpu_log;
@@ -23,18 +23,22 @@ pub struct Commands {
     images: Vec<vk::ImageMemoryBarrier2<'static>>,
     /// Stages and accesses of memory barriers asked for since the last `barriers`.
     memory: vk::MemoryBarrier2<'static>,
-    /// For the second queue's family, which computes only.
+    /// For the second queue's family, which computes only; for the third's, which only copies (then both).
     pub(crate) compute_only: bool,
+    copies_only: bool,
     again: bool,
     begun: Option<Begun>,
     /// Images with a layout of their own that are out of it just now (`Image::apart`).
     out: Vec<vk::Image>,
+    /// Something was waited for without the card's front end being told of it (`counts`); as a recording begins nobody knows. And whether the pass under way was only taken up again here.
+    owed: bool,
+    resumed: bool,
 }
 /// One that is thrown away unfinished may be begun again.
 impl Drop for Commands {
     fn drop(&mut self) {
         if let Some(r) = self.r.take() {
-            self.gpu.stock(self.compute_only).lock().give(0, r);
+            self.gpu.stock(self.compute_only, self.copies_only).lock().give(0, r);
         }
     }
 }
@@ -54,6 +58,7 @@ struct Held {
     r: Option<Recorder>,
     gpu: &'static Gpu,
     compute_only: bool,
+    copies_only: bool,
     /// The last submission it was part of.
     last: AtomicU64,
     /// It may be submitted again: what it names has to stay until nobody has it any more.
@@ -101,9 +106,13 @@ impl Submission {
         self.uploads = true;
         self
     }
+    /// Whether it does (`as_uploads`).
+    pub fn uploads(&self) -> bool {
+        self.uploads
+    }
     /// One that couldn't even be begun: what is sent with it is left out as with one the driver had no memory for.
     pub fn missing(gpu: &'static Gpu) -> Submission {
-        Submission { held: Arc::new(Held { r: None, gpu, compute_only: false, last: AtomicU64::new(0), again: false, begun: None, broken: true }), uploads: false }
+        Submission { held: Arc::new(Held { r: None, gpu, compute_only: false, copies_only: false, last: AtomicU64::new(0), again: false, begun: None, broken: true }), uploads: false }
     }
     /// It isn't whole and is never sent.
     pub fn broken(&self) -> bool {
@@ -120,12 +129,13 @@ impl Submission {
     }
 }
 
-/// What a recording is for (`Gpu::surely`): sent once, as often as wanted, or beside drawing.
+/// What a recording is for (`Gpu::surely`): sent once, as often as wanted, beside drawing, or for copies between buffers alone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum For {
     Once,
     Again,
     Beside,
+    Copies,
 }
 
 /// So long what the driver has no memory for is asked for again: what other programs hold comes and goes, and what the device is done with comes back.
@@ -153,7 +163,7 @@ fn breaks() -> bool {
 impl Drop for Held {
     fn drop(&mut self) {
         if let Some(r) = self.r.take() {
-            self.gpu.stock(self.compute_only).lock().give(self.last.load(Acquire), r);
+            self.gpu.stock(self.compute_only, self.copies_only).lock().give(self.last.load(Acquire), r);
         }
     }
 }
@@ -168,6 +178,7 @@ pub struct Pass<'a> {
     pub layers: u32,
 }
 
+pub static WHOLE_STOPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Stages, accesses and layout of an access. (Every image stays in the general layout but a window's: the programs find
 /// textures by themselves, so nobody here knows which ones a draw reads.)
 fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
@@ -175,6 +186,8 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
     let shaders = S::PRE_RASTERIZATION_SHADERS | S::FRAGMENT_SHADER | S::COMPUTE_SHADER;
     let tests = S::EARLY_FRAGMENT_TESTS | S::LATE_FRAGMENT_TESTS;
     match a {
+        Access::All if WHOLE_STOPS.load(Relaxed) => of(Access::Others),
+
         Access::Nothing => (S::NONE, A::NONE, L::UNDEFINED),
         Access::Read => (shaders, A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ, L::GENERAL),
         Access::Storage => (shaders, A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE, L::GENERAL),
@@ -185,17 +198,29 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
         Access::CopyTo => (S::ALL_TRANSFER, A::TRANSFER_WRITE, L::GENERAL),
         Access::Present => (S::NONE, A::NONE, L::PRESENT_SRC_KHR),
         Access::Input => (S::INDEX_INPUT | S::DRAW_INDIRECT | shaders, A::INDEX_READ | A::UNIFORM_READ | A::INDIRECT_COMMAND_READ | A::SHADER_STORAGE_READ, L::GENERAL),
-        Access::Compute => (
-            S::COMPUTE_SHADER | S::DRAW_INDIRECT | S::ALL_TRANSFER,
-            A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::INDIRECT_COMMAND_READ | A::TRANSFER_READ | A::TRANSFER_WRITE,
+        Access::Compute if WHOLE_STOPS.load(Relaxed) => (
+            S::COMPUTE_SHADER | S::ALL_TRANSFER | COUNTS.0,
+            A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | COUNTS.1,
             L::GENERAL,
         ),
+        Access::Compute => (S::COMPUTE_SHADER | S::ALL_TRANSFER, A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::TRANSFER_READ | A::TRANSFER_WRITE, L::GENERAL),
         Access::Build => (S::ACCELERATION_STRUCTURE_BUILD_KHR, A::ACCELERATION_STRUCTURE_READ_KHR | A::ACCELERATION_STRUCTURE_WRITE_KHR | A::SHADER_READ, L::GENERAL),
         Access::Trace => (shaders, A::ACCELERATION_STRUCTURE_READ_KHR, L::GENERAL),
-        Access::All => (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE, L::GENERAL),
+        Access::All => (
+            shaders | tests | S::COLOR_ATTACHMENT_OUTPUT | S::INDEX_INPUT | S::ALL_TRANSFER,
+            A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::INDEX_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | A::COLOR_ATTACHMENT_READ | A::COLOR_ATTACHMENT_WRITE | A::DEPTH_STENCIL_ATTACHMENT_READ | A::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            L::GENERAL,
+        ),
+        Access::Others => (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE, L::GENERAL),
         Access::Seen => (S::ALL_COMMANDS | S::HOST, A::MEMORY_READ | A::MEMORY_WRITE | A::HOST_READ, L::GENERAL),
     }
 }
+
+/// What the card's front end reads by itself before any program runs: of draws and groups the card counted, how many. A wait that it takes part in costs twice to three times as much as any other
+/// (between two small passes 3.3 us for 1.5, between two steps 2.8 for 0.9, on an RTX 4090; `stops`), and a frame has 140 of them. So it takes part only where something of that kind follows
+/// (`Commands::counts`). Until 2026-12-30 each wait was for everything the card has: a tenth of the city's frame.
+/// (`WHOLE_STOPS`, `stops whole|fine` in a script: as it was, to compare.)
+const COUNTS: (vk::PipelineStageFlags2, vk::AccessFlags2) = (vk::PipelineStageFlags2::DRAW_INDIRECT, vk::AccessFlags2::INDIRECT_COMMAND_READ);
 
 /// Of an access, what a queue for compute alone has: its stages and what they do.
 fn computing((s, a, l): (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
@@ -204,6 +229,13 @@ fn computing((s, a, l): (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLay
     let does = A::SHADER_READ | A::SHADER_WRITE | A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::INDIRECT_COMMAND_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | A::HOST_READ | A::HOST_WRITE | A::MEMORY_READ | A::MEMORY_WRITE;
     let s = s & stages;
     (s, if s.is_empty() { A::NONE } else { a & does }, l)
+}
+
+/// The same for one that only copies.
+fn copying((s, a, l): (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
+    use vk::{AccessFlags2 as A, PipelineStageFlags2 as S};
+    let s = s & (S::ALL_TRANSFER | S::HOST | S::ALL_COMMANDS);
+    (s, if s.is_empty() { A::NONE } else { a & (A::TRANSFER_READ | A::TRANSFER_WRITE | A::HOST_READ | A::HOST_WRITE | A::MEMORY_READ | A::MEMORY_WRITE) }, l)
 }
 
 const WRITES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
@@ -264,6 +296,7 @@ impl Gpu {
                 For::Once => self.commands(),
                 For::Again => self.commands_again(),
                 For::Beside => self.commands_beside(),
+                For::Copies => self.commands_for_copies(),
             };
             match c {
                 Ok(mut c) => {
@@ -300,7 +333,7 @@ impl Gpu {
     /// Recordings that wait to be used again give their memory back.
     fn make_room(&self) {
         let done = self.finished();
-        let l: Vec<Recorder> = [&self.stock, &self.stock_beside].into_iter().flat_map(|s| s.lock().all(done)).collect();
+        let l: Vec<Recorder> = [&self.stock, &self.stock_beside, &self.stock_copies].into_iter().flat_map(|s| s.lock().all(done)).collect();
         l.into_iter().for_each(|r| self.away(r));
     }
     /// A recording nobody uses any more goes. **First its memory back, then its pool**: it may be begun already, and NVIDIA's driver, 621.40, gives the memory of a pool that goes with a recording under
@@ -330,7 +363,7 @@ impl Gpu {
             Some(r) => r,
             None => self.begin(free)?,
         };
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, again: false, begun: Some(self.begun()), out: Vec::new() })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
     }
 
     /// A new recording that may be submitted more than once.
@@ -338,7 +371,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock.lock().take(done);
         let r = self.begin_as(free, self.family, vk::CommandBufferUsageFlags::SIMULTANEOUS_USE)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, again: true, begun: Some(self.begun()), out: Vec::new() })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: true, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
     }
 
     /// A new recording for the second queue (`submit_beside`): of its family where that isn't drawing's.
@@ -349,12 +382,23 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock_beside.lock().take(done);
         let r = self.begin_on(free, self.side_family)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, again: false, begun: Some(self.begun()), out: Vec::new() })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
+    }
+
+    /// A new recording for the queue that only copies (`submit_copies`); where there is none, for the second queue.
+    pub fn commands_for_copies(&'static self) -> Result<Commands, String> {
+        if !self.copies_apart() {
+            return self.commands_beside();
+        }
+        let done = self.finished();
+        let free = self.stock_copies.lock().take(done);
+        let r = self.begin_on(free, self.copier_family)?;
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: true, again: false, begun: Some(self.begun()), out: Vec::new(), owed: false, resumed: false })
     }
 
     /// Where recordings of that kind go once submitted.
-    fn stock(&self, compute_only: bool) -> &parking_lot::Mutex<Stock> {
-        if compute_only { &self.stock_beside } else { &self.stock }
+    fn stock(&self, compute_only: bool, copies_only: bool) -> &parking_lot::Mutex<Stock> {
+        if copies_only { &self.stock_copies } else if compute_only { &self.stock_beside } else { &self.stock }
     }
 
     /// Begins recordings the device is done with again, ahead of who needs them: as many as a frame takes. Lets unused ones go. Once a frame.
@@ -377,6 +421,7 @@ impl Gpu {
             (l, s.idle(done))
         };
         over.extend(self.stock_beside.lock().idle(done));
+        over.extend(self.stock_copies.lock().idle(done));
         let l: Vec<_> = begin.into_iter().filter_map(|r| self.begin(Some(r)).map_err(|e| crate::say(2, &e)).ok()).collect();
         self.stock.lock().ready.extend(l);
         over.into_iter().for_each(|r| self.away(r));
@@ -413,7 +458,7 @@ impl Gpu {
                 return err("begin commands", begun.map(|()| unreachable!()));
             }
             let cmd = r.raw;
-            let points: &[vk::PipelineBindPoint] = if family == self.family { &[vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] } else { &[vk::PipelineBindPoint::COMPUTE] };
+            let points: &[vk::PipelineBindPoint] = if self.copier.is_some() && family == self.copier_family { &[] } else if family == self.family { &[vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] } else { &[vk::PipelineBindPoint::COMPUTE] };
             for &p in points {
                 self.dev.cmd_bind_descriptor_sets(cmd, p, self.layout, 0, &[self.table.set], &[]);
             }
@@ -428,7 +473,7 @@ impl Gpu {
         let left = || until.saturating_duration_since(std::time::Instant::now());
         // (The queue that shows pictures last: it waits for the others.)
         let mut mine = Vec::new();
-        for l in [self.side.as_ref().map(|s| &s.0), Some(&self.queue), self.shows.as_ref()].into_iter().flatten() {
+        for l in [self.copier.as_ref().map(|s| &s.0), self.side.as_ref().map(|s| &s.0), Some(&self.queue), self.shows.as_ref()].into_iter().flatten() {
             let Some(q) = l.try_lock_for(left()) else { return false };
             mine.push(*q);
             // (For good: nobody submits any more.)
@@ -550,9 +595,16 @@ impl Gpu {
                 before.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(all));
             }
         }
+        // (And what was copied for it.)
+        if let Some((_, s)) = self.copier.as_ref().filter(|_| after_beside) {
+            let last = self.copies_last.0.load(Acquire);
+            if last > self.copies_last.1.swap(last, AcqRel) {
+                before.push(vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(all));
+            }
+        }
         // (Data put onto the card goes first, as a submission of its own, which the second queue waits for: what it reads may
         // have come that way. Only it waits for the second queue then, the rest for what `wait` names.)
-        let apart = self.side.is_some() && l.len() > 1 && l[0].uploads && !l[0].held.broken;
+        let apart = (self.side.is_some() || self.copier.is_some()) && l.len() > 1 && l[0].uploads && !l[0].held.broken;
         let (n, last) = self.open.next(MAIN, 1 + apart as u64).into_inner();
         let mut signals = vec![vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(last).stage_mask(all)];
         if let Some(s) = signal {
@@ -604,7 +656,8 @@ impl Gpu {
         let q = queue.lock();
         // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
         let uploads = self.uploads_last.load(Acquire);
-        let waits: Vec<_> = (uploads > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
+        let mut waits: Vec<_> = (uploads > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
+        waits.extend(self.after_copies());
         let n = *self.open.next(BESIDE, 1).start();
         let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
         let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
@@ -619,6 +672,44 @@ impl Gpu {
         Ok(n)
     }
 
+    /// What work beside drawing waits for besides: copies that may still be under way.
+    fn after_copies(&self) -> Option<vk::SemaphoreSubmitInfo<'static>> {
+        let (_, s) = self.copier.as_ref()?;
+        let last = self.copies_last.0.load(Acquire);
+        (last > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS))
+    }
+    /// Submits copies between buffers on the queue that does nothing else (where there is none: beside drawing). They wait for what the second queue was given before, and whatever either queue is
+    /// given after them waits for them. Nothing drawing is still at may read what they write. Recorded by `commands_for_copies`.
+    pub fn submit_copies(&self, l: Vec<Submission>) -> Result<u64, String> {
+        let Some((queue, s)) = &self.copier else { return self.submit_beside(l) };
+        if l.iter().any(|s| !s.held.copies_only) {
+            return Err("recordings for another queue than the one for copies".into());
+        }
+        // (As beside drawing: what goes by data that isn't there is left out too, up to the next drawing.)
+        let broken = l.iter().any(|s| s.held.broken);
+        self.missing_beside.fetch_or(broken, AcqRel);
+        let infos: Vec<_> = l.iter().filter(|s| !s.held.broken).filter_map(|s| s.raw()).map(|c| vk::CommandBufferSubmitInfo::default().command_buffer(c)).collect();
+        let all = vk::PipelineStageFlags2::ALL_COMMANDS;
+        let q = queue.lock();
+        let beside = self.side_last.0.load(Acquire);
+        let waits: Vec<_> = self.side.as_ref().filter(|_| beside > self.finished.load(Acquire)).map(|(_, s)| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(beside).stage_mask(all)).into_iter().collect();
+        let n = *self.open.next(COPIES, 1).start();
+        let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(all)];
+        let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
+        err("submit", self.hand(*q, &info))?;
+        if broken {
+            self.leaves_out(n);
+        }
+        self.copies_last.0.fetch_max(n, AcqRel);
+        drop(q);
+        self.keep(l, n);
+        Ok(n)
+    }
+
+    /// Whether pictures are handed to the display on a queue of its own, beside the one that draws them.
+    pub fn shows_beside(&self) -> bool {
+        self.shows.is_some()
+    }
     /// The queue pictures are handed to the display on.
     pub(crate) fn with_shows<T>(&self, f: impl FnOnce(vk::Queue) -> T) -> T {
         match &self.shows {
@@ -655,9 +746,16 @@ impl Commands {
         if let Err(e) = r {
             self.gpu.short("a recording", e);
         }
-        Submission { held: Arc::new(Held { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, last: AtomicU64::new(0), again: self.again, begun: self.begun.take(), broken: r.is_err() }), uploads: false }
+        Submission { held: Arc::new(Held { r: self.r.take(), gpu: self.gpu, compute_only: self.compute_only, copies_only: self.copies_only, last: AtomicU64::new(0), again: self.again, begun: self.begun.take(), broken: r.is_err() }), uploads: false }
     }
 
+    /// Whether this goes to the second queue.
+    pub fn beside(&self) -> bool {
+        self.compute_only
+    }
+    pub(crate) fn for_copies(&self) -> bool {
+        self.copies_only
+    }
     pub fn gpu(&self) -> &'static Gpu {
         self.gpu
     }
@@ -674,8 +772,11 @@ impl Commands {
     /// Lets another maker's library record, outside any pass, after the barriers asked for. Nothing set before holds after it
     /// but the table.
     pub fn lend(&mut self, f: impl FnOnce(vk::CommandBuffer)) {
+        // (By what stages of the card others work isn't known here.)
+        self.buffers(Access::Others, Access::Others);
         self.barriers();
         f(self.cmd);
+        self.buffers(Access::Others, Access::Others);
         for p in [vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] {
             // SAFETY: as when the recording was begun.
             unsafe { self.gpu.dev.cmd_bind_descriptor_sets(self.cmd, p, self.gpu.layout, 0, &[self.gpu.table.set], &[]) };
@@ -761,7 +862,25 @@ impl Commands {
 
     /// Both accesses, as far as this recording's queue has them.
     fn of_both(&self, from: Access, to: Access) -> ((vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout), (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)) {
-        if self.compute_only { (computing(of(from)), computing(of(to))) } else { (of(from), of(to)) }
+        if self.copies_only {
+            (copying(of(from)), copying(of(to)))
+        } else if self.compute_only {
+            (computing(of(from)), computing(of(to)))
+        } else {
+            (of(from), of(to))
+        }
+    }
+
+    /// What comes next, a pass or a step, has draws or groups in it that the card counted: the card's front end has to see their numbers too. (A step may ask for it itself; in front of a pass it
+    /// has to be known, as nothing can be waited for within one.)
+    pub fn counts(&mut self) {
+        if self.owed || self.has_barriers() {
+            let ((s, a, _), _) = self.of_both(Access::All, Access::All);
+            self.memory.src_stage_mask |= s;
+            self.memory.src_access_mask |= a & WRITES;
+            self.memory.dst_stage_mask |= COUNTS.0;
+            self.memory.dst_access_mask |= COUNTS.1;
+        }
     }
 
     pub fn has_barriers(&self) -> bool {
@@ -780,6 +899,7 @@ impl Commands {
         }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_pipeline_barrier2(self.cmd, &d) };
+        self.owed = !self.memory.dst_stage_mask.intersects(COUNTS.0 | vk::PipelineStageFlags2::ALL_COMMANDS);
         self.images.clear();
         self.memory = Default::default();
     }
@@ -787,11 +907,17 @@ impl Commands {
     // --- Passes and state ---------------------------------------------------------------------------------------------
 
     pub fn begin(&mut self, p: &Pass) {
-        self.begin_part(p, false, false)
+        self.begin_part(p, false, false, false)
     }
     /// A pass that several recordings share, submitted one behind the other with nothing in between: `resumed`, it goes on where the one before put it aside, told the very same; `aside`: it will be
-    /// put aside at this one's end.
-    pub fn begin_part(&mut self, p: &Pass, resumed: bool, aside: bool) {
+    /// put aside at this one's end. `counts`: draws in it are counted by the card.
+    pub fn begin_part(&mut self, p: &Pass, resumed: bool, aside: bool, counts: bool) {
+        if resumed {
+            // (Where it began it was waited for them: nothing may come between the two.)
+            (self.resumed, self.owed) = (true, self.owed && !counts);
+        } else if counts {
+            self.counts();
+        }
         self.barriers();
         let load = |l: Load| match l {
             Load::Keep => vk::AttachmentLoadOp::LOAD,
@@ -845,6 +971,16 @@ impl Commands {
     pub fn end(&mut self) {
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_end_rendering(self.cmd) };
+        // (What this recording didn't see waited for itself it doesn't know.)
+        self.owed |= std::mem::take(&mut self.resumed);
+    }
+    /// A pass has draws counted by the card, and whoever began it didn't say so.
+    #[cold]
+    fn untold(&self) {
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, Relaxed) {
+            crate::say(2, "FAULT: draws the card counted in a pass that wasn't begun for them");
+        }
     }
 
     /// Clears targets of the pass under way.
@@ -959,6 +1095,12 @@ impl Commands {
                 d.cmd_set_stencil_write_mask(c, both, s.stencil_write as u32);
                 d.cmd_set_stencil_reference(c, both, s.stencil_ref as u32);
             }
+            if self.gpu.caps.depth_bounds && new(|a, b| a.bounds == b.bounds) {
+                d.cmd_set_depth_bounds_test_enable(c, s.bounds.is_some());
+                if let Some([from, to]) = s.bounds {
+                    d.cmd_set_depth_bounds(c, from.clamp(0.0, 1.0), to.clamp(0.0, 1.0));
+                }
+            }
             if self.gpu.caps.loops_told && new(|a, b| a.own == b.own) {
                 let aspects = [(1, vk::ImageAspectFlags::COLOR), (2, vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL)];
                 let mask = aspects.into_iter().filter(|a| s.own & a.0 != 0).fold(vk::ImageAspectFlags::empty(), |m, a| m | a.1);
@@ -986,6 +1128,7 @@ impl Commands {
             back: face,
             stencil_ref: 0,
             own: 0,
+            bounds: None,
         };
         self.raster(&s, None);
         self.blend_constants([0.0; 4]);
@@ -1027,11 +1170,17 @@ impl Commands {
     }
     /// `count` draws whose arguments lie `stride` bytes apart.
     pub fn draw_indirect(&mut self, b: &Buffer, offset: u64, indexed: bool, count: u32, stride: u32) {
+        if self.owed {
+            self.untold();
+        }
         // SAFETY: recording.
         unsafe { if indexed { self.gpu.dev.cmd_draw_indexed_indirect(self.cmd, b.raw, offset, count, stride) } else { self.gpu.dev.cmd_draw_indirect(self.cmd, b.raw, offset, count, stride) } };
     }
     /// As many indexed draws as the word at `at` in `counts` says, no more than `most`.
     pub fn draw_counted(&mut self, b: &Buffer, offset: u64, counts: &Buffer, at: u64, most: u32, stride: u32) {
+        if self.owed {
+            self.untold();
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_draw_indexed_indirect_count(self.cmd, b.raw, offset, counts.raw, at, most, stride) };
     }
@@ -1040,6 +1189,10 @@ impl Commands {
         unsafe { self.gpu.dev.cmd_dispatch(self.cmd, x, y, z) };
     }
     pub fn dispatch_indirect(&mut self, b: &Buffer, offset: u64) {
+        if self.owed {
+            self.counts();
+            self.barriers();
+        }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_dispatch_indirect(self.cmd, b.raw, offset) };
     }

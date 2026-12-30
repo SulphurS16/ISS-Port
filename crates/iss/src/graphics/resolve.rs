@@ -589,7 +589,7 @@ fn over(mut c: gnm::gpu::Commands, i: &Inputs, o: &super::size::Shown, made: u32
     c.viewports(&[Viewport { x: 0.0, y: 0.0, width: b.width as f32, height: b.height as f32, min: 0.0, max: 1.0 }], &[all]);
     c.plain_state();
     let face = StencilFace { ops: [0; 3], compare: 7 };
-    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, clamp: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0, own: 0 }, None);
+    c.raster(&RasterState { cull_front: false, cull_back: false, front_ccw: false, clamp: false, bias: [0.0; 3], depth_test: true, depth_write: true, depth_compare: Compare::Always, stencil: false, stencil_read: 255, stencil_write: 255, front: face, back: face, stencil_ref: 0, own: 0, bounds: None }, None);
     c.words(0, &[a.width, a.height, b.width, b.height, i.depth.slots.first]);
     c.draw(3, 1, 0, 0);
     c.end();

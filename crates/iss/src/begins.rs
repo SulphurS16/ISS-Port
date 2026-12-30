@@ -125,6 +125,13 @@ fn ticks_of(card: u64, clocks: &mut Option<(u64, u64, u64)>) -> Option<u64> {
     let ns = (card as i128 - c.0 as i128) as f64 * core().g.caps.timestamps_ns;
     Some((c.1 as f64 + ns * second as f64 / 1e9) as u64)
 }
+/// A frame's work goes to the card now: from that it is known, before the card is through with it, when it will be. (Until 2026-12-30 this was noted once the card was done with it. So it was never known, and
+/// every frame waited for the end of the one before the last before it began, 0.6 ms of each in the city.)
+pub fn given(frame: u64, at: u64) {
+    if let Some(s) = STATE.lock().unwrap().as_mut() {
+        s.given[frame as usize % 8] = (frame, at);
+    }
+}
 /// The card is done with a frame that was handed to it then: when it began and ended it, by its own time.
 pub fn passed(frame: u64, submitted: u64, [begun, ended]: [u64; 2]) {
     let mut s = STATE.lock().unwrap();
@@ -135,12 +142,12 @@ pub fn passed(frame: u64, submitted: u64, [begun, ended]: [u64; 2]) {
         let ms = begun.saturating_sub(r.2) as f64 * core().g.caps.timestamps_ns / 1e6;
         if r.2 != 0 && ms < 100.0 {
             (r.0, r.1) = (r.0 + 1, r.1 + ms);
+            r.3 += ended.saturating_sub(begun) as f64 * core().g.caps.timestamps_ns / 1e6;
         }
         r.2 = r.2.max(ended);
     }
     if let (Some(begun), Some(ended)) = (ticks_of(begun, &mut s.clocks), ticks_of(ended, &mut s.clocks)) {
         sys::spans::was("frame", frame, begun, ended);
-        s.given[frame as usize % 8] = (frame, submitted);
         s.learned.passed(latency::Passed { frame, between: false, submitted, begun, ended });
     }
 }
@@ -150,13 +157,13 @@ pub fn anew() {
         s.learned = latency::Begins::new(sys::time::per_second());
     }
 }
-/// Frames, the card's rest in front of them (milliseconds), when the last ended.
-static RESTED: Mutex<(u32, f64, u64)> = Mutex::new((0, 0.0, 0));
-/// How long the card had nothing to do between two frames since this was last asked, on average (where frames are timed).
-pub fn rested() -> Option<f64> {
+/// Frames, the card's rest in front of them (milliseconds), when the last ended, how long it was at them.
+static RESTED: Mutex<(u32, f64, u64, f64)> = Mutex::new((0, 0.0, 0, 0.0));
+/// How long the card had nothing to do between two frames since this was last asked, on average, and how long it was at a frame (where frames are timed).
+pub fn rested() -> Option<(f64, f64)> {
     let mut r = RESTED.lock().unwrap();
-    let (n, ms) = (std::mem::take(&mut r.0), std::mem::take(&mut r.1));
-    (n > 0).then(|| ms / n as f64)
+    let (n, ms, at) = (std::mem::take(&mut r.0), std::mem::take(&mut r.1), std::mem::take(&mut r.3));
+    (n > 0).then(|| (ms / n as f64, at / n as f64))
 }
 /// The game is about to begin a frame, any limit's wait behind it.
 pub fn begin(number: u64) {

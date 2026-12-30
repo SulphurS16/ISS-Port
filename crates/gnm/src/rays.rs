@@ -134,6 +134,8 @@ pub struct Sending {
     /// Draws that go into the map of what has holes.
     holes: Vec<Cast>,
     map: Option<Arc<OwnMap>>,
+    /// It is the first that draws into that map.
+    fresh: AtomicBool,
     corners: Arc<Buffer>,
     work: (Arc<Buffer>, u64),
     places: Arc<Buffer>,
@@ -349,7 +351,9 @@ impl Kept {
         let mut w = vec![top.address as u32, (top.address >> 32) as u32, kind.places.rays, map.as_ref().map_or(NONE, |m| m.slots.first)];
         w.extend(given.words);
         let own = (step, words[16..].try_into().unwrap());
-        Some(Arc::new(Sending { runs: whole, whole: a, holed: b, holes, map, corners, work: (work, at), places: place, place: number as u64 * PLACE, tree, top, pipeline, words: w, own }))
+        // (Steps are planned in the frame's order and recorded by several threads at once: the first in order gives a new map its first state, whoever records first.)
+        let fresh = AtomicBool::new(map.as_ref().is_some_and(|m| m.new.swap(false, Relaxed)));
+        Some(Arc::new(Sending { runs: whole, whole: a, holed: b, holes, map, fresh, corners, work: (work, at), places: place, place: number as u64 * PLACE, tree, top, pipeline, words: w, own }))
     }
 }
 /// Memory that is as large as it has to be.
@@ -380,7 +384,7 @@ impl Sending {
         // (All that was drawn and run before is done, and the frame before this one with the same memory.)
         c.buffers(Access::All, Access::All);
         if let Some(m) = &self.map {
-            if m.new.swap(false, Relaxed) {
+            if self.fresh.swap(false, Relaxed) {
                 c.image(&m.image, Access::Nothing, Access::Depth);
             }
             self.draw_holes(core, c, m);

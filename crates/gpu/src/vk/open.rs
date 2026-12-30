@@ -1,13 +1,15 @@
-//! The numbers of submissions, and which of them the device has finished, where it works on two queues: the numbers go up in one
-//! row over both, and each queue finishes its own in their order.
+//! The numbers of submissions, and which of them the device has finished, where it works on several queues: the numbers go up in one
+//! row over all, and each queue finishes its own in their order.
 
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::ops::RangeInclusive;
 
-/// Drawing's queue, and the one beside it.
+/// Drawing's queue, the one beside it, and the one that only copies.
 pub(crate) const MAIN: usize = 0;
 pub(crate) const BESIDE: usize = 1;
+pub(crate) const COPIES: usize = 2;
+pub(crate) const QUEUES: usize = 3;
 
 #[derive(Default)]
 pub(crate) struct Open(Mutex<Rows>);
@@ -15,7 +17,7 @@ pub(crate) struct Open(Mutex<Rows>);
 struct Rows {
     last: u64,
     /// Not finished as far as is known.
-    open: [VecDeque<u64>; 2],
+    open: [VecDeque<u64>; QUEUES],
 }
 
 impl Open {
@@ -34,7 +36,7 @@ impl Open {
         self.0.lock().last
     }
     /// The last one before which all are finished, when each queue has finished so far.
-    pub fn finished(&self, done: [u64; 2]) -> u64 {
+    pub fn finished(&self, done: [u64; QUEUES]) -> u64 {
         let mut r = self.0.lock();
         for (l, done) in r.open.iter_mut().zip(done) {
             while l.front().is_some_and(|&n| n <= done) {
@@ -47,7 +49,7 @@ impl Open {
     pub fn told(&self) -> String {
         let r = self.0.lock();
         let l = |q: &VecDeque<u64>| if q.is_empty() { "none".to_string() } else { format!("{} from {} to {}", q.len(), q[0], q[q.len() - 1]) };
-        format!("open for drawing {}, beside {}", l(&r.open[MAIN]), l(&r.open[BESIDE]))
+        format!("open for drawing {}, beside {}, copies {}", l(&r.open[MAIN]), l(&r.open[BESIDE]), l(&r.open[COPIES]))
     }
     /// The queue a number is open on, if it is.
     pub fn on(&self, n: u64) -> Option<usize> {
@@ -64,9 +66,11 @@ mod tests {
     fn all_before_the_first_open_one_are_finished() {
         let o = Open::default();
         assert_eq!((o.next(MAIN, 2), o.next(BESIDE, 1), o.next(MAIN, 1)), (1..=2, 3..=3, 4..=4));
-        assert_eq!((o.finished([0, 0]), o.finished([1, 0]), o.finished([4, 0])), (0, 1, 2));
+        assert_eq!((o.finished([0, 0, 0]), o.finished([1, 0, 0]), o.finished([4, 0, 0])), (0, 1, 2));
         assert_eq!((o.on(3), o.on(4), o.last()), (Some(BESIDE), None, 4));
-        assert_eq!(o.finished([4, 3]), 4);
+        assert_eq!(o.finished([4, 3, 0]), 4);
+        assert_eq!((o.next(COPIES, 1), o.next(MAIN, 1), o.finished([6, 3, 0]), o.on(5)), (5..=5, 6..=6, 4, Some(COPIES)));
+        assert_eq!(o.finished([6, 3, 5]), 6);
     }
 
     /// Whoever asks while numbers are given out never hears of one as finished that the device hasn't had.
@@ -77,7 +81,7 @@ mod tests {
             for _ in 0..3 {
                 s.spawn(|| {
                     while !over.load(Relaxed) {
-                        seen.fetch_max(o.finished([done.load(Acquire), 0]), AcqRel);
+                        seen.fetch_max(o.finished([done.load(Acquire), 0, 0]), AcqRel);
                     }
                 });
             }
