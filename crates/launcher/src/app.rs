@@ -19,8 +19,15 @@ use settings::{Kind, Settings};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Where the launcher leads. (The owner's shared launcher, Reshelve, gets a place here once it is out.)
-const LINKS: [(&str, &str); 1] = [("Join the Discord", "https://discord.gg/rSr5JhxxtZ")];
+/// Where the launcher leads, and what the line above says while the pointer is on it.
+const LINKS: [(&str, &str, &str); 2] = [
+    ("Join the Discord", "https://discord.gg/rSr5JhxxtZ", ""),
+    // (The owner's one launcher for all of their ports, 2026-12-30. Its button stays away until that one is out: `App::reshelve`.)
+    (RESHELVE, "https://github.com/SulphurS16/Reshelve-Launcher", "One launcher for all of SulphurS16's ports."),
+];
+const RESHELVE: &str = "Reshelve Launcher";
+/// That it is out is remembered by this file in the player's folder: from then on nobody is asked.
+pub const RESHELVE_OUT: &str = "reshelve.txt";
 
 const TABS: [&str; 9] = ["Game", "Display", "Graphics", "Effects", "Audio", "Interface", "Controls", "Key Bindings", "Saves"];
 
@@ -36,6 +43,9 @@ const MANY: usize = 11;
 /// This one stands on the first page, where a new player looks for it.
 const LANGUAGE: &str = "game.language";
 
+/// How wide the links' buttons are, one alone and two.
+const LINK: [f32; 2] = [150.0, 120.0];
+
 /// The setting beside which a number of the player's own can be written, and how many digits it has.
 const LIMIT: &str = "display.frame_limit";
 /// As long as Play waits for the word whether the graphics card is prepared. (It is there in a second or so. A driver that doesn't answer keeps nobody from playing.)
@@ -46,6 +56,30 @@ const LONG: Duration = Duration::from_millis(800);
 const TRIES: u32 = 8;
 /// The switch for the check for a new version: this file in the player's folder.
 pub const NO_CHECK: &str = "no-update-check.txt";
+
+/// The row of buttons at the bottom: what stands on each and how wide it would like to be becomes how wide it is; how far they are from each other. A language's longer words make theirs wider, and where
+/// that is too much for the row all give the same part of what they have around their words. Not even then is there room for all of them: Discord goes by its name alone, and at the last they move together.
+fn bottom_row(l: &mut [(&str, f32)], discord: usize, width: impl Fn(&str, bool) -> f32) -> f32 {
+    let mut ways = [(false, 8.0, 12.0), (true, 8.0, 12.0), (true, 4.0, 8.0)].into_iter().peekable();
+    while let Some((short, gap, around)) = ways.next() {
+        if short {
+            l[discord].0 = "Discord";
+        }
+        let words: Vec<f32> = l.iter().enumerate().map(|(i, b)| width(b.0, i == 0)).collect();
+        let (room, least) = (WIDE - gap * (l.len() - 1) as f32, words.iter().sum::<f32>() + around * l.len() as f32);
+        if least > room && ways.peek().is_some() {
+            continue;
+        }
+        l.iter_mut().zip(&words).for_each(|(b, w)| b.1 = b.1.max(w + 24.0));
+        let all = l.iter().map(|b| b.1).sum::<f32>();
+        if all > room {
+            let part = ((room - least) / (all - least)).max(0.0);
+            l.iter_mut().zip(&words).for_each(|(b, w)| b.1 = w + around + (b.1 - w - around) * part);
+        }
+        return gap;
+    }
+    unreachable!()
+}
 
 /// What the window has to do for the launcher.
 #[derive(Debug, PartialEq)]
@@ -199,6 +233,8 @@ pub struct App {
     /// Where the last save was imported from.
     imported: String,
     release: Release,
+    /// The owner's launcher for all of their ports is out.
+    reshelve: bool,
     /// How far NVIDIA's file for DLSS is, while it is fetched.
     dlss: Option<f32>,
     /// The control whose new key or button is waited for (`keys.jump`).
@@ -221,6 +257,7 @@ impl App {
         let (settings, wrong) = list::open(&paths.settings());
         crate::words::choose(&settings.get("game.language"));
         let first = settings.first();
+        let reshelve = paths.user.join(RESHELVE_OUT).is_file();
         let mut a = App {
             program: update::program(&root, update::GAME),
             root,
@@ -248,6 +285,7 @@ impl App {
             backups: Vec::new(),
             imported: String::new(),
             release: Release::None,
+            reshelve,
             dlss: None,
             catching: None,
             work,
@@ -276,6 +314,9 @@ impl App {
         }
         if a.updates() && update::possible(&a.root) {
             a.work.release();
+            if !a.reshelve {
+                a.work.reshelve();
+            }
         }
         a
     }
@@ -474,6 +515,10 @@ impl App {
                 }
             }
             Told::Release(_) => {}
+            Told::Reshelve => {
+                self.reshelve = true;
+                let _ = files::replace(&self.paths.user.join(RESHELVE_OUT), b"");
+            }
             Told::Far(f) => {
                 if let Release::Fetching(_, far) = &mut self.release {
                     *far = f;
@@ -734,9 +779,11 @@ impl App {
             _ => (self.status.0.clone(), if self.status.1 { BAD } else { TEXT }),
         }
     }
+    /// The links there are now.
+    fn links(&self) -> Vec<&'static (&'static str, &'static str, &'static str)> {
+        LINKS.iter().filter(|l| l.0 != RESHELVE || self.reshelve).collect()
+    }
     fn bottom(&mut self, ui: &mut Ui) {
-        let (said, colour) = self.line(&ui.hint);
-        ui.label((LEFT, 518.0, WIDE, 20.0), &said, colour);
         let busy = matches!(self.release, Release::Fetching(..) | Release::Installing);
         let mut l: Vec<(&str, &str, f32, bool)> = vec![("play", "Play", 120.0, self.can_play()), ("reset", "Reset Settings...", 130.0, !self.running), ("logs", "Open Logs", 100.0, true)];
         if self.package() {
@@ -748,26 +795,25 @@ impl App {
             _ => {}
         }
         // (At the row's right end.)
-        l.extend(LINKS.iter().map(|(n, _)| (*n, *n, 150.0, true)));
-        // (Wider where a language's words are longer, narrower where they then don't fit in the row.)
-        let mut wide: Vec<f32> = l.iter().map(|(_, n, w, _)| w.max(ui.width(say(n)) + 24.0)).collect();
-        let (room, all) = (WIDE - 8.0 * (l.len() - 1) as f32, wide.iter().sum::<f32>());
-        if all > room {
-            let words: Vec<f32> = l.iter().map(|(_, n, ..)| ui.width(say(n)) + 12.0).collect();
-            let spare = (room - words.iter().sum::<f32>()).max(0.0) / l.len() as f32;
-            wide = words.iter().map(|w| w + spare).collect();
-        }
+        let links = self.links();
+        l.extend(links.iter().map(|(n, ..)| (*n, *n, LINK[links.len() - 1], true)));
+        let first = l.len() - links.len();
+        let mut places: Vec<(&str, f32)> = l.iter().map(|b| (say(b.1), b.2)).collect();
+        let gap = bottom_row(&mut places, first, |t, large| if large { ui.width_large(t) } else { ui.width(t) });
         let mut x = LEFT;
-        let links = l.len() - LINKS.len();
-        for (i, ((k, n, _, works), w)) in l.iter().zip(&wide).enumerate() {
-            if i == links {
-                x = x.max(LEFT + WIDE - wide[links..].iter().sum::<f32>() - 8.0 * (LINKS.len() - 1) as f32);
+        for (i, ((k, _, _, works), (n, w))) in l.iter().zip(&places).enumerate() {
+            if i == first {
+                x = x.max(LEFT + WIDE - places[first..].iter().map(|b| b.1).sum::<f32>() - gap * (links.len() - 1) as f32);
             }
-            if ui.button(id(k), (x, 548.0, *w, 36.0), say(n), i == 0, *works) {
+            let what = if i >= first { say(links[i - first].2) } else { "" };
+            if ui.button_for(id(k), (x, 548.0, *w, 36.0), n, i == 0, *works, what) {
                 self.pressed(k);
             }
-            x += w + 8.0;
+            x += w + gap;
         }
+        // (After them: it may be one of them that the pointer is on.)
+        let (said, colour) = self.line(&ui.hint);
+        ui.label((LEFT, 518.0, WIDE, 20.0), &said, colour);
     }
 
     fn pressed(&mut self, k: &str) {
@@ -798,7 +844,7 @@ impl App {
                 Err(e) => self.fail(e),
             },
             _ => {
-                if let Some((_, to)) = LINKS.iter().find(|(n, _)| *n == k) {
+                if let Some((_, to, _)) = LINKS.iter().find(|(n, ..)| *n == k) {
                     self.acts.push(Act::Open(to.to_string()));
                 }
             }
@@ -1192,5 +1238,31 @@ impl App {
     /// For tests: what is said at the bottom, and what is asked.
     pub fn said(&self) -> String {
         format!("{}{}", self.line(&None).0, self.ask.as_ref().map_or(String::new(), |a| format!(" [{}]", a.text.replace('\n', " / "))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fullest rows there are (an update to be had, or one to be taken back, and both links) have room for all their words in every language, with the system's letters and with ours.
+    #[test]
+    fn the_fullest_row_has_room_in_every_language() {
+        let mut bad = Vec::new();
+        for (number, (name, file)) in config::texts::LANGUAGES.iter().enumerate() {
+            let said = |t: &'static str| file.lines().filter_map(|l| l.split_once('\t')).find(|l| l.0 == t).map_or(t, |l| l.1);
+            for (font, width) in crate::words::widths(number).iter().enumerate() {
+                for (more, like) in [("Update", 88.0), ("Undo Update", 100.0)] {
+                    let mut l = [("Play", 120.0), ("Reset Settings...", 130.0), ("Open Logs", 100.0), ("Uninstall...", 110.0), (more, like), (LINKS[0].0, LINK[1]), (LINKS[1].0, LINK[1])].map(|b| (said(b.0), b.1));
+                    let gap = bottom_row(&mut l, 5, width);
+                    let all = l.iter().map(|b| b.1).sum::<f32>() + 6.0 * gap;
+                    // (Words that have less than that beside them end in dots.)
+                    if all > WIDE + 0.1 || l.iter().enumerate().any(|(i, b)| b.1 < width(b.0, i == 0) + 7.9) {
+                        bad.push(format!("{name}, {more}, {font}: {all:.0} of {WIDE:.0}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }

@@ -1,5 +1,5 @@
-//! Updates. At its start the launcher asks GitHub for the newest release (one request, which can be turned off); a newer one is offered, and nothing is downloaded or changed until
-//! the player says so. Then: the release's signature and its zip are fetched, the signature is checked against the key built in here, the files are unpacked beside the
+//! Updates. At its start the launcher asks GitHub for the newest release (one request, which can be turned off; with it goes another one, whether the owner's launcher for all of
+//! their ports is out, until it is); a newer one is offered, and nothing is downloaded or changed until the player says so. Then: the release's signature and its zip are fetched, the signature is checked against the key built in here, the files are unpacked beside the
 //! installed ones and must be of the version offered (the zip's README says it, so an old zip can't pass for a new one), the installed files go into a folder of their own
 //! and the new ones in their place, written down before the first and after the last so that a start after an interruption puts everything back. The new launcher then says
 //! that it is up; if it doesn't, the old files come back. What isn't in the package's own list (`files.txt`), such as saves, settings and mods, is never touched.
@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 /// Where the releases are. (The owner names the repository when the first one is published.)
 const LATEST: &str = "https://api.github.com/repos/SulphurS16/ISS-Port/releases/latest";
+/// Where those of the owner's launcher for all of their ports are.
+const RESHELVE: &str = "https://api.github.com/repos/SulphurS16/Reshelve-Launcher/releases/latest";
 /// The public half of the key the releases are signed with, in base64. Its private half is the owner's, made before the first release (`tools/release/key.sh`). Nothing in it:
 /// there is no such key yet, and nothing is offered.
 const KEY: &str = include_str!("../update-key.txt");
@@ -123,6 +125,16 @@ pub fn check() -> Result<Option<Offer>, String> {
     let url = test().map_or(LATEST.to_string(), |t| t.0);
     let v = serde_json::from_slice(&get(&url, 1 << 20)?).map_err(|e| e.to_string())?;
     Ok(offer(&v, env!("CARGO_PKG_VERSION")))
+}
+
+/// Whether the owner's launcher for all of their ports has a release. (GitHub says 404 until then, and no answer is no.)
+pub fn reshelve() -> bool {
+    // (A test with a release of its own asks nobody else.)
+    let url = here_only("ISS_RESHELVE_URL").or_else(|| test().is_none().then(|| RESHELVE.to_string()));
+    url.and_then(|u| get(&u, 4 << 20).ok()).is_some_and(|b| out(&b))
+}
+fn out(said: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(said).is_ok_and(|v| v["tag_name"].as_str().is_some_and(|t| !t.is_empty()))
 }
 
 fn offer(v: &serde_json::Value, now: &str) -> Option<Offer> {
@@ -518,6 +530,12 @@ mod tests {
         }
         assert!(unpack(&z[..z.len() - 30], &d.join("c")).is_err() && unpack(b"PK", &d.join("c")).is_err() && unpack(&zip(&[("../out", b"x")]), &d.join("c")).is_err());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_other_launcher_is_out_once_it_has_a_release() {
+        assert!(out(br#"{"tag_name": "v1.0.0", "assets": []}"#));
+        assert!([&br#"{"message": "Not Found", "status": "404"}"#[..], br#"{"tag_name": ""}"#, br#"{"tag_name": null}"#, b"<html>Sign in to the network</html>", b""].iter().all(|b| !out(b)));
     }
 
     #[test]

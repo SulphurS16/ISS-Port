@@ -8,7 +8,7 @@ use config::paths::Paths;
 use std::path::{Path, PathBuf};
 
 /// What else the game writes, beside what `Paths` lists.
-const MORE: [&str; 5] = [config::paths::LOCK, "icon.png", "download", crate::app::NO_CHECK, config::device::FILE];
+const MORE: [&str; 6] = [config::paths::LOCK, "icon.png", "download", crate::app::NO_CHECK, crate::app::RESHELVE_OUT, config::device::FILE];
 /// What goes with the saves.
 const WITH_SAVES: [&str; 3] = [keeping::BACKUPS, keeping::IMPORT, "trophies.txt"];
 
@@ -69,7 +69,7 @@ mod tests {
         unsafe { std::env::set_var("ISS_SHORTCUTS", d.join("links")) };
         let list = "iss.exe\nupscalers/a/x.dll\nfiles.txt\n../outside.txt\nuser/saves\n";
         put("port/files.txt", list);
-        for n in ["port/iss.exe", "port/upscalers/a/x.dll", "port/upscalers/nvngx_dlss.dll", "port/user/upscalers/nvngx_dlss.dll", "port/portable.txt", "port/user/settings.ini", "port/user/logs/1.log", "port/user/programs/p", "outside.txt", "port/my notes.txt"] {
+        for n in ["port/iss.exe", "port/upscalers/a/x.dll", "port/upscalers/nvngx_dlss.dll", "port/user/upscalers/nvngx_dlss.dll", "port/portable.txt", "port/user/settings.ini", "port/user/logs/1.log", "port/user/programs/p", "port/user/reshelve.txt", "outside.txt", "port/my notes.txt"] {
             put(n, "x");
         }
         put("port/user/saves/infamousssUser0/dis.dat", "save");
@@ -77,7 +77,7 @@ mod tests {
         let paths = Paths { how: config::paths::How::Portable, ..Paths::in_one(&user) };
         remove(&root, &paths, None).unwrap();
         let there = |n: &str| d.join(n).exists();
-        assert!(!there("port/iss.exe") && !there("port/upscalers") && !there("port/files.txt") && !there("port/user/settings.ini") && !there("port/user/logs") && !there("port/user/programs"));
+        assert!(!there("port/iss.exe") && !there("port/upscalers") && !there("port/files.txt") && !there("port/user/settings.ini") && !there("port/user/logs") && !there("port/user/programs") && !there("port/user/reshelve.txt"));
         assert!(there("port/user/saves/infamousssUser0/dis.dat") && there("port/user/saves-backups") && there("outside.txt") && there("port/my notes.txt"));
         // The saves too, at the player's word, from wherever they lie; another thing in that folder stays, and an empty folder goes.
         put("elsewhere/infamousssAuto0/dis.dat", "{\0\0\0 a save");

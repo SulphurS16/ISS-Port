@@ -39,6 +39,8 @@ pub enum Told {
     /// The game has ended, with this code.
     Ended(u32),
     Release(Result<Option<Offer>, String>),
+    /// The owner's launcher for all of their ports is out.
+    Reshelve,
     /// How far the download is.
     Far(f32),
     Fetched(Offer, Result<Vec<String>, String>),
@@ -219,6 +221,14 @@ impl Work {
 
     pub fn release(&self) {
         self.on(|t| t.tell(Told::Release(update::check())));
+    }
+    /// Asks whether the owner's launcher for all of their ports is out. Nothing is told as long as it isn't.
+    pub fn reshelve(&self) {
+        self.on(|t| {
+            if update::reshelve() {
+                t.tell(Told::Reshelve);
+            }
+        });
     }
     pub fn fetch(&self, root: &Path, o: &Offer) {
         let (root, o) = (root.to_path_buf(), o.clone());

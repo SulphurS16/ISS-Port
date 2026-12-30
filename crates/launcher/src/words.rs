@@ -37,6 +37,11 @@ struct Faces {
     plain: Face,
     bold: Face,
 }
+impl Faces {
+    fn width(&self, t: &str, k: f32, bold: bool) -> f32 {
+        if bold { self.bold.width(t, LARGE * k) } else { self.plain.width(t, SIZE * k) }
+    }
+}
 impl Own {
     /// For the language there is now: the player may choose another one while the window is open. (Each stays, once opened: letters that are drawn are known by their font's place.)
     fn now() -> &'static Faces {
@@ -63,8 +68,7 @@ impl Own {
 }
 impl Words for Own {
     fn width(&self, t: &str, k: f32, bold: bool) -> f32 {
-        let f = Own::now();
-        if bold { f.bold.width(t, LARGE * k) } else { f.plain.width(t, SIZE * k) }
+        Own::now().width(t, k, bold)
     }
     fn write(&self, on: &mut Paper, t: &str, x: f32, y: f32, k: f32, bold: bool, c: Colour, clip: [f32; 4]) {
         let own = Own::now();
@@ -82,6 +86,14 @@ pub fn best() -> Box<dyn Words> {
         Some(w) if std::env::var_os("ISS_LAUNCHER_OWN_FONT").is_none() => Box::new(System(w)),
         _ => Box::new(Own),
     }
+}
+
+/// For tests: how wide a text of a language is with the system's own words, if it has some, and with ours.
+#[cfg(test)]
+pub fn widths(number: usize) -> Vec<Box<dyn Fn(&str, bool) -> f32>> {
+    let own = Own::faces(number);
+    let system = sys::Words::new().map(|w| Box::new(move |t: &str, bold| w.width(t, 1.0, bold)) as Box<dyn Fn(&str, bool) -> f32>);
+    system.into_iter().chain([Box::new(move |t: &str, bold| own.width(t, 1.0, bold)) as _]).collect()
 }
 
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);

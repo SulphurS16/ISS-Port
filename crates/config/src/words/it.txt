@@ -268,6 +268,9 @@ Saved Games Folder	Cartella di sistema
 Play	Gioca
 Open Logs	Apri i log
 Join the Discord	Unisciti al Discord
+Discord	Discord
+Reshelve Launcher	Reshelve Launcher
+One launcher for all of SulphurS16's ports.	Un unico launcher per tutti i port di SulphurS16.
 Uninstall	Disinstalla
 Uninstall...	Disinstalla...
 Update	Aggiorna

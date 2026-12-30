@@ -268,6 +268,9 @@ Saved Games Folder	Järjestelmän kansio
 Play	Pelaa
 Open Logs	Avaa lokit
 Join the Discord	Liity Discordiin
+Discord	Discord
+Reshelve Launcher	Reshelve Launcher
+One launcher for all of SulphurS16's ports.	Yksi käynnistysohjelma kaikille tekijän SulphurS16 PC-versioille.
 Uninstall	Poista asennus
 Uninstall...	Poista asennus...
 Update	Päivitä
