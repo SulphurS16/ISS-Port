@@ -139,13 +139,15 @@ struct Wishes {
     record: Option<PathBuf>,
     limit: Option<u32>,
     drive: Option<PathBuf>,
+    /// Steps like those, but beside a player's own play: the window, the devices and the settings are as they always are.
+    beside: Option<PathBuf>,
     /// The window's size; none: no window. Kept behind all others (test runs).
     window: Option<(u32, u32)>,
     behind: bool,
     safe: bool,
 }
 fn wishes() -> Result<Wishes, String> {
-    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None, window: Some((1920, 1080)), behind: false, safe: false };
+    let mut w = Wishes { game: None, own: None, console: false, seconds: None, silent: false, record: None, limit: None, drive: None, beside: None, window: Some((1920, 1080)), behind: false, safe: false };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut value = || a.next().ok_or(format!("{k} needs something behind it"));
@@ -156,6 +158,7 @@ fn wishes() -> Result<Wishes, String> {
             "--silent" => w.silent = true,
             "--record-sound" => w.record = Some(value()?.into()),
             "--drive" => w.drive = Some(value()?.into()),
+            "--beside" => w.beside = Some(value()?.into()),
             "--tell-files" => files::TELL.store(true, Relaxed),
             "--tell-texts" => texts::TELL.store(true, Relaxed),
             "--window" => {
@@ -554,7 +557,7 @@ fn main() {
     let kin = std::env::var_os("ISS_KIN").and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
     let known = host::Known { kin: kin.leak(), ..PROGRAM };
     drive::DRIVEN.store(w.drive.is_some(), Relaxed);
-    let ours = Ours::of(w.drive.is_some());
+    let ours = Ours::of(w.drive.is_some() || w.beside.is_some());
     let p = host::load(program, &known, &PLACES, &imports, &ours.table, &ours.calls, &ours.swaps, &ours.sinces, &ours.numbers, missing).unwrap_or_else(|e| {
         let code = match &e {
             host::Error::Unreadable(_) => exit::GAME_UNUSABLE,
@@ -574,6 +577,9 @@ fn main() {
     let main = clib::threads::start("Main", 4 << 20, sys::thread::Rank::First, p.base + p.entry, words.as_ptr() as usize).unwrap_or_else(|e| cant_start(exit::START, &format!("A thread can't be started: {e}")));
     if let Some(f) = w.drive {
         stalls::start();
+        drive::start(f);
+    }
+    if let Some(f) = w.beside {
         drive::start(f);
     }
     let until = w.seconds.map(|n| Instant::now() + Duration::from_secs(n));
