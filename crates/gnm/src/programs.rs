@@ -820,6 +820,13 @@ impl Programs {
     }
     /// The same, and the ways it is known to be used in.
     fn prepare_known(&self, p: &'static Program) {
+        // (One that ours stands in for: in every form it is used in, now. What players prepared with an older version has it as it is translated only and counts as ready, so its second form was made at
+        // the first draw, and the first smoke after an update came late. Found 2026-12-31 with 0.1.2's first package.)
+        if crate::own::instead(p.code).is_some()
+            && let Err(e) = self.make_once(&p.source)
+        {
+            gpu::say(1, &format!("{}: {e}", p.name));
+        }
         self.prepare(p);
         if p.images.get().is_none() && self.g.caps.parts && self.uses.rarity(p.hash) > 1 && self.shader(p).is_some_and(|s| s.sources.iter().any(|x| x.image.shape == Shape::D3)) {
             let _ = self.make_flat(&p.source, p.hash);
