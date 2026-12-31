@@ -31,9 +31,11 @@ The easiest way is the [Reshelve Launcher](https://github.com/SulphurS16/Reshelv
 5. Click **Prepare Shaders** and wait until they are ready. It takes a few minutes and is needed once, and again after a new graphics driver. Without it the game may stutter.
 6. Click **Play**.
 
+If the launcher says that `iss.exe` is missing, antivirus software such as Windows Defender may have removed it. Allow the file there and unzip the whole download again.
+
 ## Update
 
-The launcher offers a new version when there is one. You can also unzip the new version over the old one. Settings and saves stay.
+The launcher offers a new version when there is one. You can also unzip the new version over the old one. Settings, saves and prepared shaders stay.
 
 ## Uninstall
 

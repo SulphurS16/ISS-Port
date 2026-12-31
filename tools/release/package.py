@@ -141,6 +141,11 @@ def main(a):
         for f in files(): out.write(os.path.join(d, f), f)
     sha = hashlib.sha256(open(z, 'rb').read()).hexdigest()
     open(z + '.sha256', 'w', newline='\n').write(f'{sha}  {name}.zip\n')
+    # (For `release.py`: of which commit it is, where nothing was changed since.)
+    git = lambda *c: subprocess.run(['git', '-C', ROOT, *c], capture_output=True, text=True)
+    of, open_ = git('rev-parse', 'HEAD'), git('status', '--porcelain', '--untracked-files=no').stdout.strip()
+    if of.returncode == 0 and not open_: open(z + '.commit', 'w', newline='\n').write(of.stdout.strip() + '\n')
+    elif os.path.exists(z + '.commit'): os.remove(z + '.commit')
     # (Signed with the owner's key, which lies outside Git: the launcher takes no other update.)
     key = os.path.join(ROOT, 'local', 'keys', 'update-signing-key.pem')
     if os.path.isfile(key):
