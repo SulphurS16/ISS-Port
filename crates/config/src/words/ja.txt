@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	ゲーム本体とアッ�
 The game isn't in this folder.	このフォルダーにゲームがありません。
 Update {} is missing. Put it in a folder named {}.	アップデート{}がありません。「{}」という名前のフォルダーに入れてください。
 {} is missing.	{}がありません。
+{} is missing. Unzip the whole download again.	{}がありません。ダウンロードしたファイルをもう一度すべて展開してください。
 {} is still encrypted. The port needs decrypted files.	{}は暗号化されたままです。復号済みのファイルが必要です。
 {} is damaged.	{}が破損しています。
 {} files are missing.	{}個のファイルがありません。
@@ -353,6 +354,12 @@ Download	ダウンロード
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSSにはNVIDIAのファイルが必要です。NVIDIAのライセンスに同意してダウンロードしますか？
 License	ライセンス
 Not Now	今はしない
+It stays off for now.	今はオフのままです。
+{} is used instead.	代わりに{}を使用します。
+{} can't be used here.	このPCでは{}を使えません。
+DLSS couldn't start. Choose it again to try it once more.	DLSSを開始できませんでした。もう一度選ぶと再試行します。
+{} couldn't start. Try it again at the next start?	{}を開始できませんでした。次回の起動時にもう一度試しますか？
+Try Again	もう一度
 Downloading DLSS, {} %	DLSSをダウンロード中 ({} %)
 DLSS is ready.	DLSSの準備ができました。
 There are no logs yet.	ログはまだありません。

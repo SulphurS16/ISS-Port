@@ -6,12 +6,14 @@
 use crate::update::{self, Offer};
 use config::exit;
 use config::game::{self, Part};
+use config::paths::Paths;
+use config::trials::Trials;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// What a folder was picked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +71,8 @@ pub struct Work {
     stop: Arc<AtomicBool>,
     /// The game's program while it prepares, and whether it ends by itself once its standard input is closed.
     prepares: Arc<Mutex<Option<Child>>>,
+    /// Where what can be made again lies, and with it the notes about steps that may end the game (`config::trials`).
+    pub made: PathBuf,
     listens: Arc<AtomicBool>,
     /// Nobody sits in front of it: the game is only started where it is told to stay out of the way (`ISS_LAUNCHER_ARGS` with `--test`).
     pub test: bool,
@@ -82,10 +86,17 @@ fn start(program: &Path) -> Command {
     c
 }
 
+/// What the game's program answers to a question. Where the graphics driver ended it, as it may when the card is opened for DLSS, it is asked once more: it goes around that then (`config::trials`).
+fn asked(c: &mut Command) -> std::io::Result<Output> {
+    let o = c.output()?;
+    let known = o.status.code().is_some_and(|c| (0..=exit::OTHER_PROGRAM as i32).contains(&c));
+    if known { Ok(o) } else { c.output() }
+}
+
 impl Work {
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Work {
         let (to, from) = channel();
-        Work { tell: Tell { to, wake }, from, stop: Arc::default(), prepares: Arc::default(), listens: Arc::default(), test: false }
+        Work { tell: Tell { to, wake }, from, stop: Arc::default(), prepares: Arc::default(), listens: Arc::default(), made: PathBuf::new(), test: false }
     }
     pub fn next(&self) -> Option<Told> {
         self.from.try_recv().ok()
@@ -126,7 +137,7 @@ impl Work {
         let mut c = start(program);
         c.arg("--probe-hardware").args(picture.map(|[w, h]| format!("{w}x{h}"))).stdout(Stdio::piped());
         self.on(move |t| {
-            t.tell(Told::Measured(match c.output() {
+            t.tell(Told::Measured(match asked(&mut c) {
                 Err(e) => Err(e.to_string()),
                 Ok(o) => {
                     let text = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -143,7 +154,7 @@ impl Work {
         let mut c = start(program);
         c.arg("--prepared").stdout(Stdio::piped());
         self.on(move |t| {
-            t.tell(Told::There(match c.output() {
+            t.tell(Told::There(match asked(&mut c) {
                 Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == "ready")),
                 r => Err(r.ok().and_then(|o| o.status.code()).map_or(exit::CRASH as u32, |c| c as u32)),
             }))
@@ -192,10 +203,12 @@ impl Work {
             }
             let _ = c.kill();
             let _ = c.wait();
+            // (What it was at just then isn't what ended it.)
+            Trials::at(&self.made).stopped();
         }
     }
-    /// Starts the game; `Ended` comes when it has.
-    pub fn play(&self, program: &Path, safe: bool) -> Result<(), String> {
+    /// Starts the game; `Ended` comes when it has. How it ended goes into its log.
+    pub fn play(&self, program: &Path, safe: bool, paths: &Paths) -> Result<(), String> {
         self.leave_it();
         // (For tests: to keep its window behind the others, silent, and for how long.)
         let more: Vec<String> = std::env::var("ISS_LAUNCHER_ARGS").unwrap_or_default().split_whitespace().map(str::to_string).collect();
@@ -203,9 +216,17 @@ impl Work {
             self.tell.tell(Told::Ended(exit::FINE as u32));
             return Ok(());
         }
+        let (from, paths) = (SystemTime::now(), paths.clone());
         let mut c = start(program).arg("--launcher").args(safe.then_some("--safe-mode")).args(more).spawn().map_err(|e| e.to_string())?;
         sys::let_in_front(c.id());
-        self.on(move |t| t.tell(Told::Ended(c.wait().ok().and_then(|s| s.code()).map_or(exit::CRASH as u32, |c| c as u32))));
+        self.on(move |t| {
+            let code = c.wait().ok().and_then(|s| s.code()).map_or(exit::CRASH as u32, |c| c as u32);
+            t.tell(Told::Ended(code));
+            let since = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|m| m >= from);
+            if let Some(log) = paths.last_log().filter(since) {
+                crate::ended::note(&log, c.id(), code);
+            }
+        });
         Ok(())
     }
 

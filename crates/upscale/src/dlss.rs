@@ -125,6 +125,11 @@ pub fn has_ngx() -> bool {
     core_dir().is_some_and(|d| d.join("_nvngx.dll").is_file())
 }
 
+/// Which driver it is: its package's folder has a name of its own for each. None: it has no NGX core.
+pub fn driver() -> Option<String> {
+    core_dir().filter(|d| d.join("_nvngx.dll").is_file()).map(|d| d.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
 /// The NGX core's folder (NVIDIA's registry value).
 #[cfg(windows)]
 fn core_dir() -> Option<std::path::PathBuf> {
@@ -171,8 +176,11 @@ fn ngx() -> Result<&'static Ngx, String> {
 }
 
 /// The Vulkan instance and device extensions NGX asks for (before the
-/// instance is made; empty without NGX).
+/// instance is made; empty without NGX, and where this run goes without DLSS).
 pub fn extensions() -> (Vec<CString>, Vec<CString>) {
+    if crate::refused(crate::Method::Dlss).is_some() {
+        return (Vec::new(), Vec::new());
+    }
     static EXT: OnceLock<(Vec<CString>, Vec<CString>)> = OnceLock::new();
     EXT.get_or_init(|| {
         let Ok(n) = ngx() else { return (Vec::new(), Vec::new()) };

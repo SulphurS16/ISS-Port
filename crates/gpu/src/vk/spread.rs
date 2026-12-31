@@ -4,15 +4,32 @@
 //! **As long as the card has room, memory once put behind a page stays there**, though nobody uses it any more. Each time some comes or goes the driver takes 0.2 to 45 ms, and while it does whoever asks it
 //! for anything else waits too: the main thread for a picture, the sender for its queue (found on 2026-12-28 in a run through the whole city: 9 of its 13 frames of more than 17 ms).
 //! A card with room for all of it has all of it from the start (`Gpu::buffer` instead of `Gpu::spread`): who uses what is counted all the same, and nothing comes or goes.
+//!
+//! **Zeros behind what is empty** (`Zeros`). Drivers promise that reads where no memory lies give zeros, and NVIDIA's keep it. The owner's Shadow of the Colossus port lost AMD's RX 9070 with the first
+//! program that read there (its first players' reports, 2026-12-30), and The Last Guardian, which has no such buffers, runs on the same PCs. So on other makers' cards one small piece of memory full of
+//! zeros stands behind every part that has nothing else, which asks nothing of them but plain reads. (From that port, d873ed6, which had these buffers from here.)
 
 use super::resources::shared;
 use super::memory::Kind;
 use super::{Buffer, Gpu, Memory, err};
+use crate::gpu_log;
 use ash::vk;
 use parking_lot::Mutex;
 
 /// Memory is taken in pieces of so many bytes, and given back when all of one is free.
 const SLAB: u64 = 16 << 20;
+/// How large the piece of zeros is: with 4 GiB of nothing it stands in 260 places.
+const ZEROS: u64 = 16 << 20;
+/// Memory full of zeros, and which kind it is.
+pub(crate) struct Zeros {
+    memory: vk::DeviceMemory,
+    ty: u32,
+}
+/// It behind [from, to) of a buffer, in as many pieces as that takes.
+fn zeros(z: &Zeros, from: u64, to: u64) -> impl Iterator<Item = vk::SparseMemoryBind> {
+    let m = z.memory;
+    (from..to).step_by(ZEROS as usize).map(move |at| vk::SparseMemoryBind::default().resource_offset(at).size((to - at).min(ZEROS)).memory(m))
+}
 
 /// Which page of memory stands behind which page of the buffer. (Plain numbers: which slab, which page of it.)
 #[derive(Default)]
@@ -142,6 +159,63 @@ pub struct Parts {
 }
 
 impl Gpu {
+    /// The piece of zeros, made when it is first asked for. None: nothing stands behind empty parts (NVIDIA's cards, or the device can't show the same memory in several places).
+    fn zeros(&'static self) -> Option<&'static Zeros> {
+        let make = || {
+            let both = self.families();
+            let info = shared(vk::BufferCreateInfo::default().size(ZEROS).usage(vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS), &both);
+            // SAFETY: plain object creation; the memory is filled before anybody knows of it.
+            unsafe {
+                let raw = err("a buffer of zeros", self.dev.create_buffer(&info, None))?;
+                let ty = self.memory.first_type(Kind::Device, self.dev.get_buffer_memory_requirements(raw).memory_type_bits).ok_or("no kind of memory fits")?;
+                let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+                let memory = err("memory of zeros", self.dev.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(ZEROS).memory_type_index(ty).push_next(&mut flags), None))?;
+                err("memory of zeros", self.dev.bind_buffer_memory(raw, memory, 0))?;
+                let b = self.made(raw, Memory::NONE, ZEROS, "zeros");
+                let mut c = self.commands()?;
+                c.fill_buffer(&b, 0, ZEROS, 0);
+                let n = self.submit(vec![c.finish()], &[], None)?;
+                if !self.wait(n) {
+                    return Err("the device doesn't answer".to_string());
+                }
+                Ok(Zeros { memory, ty })
+            }
+        };
+        self.zeros.get_or_init(|| self.aliased.then(make)?.map_err(|e: String| gpu_log!(1, "nothing stands behind empty parts: {e}")).ok()).as_ref()
+    }
+    /// What a buffer with empty parts is made with.
+    pub(super) fn empty_parts(&'static self) -> vk::BufferCreateFlags {
+        let f = vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY;
+        if self.zeros().is_some() { f | vk::BufferCreateFlags::SPARSE_ALIASED } else { f }
+    }
+    /// Zeros behind all of a buffer just made.
+    pub(super) fn zeros_behind(&'static self, raw: vk::Buffer) {
+        let Some(z) = self.zeros() else { return };
+        // SAFETY: our buffer.
+        let r = unsafe { self.dev.get_buffer_memory_requirements(raw) };
+        if r.memory_type_bits >> z.ty & 1 == 0 || !ZEROS.is_multiple_of(r.alignment.max(1)) {
+            gpu_log!(1, "nothing stands behind empty parts: they take memory {:#b} in pieces of {}, the zeros are of kind {}", r.memory_type_bits, r.alignment, z.ty);
+            return;
+        }
+        let t = std::time::Instant::now();
+        let binds: Vec<_> = zeros(z, 0, r.size).collect();
+        match self.behind(raw, &binds) {
+            Ok(()) => gpu_log!(0, "zeros behind {} MiB with nothing else, in {} places ({:.1} ms)", r.size >> 20, binds.len(), t.elapsed().as_secs_f64() * 1e3),
+            Err(e) => gpu_log!(1, "nothing stands behind empty parts: {e}"),
+        }
+    }
+    /// Memory for parts of a buffer; waits until it is there. (Nothing uses the parts that lose theirs: the caller's word.)
+    fn behind(&self, raw: vk::Buffer, binds: &[vk::SparseMemoryBind]) -> Result<(), String> {
+        let buffers = [vk::SparseBufferMemoryBindInfo::default().buffer(raw).binds(binds)];
+        // SAFETY: our buffer and memory; who asked waits here until it is there.
+        unsafe {
+            let fence = err("fence", self.dev.create_fence(&Default::default(), None))?;
+            let r = self.with_binds(|q| self.dev.queue_bind_sparse(q, &[vk::BindSparseInfo::default().buffer_binds(&buffers)], fence)).and_then(|_| self.dev.wait_for_fences(&[fence], true, u64::MAX));
+            self.dev.destroy_fence(fence, None);
+            err("memory behind a buffer", r)
+        }
+    }
+
     /// A buffer of `size` bytes with nothing behind it yet (`Parts`). Err: the device can't do that.
     pub fn spread(&'static self, size: u64) -> Result<Buffer, String> {
         use vk::BufferUsageFlags as U;
@@ -150,9 +224,10 @@ impl Gpu {
         }
         let usage = U::TRANSFER_DST | U::TRANSFER_SRC | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER | U::INDEX_BUFFER | U::UNIFORM_BUFFER | U::INDIRECT_BUFFER;
         let both = self.families();
-        let info = shared(vk::BufferCreateInfo::default().size(size).usage(usage).flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY), &both);
+        let info = shared(vk::BufferCreateInfo::default().size(size).usage(usage).flags(self.empty_parts()), &both);
         // SAFETY: plain object creation.
         let raw = err("a buffer with empty parts", unsafe { self.dev.create_buffer(&info, None) })?;
+        self.zeros_behind(raw);
         Ok(self.made(raw, Memory::NONE, size, "a block with empty parts"))
     }
 }
@@ -260,24 +335,18 @@ impl Parts {
             return Ok(());
         }
         let g = self.buffer.gpu;
-        let binds: Vec<_> = l
-            .iter()
-            .map(|&(at, n, m)| {
-                let b = vk::SparseMemoryBind::default().resource_offset(at * self.page).size((n as u64 * self.page).min(self.buffer.size.next_multiple_of(self.page) - at * self.page));
-                match m.and_then(|(s, p)| Some((slabs[s as usize].as_ref()?, p))) {
-                    Some((s, p)) => b.memory(s.raw).memory_offset(s.offset + p as u64 * self.page),
-                    None => b,
-                }
-            })
-            .collect();
-        let buffers = [vk::SparseBufferMemoryBindInfo::default().buffer(self.buffer.raw).binds(&binds)];
-        // SAFETY: our buffer and memory; nothing uses these pages (the caller's word for those that go), and what comes waits until they are there.
-        unsafe {
-            let fence = err("fence", g.dev.create_fence(&Default::default(), None))?;
-            let r = g.with_binds(|q| g.dev.queue_bind_sparse(q, &[vk::BindSparseInfo::default().buffer_binds(&buffers)], fence)).and_then(|_| g.dev.wait_for_fences(&[fence], true, u64::MAX));
-            g.dev.destroy_fence(fence, None);
-            err("memory behind a buffer", r)
+        let mut binds = vec![];
+        for &(at, n, m) in l {
+            let (from, bytes) = (at * self.page, (n as u64 * self.page).min(self.buffer.size.next_multiple_of(self.page) - at * self.page));
+            let b = vk::SparseMemoryBind::default().resource_offset(from).size(bytes);
+            match (m.and_then(|(s, p)| Some((slabs[s as usize].as_ref()?, p))), g.zeros()) {
+                (Some((s, p)), _) => binds.push(b.memory(s.raw).memory_offset(s.offset + p as u64 * self.page)),
+                (None, Some(z)) if self.bits >> z.ty & 1 != 0 => binds.extend(zeros(z, from, from + bytes)),
+                (None, _) => binds.push(b),
+            }
         }
+        // (Nothing uses these pages: the caller's word for those that go, and what comes waits until they are there.)
+        g.behind(self.buffer.raw, &binds)
     }
 }
 

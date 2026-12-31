@@ -514,8 +514,8 @@ impl Gpu {
         self.submit_as(l, &[], None, false)
     }
     /// The same for one that draws one of the window's images: `signal` is what its presenting waits for.
-    pub fn submit_to_window(&self, l: Vec<Submission>, signal: vk::Semaphore) -> Result<u64, String> {
-        self.submit_as(l, &[], Some(signal), false)
+    pub fn submit_to_window(&self, l: Vec<Submission>, wait: Option<vk::Semaphore>, signal: vk::Semaphore) -> Result<u64, String> {
+        self.submit_as(l, wait.as_slice(), Some(signal), false)
     }
     /// The last thing in each submission: the processor sees whatever was written by then. It goes by the device's count of what is done (`finished`, `wait`), and Vulkan promises of no such
     /// count that what was written can be read: only a barrier that names the processor does. (After what the owner's Demon's Souls port found with the words its card writes, 7101b38f.) One for
@@ -642,6 +642,12 @@ impl Gpu {
         l.iter().for_each(|s| s.held.sent(n));
     }
 
+    /// Whether a queue has to wait for submission `last` of another one, whose work it goes by. Where that is done already nobody needs to on NVIDIA's cards, whose memory has one cache for all queues. Vulkan promises
+    /// that elsewhere only to a queue that waits (`Caps::across`): there it does once for each. `waited`: the last it has waited for. (On a player's RX 6750 XT the owner's Demon's Souls port drew effects by the numbers
+    /// of an earlier moment, its 3482beb2.)
+    fn has_to_wait(&self, last: u64, waited: &AtomicU64) -> bool {
+        if self.caps.across { last > self.finished.load(Acquire) } else { last > waited.fetch_max(last, AcqRel) }
+    }
     /// Submits recordings on the second queue, beside drawing (where there is none: as `submit`). Nothing in them may use an
     /// image: images' layouts are followed in one order only. Recorded by `commands_beside`.
     pub fn submit_beside(&self, l: Vec<Submission>) -> Result<u64, String> {
@@ -654,9 +660,9 @@ impl Gpu {
         self.missing_beside.fetch_or(broken, AcqRel);
         let infos = self.infos(&l, true, broken);
         let q = queue.lock();
-        // (What drawing's queue put onto the card before may be read here: waited for, where it isn't done yet.)
+        // (What drawing's queue put onto the card before may be read here.)
         let uploads = self.uploads_last.load(Acquire);
-        let mut waits: Vec<_> = (uploads > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
+        let mut waits: Vec<_> = self.has_to_wait(uploads, &self.waited[0]).then(|| vk::SemaphoreSubmitInfo::default().semaphore(self.timeline).value(uploads).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)).into_iter().collect();
         waits.extend(self.after_copies());
         let n = *self.open.next(BESIDE, 1).start();
         let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
@@ -676,7 +682,7 @@ impl Gpu {
     fn after_copies(&self) -> Option<vk::SemaphoreSubmitInfo<'static>> {
         let (_, s) = self.copier.as_ref()?;
         let last = self.copies_last.0.load(Acquire);
-        (last > self.finished.load(Acquire)).then(|| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS))
+        self.has_to_wait(last, &self.waited[1]).then(|| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(last).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS))
     }
     /// Submits copies between buffers on the queue that does nothing else (where there is none: beside drawing). They wait for what the second queue was given before, and whatever either queue is
     /// given after them waits for them. Nothing drawing is still at may read what they write. Recorded by `commands_for_copies`.
@@ -692,7 +698,7 @@ impl Gpu {
         let all = vk::PipelineStageFlags2::ALL_COMMANDS;
         let q = queue.lock();
         let beside = self.side_last.0.load(Acquire);
-        let waits: Vec<_> = self.side.as_ref().filter(|_| beside > self.finished.load(Acquire)).map(|(_, s)| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(beside).stage_mask(all)).into_iter().collect();
+        let waits: Vec<_> = self.side.as_ref().filter(|_| self.has_to_wait(beside, &self.waited[2])).map(|(_, s)| vk::SemaphoreSubmitInfo::default().semaphore(*s).value(beside).stage_mask(all)).into_iter().collect();
         let n = *self.open.next(COPIES, 1).start();
         let signals = [vk::SemaphoreSubmitInfo::default().semaphore(*s).value(n).stage_mask(all)];
         let info = [vk::SubmitInfo2::default().command_buffer_infos(&infos).wait_semaphore_infos(&waits).signal_semaphore_infos(&signals)];
@@ -784,6 +790,14 @@ impl Commands {
     }
 
     // --- Ordering -----------------------------------------------------------------------------------------------------
+
+    /// An image of a window's, taken for what is put there next: whatever was on it before doesn't matter, but the card may wait for it (`Taken::wait`), so it changes behind that.
+    pub fn taken(&mut self, i: &Image, to: Access) {
+        self.image(i, Access::Nothing, to);
+        if let Some(b) = self.images.last_mut() {
+            b.src_stage_mask = vk::PipelineStageFlags2::ALL_COMMANDS;
+        }
+    }
 
     /// Asks for an image (all of it) to go from one access to another; `barriers` carries it out.
     pub fn image(&mut self, i: &Image, from: Access, to: Access) {

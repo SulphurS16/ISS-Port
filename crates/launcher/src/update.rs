@@ -4,7 +4,7 @@
 //! and the new ones in their place, written down before the first and after the last so that a start after an interruption puts everything back. The new launcher then says
 //! that it is up; if it doesn't, the old files come back. What isn't in the package's own list (`files.txt`), such as saves, settings and mods, is never touched.
 //!
-//! (The owner's Bloodborne port's `crates/launcher/src/update.rs`: `curl`, which Windows, macOS and nearly every Linux have, fetches.)
+//! (The owner's Bloodborne port's `crates/launcher/src/update.rs`: `curl`, which Windows, macOS and nearly every Linux have, fetches. What it can't get is tried by the system's own means as well, `sys::web`.)
 
 use config::texts::{fill, say};
 use std::collections::BTreeSet;
@@ -106,13 +106,33 @@ fn curl(args: &[&str]) -> Command {
     });
     // (The address comes last.)
     let web = if args.last().is_some_and(|u| here(u)) { "=http" } else { "=https" };
-    c.args(["--silent", "--show-error", "--fail", "--location", "--proto", web, "--proto-redir", web, "--connect-timeout", "20", "--user-agent", "ISS-Port-launcher"]);
+    c.args(["--silent", "--show-error", "--fail", "--location", "--proto", web, "--proto-redir", web, "--connect-timeout", "20", "--user-agent", WHO]);
     c.args(args).stdin(Stdio::null()).stderr(Stdio::piped());
     sys::quiet(&mut c);
     c
 }
 
+/// What the launcher calls itself where it fetches something.
+const WHO: &str = "ISS-Port-launcher";
+/// By what something is fetched.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum By {
+    Curl,
+    /// The system's own means (`sys::web`).
+    System,
+}
+
 fn get(url: &str, most: usize) -> Result<Vec<u8>, String> {
+    by_curl(url, most).or_else(|e| {
+        let mut all = Vec::new();
+        let r = sys::web::get(WHO, url, 0, "*/*", &mut |_, b| {
+            all.extend_from_slice(b);
+            if all.len() > most { Err("more than there can be".into()) } else { Ok(()) }
+        });
+        if r == Ok(200) { Ok(all) } else { Err(e) }
+    })
+}
+fn by_curl(url: &str, most: usize) -> Result<Vec<u8>, String> {
     let o = curl(&["--max-time", "60", "--max-filesize", &most.to_string(), "--", url]).stdout(Stdio::piped()).output().map_err(|e| fill("The download stopped. {}", &[&e.to_string()]))?;
     if !o.status.success() || o.stdout.len() > most {
         return Err(String::from_utf8_lossy(&o.stderr).trim().to_string());
@@ -136,6 +156,9 @@ pub fn reshelve() -> bool {
 fn out(said: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(said).is_ok_and(|v| v["tag_name"].as_str().is_some_and(|t| !t.is_empty()))
 }
+
+/// What a file is asked for as.
+pub const FILE: &str = "application/octet-stream";
 
 fn offer(v: &serde_json::Value, now: &str) -> Option<Offer> {
     let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
@@ -162,8 +185,8 @@ fn changes(body: &str) -> String {
 
 // ---- Fetched, checked, unpacked ------------------------------------------------------------------------------------------------------------------------
 
-/// Fetches a file of `size` bytes into `part`; what an earlier try left there is gone on with.
-pub fn download(from: &str, part: &Path, size: u64, far: &impl Fn(f32)) -> Result<(), String> {
+/// Fetches a file of `size` bytes into `part`; what an earlier try left there is gone on with. `accept`: what it is asked for as.
+pub fn download(from: &str, accept: &str, by: By, part: &Path, size: u64, far: &dyn Fn(f32)) -> Result<(), String> {
     let there = || std::fs::metadata(part).map_or(0, |m| m.len());
     if there() > size {
         let _ = std::fs::remove_file(part);
@@ -171,11 +194,66 @@ pub fn download(from: &str, part: &Path, size: u64, far: &impl Fn(f32)) -> Resul
     if there() == size {
         return Ok(());
     }
+    if by == By::System {
+        return by_system(from, accept, part, size, far).map_err(|e| fill("The download stopped. {}", &[&e]));
+    }
+    match by_curl_into(from, accept, part, size, far) {
+        // (A server that doesn't go on in the middle: curl's number for that. It is asked for all of it.)
+        Err((Some(33), _)) => {
+            let _ = std::fs::remove_file(part);
+            by_curl_into(from, accept, part, size, far)
+        }
+        r => r,
+    }
+    .map_err(|(_, why)| why)
+}
+fn by_system(from: &str, accept: &str, part: &Path, size: u64, far: &dyn Fn(f32)) -> Result<(), String> {
+    let have = std::fs::metadata(part).map_or(0, |m| m.len());
+    let (mut to, mut n, mut last) = (None::<std::fs::File>, 0, Instant::now());
+    let status = sys::web::get(WHO, from, have, accept, &mut |a, b| {
+        // (What the server says about something that went wrong isn't the file.)
+        if !matches!(a.status, 200 | 206) {
+            return Ok(());
+        }
+        let f = match &mut to {
+            Some(f) => f,
+            // (From where the earlier try stopped, or, where the server sends all of it, from the beginning.)
+            None => {
+                let on = a.status == 206 && a.from == Some(have);
+                n = if on { have } else { 0 };
+                // (Another part than the one asked for, or something else altogether, a page of the line's owner say.)
+                if a.status == 206 && !on || a.long.is_some_and(|l| n + l != size) {
+                    return Err("something else came".into());
+                }
+                to.insert(std::fs::OpenOptions::new().create(true).write(true).append(on).truncate(!on).open(part).map_err(|e| e.to_string())?)
+            }
+        };
+        f.write_all(b).map_err(|e| e.to_string())?;
+        n += b.len() as u64;
+        if n > size {
+            return Err("more than there can be".into());
+        }
+        if last.elapsed() > Duration::from_millis(200) {
+            last = Instant::now();
+            far(n as f32 / size as f32);
+        }
+        Ok(())
+    })?;
+    match status {
+        200 | 206 if n < size => Err("it broke off".into()),
+        200 | 206 => Ok(()),
+        _ => Err(format!("the server's answer was {status}")),
+    }
+}
+/// What went wrong comes with curl's number for it.
+fn by_curl_into(from: &str, accept: &str, part: &Path, size: u64, far: &dyn Fn(f32)) -> Result<(), (Option<i32>, String)> {
+    let there = || std::fs::metadata(part).map_or(0, |m| m.len());
+    let no = |e: std::io::Error| (None, fill("The download stopped. {}", &[&e.to_string()]));
     let to = part.to_string_lossy().into_owned();
     let most = size.to_string();
-    let mut c = curl(&["--continue-at", "-", "--speed-limit", "1000", "--speed-time", "60", "--max-filesize", &most, "--output", &to, "--", from]).stdout(Stdio::null()).spawn().map_err(|e| fill("The download stopped. {}", &[&e.to_string()]))?;
+    let mut c = curl(&["--continue-at", "-", "--speed-limit", "1000", "--speed-time", "60", "--max-filesize", &most, "--header", &format!("Accept: {accept}"), "--output", &to, "--", from]).stdout(Stdio::null()).spawn().map_err(no)?;
     let r = loop {
-        if let Some(r) = c.try_wait().map_err(|e| e.to_string())? {
+        if let Some(r) = c.try_wait().map_err(no)? {
             break r;
         }
         far(there() as f32 / size as f32);
@@ -186,7 +264,7 @@ pub fn download(from: &str, part: &Path, size: u64, far: &impl Fn(f32)) -> Resul
         if let Some(mut e) = c.stderr.take() {
             let _ = std::io::Read::read_to_string(&mut e, &mut why);
         }
-        return Err(fill("The download stopped. {}", &[why.trim()]));
+        return Err((r.code(), fill("The download stopped. {}", &[why.trim()])));
     }
     Ok(())
 }
@@ -201,7 +279,8 @@ pub fn fetch(root: &Path, o: &Offer, far: impl Fn(f32)) -> Result<Vec<String>, S
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path() != part && e.path().extension().is_some_and(|x| x == "part")) {
         let _ = std::fs::remove_file(e.path());
     }
-    download(&o.zip, &part, o.size, &far)?;
+    let by = |by| download(&o.zip, FILE, by, &part, o.size, &far);
+    by(By::Curl).or_else(|e| if sys::web::THERE { by(By::System).map_err(|_| e) } else { Err(e) })?;
     far(1.0);
     let zip = std::fs::read(&part).map_err(|e| e.to_string())?;
     let fine = key().is_some_and(|k| signed(&k, &zip, &signature));

@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Oyunun ve güncellemesinin
 The game isn't in this folder.	Oyun bu klasörde bulunamadı.
 Update {} is missing. Put it in a folder named {}.	{} güncellemesi eksik. {} adlı bir klasöre koy.
 {} is missing.	{} eksik.
+{} is missing. Unzip the whole download again.	{} eksik. İndirilen dosyanın tamamını yeniden çıkar.
 {} is still encrypted. The port needs decrypted files.	{} hâlâ şifreli. Port için şifresi çözülmüş dosyalar gerekiyor.
 {} is damaged.	{} bozuk.
 {} files are missing.	{} dosya eksik.
@@ -353,6 +354,12 @@ Download	İndir
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS için NVIDIA'dan bir dosya gerekiyor. İndirilsin mi? İndirerek NVIDIA lisansını kabul edersin.
 License	Lisans
 Not Now	Şimdi Değil
+It stays off for now.	Şimdilik kapalı kalıyor.
+{} is used instead.	Yerine {} kullanılıyor.
+{} can't be used here.	{} burada kullanılamıyor.
+DLSS couldn't start. Choose it again to try it once more.	DLSS başlatılamadı. Yeniden denemek için tekrar seç.
+{} couldn't start. Try it again at the next start?	{} başlatılamadı. Oyunun bir sonraki açılışında yeniden denensin mi?
+Try Again	Yeniden Dene
 Downloading DLSS, {} %	DLSS indiriliyor, %{}
 DLSS is ready.	DLSS hazır.
 There are no logs yet.	Henüz log yok.

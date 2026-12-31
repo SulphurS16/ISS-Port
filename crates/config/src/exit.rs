@@ -38,9 +38,14 @@ pub const CRASH: u8 = 101;
 /// The game's program gave up by itself.
 pub const GAVE_UP: u8 = 102;
 
+/// It was ended from outside: by Windows' task manager, with its console, or at the end of the session.
+pub fn outside(code: u32) -> bool {
+    matches!(code, 1 | 0xC000_013A | 0x4001_0004)
+}
+
 /// What a player is told: what happened, and what may help. (It passes through the texts' table, as everything that is shown. Worded as in the owner's First Light port.)
 pub fn says(code: u32) -> &'static str {
-    match u8::try_from(code).unwrap_or(255) {
+    match u8::try_from(if outside(code) { ENDED as u32 } else { code }).unwrap_or(255) {
         FINE => "",
         ENDED => "The game was closed by another program.",
         ARGUMENTS => "The game was started the wrong way. Use the launcher.",
@@ -67,7 +72,7 @@ pub fn said(code: u32) -> Option<&'static str> {
 }
 /// Whether the logs may say more about it.
 pub fn in_the_logs(code: u32) -> bool {
-    matches!(u8::try_from(code).unwrap_or(255), CARD_LOST | START | OTHER_PROGRAM | CRASH | GAVE_UP | 255)
+    !outside(code) && matches!(u8::try_from(code).unwrap_or(255), CARD_LOST | START | OTHER_PROGRAM | CRASH | GAVE_UP | 255)
 }
 
 /// All there are.
@@ -83,5 +88,7 @@ mod tests {
             assert_eq!(ALL.iter().filter(|o| says(**o as u32) == says(c as u32)).count(), 1, "{c}");
         }
         assert!(said(0xC000_0005).is_some() && in_the_logs(0xC000_0005) && !in_the_logs(NO_GAME as u32));
+        // (Closed with its console, or at the end of the session.)
+        assert!(says(0xC000_013A) == says(ENDED as u32) && !in_the_logs(0xC000_013A));
     }
 }

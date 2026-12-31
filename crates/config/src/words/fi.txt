@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Valitse kansio, jossa peli
 The game isn't in this folder.	Peliä ei löydy tästä kansiosta.
 Update {} is missing. Put it in a folder named {}.	Päivitys {} puuttuu. Laita se kansioon nimeltä {}.
 {} is missing.	{} puuttuu.
+{} is missing. Unzip the whole download again.	{} puuttuu. Pura koko lataus uudelleen.
 {} is still encrypted. The port needs decrypted files.	{} on vielä salattu. Tarvitset tiedostot, joiden salaus on purettu.
 {} is damaged.	{} on vioittunut.
 {} files are missing.	{} tiedostoa puuttuu.
@@ -353,6 +354,12 @@ Download	Lataa
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS tarvitsee NVIDIAn tiedoston. Haluatko ladata sen nyt? Samalla hyväksyt NVIDIAn lisenssin.
 License	Lisenssi
 Not Now	Ei nyt
+It stays off for now.	Se on toistaiseksi pois päältä.
+{} is used instead.	Sen tilalla on {}.
+{} can't be used here.	{} ei ole käytettävissä tällä koneella.
+DLSS couldn't start. Choose it again to try it once more.	DLSS ei käynnistynyt. Valitse se uudelleen, niin sitä yritetään vielä kerran.
+{} couldn't start. Try it again at the next start?	{} ei käynnistynyt. Yritetäänkö uudelleen seuraavalla käynnistyksellä?
+Try Again	Yritä uudelleen
 Downloading DLSS, {} %	Ladataan DLSS, {} %
 DLSS is ready.	DLSS on valmis käyttöön.
 There are no logs yet.	Lokeja ei ole vielä.

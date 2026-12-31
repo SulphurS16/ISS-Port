@@ -3,7 +3,7 @@
 use config::device::Can;
 pub use config::first::{Device, choose, said};
 use gnm::gpu::Caps;
-use upscale::{Method, available};
+use upscale::{Lack, Method, available, lack};
 
 /// A device, by what its graphics card says of itself, for a picture of this size.
 pub fn of(c: &Caps, picture: [u32; 2]) -> Device {
@@ -14,9 +14,12 @@ pub fn of(c: &Caps, picture: [u32; 2]) -> Device {
 fn able(c: &Caps) -> &'static Can {
     static CAN: std::sync::OnceLock<Can> = std::sync::OnceLock::new();
     CAN.get_or_init(|| {
-        let is = |m| available(m).is_ok();
+        // (One the device couldn't be made with this time stands in the lists all the same: `resolve::left_out`.)
+        let left = |m| lack(m) == Some(Lack::Start);
+        let is = |m| available(m).is_ok() || left(m);
         // (NVIDIA's own file for DLSS isn't part of the download.)
-        Can { dlss: is(Method::Dlss), dlss_file: upscale::lacks_only_the_file(), fsr: is(Method::Fsr), xess: is(Method::Xess), rays: c.rays, reflex: c.reflex, anti_lag: c.anti_lag }
+        let dlss = is(Method::Dlss) && upscale::has_dlss_file();
+        Can { dlss, dlss_file: !dlss && (lack(Method::Dlss) == Some(Lack::File) || left(Method::Dlss)), fsr: is(Method::Fsr), xess: is(Method::Xess), rays: c.rays, reflex: c.reflex, anti_lag: c.anti_lag }
     })
 }
 /// The launcher doesn't open the card: what it can do is written down for it.

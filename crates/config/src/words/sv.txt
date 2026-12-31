@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Välj mappen med spelet oc
 The game isn't in this folder.	Spelet finns inte i den här mappen.
 Update {} is missing. Put it in a folder named {}.	Uppdatering {} saknas. Lägg den i en mapp som heter {}.
 {} is missing.	{} saknas.
+{} is missing. Unzip the whole download again.	{} saknas. Packa upp hela nedladdningen igen.
 {} is still encrypted. The port needs decrypted files.	{} är fortfarande krypterad. PC-porten behöver dekrypterade filer.
 {} is damaged.	{} är skadad.
 {} files are missing.	{} filer saknas.
@@ -353,6 +354,12 @@ Download	Ladda ner
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS behöver en fil från NVIDIA. Vill du ladda ner den nu? Då godkänner du NVIDIAs licens.
 License	Licens
 Not Now	Inte nu
+It stays off for now.	Den är avstängd tills vidare.
+{} is used instead.	{} används i stället.
+{} can't be used here.	{} kan inte användas här.
+DLSS couldn't start. Choose it again to try it once more.	DLSS kunde inte starta. Välj det igen för att försöka en gång till.
+{} couldn't start. Try it again at the next start?	{} kunde inte starta. Försöka igen vid nästa start?
+Try Again	Försök igen
 Downloading DLSS, {} %	Laddar ner DLSS, {} %
 DLSS is ready.	DLSS är klart.
 There are no logs yet.	Det finns inga loggar än.

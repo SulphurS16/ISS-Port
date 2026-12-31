@@ -86,6 +86,8 @@ struct Drawn {
     held: bool,
     at_once: bool,
     film: Option<(usize, i64)>,
+    /// (`outside::told`)
+    told: i64,
 }
 static SCREEN: OnceLock<Screen> = OnceLock::new();
 /// The window's size as it was last told; its images are of another one, or wrong otherwise; how frames wait for the display.
@@ -273,21 +275,22 @@ impl Screen {
         if size.0 == 0 || size.1 == 0 {
             return Ok(false);
         }
-        // (While a place is loaded no frame waits for the display. It gets one for each of its steps, evenly spaced: whichever it had room for came two close together, then none.)
+        // (While a place is loaded no frame waits for the display. It gets one for each of its steps, evenly spaced: whichever it had room for came two close together, then none. And no more than the player's
+        // limit allows: until 2026-12-31 a limit of 60 showed as many as the display takes on every loading screen, a player's report on the owner's Demon's Souls port.)
         let hurried = crate::packages::hurries();
         if hurried {
             let now = Instant::now();
             if now < d.next {
                 return Ok(false);
             }
-            d.next = (d.next + self.a_step()).max(now);
+            d.next = (d.next + self.a_step().max(crate::display::least_step())).max(now);
         }
         // (A picture between that finds no image for long isn't worth waiting for: the next one comes.)
         let until = Instant::now() + if hurried || d.rests { Duration::ZERO } else if between { PATIENCE / 3 } else { PATIENCE };
         // (Images for the pictures between, which wait for their moment. As many all the time: with their number, which goes by the room there is, the window's images were made again in the middle of
         // play.)
         let more = if super::between::may() { 2 } else { 0 };
-        let (images, next) = loop {
+        let (mut images, next) = loop {
             let Some(mut images) = self.images(until) else { return Ok(d.nothing(hurried || between)) };
             // (The display may be switched to HDR and back while the game runs.)
             if d.asked_hdr.elapsed() > Duration::from_secs(2) {
@@ -324,9 +327,15 @@ impl Screen {
                 Err(Refusal::Lost) => self.lost.store(true, Relaxed),
                 Err(Refusal::Other(e)) => return Err(e),
             }
+            let late = Instant::now() >= until;
+            // (Where none ever came the way they are asked for there is another: Intel's.)
+            if late && !hurried && !between && !full && !ASLEEP.load(Relaxed) && images.another_way() {
+                STALE.store(true, Relaxed);
+                return Ok(false);
+            }
             // (The thread that shows needs them meanwhile: it is what gives images back.)
             drop(images);
-            if Instant::now() >= until {
+            if late {
                 return Ok(d.nothing(hurried || between));
             }
             std::thread::sleep(Duration::from_micros(200));
@@ -334,6 +343,7 @@ impl Screen {
         if std::mem::take(&mut d.rests) {
             say!("the display takes pictures again");
         }
+        let (next, wait) = (next.index, next.wait);
         let (i, to) = (&images.images[next], &images.views[next]);
         let (p_, w) = ((p.desc.width, p.desc.height), (i.desc.width, i.desc.height));
         let place = fit(p_, w);
@@ -344,7 +354,7 @@ impl Screen {
         let l = g.surely(gnm::gpu::For::Once, &|k| {
             let does = if way.is_ok() { (Access::Read, Access::Color) } else { (Access::CopyFrom, Access::CopyTo) };
             k.buffers(Access::All, does.0);
-            k.image(i, Access::Nothing, does.1);
+            k.taken(i, does.1);
             k.barriers();
             match &way {
                 Ok(way) => {
@@ -376,7 +386,8 @@ impl Screen {
                 say!("the picture is copied into the window as the game wrote it: {e}");
             }
         }
-        let submission = g.submit_to_window(vec![l], images.signal(next))?;
+        let submission = g.submit_to_window(vec![l], wait, images.signal(next))?;
+        wait.into_iter().for_each(|s| images.waits(s, submission));
         if let Some(s) = seen {
             s.write(submission);
         }
@@ -386,7 +397,7 @@ impl Screen {
         let at_once = matches!(begins::way(), begins::Way::Reflex | begins::Way::Boost | begins::Way::AntiLag);
         let held = !hurried && !at_once;
         self.open.fetch_add(1, Relaxed);
-        self.drawn.lock().unwrap().push_back(Drawn { version, image: next, submission, of, moment, held, at_once, film: crate::movies::on_the_screen() });
+        self.drawn.lock().unwrap().push_back(Drawn { version, image: next, submission, of, moment, held, at_once, film: crate::movies::on_the_screen(), told: super::outside::told() });
         self.more.notify_one();
         Ok(true)
     }
@@ -408,7 +419,9 @@ impl Screen {
             // (With V-Sync and as many as the display takes, its own steps are the most even there are.)
             let paced = WAITS.load(Relaxed) && (rate.fills(self.a_step()) || self.tied());
             let mut late = false;
-            if p.held && !paced {
+            // (Behind a limit from outside each goes as soon as it is ready: that lets them go evenly by itself. Held for its moment besides, a picture that waited for the one before it at that limit counts as one that needed
+            // so long, all later ones wait longer, and what is learned of the limit works against it.)
+            if p.held && !paced && super::outside::each().is_none() {
                 core().g.wait(p.submission);
                 let (ready, step) = (Instant::now(), before.map_or(Duration::ZERO, |b| p.moment.saturating_duration_since(b)));
                 let needed = ready.saturating_duration_since(p.moment);
@@ -424,7 +437,8 @@ impl Screen {
                 core().g.wait(p.submission);
             }
             before = Some(p.moment);
-            let now = Instant::now();
+            // When it goes out: once the window has it. (Whoever holds pictures does so in that very call.)
+            let now;
             {
                 let mut images = self.images.lock().unwrap();
                 // (Drawn for a window that has changed since: that image is gone. Taken from the line before it could be forgotten with the others.)
@@ -438,7 +452,11 @@ impl Screen {
                     images.reflex_mark(number, Mark::PresentBegin);
                 }
                 begins::presents(number);
+                let began = Instant::now();
+                super::outside::hold();
                 let went = images.present(p.image, number, apart && p.at_once);
+                now = Instant::now();
+                super::outside::handed(began, now, images.mode == Present::Wait, p.told);
                 if reflex {
                     images.reflex_mark(number, Mark::PresentEnd);
                 }

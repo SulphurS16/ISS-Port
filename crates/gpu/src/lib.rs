@@ -48,6 +48,10 @@ pub struct Caps {
     pub parts: bool,
     /// It tells when a picture is on the screen (`Swapchain::on_screen`).
     pub present_wait: bool,
+    /// One queue sees what another wrote once that is done, without a wait that says so (NVIDIA's cards, whose memory has one cache for all): `Gpu::submit_beside`.
+    pub across: bool,
+    /// The card waits for the window's images, not the processor (`vk::swapchain`).
+    pub window_by_card: bool,
     /// Its driver says when a frame is to begin: NVIDIA's Reflex (`Swapchain::reflex`), AMD's Anti-Lag 2 (`Gpu::anti_lag`).
     pub reflex: bool,
     pub anti_lag: bool,

@@ -11,6 +11,9 @@ mod own;
 
 pub mod cores;
 pub mod pieces;
+#[cfg(windows)]
+pub mod sound;
+pub mod web;
 pub mod spans;
 
 /// What may be done with memory.
@@ -484,6 +487,17 @@ pub fn light_frame(handle: usize) {
     own::light_frame(handle);
     #[cfg(unix)]
     let _ = handle;
+}
+
+/// Whether a program with this number runs just now.
+pub fn runs(process: u32) -> bool {
+    own::runs(process)
+}
+
+/// The newest entries of one of Windows' lists of events that a question of its own kind fits, `most` of them, as they are written (XML).
+#[cfg(windows)]
+pub fn events(list: &str, which: &str, most: usize) -> Vec<String> {
+    own::events(list, which, most)
 }
 
 /// A program of ours that is to run without a console window of its own.

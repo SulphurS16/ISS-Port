@@ -177,6 +177,10 @@ const LAID: Duration = Duration::from_millis(300);
 /// The finger of who has no touchpad: while its button is held a finger lies on it, as a thumb that presses it does; where the game wants a finger drawn over
 /// it, one is drawn instead, one way after another until the button is let go (one that has begun is finished: a tap is enough for it). Where a script looks whether the finger lies in a certain place,
 /// it goes there: the D.U.P.'s scanning stations want it on the fingertip of the hand they show, and say so by nothing but a red ring.
+///
+/// **Both thumbs** lie on it where the game wants them: a prompt says so, or a script asks for the button with both of them on it (`button_down`). The car that lies on Reggie asks by its script
+/// alone: "Move Car" goes away as Delsin puts his hands to it, and the script then waits for the button and both thumbs. (Until 2026-12-31 only the prompt was the sign. With its picture the second
+/// thumb went too, the car never moved, and nobody without a touchpad got past the first mission: the first report on 0.1.0.)
 struct Thumb {
     /// Where it lies, and where a script looks for it, across and down: the middle of what it takes, and when it last looked.
     at: [f32; 2],
@@ -191,9 +195,13 @@ struct Thumb {
     wanted: Option<Instant>,
     /// Since when it goes up and stays there.
     lifts: Option<Instant>,
+    /// When a script last asked for the button with both thumbs on the pad; both lie there, for as long as the button is held.
+    asked: Option<Instant>,
+    both: bool,
 }
-static THUMB: Mutex<Thumb> = Mutex::new(Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None });
+static THUMB: Mutex<Thumb> = Mutex::new(Thumb::NEW);
 impl Thumb {
+    const NEW: Thumb = Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None, asked: None, both: false };
     /// `alone`: the player has no touchpad.
     fn lay(&mut self, h: &mut Held, wants: Option<Wants>, alone: bool, now: Instant) {
         // (A touchpad of the player's own has a finger on it.)
@@ -202,6 +210,7 @@ impl Thumb {
             return;
         }
         let pressed = h.buttons & button::TOUCHPAD != 0;
+        self.both = pressed && (self.both || wants == Some(Wants::BothThumbs) || self.asked.is_some_and(|t| now.saturating_duration_since(t) < SEEN));
         let step = self.last.replace(now).map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32().min(0.1)) * SEEKS;
         let spot = self.spot.map(|s| s.filter(|s| now.saturating_duration_since(s.1) < SEEN).map(|s| s.0));
         if alone && wants.is_none() && self.waits.is_some_and(|[from, last]| now.saturating_duration_since(last) < SEEN && last.saturating_duration_since(from) > WAITS) {
@@ -246,7 +255,7 @@ impl Thumb {
                 self.began = None;
                 self.way += 1;
             }
-        } else if pressed && wants == Some(Wants::BothThumbs) {
+        } else if self.both {
             h.fingers = [Some((1, 0.25, 0.5)), Some((2, 0.75, 0.5))];
         } else if pressed || sought {
             // (On its way it glides, whether the button is still held or not: a tap is enough here too.)
@@ -282,7 +291,16 @@ static TOLD: Mutex<Option<(usize, f32)>> = Mutex::new(None);
 const HERO: u32 = 0x1d0cfe0;
 const DOES: usize = 0x17b8;
 const USES: i32 = 11;
+/// The engine's mark for the touchpad's button with both thumbs on the pad. (Its button has a mark of its own, 0x40000, which stands beside this one.)
+const BOTH: u32 = 0x2_0000;
 for_game! {
+    /// A script asks whether one of these buttons is held.
+    fn button_down(pad: usize, which: u32) -> u64 {
+        if which & BOTH != 0 {
+            THUMB.lock().unwrap().asked = Some(Instant::now());
+        }
+        own::button_down()(pad, which)
+    }
     fn touches(pad: usize) -> i32 {
         let n = own::touches()(pad);
         // SAFETY: the engine's own pointer to him; nothing without him.
@@ -319,6 +337,7 @@ ours! {
     reticle(also): 0x24e020, fn(usize) -> Four, reticle;
     second_axis(also): 0x24e060, fn(usize) -> Four, second_axis;
     kind_pressed(also): 0x24dde0, fn(f32, usize, i32) -> u64, kind_pressed;
+    button_down(also): 0x24ddc0, fn(usize, u32) -> u64, button_down;
     touches(also): 0x24dfe0, fn(usize) -> i32, touches;
     touch_x(also): 0x24df60, fn(usize) -> f32, touch_x;
     touch_y(also): 0x24df80, fn(usize) -> f32, touch_y;
@@ -337,7 +356,7 @@ mod tests {
 
     #[test]
     fn a_finger_is_drawn_over_the_pad_where_the_game_wants_one() {
-        let mut thumb = Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None };
+        let mut thumb = Thumb::NEW;
         let t = Instant::now();
         let mut look = |ms: u64, buttons: u32, wants: Option<Wants>| {
             let mut h = Held { buttons, ..Held::NOTHING };
@@ -373,11 +392,37 @@ mod tests {
         assert_eq!(look(7200, button::TOUCHPAD, Some(Wants::Press)), (button::TOUCHPAD, [Some((1, LIES[0], LIES[1])), None]));
     }
 
+    /// The car on Reggie: "Move Car" wants both thumbs, goes away as Delsin puts his hands to the car, and his script goes on asking for them.
+    #[test]
+    fn both_thumbs_stay_where_a_script_asks_for_them() {
+        let mut thumb = Thumb::NEW;
+        let t = Instant::now();
+        let mut look = |ms: u64, buttons: u32, wants: Option<Wants>, asks: bool| {
+            let now = t + Duration::from_millis(ms);
+            if asks {
+                thumb.asked = Some(now);
+            }
+            let mut h = Held { buttons, ..Held::NOTHING };
+            thumb.lay(&mut h, wants, true, now);
+            (h.buttons, h.fingers.iter().flatten().count())
+        };
+        let (held, both) = (button::TOUCHPAD, Some(Wants::BothThumbs));
+        assert_eq!(look(0, held, both, false), (held, 2));
+        // The prompt is gone and nobody has asked yet: whoever holds the button on doesn't lift a thumb. Then the script asks with every tick.
+        assert!((1..60).all(|i| look(16 * i, held, None, i > 40) == (held, 2)));
+        // Let go, and pressed anew while it asks.
+        assert_eq!(look(1000, 0, None, true), (0, 0));
+        assert!((0..60).all(|i| look(1100 + 16 * i, held, None, true) == (held, 2)));
+        // Nobody asks any more: one thumb with the next press.
+        assert_eq!(look(3000, 0, None, false), (0, 0));
+        assert_eq!(look(3100, held, Some(Wants::Press), false), (held, 1));
+    }
+
     #[test]
     fn a_finger_goes_where_a_script_looks_for_it() {
         // As a scanning station does it: a finger at all, then how far across, and only where that is right how far down, from -1 to 1, up is more.
         let (across, down) = ([-0.58, -0.39], [0.52, 0.73]);
-        let mut thumb = Thumb { at: LIES, spot: [None; 2], last: None, waits: None, laid: None, began: None, way: 0, wanted: None, lifts: None };
+        let mut thumb = Thumb::NEW;
         let t = Instant::now();
         let mut done = None;
         for i in 0..60u64 {

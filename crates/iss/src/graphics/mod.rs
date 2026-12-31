@@ -19,6 +19,7 @@ pub mod line;
 pub mod looks;
 pub mod marks;
 mod moments;
+pub mod outside;
 pub mod particles;
 pub mod pictures;
 pub mod placement;
@@ -37,7 +38,9 @@ pub mod watching;
 use crate::say;
 use gnm::Core;
 use gnm::gpu::Gpu;
+use config::trials::{DLSS, Trials};
 use gnm::space::Twin;
+use upscale::Method;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -56,15 +59,44 @@ const LAST: u64 = 0x5f_ffff_ffff;
 /// them, written slot 1 takes those that live on, written slot 2 their records for the draws.
 const PARTICLES: gnm::shaders::Moves = gnm::shaders::Moves { before: 1, now: 1, into: 2 };
 
-/// The upscalers' libraries lie in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.)
-fn upscalers(own: &Path) {
+/// The upscalers' libraries lie in a folder of their own beside the program or among the port's things. (`ISS_UPSCALERS`: another, for tests.) And what the card is to be opened with for them.
+///
+/// **One that can't be had never keeps the game from starting** (since 2026-12-31, after the owner's First Light port, `crates/ifl/src/upscaler.rs`, there after Demon's Souls, 0.3.1, and Shadow of the Colossus,
+/// 510de63). NVIDIA's driver says no now and then to a device with what DLSS asks for, and yes a moment later: it is asked up to three times. A device that can't be made with what they ask for is made with less,
+/// on the same card: without DLSS first, then without XeSS; AMD's asks for nothing and always stays. Where the driver ended the program in that call, the next start goes without DLSS (`config::trials`). Another one
+/// works in the place of the one that can't be had (`resolve::fails`), the player is told, and chosen again it is tried again at the next start.
+fn upscalers(own: &Path) -> &'static dyn gnm::gpu::Extras {
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("upscalers")));
     upscale::set_folders(std::env::var_os("ISS_UPSCALERS").map(PathBuf::from).into_iter().chain(beside).chain([own.join("upscalers")]).collect(), own.join("ngx"));
+    let kept = &*Box::leak(Box::new(Kept(Trials::at(own))));
+    kept.0.lacks(DLSS, None);
+    if let Some(driver) = upscale::dlss::driver()
+        && let Some(step) = kept.0.ended(DLSS, &format!("{driver} {}", config::VERSION), sys::runs)
+    {
+        let why = format!("the last start with it ended in NVIDIA's driver ({step})");
+        upscale::refuse(Method::Dlss, &why);
+        upscale::Notes::left_out(kept, Method::Dlss, &why);
+    }
+    Box::leak(Box::new(upscale::Wishes(kept)))
+}
+/// The notes about them, on the disk.
+struct Kept(Trials);
+impl upscale::Notes for Kept {
+    fn begins(&self) {
+        self.0.begin(DLSS, "the graphics device made with what DLSS asks for");
+    }
+    fn over(&self) {
+        self.0.over(DLSS);
+    }
+    fn left_out(&self, m: Method, why: &str) {
+        if m == Method::Dlss {
+            self.0.lacks(DLSS, Some(why));
+        }
+    }
 }
 /// The card alone, to ask what it is (`--probe-hardware`).
 pub fn card(own: &Path) -> Result<&'static Gpu, String> {
-    upscalers(own);
-    let g = Gpu::new(&[], false, Some(&upscale::Wishes))?;
+    let g = Gpu::new(&[], false, Some(upscalers(own)))?;
     upscale::attach(g);
     Ok(g)
 }
@@ -74,7 +106,7 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     let _ = std::fs::create_dir_all(notes);
     ahead::remember(notes.join("fetches.txt"));
     let cache = notes.join("pipelines.bin");
-    upscalers(made);
+    let extras = upscalers(made);
     // (Where it can't be read now it isn't written over at the end either.)
     let ready = if crate::prepare::driver_keeps() { Ok(None) } else { gnm::gpu::read_there(&cache) };
     let (ready, cache) = match ready {
@@ -87,12 +119,16 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     let (kept, first) = crate::prepare::store();
     *gnm::gpu::BINARIES.lock() = Some((kept.join("pipelines.kept"), *first));
     gnm::shaders::program::numbers(&tiles::PROGRAMS);
-    let g = Gpu::new(&ready, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), if safe { None } else { Some(&upscale::Wishes) })?;
+    let g = Gpu::new(&ready, std::env::var("ISS_VALIDATE").is_ok_and(|v| v == "1"), if safe { None } else { Some(extras) })?;
     if !safe {
         upscale::attach(g);
     }
     // (Else every thread that waits for the card would wait for ever, and the picture stand still.)
-    g.when_lost(|| crate::stop(config::exit::CARD_LOST, Err("the graphics card has stopped answering")));
+    g.when_lost(|| {
+        // (Before anything else: what is being compiled right now had no part in it, and would be left out for good after a second time. After the owner's port of Shadow of the Colossus, d873ed6.)
+        CORE.get().into_iter().for_each(|c| c.g.ended());
+        crate::stop(config::exit::CARD_LOST, Err("the graphics card has stopped answering"))
+    });
     g.when_none_left(|| crate::stop(config::exit::NO_MEMORY, Err("the PC has no memory left for the graphics driver")));
     say!("the card: {} ({})", g.caps.name, g.caps.driver);
     if g.caps.import == 0 {
@@ -204,6 +240,9 @@ fn keep() {
         let [read, unpacked, given, made] = c.g.binaries_times();
         say!("pipelines: {taken} out of the store ({read} ms reading, {unpacked} unpacking, {given} handing over, {made} the driver's; all threads together), {compiled} compiled and kept there, {unkept} compiled and not kept; {} programs translated", c.programs.translated.load(std::sync::atomic::Ordering::Relaxed));
         return;
+    }
+    if !crate::prepare::driver_keeps() && !c.programs.end(std::time::Duration::from_secs(3)) {
+        return say!("something is still being compiled: what was made for the card isn't kept");
     }
     if crate::prepare::driver_keeps() {
         let _ = std::fs::remove_file(f);

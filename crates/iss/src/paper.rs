@@ -443,7 +443,7 @@ fn corners(list: &[Draw]) -> Vec<(Option<u32>, [Corner; 4])> {
 
 /// Whoever has something to write in this frame.
 type Writer = fn() -> Vec<Draw>;
-static WRITERS: [Writer; 5] = [crate::inhand::draw, crate::pages::draw, crate::trophies::draw, crate::meter::draw, trial];
+static WRITERS: [Writer; 6] = [crate::inhand::draw, crate::pages::draw, crate::trophies::draw, crate::notice::draw, crate::meter::draw, trial];
 /// A trial for tests: a few lines in each of the fonts (`letters on`).
 pub static TRIAL: AtomicU32 = AtomicU32::new(0);
 fn trial() -> Vec<Draw> {

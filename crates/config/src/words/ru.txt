@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Выберите папк�
 The game isn't in this folder.	В этой папке нет игры.
 Update {} is missing. Put it in a folder named {}.	Нет обновления {}. Положите его в папку с названием {}.
 {} is missing.	Не хватает {}.
+{} is missing. Unzip the whole download again.	Нет файла {}. Распакуйте всю загрузку еще раз.
 {} is still encrypted. The port needs decrypted files.	Файл {} всё ещё зашифрован. Для порта нужны расшифрованные файлы.
 {} is damaged.	Файл {} повреждён.
 {} files are missing.	Не хватает {} файлов.
@@ -353,6 +354,12 @@ Download	Скачать
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	Для DLSS нужен файл от NVIDIA. Скачать сейчас? Скачивая его, вы принимаете лицензию NVIDIA.
 License	Лицензия
 Not Now	Не сейчас
+It stays off for now.	Пока она остается выключенной.
+{} is used instead.	Вместо него используется {}.
+{} can't be used here.	Здесь нельзя использовать {}.
+DLSS couldn't start. Choose it again to try it once more.	Не удалось запустить DLSS. Выберите его снова, чтобы повторить попытку.
+{} couldn't start. Try it again at the next start?	Не удалось запустить {}. Попробовать снова при следующем запуске игры?
+Try Again	Повторить
 Downloading DLSS, {} %	Загрузка DLSS, {} %
 DLSS is ready.	DLSS готов.
 There are no logs yet.	Логов пока нет.

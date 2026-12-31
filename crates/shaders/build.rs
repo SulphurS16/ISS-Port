@@ -2,6 +2,11 @@
 //! again for them.
 use std::path::Path;
 
+/// Translators that make the same of the game's programs as an earlier one: their own number, and the one that counts, so that what players have prepared stays good. Only after both have been held
+/// against each other over all of the programs (docs/TESTING.md, "The same shaders"). Any later change of the sources has another number again.
+/// - 0.1.1 as 0.1.0: of 10,378 programs one is another (code c5b90c1e4af903fd, a table behind its code that was read as zeros), which the game never uses.
+const SAME: [(u64, u64); 1] = [(0xbe37_9d0f_00b2_a527, 0x4183_1d15_4afc_143f)];
+
 fn walk(d: &Path, files: &mut Vec<std::path::PathBuf>) {
     let Ok(r) = std::fs::read_dir(d) else { return };
     for e in r.flatten() {
@@ -31,6 +36,7 @@ fn main() {
             h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
         }
     }
+    let h = SAME.iter().find(|x| x.0 == h).map_or(h, |x| x.1);
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("version.rs");
     std::fs::write(out, format!("0x{h:016x}")).unwrap();
 }

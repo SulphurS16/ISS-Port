@@ -14,6 +14,7 @@ use config::list::{self, PAGES};
 use config::paths::Paths;
 use config::shown;
 use config::texts::{fill, say};
+use config::trials::{self, Trials};
 use config::{controls, exit, keeping};
 use settings::{Kind, Settings};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,7 @@ const LINK: [f32; 2] = [150.0, 120.0];
 
 /// The setting beside which a number of the player's own can be written, and how many digits it has.
 const LIMIT: &str = "display.frame_limit";
+const UPSCALING: &str = "graphics.upscaling";
 /// As long as Play waits for the word whether the graphics card is prepared. (It is there in a second or so. A driver that doesn't answer keeps nobody from playing.)
 const A_MOMENT: Duration = Duration::from_secs(6);
 /// As long as a quick look at the game's files may take before it is said that they are looked at.
@@ -237,6 +239,8 @@ pub struct App {
     reshelve: bool,
     /// How far NVIDIA's file for DLSS is, while it is fetched.
     dlss: Option<f32>,
+    /// DLSS didn't start the last time (`config::trials`).
+    no_dlss: bool,
     /// The control whose new key or button is waited for (`keys.jump`).
     catching: Option<String>,
     pub work: Work,
@@ -252,7 +256,8 @@ fn percent(part: f32) -> String {
 }
 
 impl App {
-    pub fn new(paths: Paths, own: PathBuf, here: Here, opened: Opened, work: Work) -> App {
+    pub fn new(paths: Paths, own: PathBuf, here: Here, opened: Opened, mut work: Work) -> App {
+        work.made = paths.made.clone();
         let root = own.parent().map(Path::to_path_buf).unwrap_or_default();
         let (settings, wrong) = list::open(&paths.settings());
         crate::words::choose(&settings.get("game.language"));
@@ -287,6 +292,7 @@ impl App {
             release: Release::None,
             reshelve,
             dlss: None,
+            no_dlss: false,
             catching: None,
             work,
             acts: Vec::new(),
@@ -341,11 +347,16 @@ impl App {
         if let Ok(Some(t)) = files::read(&f) {
             self.here.can = Can::read(&t);
         }
+        self.look_at_dlss();
         if (self.suit || when(&f) < when(&self.program)) && self.program.is_file() && !self.running && !self.measuring {
             self.measuring = true;
             // (The size chosen for the picture counts, else the screen's.)
             self.work.measure(&self.program, self.settings.size("display.resolution").or(self.here.size));
         }
+    }
+    /// Whether DLSS started the last time the card was opened, by the game or for the launcher.
+    fn look_at_dlss(&mut self) {
+        self.no_dlss = Trials::at(&self.paths.made).lacked(trials::DLSS);
     }
     /// The settings and saves as their files have them.
     pub fn read_again(&mut self) {
@@ -470,7 +481,9 @@ impl App {
                 self.look_at_card();
             }
             // (On a slow PC it may come after Play has given up waiting for it and asked. With everything there the question has its answer.)
+            // (Both open the card as the game does.)
             Told::There(Ok(true)) if self.card == Card::Bare && self.preparing.is_none() => {
+                self.look_at_dlss();
                 self.card = Card::Prepared;
                 if self.ask.as_ref().is_some_and(|a| a.then == Then::PlayAnyway) {
                     self.ask = None;
@@ -484,7 +497,10 @@ impl App {
                 (self.card, self.pressed) = (Card::AsFarAsItGoes, None);
                 self.fail(say(exit::says(code)));
             }
-            Told::There(r) => self.card_is(if r == Ok(true) { Card::Prepared } else { Card::Bare }),
+            Told::There(r) => {
+                self.look_at_dlss();
+                self.card_is(if r == Ok(true) { Card::Prepared } else { Card::Bare });
+            }
             // (Whole it is only once that is said.)
             Told::Preparing(f) => self.preparing = self.preparing.map(|_| f.min(0.99)),
             Told::Ready if self.preparing.is_some() => self.is_prepared(Card::Prepared),
@@ -495,8 +511,8 @@ impl App {
                 } else if code == exit::GRAPHICS as u32 {
                     (self.card, self.preparing, self.pressed) = (Card::AsFarAsItGoes, None, None);
                     self.fail(say(exit::says(code)));
-                } else if code == exit::FOLDER as u32 {
-                    // (No room on the disk for them. With some made the player can go on from there.)
+                } else if [exit::FOLDER, exit::CARD_LOST].map(u32::from).contains(&code) {
+                    // (No room on the disk for them, or the card was lost on the way: said as in the game. With some made the player can go on from there.)
                     (self.card, self.preparing, self.pressed) = (Card::Bare, None, None);
                     self.fail(say(exit::says(code)));
                 } else if !known.contains(&code) && self.tries < TRIES {
@@ -602,6 +618,11 @@ impl App {
 
     fn ended(&mut self, code: u32) {
         let played = std::mem::take(&mut self.running);
+        // (Whatever it was at when somebody ended it isn't what ended it.)
+        if exit::outside(code) {
+            Trials::at(&self.paths.made).stopped();
+        }
+        self.look_at_dlss();
         self.safe = false;
         self.acts.push(Act::Show);
         self.read_again();
@@ -666,7 +687,7 @@ impl App {
         if !sys::lacks().is_empty() {
             return self.fail(say(exit::says(exit::PROCESSOR as u32)));
         }
-        match self.work.play(&self.program, self.safe) {
+        match self.work.play(&self.program, self.safe, &self.paths) {
             Ok(()) => {
                 self.running = true;
                 self.say(say("The game is running."));
@@ -953,6 +974,9 @@ impl App {
         let Some(s) = self.settings.about(key).copied() else { return };
         let now = self.settings.get(key);
         let help = shown::help(&s, &self.here);
+        // (DLSS didn't start: said here, and chosen once more it is tried again.)
+        let again = key == UPSCALING && self.no_dlss && shown::Here::can(&self.here, key, trials::DLSS);
+        let help = if again { say("DLSS couldn't start. Choose it again to try it once more.").to_string() } else { help };
         let mut v = shown::offered(&s, &now, &self.here);
         ui.off = shown::idle(key, &self.settings, &self.here).map(|why| say(why).to_string());
         // (One that can't be here has nothing to tick: it is shown, and says why.)
@@ -972,7 +996,10 @@ impl App {
             names.push(say("Custom...").into());
         }
         let at = v.iter().position(|x| *x == now).unwrap_or(0);
-        if let Some(i) = self.list(ui, y, key, s.label, &names, at, &help) {
+        ui.again = again;
+        let chosen = self.list(ui, y, key, s.label, &names, at, &help).filter(|i| *i != at || v.get(*i).is_some_and(|x| x == trials::DLSS));
+        ui.again = false;
+        if let Some(i) = chosen {
             self.custom_rate = i >= v.len();
             if let Some(to) = v.get(i) {
                 self.choose(key, to);
@@ -1058,6 +1085,10 @@ impl App {
                 y = self.about_files(ui, y + 2.0, room, &odd, TEXT);
             }
             Some((l, _)) => y = self.about_files(ui, y, room, &l, BAD),
+        }
+        // (A virus scanner may have taken it: Windows' own did in the owner's The Last Guardian port, and Play only stayed grey.)
+        if !self.program.is_file() {
+            y = ui.paragraph(LEFT, y + 2.0, WIDE, &fill("{} is missing. Unzip the whole download again.", &[&self.program.file_name().unwrap_or_default().to_string_lossy()]), BAD);
         }
         y = (y + 10.0).max(136.0);
         self.row(ui, y, LANGUAGE);
@@ -1218,7 +1249,17 @@ impl App {
     pub fn choose(&mut self, key: &str, to: &str) {
         match to {
             // (NVIDIA's file for it isn't here: it is offered right away, and DLSS is chosen once it is.)
-            "dlss" if self.here.can.dlss_file => self.pressed("dlss"),
+            trials::DLSS if self.here.can.dlss_file => self.pressed("dlss"),
+            // (It didn't start: tried as if nothing had been, right away by the look at the card, which nobody sees.)
+            trials::DLSS if self.no_dlss => {
+                Trials::at(&self.paths.made).again(trials::DLSS);
+                self.no_dlss = false;
+                self.set(key, to);
+                if self.preparing.is_none() && self.card != Card::LookedAt {
+                    self.card = Card::Unknown;
+                    self.look_at_card();
+                }
+            }
             _ => self.set(key, to),
         }
     }

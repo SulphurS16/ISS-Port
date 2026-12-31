@@ -105,6 +105,8 @@ pub struct Gpu {
     seen: [std::sync::OnceLock<Option<vk::CommandBuffer>>; 2],
     /// The last submission on the second queue, and the last one drawing waited for.
     pub(crate) side_last: (AtomicU64, AtomicU64),
+    /// The last of another queue's work each has waited for (`has_to_wait`): the second queue for what drawing's put onto the card and for copies, the one for copies for the second.
+    pub(crate) waited: [AtomicU64; 3],
     /// The last submission on drawing's queue that put data onto the card (`Submission::as_uploads`).
     pub(crate) uploads_last: AtomicU64,
     /// Work beside drawing is missing: what goes by it is left out up to the next drawing. Submissions that went without their work, the last few.
@@ -122,6 +124,9 @@ pub struct Gpu {
     pub(crate) fault: fault::Fault,
     /// Buffers may have nothing behind them, and reads there give zeros.
     pub(crate) sparse: bool,
+    /// Memory full of zeros stands there all the same (`spread`), which the device can show in several places.
+    pub(crate) aliased: bool,
+    pub(crate) zeros: std::sync::OnceLock<Option<spread::Zeros>>,
     /// Its driver only pretends such a card (tests without one): nothing can be sent to it, and what is counts as done.
     pretended: bool,
 }
@@ -136,6 +141,14 @@ pub trait Extras {
     fn device(&self, i: vk::Instance, p: vk::PhysicalDevice) -> Vec<CString>;
     /// Structures of features by their type, alive as long as the library.
     fn features(&self, i: vk::Instance, p: vk::PhysicalDevice) -> Vec<(vk::StructureType, *const std::ffi::c_void)>;
+    /// Around the one call that makes the device; `with`: the extensions it is made with, everybody's. (Some have the driver do more in it than make a device.)
+    fn making(&self, _with: &[&CStr], make: &mut dyn FnMut()) {
+        make();
+    }
+    /// The device couldn't be made with what they ask for. Whether it is to be tried once more on the same card, as they ask now: with less, or with the same after a while.
+    fn less(&self, _why: &str) -> bool {
+        false
+    }
 }
 pub struct Raw<'a> {
     pub instance: &'a ash::Instance,
@@ -257,10 +270,22 @@ fn left_out(list: &str, what: &str) -> bool {
 }
 
 impl Gpu {
-    /// Opens the best device. `cache`: the pipeline cache kept from earlier runs.
+    /// Opens the best device. `cache`: the pipeline cache kept from earlier runs. One that can't be made with what `extras` ask for is made with less, on the same card (`Extras::less`): until 2026-12-31 the
+    /// game didn't start at all where a driver refused what NVIDIA's DLSS wants. (After the owner's ports of Demon's Souls, 11f11376, and Shadow of the Colossus, 510de63.)
     pub fn new(cache: &[u8], validate: bool, extras: Option<&dyn Extras>) -> Result<&'static Gpu, String> {
         // (The vendors' libraries go by Vulkan's loader.)
         let extras = extras.filter(|_| std::env::var_os("GPU_DRIVER").is_none());
+        loop {
+            let asked = std::cell::Cell::new(false);
+            match Gpu::open(cache, validate, extras, &asked) {
+                // (Only where it was the device itself that couldn't be made: no other fault is theirs.)
+                Err(e) if asked.get() && extras.is_some_and(|x| x.less(&e)) => {}
+                r => return r,
+            }
+        }
+    }
+    /// `asked`: the driver was asked for the device, and didn't make it.
+    fn open(cache: &[u8], validate: bool, extras: Option<&dyn Extras>, asked: &std::cell::Cell<bool>) -> Result<&'static Gpu, String> {
         // SAFETY: Vulkan's own rules, followed throughout this function.
         unsafe {
             let entry = match std::env::var_os("GPU_DRIVER") {
@@ -470,6 +495,9 @@ impl Gpu {
             let identity = [&p.vendor_id.to_le_bytes()[..], &p.device_id.to_le_bytes(), &p.driver_version.to_le_bytes(), &p.pipeline_cache_uuid].concat();
             let binds = families_of(pdev)[family as usize].queue_flags.contains(vk::QueueFlags::SPARSE_BINDING);
             let sparse = f.sparse_binding != 0 && f.sparse_residency_buffer != 0 && p2.properties.sparse_properties.residency_non_resident_strict != 0 && binds && !without("sparse");
+            // (`GPU_ZEROS=1` or `0`: with them or without, to try it.)
+            let maker = p2.properties.vendor_id;
+            let aliased = sparse && f.sparse_residency_aliased != 0 && std::env::var("GPU_ZEROS").map_or(maker != 0x10DE, |v| v == "1");
             let name = p2.properties.device_name_as_c_str().unwrap_or(c"?").to_string_lossy().into_owned();
             let missing: Vec<&str> = [
                 ("dynamic rendering", f13.dynamic_rendering),
@@ -522,6 +550,9 @@ impl Gpu {
                 exact_samples: f.occlusion_query_precise != 0 && !without("exact"),
                 counts: f.pipeline_statistics_query != 0 && !without("counts"),
                 parts: parts && f_parts.graphics_pipeline_library != 0 && p_parts.graphics_pipeline_library_fast_linking != 0 && p_parts.graphics_pipeline_library_independent_interpolation_decoration != 0,
+                // (Intel's: `swapchain`.)
+                window_by_card: maker == 0x8086,
+                across: maker == 0x10DE && !without("across"),
                 present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
                 reflex: f_numbers.present_id != 0 && f_waits.present_wait != 0 && dhas(ash::nv::low_latency2::NAME) && !without("reflex"),
                 anti_lag: lag && f_lag.anti_lag != 0 || anti_lag::pretended(),
@@ -546,6 +577,7 @@ impl Gpu {
             let mut want = vk::PhysicalDeviceFeatures {
                 sparse_binding: sparse as u32,
                 sparse_residency_buffer: sparse as u32,
+                sparse_residency_aliased: aliased as u32,
                 draw_indirect_first_instance: f.draw_indirect_first_instance,
                 robust_buffer_access: f.robust_buffer_access,
                 image_cube_array: f.image_cube_array,
@@ -770,7 +802,22 @@ impl Gpu {
             if pretended {
                 info = info.queue_create_infos(&[]);
             }
-            let dev = instance.create_device(pdev, &info, None).map_err(|e| format!("device: {e}"))?;
+            asked.set(true);
+            let mut made = None;
+            let mut make = || made = Some(instance.create_device(pdev, &info, None));
+            match extras {
+                Some(x) => x.making(&names.iter().map(|&p| CStr::from_ptr(p)).collect::<Vec<_>>(), &mut make),
+                None => make(),
+            }
+            let dev = match made {
+                Some(Ok(d)) => d,
+                r => {
+                    // (What a driver that said no left behind may still be looked at, by it or by another program's layer: Vulkan stays loaded.)
+                    std::mem::forget(entry.clone());
+                    return Err(r.and_then(Result::err).map_or("device: it was refused".into(), |e| format!("device: {e}")));
+                }
+            };
+            asked.set(false);
             let queue = if pretended { vk::Queue::null() } else { dev.get_device_queue(family, 0) };
             let shows = shows.filter(|_| !pretended).map(|i| Mutex::new(dev.get_device_queue(family, i)));
             let on_screen = caps.present_wait.then(|| khr::present_wait::Device::new(&instance, &dev));
@@ -892,6 +939,7 @@ impl Gpu {
                 stock_beside: Default::default(),
                 seen: Default::default(),
                 side_last: (AtomicU64::new(0), AtomicU64::new(0)),
+                waited: Default::default(),
                 uploads_last: AtomicU64::new(0),
                 missing_beside: Default::default(),
                 left_out: Default::default(),
@@ -902,6 +950,8 @@ impl Gpu {
                 clean: (Mutex::new(false), Condvar::new()),
                 fault,
                 sparse,
+                aliased: aliased && !pretended,
+                zeros: std::sync::OnceLock::new(),
                 pretended,
             }));
             std::thread::Builder::new().name("cleaner".into()).spawn(move || g.cleaner()).map_err(|e| e.to_string())?;
@@ -974,8 +1024,9 @@ impl Gpu {
 
     /// The pipeline cache, to keep for the next run.
     pub fn cache_data(&self) -> Vec<u8> {
-        // SAFETY: the device's own cache.
-        unsafe { self.dev.get_pipeline_cache_data(self.cache) }.unwrap_or_default()
+        // SAFETY: the device's own cache. (Intel's driver faulted here on a player's PC as programs were still being compiled into it, 2026-12-30: then it isn't kept. From the owner's Shadow of the
+        // Colossus port, 5054254.)
+        crate::guard::call(|| unsafe { self.dev.get_pipeline_cache_data(self.cache) }).and_then(|r| r.ok()).unwrap_or_default()
     }
 
     /// The families of the queues there are, where they differ: buffers are shared by all of them then.

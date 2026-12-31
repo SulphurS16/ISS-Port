@@ -91,8 +91,8 @@ impl config::shown::Here for Here {
     fn can(&self, key: &str, value: &str) -> bool {
         match key {
             // (DLSS without NVIDIA's file for it, too: the page offers to fetch that.)
-            "graphics.upscaling" if value == "dlss" => upscale::available(upscale::Method::Dlss).is_ok() || upscale::lacks_only_the_file(),
-            "graphics.upscaling" => value == "off" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok()),
+            // (And one the device couldn't be made with this time: the page asks whether the next start is to try it again.)
+            "graphics.upscaling" => value == "off" || upscale::Method::parse(value).is_some_and(|m| upscale::available(m).is_ok() || upscale::lack(m).is_some()),
             "display.low_latency" => match value {
                 "reflex" | "boost" => crate::graphics::core().g.caps.reflex,
                 "antilag" => crate::graphics::core().g.caps.anti_lag,

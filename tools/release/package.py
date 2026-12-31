@@ -23,7 +23,7 @@ UPSCALERS = {
 PROGRAMS = ('iss.exe', 'iss-launcher.exe')
 # Windows' own libraries (and what the makers' upscalers alone may need: the Visual C++ runtime, and Vulkan's loader from the graphics driver, without which there is no picture to begin with).
 SYSTEM = re.compile(r'^(api-ms-win-.*|ext-ms-.*|kernel32|kernelbase|ntdll|user32|gdi32|advapi32|ole32|oleaut32|shell32|shlwapi|setupapi|cfgmgr32|hid|imm32|winmm|psapi|pdh|dbghelp|bcrypt|bcryptprimitives|'
-                    r'ws2_32|version|dwmapi|uxtheme|propsys|mf.*|avrt|dxgi|d3d12|powrprof|userenv|crypt32|combase|rpcrt4|secur32|synchronization)\.dll$', re.I)
+                    r'ws2_32|version|wevtapi|winhttp|dwmapi|uxtheme|propsys|mf.*|avrt|dxgi|d3d12|powrprof|userenv|crypt32|combase|rpcrt4|secur32|synchronization)\.dll$', re.I)
 RUNTIME = re.compile(r'^(msvcp140.*|vcruntime140.*)\.dll$', re.I)
 
 TESTED = """On one PC only, with Windows 11, an AMD Ryzen 9 5900X, 32 GB of memory and an

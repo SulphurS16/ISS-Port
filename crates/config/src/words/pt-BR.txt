@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Escolha a pasta com o jogo
 The game isn't in this folder.	O jogo não está nesta pasta.
 Update {} is missing. Put it in a folder named {}.	Falta a atualização {}. Coloque-a em uma pasta chamada {}.
 {} is missing.	{} não foi encontrado.
+{} is missing. Unzip the whole download again.	Falta {}. Extraia de novo todo o download.
 {} is still encrypted. The port needs decrypted files.	{} ainda está criptografado. O port precisa de arquivos descriptografados.
 {} is damaged.	{} está corrompido.
 {} files are missing.	Faltam {} arquivos.
@@ -353,6 +354,12 @@ Download	Baixar
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	O DLSS precisa de um arquivo da NVIDIA. Baixar agora? Ao baixar, você aceita a licença da NVIDIA.
 License	Licença
 Not Now	Agora não
+It stays off for now.	Por enquanto fica desativada.
+{} is used instead.	{} é usado no lugar.
+{} can't be used here.	{} não pode ser usado aqui.
+DLSS couldn't start. Choose it again to try it once more.	O DLSS não iniciou. Escolha-o de novo para tentar outra vez.
+{} couldn't start. Try it again at the next start?	{} não iniciou. Tentar de novo na próxima vez que o jogo abrir?
+Try Again	Tentar de novo
 Downloading DLSS, {} %	Baixando o DLSS, {} %
 DLSS is ready.	O DLSS está pronto.
 There are no logs yet.	Ainda não há logs.

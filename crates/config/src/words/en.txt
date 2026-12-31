@@ -316,6 +316,7 @@ Choose the folder that holds the game and its update.
 The game isn't in this folder.
 Update {} is missing. Put it in a folder named {}.
 {} is missing.
+{} is missing. Unzip the whole download again.
 {} is still encrypted. The port needs decrypted files.
 {} is damaged.
 {} files are missing.
@@ -379,6 +380,12 @@ Download
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.
 License
 Not Now
+It stays off for now.
+{} is used instead.
+{} can't be used here.
+DLSS couldn't start. Choose it again to try it once more.
+{} couldn't start. Try it again at the next start?
+Try Again
 Downloading DLSS, {} %
 DLSS is ready.
 There are no logs yet.

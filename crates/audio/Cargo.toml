@@ -1,12 +1,13 @@
 [package]
 name = "audio"
 version = "0.1.0"
-description = "Sound output: a game's blocks of samples to the player's device, through SDL 3"
+description = "Sound output: a game's blocks of samples to the player's device, by Windows' own way or through SDL 3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sys = { path = "../sys" }
 sdl3-sys = { version = "0.7.4", default-features = false }
 
 [features]

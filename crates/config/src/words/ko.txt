@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	게임과 업데이트가 
 The game isn't in this folder.	이 폴더에 게임이 없습니다.
 Update {} is missing. Put it in a folder named {}.	{} 업데이트가 없습니다. 이름이 {}인 폴더에 넣으세요.
 {} is missing.	{} 파일이 없습니다.
+{} is missing. Unzip the whole download again.	{} 파일이 없습니다. 다운로드한 파일 전체의 압축을 다시 푸십시오.
 {} is still encrypted. The port needs decrypted files.	{} 파일이 아직 암호화되어 있습니다. 복호화된 파일이 필요합니다.
 {} is damaged.	{} 파일이 손상되었습니다.
 {} files are missing.	파일 {}개가 없습니다.
@@ -353,6 +354,12 @@ Download	다운로드
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS를 쓰려면 NVIDIA 파일이 필요합니다. NVIDIA 라이선스에 동의하고 다운로드하시겠습니까?
 License	라이선스
 Not Now	나중에
+It stays off for now.	지금은 꺼져 있습니다.
+{} is used instead.	대신 {} 기능을 사용합니다.
+{} can't be used here.	이 PC에서는 {} 기능을 사용할 수 없습니다.
+DLSS couldn't start. Choose it again to try it once more.	DLSS를 시작하지 못했습니다. 다시 선택하면 한 번 더 시도합니다.
+{} couldn't start. Try it again at the next start?	{} 기능을 시작하지 못했습니다. 다음에 게임을 시작할 때 다시 시도할까요?
+Try Again	다시 시도
 Downloading DLSS, {} %	DLSS 다운로드 중 ({} %)
 DLSS is ready.	DLSS를 사용할 수 있습니다.
 There are no logs yet.	아직 로그가 없습니다.

@@ -242,6 +242,9 @@ impl Driver {
                 say!("heading: {left:.1} degrees off");
             }
             "limit" => display::limit_to(number(0, None)? as f64),
+            // (A limit from outside, as RivaTuner's; 0: no more. `outside off`: it isn't learned, to compare.)
+            "limiter" => crate::graphics::outside::test(number(0, None)? as f64),
+            "outside" => crate::graphics::outside::LEARNS.store(rest != "off", Relaxed),
             // (Keys and the mouse, as the window would tell them.)
             "key" | "keydown" | "keyup" => {
                 let b = keys::bound(w.first().ok_or("which key?")?)?;
@@ -482,6 +485,7 @@ impl Driver {
             "lap" => crate::display::lap(rest),
             "formats" => gnm::sets::FORMATS.store(rest != "off", Relaxed),
             "fed" if w.first() == Some(&"tell") => crate::graphics::resolve::STRONG.store(number(1, None)? as u32, Relaxed),
+            "finer" => crate::graphics::resolve::FINER.store(number(0, None)? as u32, Relaxed),
             "fed" => crate::graphics::resolve::INSTEAD.store(match rest { "mask" => 1, "picture" => 2, _ => 0 }, Relaxed),
             "shoot" => {
                 use crate::fighter::Mark;

@@ -11,6 +11,8 @@ PLAY
 5. Press Play.
 
 Windows may warn about an unknown program. Choose "More info" and "Run anyway".
+If the launcher says that iss.exe is missing, antivirus software such as Windows
+Defender may have removed it. Allow it there and unzip everything again.
 To check your download, compare its SHA-256 with the one on the release page.
     certutil -hashfile ISS-Port-@VERSION@.zip SHA256
 

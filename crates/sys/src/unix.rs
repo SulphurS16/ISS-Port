@@ -4,6 +4,12 @@ use crate::fault::{Fault, Kind, TELL};
 use crate::{Access, thread::Rank};
 use std::ffi::c_void;
 
+/// Whether a program with this number runs just now.
+pub fn runs(process: u32) -> bool {
+    // SAFETY: asks alone (no signal is sent).
+    unsafe { libc::kill(process as i32, 0) == 0 }
+}
+
 fn protection(a: Access) -> i32 {
     match a {
         Access::None => libc::PROT_NONE,

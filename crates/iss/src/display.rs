@@ -13,12 +13,18 @@ static LIMIT: AtomicU32 = AtomicU32::new(60_000);
 pub fn limit_to(a_second: f64) {
     LIMIT.store((a_second * 1e3).round().clamp(0.0, 1e7) as u32, Relaxed);
 }
-/// The limit there is, all pictures shown together; without one: the most there is.
+/// The limit there is, all pictures shown together: the player's, or a lower one from outside the game (`graphics::outside`); without one: the most there is.
 pub fn limit() -> f64 {
-    match LIMIT.load(Relaxed) {
+    let own = match LIMIT.load(Relaxed) {
         0 => f64::MAX,
         n => n as f64 / 1e3,
-    }
+    };
+    crate::graphics::outside::rate().map_or(own, |o| own.min(o))
+}
+/// So long at least from one picture shown to the next, by the limit and by the game's own option for 30 frames a second.
+pub fn least_step() -> Duration {
+    let l = if locked() { limit().min(30.0) } else { limit() };
+    if l < 1e4 { Duration::from_secs_f64(1.0 / l) } else { Duration::ZERO }
 }
 /// The game's own option for 30 frames a second is on: the engine's flag for it.
 pub fn locked() -> bool {
@@ -206,9 +212,15 @@ pub fn shown() {
         sys::time::sleep_until(now + Duration::from_millis(1));
         p.next = Instant::now();
     } else if let Some(step) = step.or((crate::packages::HOLDS.load(Relaxed) && !paced).then_some(Duration::from_micros(4_167))) {
-        // (One that came late may have the next a little earlier, by a step at most. Pictures between frames share the limit with them.)
-        p.next = (p.next + step).max(now.checked_sub(step).unwrap_or(now));
+        // (One that came late may have the next a little earlier, by a step at most. Pictures between frames share the limit with them. Behind a limit from outside each comes a moment before it is let go.)
+        let next = p.next + step;
+        let next = match crate::graphics::outside::shift(crate::graphics::between::share()) {
+            by @ 0.. => next + Duration::from_nanos(by as u64),
+            by => next.checked_sub(Duration::from_nanos(by.unsigned_abs())).unwrap_or(next),
+        };
+        p.next = next.max(now.checked_sub(step).unwrap_or(now));
         sys::time::sleep_until(p.next);
+        crate::graphics::outside::flipped();
         held(now);
     }
     if !crate::begins::goes_through() {

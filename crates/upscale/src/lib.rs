@@ -11,8 +11,9 @@
 //! and XeSS: docs/license.md.)
 
 use ash::vk;
-use std::ffi::{CString, c_void};
+use std::ffi::{CStr, CString, c_void};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 #[macro_export]
 #[doc(hidden)]
@@ -116,8 +117,22 @@ pub fn attach(g: &'static gpu::Gpu) {
     let _ = DEVICE.set(Device { instance: r.instance.clone(), pdev: r.physical, device: r.device.clone() });
 }
 
-/// What the libraries that are there want of the device before it is opened.
-pub struct Wishes;
+/// Who keeps note of the steps around the making of the device.
+pub trait Notes: Sync {
+    /// It is about to be made with what DLSS asks for, where NVIDIA's driver may end the program. And: that is over, one way or the other.
+    fn begins(&self);
+    fn over(&self);
+    /// One is left out of this run, and why.
+    fn left_out(&self, m: Method, why: &str);
+}
+/// What the libraries that are there want of the device before it is opened, and what is done where it can't be made so.
+///
+/// (NVIDIA's driver says no now and then to a device with what DLSS asks for, "Initialization of an object has failed", where it said yes a moment before: seen by players of the owner's Demon's Souls port with
+/// drivers of the RTX 50. So it is asked up to three times. Then the device is made without that, then without Intel's as well; AMD's asks for nothing. After that port, 11f11376 and ee2faa7f.)
+pub struct Wishes(pub &'static dyn Notes);
+/// How often NVIDIA's driver has said no, and the pauses before it is asked again.
+static NOES: AtomicU32 = AtomicU32::new(0);
+const AGAIN_AFTER: [u64; 2] = [250, 1000];
 impl gpu::Extras for Wishes {
     fn instance(&self) -> Vec<CString> {
         dlss::extensions().0.into_iter().chain(xess::instance_extensions()).collect()
@@ -131,6 +146,40 @@ impl gpu::Extras for Wishes {
             l.extend(fsr::features());
         }
         l
+    }
+    /// (`ISS_DLSS_DEVICE`, tests: `refuse`, as if NVIDIA's driver said no; `refuse2`, twice and then yes; `crash`, as if it ended the program; `hold`, time to end it from outside. `ISS_XESS_DEVICE=refuse`: no
+    /// with XeSS's as well.)
+    fn making(&self, with: &[&CStr], make: &mut dyn FnMut()) {
+        let test = |k: &str| std::env::var(k).unwrap_or_default();
+        if asks(Method::Xess) && test("ISS_XESS_DEVICE") == "refuse" {
+            return;
+        }
+        if !with.contains(&c"VK_NVX_binary_import") {
+            return make();
+        }
+        self.0.begins();
+        match test("ISS_DLSS_DEVICE").as_str() {
+            "refuse" => {}
+            "refuse2" if NOES.load(Relaxed) < 2 => {}
+            "crash" => std::process::abort(),
+            "hold" => std::thread::sleep(std::time::Duration::from_secs(30)),
+            _ => make(),
+        }
+        self.0.over();
+    }
+    /// The one that asks for the most is left out next.
+    fn less(&self, why: &str) -> bool {
+        let Some(m) = [Method::Dlss, Method::Xess].into_iter().find(|m| asks(*m)) else { return false };
+        if m == Method::Dlss
+            && let Some(&ms) = AGAIN_AFTER.get(NOES.fetch_add(1, Relaxed) as usize)
+        {
+            complain!("the graphics driver said no to the device with what DLSS asks for ({why}): it is asked again in {ms} ms");
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            return true;
+        }
+        refuse(m, why);
+        self.0.left_out(m, why);
+        true
     }
 }
 
@@ -151,13 +200,38 @@ pub(crate) fn exe_dir() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
-/// Methods the port keeps out (a library that isn't its maker's, one that ended a start before), and why: nothing of theirs is loaded.
+/// Methods this run goes without, and why: the device is made without what they ask for, so they can't be had before the next start.
 static REFUSED: std::sync::Mutex<Vec<(Method, String)>> = std::sync::Mutex::new(Vec::new());
 pub fn refuse(m: Method, why: &str) {
+    complain!("{} is left out this time: {why}", m.vendor_name());
     REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((m, why.to_string()));
 }
-pub(crate) fn refused(m: Method) -> Option<String> {
+pub fn refused(m: Method) -> Option<String> {
     REFUSED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == m).map(|r| r.1.clone())
+}
+/// Whether one asks for something of the device that is made next.
+pub fn asks(m: Method) -> bool {
+    refused(m).is_none()
+        && match m {
+            Method::Dlss => !dlss::extensions().1.is_empty(),
+            Method::Xess => folders().iter().any(|d| d.join("libxess.dll").is_file()),
+            _ => false,
+        }
+}
+
+/// Why one can't be had now, where the player can do something about it: it stands in the lists all the same.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lack {
+    /// NVIDIA's own file for DLSS isn't there, on a card that can do it.
+    File,
+    /// The device couldn't be made with it: the next start may try it again.
+    Start,
+}
+pub fn lack(m: Method) -> Option<Lack> {
+    match m {
+        Method::Dlss if refused(m).is_none() => available(m).is_err_and(|why| why == NO_FILE).then_some(Lack::File),
+        _ => refused(m).map(|_| Lack::Start),
+    }
 }
 
 /// Whether `m` can run on this PC as far as can be told before its first
@@ -192,12 +266,7 @@ pub fn available(m: Method) -> Result<(), String> {
             if !dlss::has_ngx() {
                 return Err("this NVIDIA driver has no NGX (DLSS needs an RTX card and a recent driver)".into());
             }
-            let beside = exe_dir().is_some_and(|d| d.join("nvngx_dlss.dll").is_file());
-            if beside || has("nvngx_dlss.dll") {
-                Ok(())
-            } else {
-                Err(NO_FILE.into())
-            }
+            if has_dlss_file() { Ok(()) } else { Err(NO_FILE.into()) }
         }
     }
 }
@@ -216,10 +285,12 @@ fn microsofts(beside: &dyn Fn(&str) -> bool) -> Result<(), String> {
     }
 }
 
+/// NVIDIA's own library for DLSS, which isn't part of the port: the player has it from NVIDIA.
+const NVIDIAS_FILE: &str = "nvngx_dlss.dll";
 const NO_FILE: &str = "NVIDIA's nvngx_dlss.dll is not in the upscalers folder";
-/// Whether DLSS could run here if only NVIDIA's file for it were there.
-pub fn lacks_only_the_file() -> bool {
-    available(Method::Dlss).is_err_and(|why| why == NO_FILE)
+/// Whether NVIDIA's own file for DLSS is there.
+pub fn has_dlss_file() -> bool {
+    exe_dir().into_iter().chain(folders()).any(|d| d.join(NVIDIAS_FILE).is_file())
 }
 
 /// A vendor library from the upscalers folders, loaded (kept for the

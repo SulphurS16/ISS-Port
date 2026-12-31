@@ -55,6 +55,7 @@ mod meter;
 mod mouse;
 mod moves;
 mod movies;
+mod notice;
 mod often;
 mod packages;
 mod pages;
@@ -94,7 +95,7 @@ mod website;
 use config::{exit, game, paths::Paths};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::{Relaxed, SeqCst}};
 use std::time::{Duration, Instant};
 
 /// The game's program: the European release's, update 1.07.
@@ -191,6 +192,7 @@ pub fn stop(code: u8, why: Result<i32, &str>) -> ! {
     let here = 0u64;
     say!("  called from: {}", report::callers(&raw const here as u64, 16).iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" "));
     in_any_case(code);
+    ENDS.store(code as i32, SeqCst);
     all_kept();
     audio::stop();
     graphics::rest(code != exit::CARD_LOST);
@@ -203,6 +205,7 @@ pub fn close(why: &str) -> ! {
     say!("{why}");
     runs(false);
     in_any_case(exit::FINE);
+    ENDS.store(exit::FINE as i32, SeqCst);
     all_kept();
     audio::stop();
     graphics::stop();
@@ -212,6 +215,31 @@ pub fn close(why: &str) -> ! {
 fn all_kept() {
     saves::at_the_end();
     trophies::at_the_end();
+    WRITTEN.store(true, SeqCst);
+}
+/// The code the program is ending with (-1: it isn't), and that all of the player's is on the disk.
+static ENDS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+static WRITTEN: AtomicBool = AtomicBool::new(false);
+/// Whether the program is on its way out.
+pub fn ending() -> bool {
+    ENDS.load(SeqCst) >= 0
+}
+/// A fault while the program ends (a graphics driver on its way out: Intel's did on a player's PC, 2026-12-30) is nobody's crash any more: it ends as it was going to, once what is the player's is written. (From the
+/// owner's First Light port, there after their port of Shadow of the Colossus, 5054254.)
+pub fn ends_anyway() {
+    let code = ENDS.load(SeqCst);
+    if code < 0 {
+        return;
+    }
+    let from = Instant::now();
+    while !WRITTEN.load(SeqCst) && from.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    say!("something faulted while the program ended: it ends all the same");
+    if code != exit::FINE as i32 {
+        tell_the_player(code as u8);
+    }
+    sys::leave(code)
 }
 /// The end asks the graphics driver for a few last things. One that never answers again (`display::watched`) doesn't keep the program.
 fn in_any_case(code: u8) {
@@ -311,7 +339,12 @@ fn one_at_a_time(paths: &Paths) -> Result<Option<std::fs::File>, (u8, String)> {
 pub fn runs(on: bool) {
     use std::io::{Seek, Write};
     if let Some(Some(mut f)) = HELD.get().map(Option::as_ref) {
-        let _ = f.set_len(0).and_then(|()| f.rewind()).and_then(|()| if on { f.write_all(config::paths::RUNNING.as_bytes()) } else { Ok(()) });
+        let said = f.set_len(0).and_then(|()| f.rewind()).and_then(|()| if on { f.write_all(config::paths::RUNNING.as_bytes()) } else { Ok(()) });
+        // (On the owner's PC it still said so after a run whose log ends in order, 2026-12-30, and nobody knows why. Another word does as well, where the file can't be emptied.)
+        if let Err(e) = said {
+            say!("{} can't be written: {e}", config::paths::LOCK);
+            let _ = f.rewind().and_then(|()| f.write_all(if on { config::paths::RUNNING } else { "ended. " }.as_bytes()));
+        }
     }
 }
 /// What is asked on the command line instead of playing: answered, and the code to end with.
@@ -500,9 +533,14 @@ fn main() {
     {
         say!("the sound can't be recorded: {e}");
     }
-    match if w.silent { Err("none is wanted".into()) } else { audio::start() } {
-        Ok(d) => say!("sound: {d}"),
-        Err(e) => say!("no sound device: {e}"),
+    // (`ISS_SOUND=unheard`, for tests: silent all the same, but a device is opened and gets the silence.)
+    if std::env::var("ISS_SOUND").is_ok_and(|v| v == "unheard") {
+        audio::UNHEARD.store(true, Relaxed);
+    }
+    if w.silent && !audio::UNHEARD.load(Relaxed) {
+        say!("no sound device: none is wanted");
+    } else {
+        audio::start(|t| say!("sound: {t}"));
     }
 
     if let Err(e) = video::load(&std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()) {

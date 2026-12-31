@@ -18,6 +18,8 @@
 //! A frame without motion (a screen without a world) has nothing for it: from the next one on the camera isn't shifted and the game smooths, until one
 //! has. The engine settles its own smoothing anew each frame, so that comes back by itself.
 //!
+//! **XeSS's picture is softer than the game's own**, and is made as fine as that before anything else is done with it (`programs/fine.comp`). DLSS's and FSR's need nothing of the kind here.
+//!
 //! The vendors' libraries are the crate `upscale`'s (from the owner's other ports). Where one is missing, or doesn't suit the card, it says why and
 //! the game smooths its edges itself.
 
@@ -34,11 +36,12 @@ use std::thread::JoinHandle;
 pub use upscale::Method;
 use upscale::{Backend, Frame, Img, Key};
 
-pub(super) static OWN: [&Own; 5] = [&INPUTS, &MASK, &HOLD, &LAY, &OVER];
+pub(super) static OWN: [&Own; 6] = [&INPUTS, &MASK, &HOLD, &LAY, &FINE, &OVER];
 static INPUTS: Own = Own::new("the upscalers' inputs", include_bytes!("../../programs/resolve.spv"));
 static MASK: Own = Own::new("what the upscalers are to look at anew", include_bytes!("../../programs/mask.spv"));
 static HOLD: Own = Own::new("the lamps held steady", include_bytes!("../../programs/hold.spv"));
 pub(super) static LAY: Own = Own::new("the upscaler's picture", include_bytes!("../../programs/lay.spv"));
+static FINE: Own = Own::new("XeSS's picture made as fine as the game's own", include_bytes!("../../programs/fine.spv"));
 static OVER: Own = Own::new("the scene at the size shown", include_bytes!("../../programs/over.spv"));
 
 /// What is chosen, by its number.
@@ -49,12 +52,30 @@ static NOW: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 static FED: AtomicBool = AtomicBool::new(true);
 
+/// What works in the place of the one that is chosen, where that can't be had (`fails`); `NOBODY`: that one works itself.
+static STANDS_IN: AtomicU32 = AtomicU32::new(NOBODY);
+const NOBODY: u32 = u32::MAX;
+fn of(n: u32) -> Method {
+    [Method::Off, Method::Dlss, Method::Fsr, Method::Xess][n as usize & 3]
+}
+/// The one that works.
 pub fn method() -> Method {
-    [Method::Off, Method::Dlss, Method::Fsr, Method::Xess][CHOSEN.load(Relaxed) as usize & 3]
+    of(match STANDS_IN.load(Relaxed) {
+        NOBODY => CHOSEN.load(Relaxed),
+        n => n,
+    })
+}
+/// None works, though one is chosen: the scene has the size it has without one.
+pub fn none_instead() -> bool {
+    STANDS_IN.load(Relaxed) == Method::Off as u32
 }
 pub fn choose(m: Method) {
-    if CHOSEN.swap(m as u32, Relaxed) != m as u32 {
+    let another = CHOSEN.swap(m as u32, Relaxed) != m as u32;
+    if another {
         say!("edges are smoothed by {}", if m == Method::Off { "the game itself" } else { m.name() });
+    }
+    if STANDS_IN.swap(NOBODY, Relaxed) == Method::Off as u32 {
+        crate::settings::sizes_again();
     }
 }
 /// (`ISS_UPSCALE=dlss`, `fsr` or `xess`, for tests: from the start.)
@@ -110,6 +131,8 @@ struct Made {
     depth: Ours,
     motion: Ours,
     output: Ours,
+    /// The same made finer, where the method's picture is softer than the game's own.
+    fine: Option<Ours>,
     /// The memory of tiny lamps, as the picture before left it and as this one does, in turns; and the lit picture with them held.
     lamps: [Ours; 2],
     turn: usize,
@@ -217,29 +240,57 @@ fn ready(size: (u32, u32), output: (u32, u32)) -> bool {
     let ours = || {
         let four = |size| Ours::new(Format::RGBA16F, size);
         let one = || Ours::new(R8, size);
-        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, four(output)?, four(size)?, [four(size)?, four(size)?], four(size)?, [one()?, one()?], one()?))
+        let fine = if m == Method::Xess { Some(four(output)?) } else { None };
+        Ok::<_, String>((Ours::new(Format::R32F, size)?, Ours::new(Format::RG16F, size)?, (four(output)?, fine), four(size)?, [four(size)?, four(size)?], four(size)?, [one()?, one()?], one()?))
     };
     match ours() {
-        Ok((depth, motion, output, held, lamps, kept, shares, mask)) => {
+        Ok((depth, motion, (output, fine), held, lamps, kept, shares, mask)) => {
             say!("{} is ready: {}x{} from {}x{}", m.name_for(size, key.output), key.output.0, key.output.1, size.0, size.1);
-            s.made = Some(Made { method: m, key, backend, depth, motion, output, lamps, turn: 0, held, kept, shares, step: 0, mask, new: true, fresh: true, empty: true });
+            s.made = Some(Made { method: m, key, backend, depth, motion, output, fine, lamps, turn: 0, held, kept, shares, step: 0, mask, new: true, fresh: true, empty: true });
             true
         }
         Err(e) => fails(m, &e),
     }
 }
+/// It can't be had: AMD's, which every card can do, works in its place, or the game smooths its edges itself. The player's choice stays, and is tried again at the next start or once it is chosen again. (Until 2026-12-31
+/// the setting went back to off.)
 fn fails(m: Method, why: &str) -> bool {
-    say!("{} can't smooth the edges: {why}; the game does it itself", m.vendor_name());
-    CHOSEN.store(Method::Off as u32, Relaxed);
-    // (The setting says so too, and the scene has the size it has without one again: a smaller one would only be stretched. By a thread of its own, for whoever asks is at a frame.)
-    std::thread::spawn(|| {
-        if crate::settings::get().get("graphics.upscaling") != "off"
-            && let Err(e) = crate::settings::set("graphics.upscaling", "off")
-        {
-            say!("{e}");
-        }
-    });
+    let other = if m != Method::Fsr && upscale::available(Method::Fsr).is_ok() { Method::Fsr } else { Method::Off };
+    say!("{} can't smooth the edges: {why}; {}", m.vendor_name(), if other == Method::Off { "the game does it itself" } else { "FSR does it" });
+    let chosen = of(CHOSEN.load(Relaxed));
+    // (Another one was chosen meanwhile.)
+    if chosen == Method::Off || m != method() {
+        return false;
+    }
+    STANDS_IN.store(other as u32, Relaxed);
+    told(chosen, other);
+    if other == Method::Off {
+        // (The scene has the size it has without one again: a smaller one would only be stretched. By a thread of its own, for whoever asks is at a frame.)
+        std::thread::spawn(crate::settings::sizes_again);
+    }
     false
+}
+/// Another one works in the place of the one that was chosen, or none: the player is told once for each.
+fn told(chosen: Method, works: Method) {
+    static LAST: Mutex<Option<(Method, Method)>> = Mutex::new(None);
+    if LAST.lock().unwrap().replace((chosen, works)) == Some((chosen, works)) || NEXT.load(Relaxed) & 1 << chosen as u32 != 0 {
+        return;
+    }
+    let of = |t: &str, m: Method| config::texts::fill(t, &[m.vendor_name()]);
+    let instead = if works == Method::Off { config::texts::say("It stays off for now.").to_string() } else { of("{} is used instead.", works) };
+    crate::notice::say(vec![of("{} can't be used here.", chosen), instead]);
+}
+/// The player has the next start try one again as if nothing had been. Until then another goes on in its place.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+pub fn next_time(m: Method) {
+    NEXT.fetch_or(1 << m as u32, Relaxed);
+    if m == Method::Dlss {
+        config::trials::Trials::at(&crate::places::get().made).again(config::trials::DLSS);
+    }
+}
+/// The one a setting's word names, where the device was made without it and the player hasn't said yet what is to be done about it.
+pub fn left_out(word: &str) -> Option<Method> {
+    Method::parse(word).filter(|m| upscale::lack(*m) == Some(upscale::Lack::Start) && NEXT.load(Relaxed) & 1 << *m as u32 == 0)
 }
 
 // --- The camera's shift ----------------------------------------------------------------------------------------------------------------------
@@ -414,21 +465,26 @@ impl Made {
     /// Their first use: into the layout every image here keeps.
     fn ready(&mut self, c: &mut gnm::gpu::Commands) {
         if std::mem::take(&mut self.new) {
-            for x in [&self.depth, &self.motion, &self.output, &self.held, &self.kept, &self.mask].into_iter().chain(&self.lamps).chain(&self.shares) {
+            for x in [&self.depth, &self.motion, &self.output, &self.held, &self.kept, &self.mask].into_iter().chain(&self.fine).chain(&self.lamps).chain(&self.shares) {
                 c.image(&x.image, Access::Nothing, Access::Storage);
             }
         }
         c.barriers();
     }
 }
-/// What is far brighter than white, in the lit picture's numbers: white is about 1.3 when multiplied by the exposure.
-fn extreme() -> f32 {
-    /// The engine's exposure as it is now.
+/// The engine's exposure as it is now.
+fn exposure() -> f32 {
     const EXPOSURE: u32 = 0xe7f514;
     // SAFETY: a number of the engine's.
     let e: f32 = unsafe { rd(host::at(EXPOSURE)) };
-    40.0 / if e.is_finite() { e.clamp(1e-3, 1e4) } else { 1.0 }
+    if e.is_finite() { e.clamp(1e-3, 1e4) } else { 1.0 }
 }
+/// What is far brighter than white, in the lit picture's numbers: white is about 1.3 when multiplied by the exposure.
+fn extreme() -> f32 {
+    40.0 / exposure()
+}
+/// How far XeSS's picture is made finer, in hundredths (`finer <hundredths>` in a list of steps, to compare; 0: as it comes).
+pub static FINER: AtomicU32 = AtomicU32::new(80);
 /// The commands that hold its tiny lamps steady, behind everything that shines by itself and in front of the depth of field.
 pub fn hold(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     let mut s = STATE.lock().unwrap();
@@ -556,16 +612,25 @@ pub fn commands(i: &Inputs, p: &Picture) -> Result<Option<Submission>, String> {
     drop(one);
     m.fresh = false;
     c.buffers(Access::All, Access::All);
+    let mut made = &m.output;
+    let by = FINER.load(Relaxed) as f32 / 100.0;
+    if let (Some(finer), Some(fine), true) = (&m.fine, FINE.pipeline(g), by > 0.0) {
+        c.barriers();
+        let (w, h) = m.key.output;
+        c.compute(fine, &[w, h, m.output.slots.first, finer.slots.first, exposure().to_bits(), by.to_bits()], w.div_ceil(8), h.div_ceil(8), 1);
+        c.buffers(Access::Storage, Access::All);
+        made = finer;
+    }
     if let Some(o) = &i.over {
         let picture = match INSTEAD.load(Relaxed) {
             1 => &m.mask,
             2 => &m.kept,
-            _ => &m.output,
+            _ => made,
         };
         return over(c, i, o, picture.slots.first).map(Some);
     }
     c.barriers();
-    c.writing(&[&i.lit.image], |c| c.compute(lay, &[size.0, size.1, m.output.slots.first, i.lit.slots.first], groups[0], groups[1], 1));
+    c.writing(&[&i.lit.image], |c| c.compute(lay, &[size.0, size.1, made.slots.first, i.lit.slots.first], groups[0], groups[1], 1));
     c.buffers(Access::Storage, Access::All);
     Ok(Some(c.finish()))
 }

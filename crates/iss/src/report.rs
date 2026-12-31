@@ -62,7 +62,9 @@ pub fn fault(f: &Fault) {
         Kind::Stack => "ran out of stack".into(),
         Kind::Other(n) => format!("stopped ({n:#x})"),
     };
-    say!("FAULT: the code at {} {what}", place(f.at));
+    let ends = crate::ending();
+    say!("{}: the code at {} {what}", if ends { "a fault on the way out" } else { "FAULT" }, place(f.at));
+    crate::ends_anyway();
     const NAMES: [&str; 16] = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"];
     for l in NAMES.iter().zip(&f.registers).collect::<Vec<_>>().chunks(4) {
         say!("  {}", l.iter().map(|(n, v)| format!("{n} {:<22}", place(**v))).collect::<String>().trim_end());

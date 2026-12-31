@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Velg mappen med spillet og
 The game isn't in this folder.	Spillet ligger ikke i denne mappen.
 Update {} is missing. Put it in a folder named {}.	Oppdatering {} mangler. Legg den i en mappe som heter {}.
 {} is missing.	{} mangler.
+{} is missing. Unzip the whole download again.	{} mangler. Pakk ut hele nedlastingen på nytt.
 {} is still encrypted. The port needs decrypted files.	{} er fortsatt kryptert. PC-porten trenger dekrypterte filer.
 {} is damaged.	{} er skadet.
 {} files are missing.	{} filer mangler.
@@ -353,6 +354,12 @@ Download	Last ned
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS trenger en fil fra NVIDIA. Vil du laste den ned nå? Da godtar du lisensen til NVIDIA.
 License	Lisens
 Not Now	Ikke nå
+It stays off for now.	Den er av inntil videre.
+{} is used instead.	{} brukes i stedet.
+{} can't be used here.	{} kan ikke brukes her.
+DLSS couldn't start. Choose it again to try it once more.	DLSS kunne ikke starte. Velg det igjen for å prøve en gang til.
+{} couldn't start. Try it again at the next start?	{} kunne ikke starte. Vil du prøve igjen ved neste start?
+Try Again	Prøv igjen
 Downloading DLSS, {} %	Laster ned DLSS, {} %
 DLSS is ready.	DLSS er klar.
 There are no logs yet.	Det finnes ingen loggfiler ennå.

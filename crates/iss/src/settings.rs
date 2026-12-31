@@ -87,7 +87,9 @@ pub fn sizes() -> ((u32, u32), f64) {
     let s = get();
     let own = screens::own_size().filter(|_| !TEST.load(Relaxed));
     let [w, h] = s.size("display.resolution").or(own).unwrap_or([1920, 1080]);
-    ((w, h), config::list::scene(s) * 100.0)
+    // (With an upscaler chosen that can't be had, and none in its place, as if none were chosen.)
+    let scene = if graphics::resolve::none_instead() { s.number("graphics.render_scale").unwrap_or(100) as f64 / 100.0 } else { config::list::scene(s) };
+    ((w, h), scene * 100.0)
 }
 /// The screen or the window may be another one now: the picture goes along.
 pub fn sizes_again() {
@@ -259,7 +261,8 @@ fn put(key: &str) {
                 "surround" => Some(8),
                 _ => None,
             };
-            audio::choose(&s.get("sound.device"), channels).map(|r| r.into_iter().for_each(|t| say!("sound: {t}")))
+            audio::choose(&s.get("sound.device"), channels);
+            Ok(())
         }
         "sound.volume" | "sound.mute_behind" => {
             loudness();

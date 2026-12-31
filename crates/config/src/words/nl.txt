@@ -290,6 +290,7 @@ Choose the folder that holds the game and its update.	Kies de map met de game en
 The game isn't in this folder.	De game staat niet in deze map.
 Update {} is missing. Put it in a folder named {}.	Update {} ontbreekt. Zet hem in een map met de naam {}.
 {} is missing.	{} ontbreekt.
+{} is missing. Unzip the whole download again.	{} ontbreekt. Pak de hele download opnieuw uit.
 {} is still encrypted. The port needs decrypted files.	{} is nog versleuteld. De pc-port heeft ontsleutelde bestanden nodig.
 {} is damaged.	{} is beschadigd.
 {} files are missing.	{} bestanden ontbreken.
@@ -353,6 +354,12 @@ Download	Downloaden
 DLSS needs a file from NVIDIA. Download it now? By doing so you accept NVIDIA's license.	DLSS heeft een bestand van NVIDIA nodig. Nu downloaden? Daarmee accepteer je NVIDIA's licentie.
 License	Licentie
 Not Now	Niet nu
+It stays off for now.	Het blijft voorlopig uit.
+{} is used instead.	In plaats daarvan wordt {} gebruikt.
+{} can't be used here.	{} kan hier niet worden gebruikt.
+DLSS couldn't start. Choose it again to try it once more.	DLSS kon niet starten. Kies het opnieuw om het nog eens te proberen.
+{} couldn't start. Try it again at the next start?	{} kon niet starten. Bij de volgende start opnieuw proberen?
+Try Again	Opnieuw proberen
 Downloading DLSS, {} %	DLSS downloaden, {} %
 DLSS is ready.	DLSS is klaar.
 There are no logs yet.	Er zijn nog geen logs.

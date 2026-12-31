@@ -1,0 +1,41 @@
+#version 460
+// XeSS's picture made as fine as the game's own smoothing leaves it. At full size it has 0.75 of the finest picture's fine contrast, at two thirds 0.70, where the game's own smoothing has 0.92 and DLSS and
+// FSR as much or more (2026-12-31, `local/run/crisp2` to `crisp4`: at 0.8 it has as much, and comes nearest to the finest picture as well; the way is that of the owner's Demon's Souls port, `crates/resolve/shaders/merge.comp`, ee2faa7f, where DLSS needed it too).
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D images[];
+layout(set = 0, binding = 1) uniform writeonly image2D stores[];
+layout(push_constant) uniform Words {
+    uvec2 size;
+    uint from, to;
+    // What the light is multiplied with to be shown, and how far a point moves away from its neighbours.
+    float light, by;
+};
+
+float most(vec3 c) { return max(c.r, max(c.g, c.b)); }
+// Between 0 and 1, so that a bright point doesn't outweigh all around it, and back.
+vec3 squeezed(ivec2 p) {
+    vec3 c = max(texelFetch(images[from], clamp(p, ivec2(0), ivec2(size) - 1), 0).rgb, vec3(0.0)) * light;
+    // (Whether all of it are numbers. By the bits: a compiler may take it for granted that they are.)
+    if (any(equal(floatBitsToUint(c) & 0x7F800000u, uvec3(0x7F800000u)))) c = vec3(0.0);
+    return c / (1.0 + most(c));
+}
+vec3 opened(vec3 c) { return c / (max(1.0 - most(c), 1e-4) * light); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(size)))) return;
+    // Away from the mean of the four beside it, within what the five reach: no edge gets a rim.
+    const ivec2 AT[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+    vec3 m = squeezed(p), lo = m, hi = m, sum = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        vec3 n = squeezed(p + AT[i]);
+        sum += n;
+        lo = min(lo, n);
+        hi = max(hi, n);
+    }
+    imageStore(stores[to], p, vec4(opened(clamp(m + by * (m - sum * 0.25), lo, hi)), 1.0));
+}

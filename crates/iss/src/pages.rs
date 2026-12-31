@@ -113,6 +113,9 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The player doesn't want DLSS's file fetched in this run.
 static LATER: AtomicBool = AtomicBool::new(false);
+/// The upscaler the device was made without, whose question stands there now (`resolve::left_out`); and the player doesn't want one tried again in this run.
+static ASKED_FOR: Mutex<Option<upscale::Method>> = Mutex::new(None);
+static NOT_AGAIN: AtomicBool = AtomicBool::new(false);
 /// Buttons held as something of ours closed: the game doesn't hear them until they are let go. (What goes back here isn't to go back there too.)
 static SPENT: AtomicU32 = AtomicU32::new(0);
 
@@ -220,8 +223,8 @@ pub fn wheel(by: f32) {
     STATE.lock().unwrap().wheel += by;
 }
 
-const NAMES: [&str; 19] = [
-    "pc", "display", "graphics", "effects", "audio", "interface", "controls", "bindings", "keys", "controller", "saves", "backups", "bring", "import", "told", "trophies", "quit", "settings", "dlss",
+const NAMES: [&str; 20] = [
+    "pc", "display", "graphics", "effects", "audio", "interface", "controls", "bindings", "keys", "controller", "saves", "backups", "bring", "import", "told", "trophies", "quit", "settings", "dlss", "again",
 ];
 /// The page of what the game asks the system for.
 const DIALOG: &str = "dialog";
@@ -259,6 +262,12 @@ fn page(name: &'static str) -> Page {
         "keys" => ("Keyboard & Mouse", [vec![heading("Keyboard & Mouse")], section("keys"), vec![all_default("keys", "Puts all keys and mouse buttons back to default.")]].concat()),
         "controller" => ("Controller", [vec![heading("Controller")], section("controller"), vec![all_default("controller", "Puts all controller buttons back to default.")]].concat()),
         "dlss" => ("DLSS", dlss_rows()),
+        // (One the device couldn't be made with this time: only the next start can bring it.)
+        "again" => {
+            let name = ASKED_FOR.lock().unwrap().unwrap_or(upscale::Method::Dlss).vendor_name();
+            let ask = fill("{} couldn't start. Try it again at the next start?", &[name.rsplit(' ').next().unwrap_or(name)]);
+            ("Upscaling", vec![Row::heading(name), press("try_again", "Try Again", &ask), press("not_again", "Not Now", "")])
+        }
         "backups" => ("Restore a Backup", listed("Restore a Backup", "bring", keeping::backups(), words("There are no backups yet."))),
         "import" => ("Import PS4 Save", listed("Import PS4 Save", "take", keeping::others(), &fill("There is no PS4 save in {}.", &[config::keeping::IMPORT]))),
         "bring" => {
@@ -561,7 +570,15 @@ fn drawn(size: f32) -> Vec<Draw> {
                 if let Some(x) = of(id) {
                     let v = turned(x, *by);
                     // (Without NVIDIA's file for it DLSS is offered to be fetched; whoever doesn't want that now goes on past it.)
-                    if id == "graphics.upscaling" && v == "dlss" && upscale::available(upscale::Method::Dlss).is_err() {
+                    if id == "graphics.upscaling" && let Some(m) = crate::graphics::resolve::left_out(&v) {
+                        if NOT_AGAIN.load(Relaxed) {
+                            set(id, turned(x, by * 2));
+                        } else {
+                            *ASKED_FOR.lock().unwrap() = Some(m);
+                            let place = s.place;
+                            s.go("again", place);
+                        }
+                    } else if id == "graphics.upscaling" && v == "dlss" && upscale::lack(upscale::Method::Dlss) == Some(upscale::Lack::File) {
                         if LATER.load(Relaxed) {
                             set(id, turned(x, by * 2));
                         } else {
@@ -592,6 +609,17 @@ fn drawn(size: f32) -> Vec<Draw> {
             Done::Press(id) if id == "fetch" => crate::fetch::begin(),
             Done::Press(id) if id == "later" => {
                 LATER.store(true, Relaxed);
+                last = s.open.pop();
+            }
+            Done::Press(id) if id == "try_again" => {
+                if let Some(m) = *ASKED_FOR.lock().unwrap() {
+                    crate::graphics::resolve::next_time(m);
+                    set("graphics.upscaling", if m == upscale::Method::Xess { "xess" } else { "dlss" }.into());
+                }
+                last = s.open.pop();
+            }
+            Done::Press(id) if id == "not_again" => {
+                NOT_AGAIN.store(true, Relaxed);
                 last = s.open.pop();
             }
             Done::Press(id) if id == "restore" => {

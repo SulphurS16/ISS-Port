@@ -222,6 +222,46 @@ pub fn word() -> usize {
     unsafe { TlsGetValue(slot()) as usize }
 }
 
+/// Whether a program with this number runs just now.
+pub fn runs(process: u32) -> bool {
+    // SAFETY: a question about a program, its handle closed.
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if p.is_null() {
+            return false;
+        }
+        let mut code = 0;
+        let there = GetExitCodeProcess(p, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        CloseHandle(p);
+        there
+    }
+}
+
+pub fn events(list: &str, which: &str, most: usize) -> Vec<String> {
+    use windows_sys::Win32::System::EventLog::{EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender, EvtRenderEventXml};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (list, which, mut out) = (wide(list), wide(which), Vec::new());
+    // SAFETY: the system's own calls with buffers of the sizes told; every handle is closed.
+    unsafe {
+        let q = EvtQuery(0, list.as_ptr(), which.as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+        if q == 0 {
+            return out;
+        }
+        let (mut e, mut n) = (0, 0);
+        while out.len() < most && EvtNext(q, 1, &mut e, 1000, 0, &mut n) != 0 {
+            let (mut used, mut parts) = (0, 0);
+            EvtRender(0, e, EvtRenderEventXml, 0, std::ptr::null_mut(), &mut used, &mut parts);
+            let mut b = vec![0u16; used as usize / 2 + 1];
+            if used > 0 && EvtRender(0, e, EvtRenderEventXml, 2 * b.len() as u32, b.as_mut_ptr().cast(), &mut used, &mut parts) != 0 {
+                out.push(String::from_utf16_lossy(&b).trim_end_matches('\0').to_string());
+            }
+            EvtClose(e);
+        }
+        EvtClose(q);
+    }
+    out
+}
+
 pub fn watch_faults() {
     // SAFETY: both only look at what they are given.
     unsafe {

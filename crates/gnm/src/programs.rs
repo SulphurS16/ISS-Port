@@ -386,6 +386,8 @@ fn kind_key(form: u64, kind: u8) -> u64 {
     (form ^ (kind as u64 + 1) << 56).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
+/// The program ends (`Programs::end`).
+static ENDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 impl Programs {
     /// `moves`: the game's programs that move things, by their slots.
     pub fn new(g: &'static Gpu, moves: Option<shaders::Moves>) -> &'static Programs {
@@ -558,8 +560,24 @@ impl Programs {
         p
     }
 
+    /// The program ends: the helpers begin nothing more. Waits until what is being compiled is made, at most so long; false: something still is. (After the owner's port of Shadow of the Colossus, 5054254: Intel's
+    /// driver faulted as it was asked for what it keeps while programs were still being compiled into that.)
+    pub fn end(&self, most: std::time::Duration) -> bool {
+        ENDS.store(true, Relaxed);
+        let t = std::time::Instant::now();
+        while gpu::guard::ACTIVE.load(Relaxed) > 0 {
+            if t.elapsed() > most {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        true
+    }
     fn helper(&'static self) {
         loop {
+            while ENDS.load(Relaxed) {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
             let p = {
                 let mut q = self.queue.lock();
                 loop {

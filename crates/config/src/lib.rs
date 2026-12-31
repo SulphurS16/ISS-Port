@@ -13,6 +13,7 @@ pub mod list;
 pub mod paths;
 pub mod shown;
 pub mod texts;
+pub mod trials;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The game, as the player knows it: on windows, shortcuts, in messages.
