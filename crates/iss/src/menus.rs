@@ -517,13 +517,15 @@ fn not_drawn(entry: usize) {
 }
 /// (One shape of it: `entry` of the view's list, the rectangle it takes. `owner` has the label.)
 fn prompted(owner: usize, part: usize, entry: usize, r: [f32; 4]) {
-    // (Its label is the wide one.)
-    if r[2] - r[0] > (r[3] - r[1]) * 2.5 {
-        return;
-    }
     let Some(text) = texts_of(owner).into_iter().find(|t| get::<i32>(t + 0x170) > 0) else { return };
     let mut m = [[0f32; 4]; 4];
     theirs::stands()(&mut m, text);
+    // (Its label is the wide one, at the height of its text. The prints of both thumbs on the touchpad are one shape too, nearly as wide: until 2026-12-31 they stayed beside the player's own key, "Move Car".)
+    let (wide, high) = (r[2] - r[0], r[3] - r[1]);
+    let by_its_text = (get::<f32>(entry + 0x40 + 52) - m[3][1]).abs() < high * 0.5;
+    if wide > high * 2.5 && (by_its_text || name_of(owner) != PROMPT) {
+        return;
+    }
     let ([left, _, right, _], wide): ([f32; 4], f32) = (get(text + 0x214), get(text + 0x188));
     let left = match get::<i32>(text + 0x1cc) {
         0 => left,

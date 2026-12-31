@@ -449,7 +449,7 @@ fn picture(app: &mut App, paper: &mut Paper, fonts: &dyn Words, (w, h): (u32, u3
     again || turned
 }
 
-/// The same without a window, by a file's lines, for tests: `from play` or `from CODE` (first: why it was opened), `size W H SCALE`, `at X Y`, `click X Y`, `wheel N`,
+/// The same without a window, by a file's lines, for tests: `from play` or `from CODE` (first: why it was opened), `updated` (as after an update), `size W H SCALE`, `at X Y`, `click X Y`, `wheel N`,
 /// `key NAME`, `text ...`, `page NAME`, `set KEY VALUE`, `choose KEY VALUE` (from its list), `catch KEY` (an input given to the control that waits), `picked game|saves|import PATH`, `wait MS [NAME...]` (what comes
 /// until then, or until one of these came), `ended CODE`, `value KEY`, `said`, `shot FILE`. What it finds goes to FILE.out. (`ISS_HOME`: the player's things in that folder.)
 fn script(own: PathBuf, file: &Path) {
@@ -488,6 +488,8 @@ fn script(own: PathBuf, file: &Path) {
         let n: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
         let mut i = Input::default();
         match what {
+            // (As after an update: what is new stands in `.update/changes.txt` beside the launcher.)
+            "updated" => app.updated(),
             "size" if n.len() == 3 => (size, k) = (((n[0] * n[2]) as u32, (n[1] * n[2]) as u32), n[2]),
             "at" | "click" if n.len() == 2 => (pointer, i.moved, i.click) = (Some((n[0], n[1])), true, what == "click"),
             "wheel" => i.wheel = n.first().copied().unwrap_or(1.0),
