@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "canvas"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "miniz_oxide",
  "ttf-parser",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "config"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "files",
  "keys",
@@ -132,7 +132,7 @@ checksum = "635a2c55660028df17abb43c09bcf7b7e04cad40f7cd4c6faf2f5edc8b0b7843"
 
 [[package]]
 name = "files"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "find-msvc-tools"
@@ -160,6 +160,7 @@ version = "0.1.0"
 dependencies = [
  "gpu",
  "parking_lot",
+ "rspirv",
  "shaders",
  "sys",
 ]
@@ -196,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "iss"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "audio",
  "canvas",
@@ -221,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "iss-launcher"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "canvas",
  "config",
@@ -246,11 +247,11 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "keys"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "latency"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "lazy_static"
@@ -300,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "pages"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "parking_lot"
@@ -382,7 +383,7 @@ checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 
 [[package]]
 name = "saves"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "files",
 ]
@@ -469,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "files",
 ]
@@ -585,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "watch"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gpu",
 ]
