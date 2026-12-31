@@ -3,7 +3,7 @@
 //
 // It does what the game's own does (0x225e9618ca1f6f11), step by step, and leaves out what that one only does because it was written for another machine and is translated word by word: corners
 // taken apart and put together again by hand for forty numbers, the material read in six pieces with its limits checked each time, points that ask their neighbours at each fork whether anybody is
-// left. What comes out is the same to the last bits of a half (`crates/gnm/examples/flat.rs`).
+// left. What comes out is the same: a scene held still with both, 0.0003 of 255 apart on the mean (`docs/HISTORY.md`).
 //
 // The interface is the translator's (`crates/shaders`): the game's registers behind the vertex program's, windows of 4 GiB, one table of all pictures and samplers.
 #version 460

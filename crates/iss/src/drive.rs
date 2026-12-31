@@ -220,6 +220,7 @@ impl Driver {
             "pieces" => crate::pieces::look()?,
             "about" => crate::often::TOLD.store(rest != "off", Relaxed),
             "often" => crate::often::set(rest != "off"),
+            "obstacles" => crate::obstacles::set(rest != "off"),
             "eye" => crate::graphics::eye::step(&w)?,
             "boom" => crate::boom::set(rest != "off"),
             "shutter" => crate::graphics::shutter::set(rest != "off"),

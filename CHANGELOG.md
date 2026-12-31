@@ -4,6 +4,12 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 
+## 0.1.2
+- Subtitles no longer vanish early. At high frame rates a line could lose its subtitle at once or halfway through.
+- Reflex no longer holds the game at about 64 frames a second when the graphics card is at its limit (issue #2). Not yet tested on an RTX 50 card.
+- Smoke, steam, dust and sparks cost the graphics card about half as much and look the same. That helps most with the chain, smoke's attacks and Orbital Drop. Not yet tested on smaller cards.
+- Neon's Karmic Attack is a few percent faster, because things that move no longer count as standing in people's way.
+
 ## 0.1.1
 - The car comes off Reggie without a touchpad too, with a key or a controller's button (issue #1).
 - The game starts when NVIDIA's driver refuses DLSS. It asks the driver again, and FSR takes over if DLSS stays off.

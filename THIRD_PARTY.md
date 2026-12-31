@@ -14,7 +14,7 @@ All of it may be used in a program under the GPL version 3 (looked through on 20
 | ash (Vulkan's interface), libloading (loads a driver by its file, for tests) | 0.38.0; 0.8.9 | MIT or Apache-2.0; ISC | `crates/gpu` |
 | parking_lot, with parking_lot_core, lock_api, scopeguard, smallvec, cfg-if | 0.12.5 | MIT or Apache-2.0 | `crates/sync`, `crates/gpu`, `crates/gnm` |
 | iced-x86, with lazy_static | 1.22.0 | MIT; MIT or Apache-2.0 | `crates/host` |
-| rspirv, with spirv and rustc-hash | 0.13.0 | Apache-2.0; rustc-hash Apache-2.0 or MIT | `crates/shaders` |
+| rspirv, with spirv and rustc-hash | 0.13.0 | Apache-2.0; rustc-hash Apache-2.0 or MIT | `crates/shaders`, `crates/gnm` |
 | sha2, with digest, block-buffer, crypto-common, generic-array, typenum, cpufeatures | 0.10.9 | MIT or Apache-2.0; generic-array MIT | `crates/host`, `crates/sce-elf`, `crates/config`, `crates/launcher` |
 | miniz_oxide, with adler2 | 0.8.9 | MIT, Zlib or Apache-2.0; adler2 also 0BSD | `crates/iss`, `crates/gpu`, `crates/canvas` |
 | Inter, the launcher's font and the overlay's | 4.1 | SIL Open Font License 1.1; `assets/fonts/Inter-LICENSE.txt` goes with the download | `assets/fonts`, `crates/launcher`, `crates/iss` |
