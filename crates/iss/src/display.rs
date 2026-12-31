@@ -195,7 +195,7 @@ pub fn shown() {
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
         let window = crate::graphics::screen::shown().map_or(String::new(), |s| format!("; to the window {s}"));
-        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::hitches::told() + &crate::begins::told() + &crate::cloth::told() + &crate::scenes::told() + &crate::graphics::shutter::given().unwrap_or_default());
+        say!("{:.1} frames a second, longest {:.1} ms{window}{}", p.frames as f64 / (now - p.since).as_secs_f64(), p.longest.as_secs_f64() * 1e3, crate::hitches::told() + &crate::begins::told() + &crate::cloth::told() + &crate::scenes::told() + &crate::scenes::subtitles() + &crate::graphics::shutter::given().unwrap_or_default());
         (p.since, p.frames, p.longest) = (now, 0, Duration::ZERO);
     }
     // (The game's own option for 30 frames a second counts too, where it is stricter: the engine's flag for it. On the PS4 it is told the display, which then

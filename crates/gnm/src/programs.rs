@@ -3,6 +3,7 @@
 //! and joining them at the first draw takes a fraction of a millisecond. Elsewhere the whole pipeline is made then.
 
 use crate::made::Made;
+use crate::own::ByHand;
 use crate::sets::{self, FORMATS, Sets};
 use crate::uses::{Uses, Way};
 use gpu::{Blend, Format, Gpu, Module, Part, Pipeline, PipelineDesc, Topology};
@@ -25,6 +26,8 @@ pub struct Program {
     shader: OnceLock<Option<Shader>>,
     words: Mutex<Option<Vec<u32>>>,
     form: OnceLock<Form>,
+    /// One that ours stands in for, as it is translated: to compare (`own::BY_HAND`).
+    theirs: OnceLock<Form>,
     compute: OnceLock<Option<Pipeline>>,
     /// The user register an indirect draw's first instance goes into (vertex programs).
     pub instance_register: Option<u8>,
@@ -62,14 +65,30 @@ pub struct Form {
     /// The same in every run.
     key: u64,
     module: OnceLock<Option<Module>>,
+    /// One of ours stands in for it.
+    by_hand: Option<&'static ByHand>,
 }
 impl Form {
     fn new(program: &'static Program, variant: Variant) -> Form {
-        Form { program, key: form_key(program.hash, &variant), variant, module: OnceLock::new() }
+        let by_hand = by_hand(program.code, &variant);
+        Form { program, key: made_key(program.hash, &variant, by_hand), variant, module: OnceLock::new(), by_hand }
+    }
+    /// As it is translated, where one of ours would stand in for it otherwise.
+    fn theirs(program: &'static Program, variant: Variant) -> Form {
+        Form { program, key: form_key(program.hash, &variant), variant, module: OnceLock::new(), by_hand: None }
     }
     fn is_plain(&self) -> bool {
         self.key == form_key(self.program.hash, &Variant::default())
     }
+}
+/// Whether one of ours stands in for a program in this form: as it is, or with what its images and samplers turned out to be.
+fn by_hand(code: u64, v: &Variant) -> Option<&'static ByHand> {
+    crate::own::instead(code).filter(|_| *v == Variant { images: v.images.clone(), degamma: v.degamma, ..Default::default() })
+}
+/// The number its finished work is kept by.
+fn made_key(program: u64, v: &Variant, by_hand: Option<&'static ByHand>) -> u64 {
+    let theirs = form_key(program, v);
+    by_hand.map_or(theirs, |o| o.key(theirs))
 }
 /// Which form of which program (by its hash). (Probes and pictures of registers are for looking for faults: never kept.)
 fn form_key(program: u64, v: &Variant) -> u64 {
@@ -81,6 +100,11 @@ fn form_key(program: u64, v: &Variant) -> u64 {
 }
 
 impl Program {
+    /// Whether one of ours would stand in for it and doesn't, for once.
+    #[inline]
+    pub fn not_by_hand(&self) -> bool {
+        !crate::own::BY_HAND.load(Relaxed) && crate::own::instead(self.code).is_some()
+    }
     #[inline]
     pub fn settled(&self) -> bool {
         self.looks.load(Relaxed) == 0
@@ -262,7 +286,7 @@ pub struct Programs {
     cornered: Mutex<VecDeque<&'static Program>>,
     /// Programs for a special use: pixel programs joined with a vertex program that lacks some of their inputs, or with targets
     /// of another kind, and those for draws of the card's own making (program, way, made again for its images, light).
-    variants: Mutex<HashMap<(usize, Way, bool, bool), &'static Form>>,
+    variants: Mutex<HashMap<(usize, Way, u8, bool), &'static Form>>,
     /// What earlier runs made.
     pub store_made: Made,
     /// Programs translated in this run.
@@ -508,6 +532,7 @@ impl Programs {
             shader: OnceLock::new(),
             words: Mutex::new(None),
             form: OnceLock::new(),
+            theirs: OnceLock::new(),
             compute: OnceLock::new(),
             images: OnceLock::new(),
             again: Default::default(),
@@ -742,7 +767,8 @@ impl Programs {
         if flat.is_empty() || source.stage == Stage::Compute { Ok(false) } else { self.make_form(source, h, Variant { images: flat, ..Default::default() }, &[]) }
     }
     fn make_form(&self, source: &shaders::Program, h: u64, v: Variant, formats: &[u32]) -> Result<bool, String> {
-        let key = sets::key(kind_key(form_key(h, &v), if v.corners { CORNERS_KIND } else { kind_of(source.stage) }), formats);
+        let ours = by_hand(shaders::program::hash(&source.code), &v);
+        let key = sets::key(kind_key(made_key(h, &v, ours), if v.corners { CORNERS_KIND } else { kind_of(source.stage) }), formats);
         if self.store_made.name(key).is_some_and(|n| self.g.is_kept(&n)) && self.store_made.has_said(h) {
             return Ok(false);
         }
@@ -763,7 +789,11 @@ impl Programs {
         } else if !self.store_made.has_said(h) {
             self.store_made.put_said(h, &source.translate(&self.options, &Variant::default())?);
         }
-        let m = self.g.module(&s.spirv)?;
+        let words = s.spirv;
+        let m = self.g.module(&match ours {
+            Some(o) => o.words(|| Ok(words))?,
+            None => words,
+        })?;
         let d = PipelineDesc { samples: 1, clamp_depth: true, ..Default::default() };
         match source.stage {
             Stage::Compute => self.store_made.put_name(key, self.g.compute(&m, if s.wave64 { 64 } else { self.options.subgroup_size })?.name()),
@@ -822,7 +852,7 @@ impl Programs {
     /// Whether a program comes out of the store as it is first used.
     fn is_made(&self, p: &Program) -> bool {
         let v = Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() };
-        let kept = |formats: &[u32]| self.store_made.name(sets::key(kind_key(form_key(p.hash, &v), kind_of(p.source.stage)), formats)).is_some_and(|n| self.g.is_kept(&n));
+        let kept = |formats: &[u32]| self.store_made.name(sets::key(kind_key(made_key(p.hash, &v, by_hand(p.code, &v)), kind_of(p.source.stage)), formats)).is_some_and(|n| self.g.is_kept(&n));
         let l = sets::numbers(&p.sets);
         kept(&[]) || !l.is_empty() && l.iter().all(|n| kept(self.sets.words(*n)))
     }
@@ -875,10 +905,10 @@ impl Programs {
         if missing == 0 && flip == 0 && k.record[1] == NO_RECORD && !two && !p.degamma() { self.form_there(p, new) } else { self.variant_there(p, (missing, flip, k.record[1], two, false), new) }
     }
     fn form_there(&self, p: &'static Program, new: bool) -> Option<&'static Form> {
-        if new { Some(self.form(p)) } else if p.again() { p.again.0.get() } else { p.form.get() }
+        if new { Some(self.form(p)) } else if p.not_by_hand() { p.theirs.get() } else if p.again() { p.again.0.get() } else { p.form.get() }
     }
     fn variant_there(&self, p: &'static Program, way: Way, new: bool) -> Option<&'static Form> {
-        if new { Some(self.variant(p, way)) } else { self.variants.lock().get(&(p as *const Program as usize, way, p.again(), p.degamma())).copied() }
+        if new { Some(self.variant(p, way)) } else { self.variants.lock().get(&(p as *const Program as usize, way, p.again() as u8 | (p.not_by_hand() as u8) << 1, p.degamma())).copied() }
     }
     /// Parts of pipelines kept.
     pub fn parts_kept(&self) -> usize {
@@ -1124,6 +1154,9 @@ impl Programs {
 
     /// The form a program is used in: as it is, or with what its images turned out to be.
     fn form(&self, p: &'static Program) -> &'static Form {
+        if p.not_by_hand() {
+            return p.theirs.get_or_init(|| Form::theirs(p, Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() }));
+        }
         match p.images.get() {
             Some(images) => p.again.0.get_or_init(|| {
                 *p.words.lock() = None;
@@ -1134,6 +1167,9 @@ impl Programs {
     }
     /// A form's program for the card.
     fn words(&self, f: &Form) -> Result<Vec<u32>, String> {
+        if let Some(o) = f.by_hand {
+            return o.words(|| Ok(self.timed(f.program, &f.variant, "a form of ours")?.spirv));
+        }
         if f.is_plain() {
             // (What says more of it is asked for first, and brings it along if nobody has made it yet.)
             self.shader(f.program).ok_or("it isn't translated")?;
@@ -1283,7 +1319,7 @@ impl Programs {
     /// A program for a special use.
     fn variant(&self, p: &'static Program, way: Way) -> &'static Form {
         let (missing, flip, record, ..) = way;
-        let k = (p as *const Program as usize, way, p.again(), p.degamma());
+        let k = (p as *const Program as usize, way, p.again() as u8 | (p.not_by_hand() as u8) << 1, p.degamma());
         if let Some(f) = self.variants.lock().get(&k) {
             return f;
         }
@@ -1296,7 +1332,7 @@ impl Programs {
                 self.spent[4 + i].fetch_add(1, Relaxed);
             }
         }
-        self.variants.lock().entry(k).or_insert_with(|| Box::leak(Box::new(Form::new(p, v))))
+        self.variants.lock().entry(k).or_insert_with(|| Box::leak(Box::new(if p.not_by_hand() { Form::theirs(p, v) } else { Form::new(p, v) })))
     }
 
     /// The variant of a program its counted draws take, for the helpers to make ahead with its part. (A section of the static

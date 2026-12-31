@@ -11,3 +11,4 @@ gpu = { path = "../gpu" }
 shaders = { path = "../shaders" }
 sys = { path = "../sys" }
 parking_lot = "0.12"
+rspirv = "0.13"

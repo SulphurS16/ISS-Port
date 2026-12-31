@@ -972,6 +972,23 @@ pub fn shortcut(at: &std::path::Path, name: &str, program: &std::path::Path, _ic
 
 // --- The steady clock -----------------------------------------------------------------------------------------------------
 
+/// (After the owner's Bloodborne port, `crates/runtime/src/hle/kernel/time.rs`.)
+pub fn exact() -> bool {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling,
+        SetProcessInformation,
+    };
+    let asked = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    // SAFETY: a record of the size it says it has, for this program's own process. (Windows 10 knows no such thing as the second: it forgets nothing.)
+    unsafe {
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &raw const asked as *const _, size_of_val(&asked) as u32);
+        windows_sys::Win32::Media::timeBeginPeriod(1) == 0
+    }
+}
 pub fn ticks() -> u64 {
     let mut t = 0i64;
     // SAFETY: a place of ours.

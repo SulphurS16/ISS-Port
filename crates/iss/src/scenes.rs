@@ -16,6 +16,11 @@
 //! and a frame's step is nought there. (From 2026-12-25 until the 27th a film's clock went by that step: it stood still until it was 0.12 s behind and jumped, so that eight of a film's thirty pictures a
 //! second were seen, in the logos, the opening and every other one, however many frames the game showed. The owner saw it. The log says now how many are left out, `moments::Evenly`.)
 
+//! **Subtitles** go by the same place (`place`): each frame a voice, a scene or a film tells its subtitle how far it is (0x502de0), and one whose time is less than before is over for good. The place goes back a
+//! few milliseconds whenever a piece came later than the one before it (a device that takes 10 ms at a time takes the pieces of 21 ms after 20 and 30 in turns). In the console's frames nobody sees that, for a
+//! frame is longer. From some 60 a second on a line lost its subtitle by chance, at its beginning or in the middle, the more often the more frames there were. (A player with Turkish, 2026-12-31.) So a place never
+//! goes back but where the sound itself does, and a scene that is ahead of its sound waits for it.
+
 use crate::graphics::calls::rd;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -46,18 +51,23 @@ struct Heard {
 impl Heard {
     /// Another frame, `step` seconds on. `real`: the sound goes on by the same clock as the frames (it doesn't where a test pretends a rate).
     fn on(&mut self, said: f32, step: f32, real: bool) {
-        self.still = if said == self.said { self.still + step } else { 0.0 };
+        let (last, to) = (self.said, self.at + step);
+        self.still = if said == last { self.still + step } else { 0.0 };
         self.said = said;
-        self.at += step;
         if !real {
+            self.at = to;
             return;
         }
-        let apart = said - self.at;
-        if apart.abs() > APART || self.still > STILL {
-            self.at = said;
+        let apart = said - to;
+        self.at = if said < last || apart > APART {
+            // It began anew, or is somewhere else altogether.
+            said
+        } else if said == 0.0 || apart < -APART || self.still > STILL {
+            // It hasn't begun yet, or stands still: whoever goes by it waits where it is.
+            self.at.max(said.min(to))
         } else {
-            self.at += apart * (step / TOGETHER).min(1.0);
-        }
+            to + apart * (step / TOGETHER).min(1.0)
+        };
     }
 }
 #[derive(Default)]
@@ -99,6 +109,99 @@ host::for_game! {
         }
         if ON.load(Relaxed) || crate::steps::pretended().is_some() { clear(h.at) } else { h.said }
     }
+}
+/// A sound that was asked for its place: the number it is played by; in milliseconds its own place then, without what is counted on since its last piece, and what was said; when.
+struct Asked {
+    plays: u32,
+    own: u32,
+    said: u32,
+    at: Instant,
+}
+impl Asked {
+    /// What is said now. A sound goes on, only what is counted on goes back; one whose own place is less than before has begun anew.
+    fn now(&mut self, own: u32, counted: u32) -> u32 {
+        self.said = if own < self.own { counted } else { counted.max(self.said) };
+        self.own = own;
+        self.said
+    }
+}
+/// Those lately asked; how often what is counted on had gone back since this was last asked.
+static ASKED: Mutex<(Vec<Asked>, u32)> = Mutex::new((Vec::new(), 0));
+/// (`voices off` in a script: the sound engine's own word, to compare.)
+pub static VOICES: AtomicBool = AtomicBool::new(true);
+host::for_game! {
+    /// How far a sound is, in whole milliseconds, for who plays it (0x482c00 notes it once a frame). `on`: counted on from the last piece the sound engine made.
+    fn place(plays: u32, to: *mut u32, on: bool) -> u32 {
+        const KNOWN: u32 = 1;
+        let known = own::place()(plays, to, on);
+        let mut piece = 0u32;
+        if known != KNOWN || !on || own::place()(plays, &mut piece, false) != KNOWN {
+            return known;
+        }
+        // SAFETY: the engine's own place for the answer, just written.
+        let counted = unsafe { to.read_unaligned() };
+        let mut l = ASKED.lock().unwrap();
+        let (l, back) = &mut *l;
+        let now = Instant::now();
+        l.retain(|a| now.saturating_duration_since(a.at).as_secs() < 10);
+        let said = match l.iter_mut().find(|a| a.plays == plays) {
+            Some(a) => {
+                a.at = now;
+                *back += (counted < a.said && piece >= a.own) as u32;
+                a.now(piece, counted)
+            }
+            None => {
+                l.push(Asked { plays, own: piece, said: counted, at: now });
+                counted
+            }
+        };
+        if VOICES.load(Relaxed) {
+            // SAFETY: as above.
+            unsafe { to.write_unaligned(said) };
+        }
+        known
+    }
+}
+/// A subtitle in the engine's list of them (up to so many, at +0x90; how many: +0xd0): its number, its kind, its text's times, what it is at (0 not begun, 1 on, 2 over), how far it is.
+mod subtitle {
+    pub const ALL: usize = 0x90;
+    pub const COUNT: usize = 0xd0;
+    pub const KIND: usize = 4;
+    pub const DOES: usize = 0x10;
+    pub const TIME: usize = 0x14;
+    pub const ON: i32 = 1;
+}
+/// Subtitles that began, and those that ended because their time went back, since this was last asked.
+static SUBTITLES: Mutex<[u32; 2]> = Mutex::new([0; 2]);
+host::for_game! {
+    /// A voice (0x482c00), a scene (0x3cd430) or a film (0x28a550) says how far it is: the engine ends a subtitle whose time is less than before.
+    fn subtitle_at(time: f32, all: usize, which: i32) {
+        // SAFETY: the engine's list of subtitles, on its main thread.
+        let of = |i: usize| unsafe { rd::<usize>(all + subtitle::ALL + i * 8) };
+        // SAFETY: as above.
+        let found = unsafe { (0..rd::<i32>(all + subtitle::COUNT).clamp(0, 8) as usize).map(of).find(|s| which != -1 && rd::<i32>(*s) == which) };
+        if let Some(s) = found {
+            // SAFETY: as above.
+            let (kind, does, before) = unsafe { (rd::<i32>(s + subtitle::KIND), rd::<i32>(s + subtitle::DOES), rd::<f32>(s + subtitle::TIME)) };
+            if does == 0 {
+                SUBTITLES.lock().unwrap()[0] += 1;
+                // (For lists of steps, to take a picture while it is there.)
+                if crate::drive::driven() {
+                    crate::say!("a subtitle begins (kind {kind})");
+                }
+            } else if does == subtitle::ON && time < before {
+                SUBTITLES.lock().unwrap()[1] += 1;
+                crate::say!("a subtitle ended early: its time went back from {before:.3} s to {time:.3} (kind {kind})");
+            }
+        }
+        own::subtitle_at()(time, all, which);
+    }
+}
+/// For the log: subtitles since this was last asked.
+pub fn subtitles() -> String {
+    let [began, early] = std::mem::take(&mut *SUBTITLES.lock().unwrap());
+    let back = std::mem::take(&mut ASKED.lock().unwrap().1);
+    if began + early + back == 0 { String::new() } else { format!("; {began} subtitles began, {early} ended early, voices' places would have gone back {back} times") }
 }
 /// The gap before each thirtieth of a second of a scene's time in which not all of a cut has been made, and what lies safely behind it, in seconds.
 const GAP: (f64, f64) = (0.0011, 0.0002);
@@ -175,6 +278,8 @@ host::for_game! {
 }
 host::ours! {
     heard: 0x482820, fn(usize) -> f32, heard;
+    place(also): 0x7fccc0, fn(u32, *mut u32, bool) -> u32, place;
+    subtitle_at(also): 0x502de0, fn(f32, usize, i32), subtitle_at;
     where_it_is(also): 0x3d1630, fn(usize, *mut f32, *mut i32, *mut f32, *mut i32), where_it_is;
     goes_on(also): 0x3cd430, fn(usize), goes_on;
 }
@@ -287,7 +392,8 @@ mod tests {
             for i in 1..(rate as usize * 20) {
                 let now = i as f32 * step;
                 let late = [0.0, 0.004, 0.001, 0.005, 0.002][(now / 0.0213) as usize % 5];
-                let said = ((now - late).max(0.0) * 1000.0).floor() / 1000.0;
+                // (What a voice is at never goes back, `Asked`.)
+                let said = h.said.max(((now - late).max(0.0) * 1000.0).floor() / 1000.0);
                 let (before, was) = (h.at, h.said);
                 h.on(said, step, true);
                 if now > 2.0 {
@@ -322,17 +428,67 @@ mod tests {
             assert_eq!(off_the_gap(to), 0.0, "{t}");
         }
     }
-    /// It stops: so does the scene, a tenth of a second later at most. It jumps: the scene goes there at once.
+    /// It stops: so does the scene, a tenth of a second later at most, and waits there: it never goes back but with the sound. It jumps: the scene goes there at once.
     #[test]
     fn a_scene_stays_with_its_sound() {
+        let step = 1.0 / 165.0;
         let mut h = new();
-        (1..=165).for_each(|i| h.on(i as f32 / 165.0, 1.0 / 165.0, true));
-        (0..60).for_each(|_| h.on(1.0, 1.0 / 165.0, true));
-        assert_eq!(h.at, 1.0);
-        h.on(5.0, 1.0 / 165.0, true);
-        assert_eq!(h.at, 5.0);
+        // (It hasn't begun: nothing goes on.)
+        (0..40).for_each(|_| h.on(0.0, step, true));
+        assert_eq!(h.at, 0.0);
+        (1..=165).for_each(|i| h.on(i as f32 * step, step, true));
+        let stopped = h.at;
+        (0..60).for_each(|_| {
+            let before = h.at;
+            h.on(h.said, step, true);
+            assert!(h.at >= before);
+        });
+        assert!(h.at - stopped < STILL + 2.0 * step, "{} after {stopped}", h.at);
+        // (And on: nothing goes back, and they are together again soon.)
+        let from = h.said;
+        (1..=330).for_each(|i| {
+            let before = h.at;
+            h.on(from + i as f32 * step, step, true);
+            assert!(h.at >= before);
+        });
+        assert!((h.at - h.said).abs() < 0.005, "{} beside {}", h.at, h.said);
+        h.on(9.0, step, true);
+        assert_eq!(h.at, 9.0);
+        h.on(0.5, step, true);
+        assert_eq!(h.at, 0.5);
         // (Where a test pretends a rate, the scene goes by that.)
-        h.on(5.1, 0.002, false);
-        assert!((h.at - 5.002).abs() < 1e-6);
+        h.on(0.6, 0.002, false);
+        assert!((h.at - 0.502).abs() < 1e-6);
+    }
+    /// Pieces of 1,024 samples taken by devices that take 480 or 441 or 1,056 at a time, asked for at many rates: what the sound engine counts on goes back at high ones, what is said never does,
+    /// and a sound that begins anew is told so.
+    #[test]
+    fn a_voice_never_goes_back() {
+        for takes in [480.0f64, 441.0, 1056.0] {
+            for rate in [30.0f64, 60.0, 90.0, 144.0, 165.0, 240.0, 450.0] {
+                // (When the piece that begins at a time is made: once the device has taken so much.)
+                let made = |piece: f64| (piece * 1024.0 / takes).ceil() * takes / 48_000.0;
+                let place = |now: f64| {
+                    let mut piece = 0.0;
+                    while made(piece + 1.0) <= now {
+                        piece += 1.0;
+                    }
+                    let own = piece * 1024.0 / 48.0;
+                    (own as u32, (own + (now - made(piece)) * 1000.0) as u32)
+                };
+                let (mut asked, mut last, mut back) = (Asked { plays: 1, own: 0, said: 0, at: Instant::now() }, 0, 0);
+                for i in 0..(rate as usize * 20) {
+                    let (own, counted) = place(i as f64 / rate);
+                    back += (counted < last) as u32;
+                    last = counted;
+                    let before = asked.said;
+                    let said = asked.now(own, counted);
+                    assert!(said >= before && said - counted < 25, "{takes} at {rate}: {said} after {before}, counted {counted}");
+                }
+                // (That is the fault: none on the console, some from a hundred on.)
+                assert!(if rate < 40.0 { back == 0 } else { rate < 140.0 || takes != 480.0 || back > 5 }, "{takes} at {rate}: back {back} times");
+                assert_eq!(asked.now(0, 3), 3);
+            }
+        }
     }
 }

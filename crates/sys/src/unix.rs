@@ -344,6 +344,10 @@ pub fn shortcut(at: &std::path::Path, name: &str, program: &std::path::Path, ico
 
 // --- The steady clock -----------------------------------------------------------------------------------------------------
 
+/// (These systems wake whoever waits when it is due.)
+pub fn exact() -> bool {
+    true
+}
 pub fn ticks() -> u64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: a place of ours.

@@ -283,6 +283,7 @@ pub fn settle(late: bool) {
     let check = TAKING.lock().unwrap().check.take();
     frame::wait_for(until);
     count(3, from.elapsed().as_micros() as u64);
+    ribbons();
     TAKING.lock().unwrap().at = At::Rest;
     HANDED_OVER.store(true, Relaxed);
     without_waits(|| {
@@ -303,6 +304,16 @@ pub fn settle(late: bool) {
     count(4, t.lights as u64);
     count(5, t.lights.saturating_sub(t.places) as u64);
     t.lately = (t.lights as f32).max(t.lately * 0.97);
+}
+
+/// How many particles each step that puts ribbons in order had, for the log: the effects' records are back from the card.
+fn ribbons() {
+    for at in std::mem::take(&mut *gnm::context::STRANDS_OF.lock().unwrap()) {
+        if both::holds(at) {
+            // SAFETY: the effects' memory, readable all the time.
+            gnm::context::STRANDS[1].fetch_max(unsafe { rd::<u32>(at as usize) }, Relaxed);
+        }
+    }
 }
 
 /// For development: what the step for the lights read and wrote, copied right behind it to where the processor sees it.

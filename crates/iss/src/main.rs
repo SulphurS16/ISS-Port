@@ -562,6 +562,10 @@ fn main() {
     let plan = std::env::var("ISS_CORES").ok().and_then(|w| sys::cores::Plan::parse(&w)).or_else(set);
     let plan = plan.unwrap_or(sys::cores::Plan::All);
     say!("{}", sys::cores::settle(plan));
+    // (`ISS_EXACT=0`: as it was, to compare.)
+    if std::env::var("ISS_EXACT").is_ok_and(|v| v == "0") || !sys::time::exact() {
+        say!("whoever waits in this program is woken by the system's coarse beat");
+    }
     if let Err(e) = graphics::start(&places::get().made, &places::get().notes, w.safe) {
         cant_start(exit::GRAPHICS, &e);
     }

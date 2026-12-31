@@ -47,9 +47,13 @@ const TURNS: u32 = 12;
 /// With this bit they are places in `Core::turned_lists`.
 const TURNED: u64 = 1 << 62;
 
+/// A pixel program whose draws of quads are left out, for tests (`without <its code's number>` in a script).
+pub static WITHOUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Whether the port's own program puts ribbons' particles in order (`strands off` in a script: the game's, to compare); how often it ran since this was last asked, and for how many at most.
 pub static OWN_STRANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static STRANDS: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
+/// Where the card counts those of each step of the frame at hand: known once it is through (`iss::graphics::particles`).
+pub static STRANDS_OF: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
 struct Bound {
     program: Option<&'static Program>,
@@ -152,6 +156,8 @@ pub struct Context {
     in_pass: bool,
     /// The pass goes without the depth target that is set: it's smaller, and nothing used it so far.
     left_out: bool,
+    /// The draw at hand is a frame's flat particles, with our programs: the two numbers that lead from a depth to a distance, as words (`nearer`).
+    flat: Option<[u32; 2]>,
     /// Since the last draw nothing was set but registers, how many things and which indices: only those have to be told (`goes_on`).
     same: bool,
     area: (u32, u32, u32),
@@ -257,6 +263,7 @@ impl Context {
             targets_changed: true,
             in_pass: false,
             left_out: false,
+            flat: None,
             same: false,
             area: (0, 0, 1),
             clear_colors: [None; 8],
@@ -651,6 +658,11 @@ impl Context {
     }
     /// The user registers a vertex program is given: its own, and where the plane lies that cuts what it draws (`shaders::PLANE_REGISTER`).
     fn vertex_words(&self, own: &[u32; 16], n: usize, cut: bool) -> ([u32; 16], usize) {
+        if let Some(two) = self.flat {
+            let mut u = *own;
+            u[crate::nearer::REGISTER..].copy_from_slice(&two);
+            return (u, 16);
+        }
         if !cut {
             return (*own, n);
         }
@@ -1181,7 +1193,7 @@ impl Context {
         self.hand_over(PIXEL);
         for (stage, bit) in [(VERTEX, 1u8), (PIXEL, 2)] {
             let Some(p) = self.stages[stage].program else {
-                self.key.again &= !(bit * 5);
+                self.key.again &= !(bit * 5 | bit << 4);
                 continue;
             };
             if !p.settled() {
@@ -1190,9 +1202,9 @@ impl Context {
             if self.light[stage] {
                 self.core.programs.light(p, &self.stages[stage].user, &self.core.space, &self.core.textures);
             }
-            let now = if p.again() { bit } else { 0 } | if p.degamma() { bit << 2 } else { 0 };
-            if now != self.key.again & (bit * 5) {
-                self.key.again = self.key.again & !(bit * 5) | now;
+            let now = if p.again() { bit } else { 0 } | if p.degamma() { bit << 2 } else { 0 } | if p.not_by_hand() { bit << 4 } else { 0 };
+            if now != self.key.again & (bit * 5 | bit << 4) {
+                self.key.again = self.key.again & !(bit * 5 | bit << 4) | now;
                 self.key_changed = true;
             }
         }
@@ -1603,6 +1615,9 @@ impl Context {
     /// The same for quads: arguments made by the card are first made into ones for triangles. Those of draws that follow each other go in one step, in front of the first of them. (Each had
     /// its own until 2026-12-25, with a full stop before and after it: 24 a frame, a tenth of the card's time.)
     fn draw_quads(&mut self, offset: u32, indexed: bool) {
+        if self.stages[PIXEL].program.is_some_and(|p| p.code == WITHOUT.load(Relaxed)) {
+            return;
+        }
         let (core, address) = (self.core, self.arguments + offset as u64);
         let (Some((b, at)), Some(p)) = (core.space.find(address), crate::own::QUADS.pipeline(core.g)) else { return self.lose("a draw of quads") };
         let f = b.address + at;
@@ -1653,7 +1668,19 @@ impl Context {
         } else {
             (self.index, self.wide) = (OF_QUADS, true);
         }
-        if self.ready() && self.indices() {
+        // (Flat particles: the card tests a depth that throws away nothing but what has faded out, and the state is as the game has it again behind them.)
+        self.flat = self.flats();
+        let state = self.raster;
+        if self.flat.is_some() {
+            (self.raster.depth_test, self.raster.depth_write, self.raster.depth_compare) = (true, false, Compare::GreaterEqual);
+            self.same = false;
+        }
+        let ready = self.ready();
+        if self.flat.take().is_some() {
+            (self.raster.depth_test, self.raster.depth_write, self.raster.depth_compare) = (state.depth_test, state.depth_write, state.depth_compare);
+            self.same = false;
+        }
+        if ready && self.indices() {
             self.counts.draws += 1;
             self.step(Some((address, 4)), |s| format!("draw quads indirect with {}", s.drawn_with()));
             self.tape.draw_indirect(&core.turned.0, to, true);
@@ -1662,6 +1689,23 @@ impl Context {
             self.lose("a draw of quads");
         }
         (self.index, self.wide) = before;
+    }
+    /// Whether the draw at hand is a frame's flat particles, with our programs and without a test of the game's own: the two numbers their pixel program works out distances with (its table's
+    /// fourth buffer, from 32 on).
+    fn flats(&self) -> Option<[u32; 2]> {
+        let programs = [VERTEX, PIXEL].map(|s| self.stages[s].program);
+        let theirs = programs.iter().zip(crate::own::FLAT).all(|(p, code)| p.is_some_and(|p| p.code == code && !p.not_by_hand()));
+        if !theirs || self.raster.depth_test || self.key.cut || self.depth.is_none() {
+            return None;
+        }
+        let place = |lo: u32, hi: u32| lo as u64 | (hi as u64 & 0xFFF) << 32;
+        let u = &self.stages[PIXEL].user;
+        let read = |a: u64| self.core.space.read(a);
+        let table = place(u[12], u[13]);
+        let numbers = place(read(table + 0xF0)?, read(table + 0xF4)?);
+        let two = [read(numbers + 0x20)?, read(numbers + 0x24)?];
+        let [a, b] = two.map(f32::from_bits);
+        (a.is_finite() && b.is_finite() && b > 0.0).then_some(two)
     }
     /// What has to be done before the list: it goes in front of it.
     pub fn front(&mut self) -> Option<Tape> {
@@ -1714,7 +1758,7 @@ impl Context {
         self.mark(|_| "strands put in order".to_string());
         self.step(None, |_| format!("strands put in order: {:?} of them", core.space.read(range + 12)));
         STRANDS[0].fetch_add(1, Relaxed);
-        STRANDS[1].fetch_max(core.space.read(range + 12).unwrap_or(0), Relaxed);
+        STRANDS_OF.lock().unwrap().push(range + 12);
         true
     }
     /// Compute work with the program and registers set. False: something is missing.

@@ -369,6 +369,14 @@ pub mod time {
     pub fn clock() -> Clock {
         own::clock()
     }
+    /// Whoever waits in this program is woken as exactly as the system can, whatever it waits for and whether or not its window is covered. False: the system won't.
+    ///
+    /// Windows wakes by a beat of 15.6 ms unless a program asks for more, and Windows 11 forgets that wish while the window is covered. The port's own waits don't go by it (`sleep_until`), others' in it
+    /// do: **NVIDIA's driver, which holds each frame with Reflex**. As soon as the card had a little more to do than fits between two pictures it held a frame for one beat, and the game fell from any rate
+    /// to 64 pictures a second (issue 2: 144 to 63 with an RTX 5080 wherever there was smoke; found 2026-12-31).
+    pub fn exact() -> bool {
+        own::exact()
+    }
     /// Seconds of a processor's time the calling thread has had so far, whatever else ran meanwhile. (From one of these to the next; None: not to be had here.)
     pub fn of_this_thread() -> Option<f64> {
         own::of_this_thread()

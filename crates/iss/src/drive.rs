@@ -466,6 +466,7 @@ impl Driver {
             // (Whether every solid thing near can say where its faces look, and what blasts found so far.)
             "solids" => crate::blasts::solids(),
             "scenes" => crate::scenes::set(rest)?,
+            "voices" => crate::scenes::VOICES.store(rest != "off", Relaxed),
             "cuts" if matches!(rest, "told" | "untold") => crate::scenes::cuts(rest == "told"),
             "loads" => crate::packages::set(rest)?,
             // (`until 90 the way <name>` waits for its end.)
@@ -525,6 +526,10 @@ impl Driver {
             "lookouts" => sync::lookouts((rest != "off") as u32),
             "leads" => crate::jobs::LEADS.store(rest != "off", Relaxed),
             "bounds" => gnm::context::BOUNDS.store(rest != "off", Relaxed),
+            // (Programs of the game's that ours stand in for: `off` as they are translated.)
+            "by_hand" => gnm::own::BY_HAND.store(rest != "off", Relaxed),
+            // (`without <pixel program>`: no draw with it, to see what it costs; `without` alone: all again.)
+            "without" => gnm::context::WITHOUT.store(u64::from_str_radix(rest.trim(), 16).unwrap_or(0), Relaxed),
             "each" => crate::graphics::calls::each::ON.store(rest != "off", Relaxed),
             "stops" => gnm::gpu::WHOLE_STOPS.store(rest == "whole", Relaxed),
             "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),
@@ -551,7 +556,7 @@ impl Driver {
                 display::LATE[0].store(number(1, Some(1.0))? as u32, Relaxed);
             }
             "heap" => say!("the port's heap: {}", crate::heap::sizes()),
-            "work" => done(&format!("work in {rest}"), 60, || frame::work(rest)),
+            "work" => done(&format!("work {rest}:"), 60, || frame::work(rest)),
             "compare" => done(&format!("compared in {rest}"), 60, || frame::compare(rest)),
             "fleeting" => done(&format!("handed over: {rest}"), 60, || frame::fleeting(rest)),
             "census" => done(&format!("stretches in {rest}"), 60, || frame::census(rest)),
