@@ -10,10 +10,10 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - The screen should no longer stay black on Intel Arc cards. Not yet tested on such a card.
 - AMD and Intel cards with 8 GB no longer rely on a driver feature that fails on RX 9070 cards. Not yet tested on one either.
 - The sound comes back by itself when a sound device drops out for a moment.
-- No sounds get lost on a device that reports more speakers than are connected.
+- No sounds get lost on a device that reports more speakers than are connected. Not yet tested on such a device.
 - XeSS is as sharp as the game's own picture now.
 - Loading screens keep to your frame rate limit too.
-- Frames In Between stay smooth with a limit set in RivaTuner or the NVIDIA app.
+- Frames In Between stay smooth with a limit set in RivaTuner or the NVIDIA app. Not yet tested with these two themselves.
 - The launcher says when the game's program is missing, for example because Windows Defender removed it.
 - When the game ends without a word, its log says how it ended and what Windows knows about it.
 - Updates and the DLSS download try a second way when the first one fails.
