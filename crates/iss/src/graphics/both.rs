@@ -395,4 +395,5 @@ pub fn frame() {
     let mut s = STARTED.lock().unwrap();
     s.0.clear();
     s.1 = 0;
+    super::particles::frame_over();
 }

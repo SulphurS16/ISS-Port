@@ -23,7 +23,7 @@ use super::{both, calls, core, frame};
 use crate::say;
 use gnm::shaders::{How as Does, Touch};
 use host::{for_game, ours, theirs};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
@@ -132,8 +132,8 @@ pub fn told() -> Option<String> {
     let n = (none + some).max(1) as f64;
     (none + some > 0).then(|| {
         format!(
-            "  the particles' counts: taken in after {none} frames, {:.2} ms waited for each, and in {some} frames, {:.2} ms waited for each; something could collide in {collide}; {:.0} lights a frame, {lost} without a place{}",
-            next as f64 / 1e3 / none.max(1) as f64,
+            "  the particles' counts: taken in after {none} frames and in {some} frames, {:.2} ms waited for the last frame's in each, {:.2} ms within one; something could collide in {collide}; {:.0} lights a frame, {lost} without a place{}",
+            next as f64 / 1e3 / n,
             counts as f64 / 1e3 / some.max(1) as f64,
             lights as f64 / n,
             both::looked_through()
@@ -270,6 +270,16 @@ fn looked_through(effects: usize) {
 /// the frame, so whoever waits for them right behind it waits for the card), or before the next one begins. The next frame's work for the effects' looks has begun by `late` (0x3ea440), so only
 /// what belongs to the frame before is ended there. What the next frame's own work sees of it, whether an effect still has particles, is a frame older then than on the console.
 pub fn settle(late: bool) {
+    // (What the engine wrote for its queue in the frame before lies in memory that it writes from the beginning again now, without waiting. The sender reads it and the card copies it from there, so both
+    // have to be through with all of it, also where the results were taken in within the frame. Nobody waited then until 2027-01-01: a sender held up for some milliseconds would have read what the next
+    // frame had put there, and the card followed it. Seen by the ribbons' numbers in the log, read just as late: a thousand million of them.)
+    let last = LAST.swap(0, Relaxed);
+    if last != 0 {
+        let from = Instant::now();
+        frame::wait_for(last);
+        count(3, from.elapsed().as_micros() as u64);
+        ribbons();
+    }
     let (effects, until) = {
         let mut t = TAKING.lock().unwrap();
         (std::mem::take(&mut t.left), t.until)
@@ -278,11 +288,8 @@ pub fn settle(late: bool) {
         return;
     }
     let _s = sys::spans::span("takes in the particles", 0);
-    let from = Instant::now();
     let check = TAKING.lock().unwrap().check.take();
     frame::wait_for(until);
-    count(3, from.elapsed().as_micros() as u64);
-    ribbons();
     TAKING.lock().unwrap().at = At::Rest;
     HANDED_OVER.store(true, Relaxed);
     without_waits(|| {
@@ -305,6 +312,13 @@ pub fn settle(late: bool) {
     t.lately = (t.lights as f32).max(t.lately * 0.97);
 }
 
+/// The queue's number of the last work of a frame that is over, for the next one to wait for (`settle`).
+static LAST: AtomicU32 = AtomicU32::new(0);
+/// A frame is whole. (On the main thread, before the engine's memory begins anew.)
+pub fn frame_over() {
+    // SAFETY: the engine's queue.
+    LAST.store(unsafe { rd::<u32>(calls::the_queue() + queue::NUMBER) }, Relaxed);
+}
 /// How many particles each step that puts ribbons in order had, for the log: the effects' records are back from the card.
 fn ribbons() {
     for at in std::mem::take(&mut *gnm::context::STRANDS_OF.lock().unwrap()) {

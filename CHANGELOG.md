@@ -10,6 +10,7 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 - Neon's Karmic Attack also asks less of the processor, on every PC.
 - AMD cards draw all surfaces with much shorter shaders. The white polygons in the distance with a high Detail Distance should be gone with that (issue #3). Not yet tested on an AMD card.
 - Smoke right in front of the camera no longer goes missing.
+- A possible crash in explosions on a very busy PC is ruled out.
 - Dead zones for the left and the right stick, in the launcher under Controls and in PC Settings (issue #3).
 - AMD cards have to prepare their shaders once more after this update. All others keep what they have.
 
