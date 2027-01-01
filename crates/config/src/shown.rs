@@ -210,7 +210,7 @@ pub fn called(s: &Setting, value: &str, here: &dyn Here) -> String {
 }
 /// A number the pages in the game show as a bar.
 pub fn is_bar(s: &Setting) -> bool {
-    matches!(s.kind, Kind::Number(..)) && !["display.frame_limit", "display.refresh_rate", "display.hdr_brightness", "saves.backups", "graphics.render_scale"].contains(&s.key)
+    matches!(s.kind, Kind::Number(..)) && !["display.frame_limit", "display.refresh_rate", "display.hdr_brightness", "saves.backups", "graphics.render_scale", "controls.dead_zone_left", "controls.dead_zone_right"].contains(&s.key)
 }
 /// What a setting does, in the player's language; with that it needs a restart, or why it can't be used here.
 pub fn help(s: &Setting, here: &dyn Here) -> String {
@@ -309,6 +309,8 @@ mod tests {
         assert_eq!(turned(&about("display.v_sync"), "off".into(), 1, &Nothing), "on");
         assert_eq!(turned(&about("graphics.sharpening"), "50".into(), -3, &Nothing), "47");
         assert_eq!(turned(&about("graphics.render_scale"), "100".into(), -1, &Nothing), "90");
+        // (In steps, with the game's own among them: a bar beside it leaves no room for their names in most languages.)
+        assert_eq!([1, -1].map(|by| turned(&about("controls.dead_zone_right"), "13".into(), by, &Nothing)), ["15", "10"]);
     }
     #[test]
     fn what_the_card_cant_do_isnt_offered() {
