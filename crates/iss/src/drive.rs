@@ -509,6 +509,7 @@ impl Driver {
             "words" => crate::fighter::tell_words(rest != "off"),
             "tongue" => crate::speak(rest.trim())?,
             "ahead" => frame::AHEAD.store(rest != "off", Relaxed),
+            "slowed" => crate::slowed::set(rest.trim()),
             "slow" => frame::HELD_UP.store(rest.trim().parse().unwrap_or(0), Relaxed),
             "burden" => crate::display::BURDEN.store((number(0, Some(0.0))? * 1000.0) as u32, Relaxed),
             "beside" => frame::COPIED_BESIDE.store(rest != "off", Relaxed),

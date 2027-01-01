@@ -286,7 +286,8 @@ impl Screen {
             d.next = (d.next + self.a_step().max(crate::display::least_step())).max(now);
         }
         // (A picture between that finds no image for long isn't worth waiting for: the next one comes.)
-        let until = Instant::now() + if hurried || d.rests { Duration::ZERO } else if between { PATIENCE / 3 } else { PATIENCE };
+        let asked = Instant::now();
+        let until = asked + if hurried || d.rests { Duration::ZERO } else if between { PATIENCE / 3 } else { PATIENCE };
         // (Images for the pictures between, which wait for their moment. As many all the time: with their number, which goes by the room there is, the window's images were made again in the middle of
         // play.)
         let more = if super::between::may() { 2 } else { 0 };
@@ -340,6 +341,7 @@ impl Screen {
             }
             std::thread::sleep(Duration::from_micros(200));
         };
+        crate::slowed::waited(crate::slowed::At::Image, asked);
         if std::mem::take(&mut d.rests) {
             say!("the display takes pictures again");
         }
@@ -386,7 +388,10 @@ impl Screen {
                 say!("the picture is copied into the window as the game wrote it: {e}");
             }
         }
-        let submission = g.submit_to_window(vec![l], wait, images.signal(next))?;
+        let mut l = vec![l];
+        let took = crate::slowed::shows(&mut l);
+        let submission = g.submit_to_window(l, wait, images.signal(next))?;
+        crate::slowed::shown(took, submission);
         wait.into_iter().for_each(|s| images.waits(s, submission));
         if let Some(s) = seen {
             s.write(submission);
@@ -453,10 +458,10 @@ impl Screen {
                 }
                 begins::presents(number);
                 let began = Instant::now();
-                super::outside::hold();
-                let went = images.present(p.image, number, apart && p.at_once);
+                let went = images.present(p.image, number, apart && p.at_once, &super::outside::hold);
                 now = Instant::now();
                 super::outside::handed(began, now, images.mode == Present::Wait, p.told);
+                crate::slowed::waited(crate::slowed::At::Handing, began);
                 if reflex {
                     images.reflex_mark(number, Mark::PresentEnd);
                 }
@@ -639,6 +644,23 @@ pub fn paces() -> bool {
 /// The pretended display's rate, in thousandths.
 pub fn pretended() -> Option<u32> {
     PRETENDS.map(|r| (r * 1e3) as u32)
+}
+/// Pictures handed over that aren't on the screen yet, where that is known (V-Sync), and those drawn for it that wait to be handed over.
+pub fn in_line() -> [usize; 2] {
+    SCREEN.get().map_or([0; 2], |s| [s.line.0.lock().unwrap().on_the_way.len(), s.open.load(Relaxed) as usize])
+}
+/// How pictures come to the window now, in words, for the log.
+pub fn how() -> String {
+    let hz = 1e9 / STEP.load(Relaxed).max(1) as f64;
+    let waits = match *MODE.lock().unwrap() {
+        Present::Wait => "V-Sync on",
+        Present::Newest => "V-Sync fast",
+        Present::Immediate => "V-Sync off",
+    };
+    let limit = crate::display::limit();
+    let limit = if limit < f64::MAX { format!(", a limit of {limit:.0}") } else { String::new() };
+    let outside = super::outside::rate().map_or(String::new(), |r| format!(", one from outside of {r:.0}"));
+    format!("{waits} at {hz:.0} Hz{limit}{outside}")
 }
 /// The display's rate.
 pub fn rate(rate: f64) {

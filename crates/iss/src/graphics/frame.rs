@@ -536,6 +536,10 @@ pub fn work(name: &str) {
     *WORK.lock().unwrap() = Some((name.into(), 0));
 }
 static WORK: Mutex<Option<(String, u32)>> = Mutex::new(None);
+/// Whether a script has asked for one of the two.
+pub fn asks() -> bool {
+    TIMED.lock().unwrap().is_some() || WORK.lock().unwrap().is_some()
+}
 fn worked(submission: u64) {
     const FRAMES: u32 = 10;
     let mut w = WORK.lock().unwrap();
@@ -571,7 +575,7 @@ fn worked(submission: u64) {
 static TIMED: Mutex<Option<(String, u32, Vec<usize>)>> = Mutex::new(None);
 /// A part's name for the list: a pass by its targets, however many recordings it is cut into; compute work by its program where a
 /// level holds one alone, else as one of the mixed ones (whose make-up changes from frame to frame).
-fn part_of(what: &str) -> String {
+pub fn part_of(what: &str) -> String {
     let w = what.trim_end_matches(", its first part");
     if !w.starts_with("level ") {
         return w.to_string();
@@ -796,6 +800,7 @@ fn sender() {
                 whole_frame(lists, uploads, (shown, picture), timed, number, (now, parts));
                 FINISHING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 FINISHING[1].fetch_add(1, Relaxed);
+                crate::slowed::waited(crate::slowed::At::Sends, t);
             }
         }
         SENDER.lock().unwrap().1 = false;
@@ -1088,6 +1093,8 @@ fn went(frame: u64, submission: u64) {
     w.1[frame as usize % 8] = submission;
     w.0 = w.0.max(frame);
     WENT_ON.notify_all();
+    drop(w);
+    crate::slowed::went(submission);
 }
 /// Whether the card is done with one of the last frames.
 pub fn is_done_with(frame: u64) -> bool {
@@ -1122,6 +1129,7 @@ fn before_the_next(frame: u64) {
         let from = Instant::now();
         done_with(frame - 1);
         crate::display::held(from);
+        crate::slowed::waited(crate::slowed::At::Card, from);
     }
 }
 host::for_game! {
@@ -1665,6 +1673,9 @@ fn tell() {
     let strands = gnm::context::STRANDS.each_ref().map(|n| n.swap(0, Relaxed));
     if strands[0] > 0 {
         say!("  ribbons put in order: {:.1} a frame, at most {} particles", strands[0] as f64 / of, strands[1]);
+    }
+    if let Some((n, each, most)) = core().spots.told() {
+        say!("  spots of light where it is out of focus: {each:.0} a frame in {n} frames, at most {most}");
     }
     let built: Vec<u32> = gnm::tape::BUILT.iter().map(|b| b.swap(0, Relaxed) / 1000).collect();
     if built.iter().any(|&b| b > 0) {

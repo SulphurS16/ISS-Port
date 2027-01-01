@@ -78,6 +78,7 @@ mod scenes;
 mod scripts;
 mod shake;
 mod signs;
+mod slowed;
 mod sound;
 mod sorts;
 mod sounds;

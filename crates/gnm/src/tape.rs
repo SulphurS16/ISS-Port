@@ -493,6 +493,9 @@ impl Tape {
         c.before_copies();
         c.copy_all(&l);
         c.behind_copies(Access::All);
+        if l.iter().any(|p| !p.to.ptr().is_null()) {
+            c.behind_copies(Access::Seen);
+        }
         waits.into_iter().for_each(|(a, b)| c.buffers(a, b));
         taken
     }
@@ -554,6 +557,7 @@ impl Tape {
                 pen.begin(lists, (t, p), true, false, false, c);
             }
             if let Some(p) = s.pipeline {
+                pen.next(lists, Some(p), c, times);
                 match p.get(core.programs) {
                     Some(p) => c.pipeline(p),
                     None => drawable = false,
@@ -586,6 +590,9 @@ impl Tape {
             if i < behind {
                 continue;
             }
+            if let (Some(s), Op::Draw { .. } | Op::DrawIndexed { .. } | Op::Indirect { .. } | Op::Counted(_)) = (&mut pen.split, op) {
+                s.1 += 1;
+            }
             match op {
                 // (It goes on in the one under way.)
                 Op::Begin(_) if opens == Some(i) && pen.open.is_some() => {}
@@ -597,16 +604,20 @@ impl Tape {
                 }
                 Op::End if closes == Some(i) => {}
                 Op::End => {
+                    pen.next(lists, None, c, times);
                     let title = pen.end(lists, c);
                     times.note(c, || title);
                 }
-                Op::Pipeline(p) => match p.get(core.programs) {
-                    Some(p) => {
-                        c.pipeline(p);
-                        drawable = true;
+                Op::Pipeline(p) => {
+                    pen.next(lists, Some(p), c, times);
+                    match p.get(core.programs) {
+                        Some(p) => {
+                            c.pipeline(p);
+                            drawable = true;
+                        }
+                        None => drawable = false,
                     }
-                    None => drawable = false,
-                },
+                }
                 Op::Raster(r) => {
                     let r = &list.rasters[*r as usize];
                     c.raster(r, raster.as_ref());
@@ -639,7 +650,14 @@ impl Tape {
                 Op::Order(..) | Op::Carry if pen.open.is_some() => {}
                 Op::Order(a, b) => c.buffers(*a, *b),
                 Op::Carry => c.barriers(),
-                Op::Copy(_) => behind = i + list.copies(i..part.end, c),
+                Op::Copy(_) => {
+                    // (Whoever writes the list down ends the pass first. Told once where that is missing: no card has to take it.)
+                    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if pen.open.is_some() && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        gpu::say(2, "a copy stands within a pass");
+                    }
+                    behind = i + list.copies(i..part.end, c)
+                }
                 Op::Other(i) => {
                     (list.others[*i as usize])(c);
                     if pen.open.is_none() {
@@ -737,16 +755,34 @@ fn counts_in(lists: &[Tape], (mut t, mut p): (usize, u32)) -> bool {
 struct Pen {
     open: Option<(usize, u32)>,
     work: Option<u32>,
+    /// Where its draws are told apart by their programs (`trail::SPLIT`): those in place, and how many draws they have made since.
+    split: Option<(Option<&'static Planned>, u32)>,
 }
 impl Pen {
     fn begin(&mut self, lists: &[Tape], (t, p): (usize, u32), again: bool, resumed: bool, aside: bool, c: &mut Commands) {
         lists[t].names(c, p);
         lists[t].passes[p as usize].begin(c, again, resumed, aside, counts_in(lists, (t, p)));
         (self.open, self.work) = (Some((t, p)), crate::trail::begin_work(c));
+        self.split = trail::splits(lists[t].part).then_some((None, 0));
+    }
+    /// Other programs take over within a pass that is told apart.
+    fn next(&mut self, lists: &[Tape], p: Option<&'static Planned>, c: &mut Commands, times: &mut Times) {
+        let (Some((was, draws)), Some((t, pass))) = (self.split, self.open) else { return };
+        let key = |p: Option<&'static Planned>| p.map(|p| (p.key().vertex, p.key().pixel));
+        if p.is_some() && key(was) == key(p) {
+            return;
+        }
+        if draws > 0 {
+            let name = || format!("{}|{}#{draws}", lists[t].title(Some(pass)), was.map_or("no programs".into(), Planned::names));
+            crate::trail::end_work(c, self.work.take(), name);
+            times.note(c, name);
+            self.work = crate::trail::begin_work(c);
+        }
+        self.split = Some((p, 0));
     }
     /// It ends; its name.
     fn end(&mut self, lists: &[Tape], c: &mut Commands) -> String {
-        let named = trail::naming() || trail::times().wanted();
+        let named = trail::naming() || trail::times().wanted() || self.work.is_some();
         let title = self.open.take().filter(|_| named).map_or(String::new(), |(t, p)| lists[t].title(Some(p)));
         crate::trail::end_work(c, self.work.take(), || title.clone());
         c.end();
@@ -1052,10 +1088,13 @@ impl Frame {
             let s = core.g.surely(what(shares[i].1), &|c| {
                 // (The frame itself doesn't hand in what is only for drawing it again: no times of that.)
                 let mut times = if shares[i].1 == When::Again { Times::default() } else { trail::times() };
-                if i == 0 && first {
-                    times.edge(c, || "what came before".to_string());
-                }
                 let w = &within[i];
+                if i == 0 && first {
+                    times.edge(c, || if self.beside { "what came before, beside" } else { "what came before" }.to_string());
+                } else if w.from.is_none() {
+                    // (From the end of the recording before it to its own beginning: as long as the card had to wait there. Not in the middle of a pass, which goes on without a break.)
+                    times.note(c, || "waits".to_string());
+                }
                 let mut pen = Pen::default();
                 if let Some(from) = w.from {
                     pen.begin(lists, from, true, w.resumed, w.aside && w.last.is_none(), c);
@@ -1072,6 +1111,7 @@ impl Frame {
                 }
                 // The pass goes on in the next recording.
                 if pen.open.is_some() {
+                    pen.next(lists, None, c, &mut times);
                     let title = pen.end(lists, c);
                     if !w.aside {
                         times.note(c, || format!("{title}, its first part"));

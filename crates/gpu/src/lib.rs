@@ -34,6 +34,8 @@ pub struct Caps {
     pub storage_align: u64,
     /// Bytes of video memory the processor can write directly.
     pub direct_memory: u64,
+    /// What the system knows the card by (its `LUID`), where it has such a number.
+    pub number: Option<[u8; 8]>,
     pub video_memory: u64,
     /// The largest single piece of memory, and the largest buffer, the driver is asked for in one.
     pub largest: u64,

@@ -16,7 +16,7 @@ const TIMES: f32 = 2.2;
 const MOST: u32 = 400;
 
 /// For tests (`ISS_TIMES=1`): when each frame of the game's was done and how long it had taken, and when each picture came to the window (`times.txt` in the run's folder: `f <s> <ms>`, `p <s> <which>`:
-/// 0 a frame, 1 and so on one between two). `tools/run/pace.py` reads it.
+/// 0 a frame, 1 and so on one between two; `c <s> <ms>` how long the card was at a frame). `tools/run/pace.py` reads it.
 static TIMES_OF: LazyLock<Option<Mutex<(String, Option<std::fs::File>)>>> = LazyLock::new(|| {
     let f = std::env::var("ISS_TIMES").is_ok_and(|v| v == "1").then(|| std::fs::File::create(crate::places::get().own.join("times.txt")).ok())?;
     Some(Mutex::new((String::new(), f)))
@@ -38,6 +38,13 @@ fn write(line: std::fmt::Arguments) {
 pub fn picture(at: Instant, which: u32) {
     if TIMES_OF.is_some() {
         write(format_args!("p {:.5} {which}\n", crate::log::seconds() - at.elapsed().as_secs_f64()));
+    }
+}
+
+/// The card was at a frame for so long.
+pub fn card(ms: f64) {
+    if TIMES_OF.is_some() {
+        write(format_args!("c {:.5} {ms:.3}\n", crate::log::seconds()));
     }
 }
 

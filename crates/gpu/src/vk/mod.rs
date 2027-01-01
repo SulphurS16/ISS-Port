@@ -472,6 +472,7 @@ impl Gpu {
             let f = f2.features;
             let mut p_float = vk::PhysicalDeviceFloatControlsProperties::default();
             let mut p_driver = vk::PhysicalDeviceDriverProperties::default();
+            let mut p_number = vk::PhysicalDeviceIDProperties::default();
             let mut p_parts = vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default();
             let mut p_coarse = vk::PhysicalDeviceFragmentShadingRatePropertiesKHR::default();
             let mut p_host = vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::default();
@@ -479,7 +480,7 @@ impl Gpu {
             let mut p_sizes = vk::PhysicalDeviceSubgroupSizeControlProperties::default();
             let mut p_index = vk::PhysicalDeviceDescriptorIndexingProperties::default();
             let (mut p_piece, mut p_buffer) = (vk::PhysicalDeviceMaintenance3Properties::default(), vk::PhysicalDeviceMaintenance4Properties::default());
-            let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut p_float).push_next(&mut p_driver).push_next(&mut p_lanes).push_next(&mut p_sizes).push_next(&mut p_index).push_next(&mut p_piece).push_next(&mut p_buffer);
+            let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut p_float).push_next(&mut p_driver).push_next(&mut p_number).push_next(&mut p_lanes).push_next(&mut p_sizes).push_next(&mut p_index).push_next(&mut p_piece).push_next(&mut p_buffer);
             let host = dhas(ash::ext::external_memory_host::NAME) && !without("import");
             if host {
                 p2 = p2.push_next(&mut p_host);
@@ -554,6 +555,7 @@ impl Gpu {
                 uniform_align: limits.min_uniform_buffer_offset_alignment.max(16),
                 storage_align: limits.min_storage_buffer_offset_alignment.max(16),
                 direct_memory: if without("direct") { 0 } else { direct },
+                number: (p_number.device_luid_valid != 0).then_some(p_number.device_luid),
                 largest: p_piece.max_memory_allocation_size.min(p_buffer.max_buffer_size),
                 video_memory: mem_props.memory_heaps_as_slice().iter().filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)).map(|h| h.size).max().unwrap_or(0),
                 discrete: instance.get_physical_device_properties(pdev).device_type == vk::PhysicalDeviceType::DISCRETE_GPU,

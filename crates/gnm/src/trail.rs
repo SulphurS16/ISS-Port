@@ -175,6 +175,11 @@ pub fn take_moments(g: &Gpu) -> Vec<Vec<(u64, String)>> {
 /// While it is on, every pass counts its work. (Counts, unlike times, are the same whatever else is on the card.)
 pub static WORK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WORKS: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+/// Passes whose draws are told apart by their programs, in both (`WORK`, `WHOLE`): by the engine's numbers of the passes, one bit each.
+pub static SPLIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) fn splits(part: i32) -> bool {
+    SPLIT.load(Relaxed) >> (part as u32 & 63) & 1 != 0
+}
 /// Within a pass that has just begun.
 pub(crate) fn begin_work(c: &mut Commands) -> Option<u32> {
     let q = if WORK.load(Relaxed) { c.gpu().query(gpu::Query::Work)? } else { return None };
@@ -187,6 +192,10 @@ pub(crate) fn end_work(c: &mut Commands, q: Option<u32>, what: impl FnOnce() -> 
         c.count_work(q, false);
         WORKS.lock().push((q, what()));
     }
+}
+/// How many passes are counted so far.
+pub fn works_so_far() -> usize {
+    WORKS.lock().len()
 }
 /// The passes counted, and what each had to do. The card must have done them.
 pub fn take_work(g: &Gpu) -> Vec<(String, gpu::Work)> {

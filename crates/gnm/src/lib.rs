@@ -53,6 +53,7 @@ pub struct Core {
     pub programs: &'static programs::Programs,
     /// The console's small shared memory, where programs that append count.
     pub counters: gpu::Buffer,
+    pub spots: Spots,
     /// Indices that make two triangles of every four vertices.
     quads: gpu::Buffer,
     /// Lists of the game's own, made into triangles.
@@ -102,6 +103,46 @@ fn quad_indices(g: &'static Gpu) -> Result<gpu::Buffer, String> {
     Ok(to)
 }
 
+/// How many spots of light the game's depth of field draws, one for each point that is brighter than what lies around it: its program counts them (`COUNTER`) and the count goes into that draw's arguments. Kept aside on the
+/// way there, for the log. (That pass isn't there as a rule and covers the whole picture where it is: in the fight with Hank the first attack brings it.)
+pub struct Spots {
+    /// A word for each of the last frames that counted some, how many frames did, and since this was last asked: how many, the sum, the most.
+    seen: gpu::Buffer,
+    so_far: std::sync::atomic::AtomicU32,
+    told: [std::sync::atomic::AtomicU32; 3],
+}
+impl Spots {
+    /// Where its program counts them, in the counters.
+    pub(crate) const COUNTER: u32 = 0x400;
+    const KEPT: u32 = 16;
+    /// This frame's go here. (What stands there from as many frames ago is looked at first: the card is long through with those.)
+    pub(crate) fn place(&self) -> (&gpu::Buffer, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let n = self.so_far.fetch_add(1, Relaxed);
+        if n >= Self::KEPT {
+            let was = self.at(n);
+            self.told[0].fetch_add(1, Relaxed);
+            self.told[1].fetch_add(was, Relaxed);
+            self.told[2].fetch_max(was, Relaxed);
+        }
+        (&self.seen, (n % Self::KEPT) as u64 * 4)
+    }
+    fn at(&self, n: u32) -> u32 {
+        // SAFETY: a word of the buffer, which the processor sees.
+        unsafe { self.seen.ptr().cast::<u32>().add((n % Self::KEPT) as usize).read_volatile() }
+    }
+    /// Frames that drew some since this was last asked, how many on average, and the most.
+    pub fn told(&self) -> Option<(u32, f64, u32)> {
+        let [n, all, most] = self.told.each_ref().map(|x| x.swap(0, std::sync::atomic::Ordering::Relaxed));
+        (n > 0).then(|| (n, all as f64 / n as f64, most))
+    }
+    /// Frames that drew some so far, and how many the last but a few of them did.
+    pub fn lately(&self) -> (u32, u32) {
+        let n = self.so_far.load(std::sync::atomic::Ordering::Relaxed);
+        (n, if n >= Self::KEPT { self.at(n + Self::KEPT / 2) } else { 0 })
+    }
+}
+
 impl Core {
     /// `kept`: windows (4 GiB of addresses each) the game's own memory will take; `moves`: its programs that move things, by their slots.
     pub fn new(g: &'static Gpu, kept: std::ops::RangeInclusive<usize>, moves: Option<shaders::Moves>) -> Result<&'static Core, String> {
@@ -126,6 +167,7 @@ impl Core {
             tapes: Default::default(),
             programs: programs::Programs::new(g, moves),
             counters,
+            spots: Spots { seen: g.readback_buffer(Spots::KEPT as u64 * 4)?, so_far: Default::default(), told: Default::default() },
             quads: quad_indices(g)?,
             turned_lists: quads::Turned::new(g)?,
             frame: Default::default(),

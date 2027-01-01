@@ -3,7 +3,7 @@
 //!
 //! What is recorded goes onto a tape (`tape`), of which the card's commands are made later. The state words are the console's; they are taken apart when they are set, so a draw only puts together what changed.
 
-use crate::Core;
+use crate::{Core, Spots};
 use crate::programs::{Key, NO_RECORD, Planned, Program};
 use crate::textures::Texture;
 use crate::tape::{Begun, State, Step, Tape, What};
@@ -2088,7 +2088,16 @@ impl Context {
         self.step(None, |_| format!("copy {bytes} bytes to {to:x?} from {from:x?}"));
         match source {
             // (Those that follow each other go together: `Tape::copies`.)
-            Ok((from, at_from)) => self.tape.copy(gpu::Piece { from, at: at_from, to: b, offset: at, size: n }),
+            // (Behind the pass under way, like all that isn't drawing: the engine counts some effects' particles in the middle of one, as in the fight with Hank. Until the night of 2027-01-01 the pass stayed open.)
+            Ok((from, at_from)) => {
+                (self.worked, self.turning) = (true, None);
+                self.outside().copy(gpu::Piece { from, at: at_from, to: b, offset: at, size: n });
+                if at_from == Spots::COUNTER as u64 && std::ptr::eq(from, &core.counters) && n == 4 {
+                    let (to, offset) = core.spots.place();
+                    self.tape.copy(gpu::Piece { from, at: at_from, to, offset, size: n });
+                }
+                (self.told, self.same) = (Told::default(), false);
+            }
             Err(w) => self.other_anywhere(move |c| {
                 c.buffers(Access::All, Access::CopyTo);
                 c.barriers();

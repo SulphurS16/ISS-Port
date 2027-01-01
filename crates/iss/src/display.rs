@@ -192,7 +192,8 @@ pub fn shown() {
     let p = p.get_or_insert(Pace { next: now, since: now, frames: 0, last: now, longest: Duration::ZERO });
     p.frames += 1;
     crate::hitches::frame(now - p.last);
-    p.longest = p.longest.max(now - p.last);
+    let length = now - p.last;
+    p.longest = p.longest.max(length);
     p.last = now;
     if now - p.since >= Duration::from_secs(5) {
         let window = crate::graphics::screen::shown().map_or(String::new(), |s| format!("; to the window {s}"));
@@ -207,6 +208,7 @@ pub fn shown() {
     // (That option is for the game's own frames, the player's limit for all pictures shown.)
     let all = (limit < f64::MAX && !paced).then(|| crate::graphics::between::share() as f64 / limit);
     let step = all.into_iter().chain(locked.then_some(1.0 / 30.0)).reduce(f64::max).map(Duration::from_secs_f64);
+    crate::slowed::frame(length, step.map_or(0.0, |s| s.as_secs_f32() * 1e3));
     if crate::packages::hurries() {
         // (Nobody plays, and a load goes on by one small step after another, many of them one a frame. But no frame is shorter than a millisecond, which no part of the
         // game is made for.)
@@ -223,6 +225,7 @@ pub fn shown() {
         sys::time::sleep_until(p.next);
         crate::graphics::outside::flipped();
         held(now);
+        crate::slowed::waited(crate::slowed::At::Limit, now);
     }
     if !crate::begins::goes_through() {
         crate::graphics::particles::settle(false);

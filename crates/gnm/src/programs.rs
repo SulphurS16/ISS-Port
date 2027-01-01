@@ -232,6 +232,13 @@ impl Planned {
     pub(crate) fn key(&self) -> &Key {
         &self.key
     }
+    /// Its programs, for the log: the one for pixels (none where only depth is drawn), the one for vertices.
+    pub(crate) fn names(&self) -> String {
+        // SAFETY: programs are never freed; the key was made from references to them.
+        let (v, p) = unsafe { ((self.key.vertex as *const Program).as_ref(), (self.key.pixel as *const Program).as_ref()) };
+        let l: Vec<&str> = [p, v].into_iter().flatten().map(|p| p.name.trim_start_matches("a program ")).collect();
+        l.join(" behind ")
+    }
     /// Whether it is made, so that nobody would wait for it.
     pub fn is_there(&self) -> bool {
         matches!(self.made.get(), Some(Some(_)))
@@ -277,7 +284,14 @@ impl Planned {
         }
         *self.instead.get_or_init(|| {
             let plain = Key { formats: [0; 2], ..self.key };
-            (!p.ready(&self.key) && p.ready(&plain)).then(|| p.plan(&plain, false))
+            (!p.ready(&self.key) && p.ready(&plain)).then(|| {
+                // (For the log: it costs the card more, and one that isn't among those prepared has to be added to them.)
+                static TOLD: AtomicUsize = AtomicUsize::new(0);
+                if TOLD.fetch_add(1, Relaxed) < 200 {
+                    gpu::say(0, &format!("a draw takes the general form of {}: formats {:x}, {:x} weren't foreseen", self.names(), self.key.formats[0], self.key.formats[1]));
+                }
+                p.plan(&plain, false)
+            })
         })
     }
 }

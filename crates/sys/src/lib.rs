@@ -9,6 +9,7 @@ mod own;
 #[path = "windows.rs"]
 mod own;
 
+pub mod card;
 pub mod cores;
 pub mod pieces;
 #[cfg(windows)]

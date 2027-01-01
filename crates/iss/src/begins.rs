@@ -61,6 +61,16 @@ pub fn way() -> Way {
         _ => Way::Own,
     }
 }
+/// The same in words, for the log.
+pub fn named() -> &'static str {
+    match way() {
+        Way::Off => "low latency off",
+        Way::Own => "low latency on",
+        Way::Reflex => "Reflex",
+        Way::Boost => "Reflex with boost",
+        Way::AntiLag => "Anti-Lag 2",
+    }
+}
 /// The last frame Anti-Lag was told the beginning of.
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// A picture is about to be handed to the window. (One whose beginning Anti-Lag wasn't told of, because another way was on then, isn't told either.)
@@ -88,6 +98,8 @@ struct State {
     clocks: Option<(u64, u64, u64)>,
     /// When the last frames were given to the card, by number.
     given: [(u64, u64); 8],
+    /// When the card was done with the last of them.
+    free: u64,
 }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// Microseconds the frames waited to begin, and on their way.
@@ -141,13 +153,20 @@ pub fn passed(frame: u64, submitted: u64, [begun, ended]: [u64; 2]) {
         let mut r = RESTED.lock().unwrap();
         let ms = begun.saturating_sub(r.2) as f64 * core().g.caps.timestamps_ns / 1e6;
         if r.2 != 0 && ms < 100.0 {
-            (r.0, r.1) = (r.0 + 1, r.1 + ms);
-            r.3 += ended.saturating_sub(begun) as f64 * core().g.caps.timestamps_ns / 1e6;
+            let at = ended.saturating_sub(begun) as f64 * core().g.caps.timestamps_ns / 1e6;
+            (r.0, r.1, r.3) = (r.0 + 1, r.1 + ms, r.3 + at);
+            let mut o = ON_CARD.lock().unwrap();
+            (o.0, o.1, o.2, o.3) = (o.0 + 1, o.1 + at, o.2.max(at), o.3 + ms);
+            crate::slowed::card(at);
+            crate::hitches::card(at);
         }
         r.2 = r.2.max(ended);
     }
     if let (Some(begun), Some(ended)) = (ticks_of(begun, &mut s.clocks), ticks_of(ended, &mut s.clocks)) {
         sys::spans::was("frame", frame, begun, ended);
+        // (Its commands were there and the last frame was done: what it waited for then is another of the card's queues.)
+        let free = std::mem::replace(&mut s.free, ended).max(submitted);
+        ON_CARD.lock().unwrap().4 += begun.saturating_sub(free) as f64 * 1e3 / sys::time::per_second() as f64;
         s.learned.passed(latency::Passed { frame, between: false, submitted, begun, ended });
     }
 }
@@ -159,6 +178,8 @@ pub fn anew() {
 }
 /// Frames, the card's rest in front of them (milliseconds), when the last ended, how long it was at them.
 static RESTED: Mutex<(u32, f64, u64, f64)> = Mutex::new((0, 0.0, 0, 0.0));
+/// Frames since the log's last line about them, how long the card was at them in all, at the longest, how long it had none, and for how long of that one was there but had to wait for another of the card's queues (milliseconds).
+static ON_CARD: Mutex<(u32, f64, f64, f64, f64)> = Mutex::new((0, 0.0, 0.0, 0.0, 0.0));
 /// How long the card had nothing to do between two frames since this was last asked, on average, and how long it was at a frame (where frames are timed).
 pub fn rested() -> Option<(f64, f64)> {
     let mut r = RESTED.lock().unwrap();
@@ -169,7 +190,7 @@ pub fn rested() -> Option<(f64, f64)> {
 pub fn begin(number: u64) {
     let with = |f: &mut dyn FnMut(&mut State)| {
         let mut s = STATE.lock().unwrap();
-        f(s.get_or_insert_with(|| State { learned: latency::Begins::new(sys::time::per_second()), begun: [(u64::MAX, None); 64], screen: (0, 0.0, 0.0), clocks: None, given: [(u64::MAX, 0); 8] }))
+        f(s.get_or_insert_with(|| State { learned: latency::Begins::new(sys::time::per_second()), begun: [(u64::MAX, None); 64], screen: (0, 0.0, 0.0), clocks: None, given: [(u64::MAX, 0); 8], free: 0 }))
     };
     with(&mut |s| {
         for (n, at) in screen::came() {
@@ -183,6 +204,7 @@ pub fn begin(number: u64) {
     });
     let mut later = 0.0;
     let way = way();
+    let waits = Instant::now();
     // (While a place is loaded nobody plays, and nothing waits.)
     if matches!(way, Way::Reflex | Way::Boost) && !crate::packages::hurries() {
         let from = Instant::now();
@@ -230,6 +252,7 @@ pub fn begin(number: u64) {
         }
         WAITED[0].fetch_add(from.elapsed().as_micros() as u64, Relaxed);
     }
+    crate::slowed::waited(crate::slowed::At::Begin, waits);
     with(&mut |s| {
         s.begun[number as usize % 64] = (number, Some(Instant::now()));
         s.learned.begins(number, sys::time::ticks(), later);
@@ -252,6 +275,7 @@ host::for_game! {
                 s.learned.held(next, t.elapsed().as_secs_f64() * 1e3);
             }
             WAITED[1].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+            crate::slowed::waited(crate::slowed::At::Card, t);
         }
         between::let_be(before);
         THROUGH.store(next, Relaxed);
@@ -276,15 +300,21 @@ pub fn told() -> String {
     if c.frames == 0 && shown == 0 {
         return String::new();
     }
+    let card = std::mem::take(&mut *ON_CARD.lock().unwrap());
+    let k = card.0.max(1) as f64;
     let screen = if shown > 0 { format!(", {:.1} to the screen (at most {longest:.0})", all / shown as f64) } else { String::new() };
     format!(
-        "; from its beginning {:.1} ms to the card's end (at most {:.0}){screen}: {:.2} waited to begin ({:.2} for the card), {:.2} on its way, {:.2} in line, {} too late",
+        "; from its beginning {:.1} ms to the card's end (at most {:.0}){screen}: {:.2} waited to begin ({:.2} for the card), {:.2} on its way, {:.2} in line, {} too late; the card at each {:.2} ms (at most {:.1}) and without one for {:.2}, the next one's work there for {:.2} of them",
         c.through / n,
         c.longest,
         waited / n.max(shown as f64),
         c.later / n,
         way / n,
         c.in_line / n,
-        c.missed
+        c.missed,
+        card.1 / k,
+        card.2,
+        card.3 / k,
+        card.4 / k
     )
 }

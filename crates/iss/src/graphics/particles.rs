@@ -278,6 +278,7 @@ pub fn settle(late: bool) {
         let from = Instant::now();
         frame::wait_for(last);
         count(3, from.elapsed().as_micros() as u64);
+        crate::slowed::waited(crate::slowed::At::Effects, from);
         ribbons();
     }
     let (effects, until) = {
@@ -289,7 +290,9 @@ pub fn settle(late: bool) {
     }
     let _s = sys::spans::span("takes in the particles", 0);
     let check = TAKING.lock().unwrap().check.take();
+    let from = Instant::now();
     frame::wait_for(until);
+    crate::slowed::waited(crate::slowed::At::Effects, from);
     TAKING.lock().unwrap().at = At::Rest;
     HANDED_OVER.store(true, Relaxed);
     without_waits(|| {
