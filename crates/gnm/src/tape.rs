@@ -8,7 +8,7 @@ use crate::programs::{Planned, Program};
 use crate::rays::{Casts, Sending};
 use crate::textures::Texture;
 use crate::trail::{self, Times};
-use gpu::{Access, Buffer, Commands, Load, Pass, Pipeline, RasterState, Rect, Submission, Topology, View, Viewport};
+use gpu::{Access, Buffer, Commands, Load, Pass, Piece, Pipeline, RasterState, Rect, Submission, Topology, View, Viewport};
 use shaders::Touch;
 use std::ops::Range;
 use std::sync::Arc;
@@ -27,6 +27,8 @@ pub struct Begun {
     pub keep: Vec<Arc<Texture>>,
     /// Some of its draws are counted by the card.
     pub counts: bool,
+    /// What says how large the blocks of pixels may be in each tile of it its programs run for, and how wide a tile is (`blocks`).
+    pub rate: Option<(*const View, u32)>,
 }
 // SAFETY: the views belong to the textures kept beside them, which don't let go of any while they live.
 unsafe impl Send for Begun {}
@@ -46,6 +48,9 @@ impl Begun {
             height: self.size.1,
             layers: self.size.2,
         };
+        if let Some((r, tile)) = self.rate {
+            c.rate(v(r), tile);
+        }
         c.begin_part(&pass, resumed, aside, counts);
     }
     /// Whether a pass draws to the very same as this one and keeps what is there: then this one can go on in its place.
@@ -61,7 +66,7 @@ impl Begun {
             (Some((a, _, _, r)), Some((b, d, s, q))) => std::ptr::eq(*a, *b) && keeps(*d) && keeps(*s) && r == q,
             _ => false,
         };
-        self.size == next.size && colors && depth
+        self.size == next.size && colors && depth && self.rate.is_none() && next.rate.is_none()
     }
 }
 
@@ -172,6 +177,8 @@ pub(crate) enum Op {
     Step(u32),
     Order(Access, Access),
     Carry,
+    /// A copy of the game's from one place of memory to another.
+    Copy(u32),
     Other(u32),
     State,
     /// What follows depends on where the camera stands, or doesn't (`Tape::kind`).
@@ -220,6 +227,7 @@ pub struct Tape {
     /// What takes the place of some of its steps.
     pub(crate) rays: Vec<Arc<Sending>>,
     counted: Vec<Counted>,
+    copies: Vec<Piece<'static>>,
     others: Vec<Other>,
     states: Vec<State>,
     /// Where the states stand among the entries.
@@ -420,7 +428,7 @@ impl Tape {
     pub fn kinds(&self) -> (usize, usize, usize, usize) {
         let images = self.steps.iter().filter(|s| self.touches[s.own.0 as usize..s.own.1 as usize].iter().any(|t| matches!(t, Touch::Image { .. }))).count();
         let passes = self.ops.iter().filter(|o| matches!(o, Op::Begin(_) | Op::BeginRays { .. })).count();
-        let other = self.ops.iter().filter(|o| matches!(o, Op::Other(_) | Op::Carry)).count();
+        let other = self.ops.iter().filter(|o| matches!(o, Op::Other(_) | Op::Copy(_) | Op::Carry)).count();
         (self.steps.len(), images, passes, other)
     }
     pub fn step(&mut self, mut s: Step, own: &[Touch]) {
@@ -453,6 +461,40 @@ impl Tape {
     pub fn other_anywhere(&mut self, f: impl Fn(&mut Commands) + Send + Sync + 'static) {
         self.ops.push(Op::Other(self.others.len() as u32));
         self.others.push(Box::new(f));
+    }
+    /// A copy from one place of memory to another, after all that came before and ahead of all that comes next.
+    pub fn copy(&mut self, p: Piece<'static>) {
+        self.ops.push(Op::Copy(self.copies.len() as u32));
+        self.copies.push(p);
+    }
+    /// The copies that begin at an entry, with nothing between them but waits, told as one: no stop of the card's between them. How many entries they take.
+    ///
+    /// The engine copies how many particles of each effect live into the arguments of its draws, four bytes each, one by one behind all the effects' steps: 130 times a frame on a quiet street, 450 times in neon's
+    /// Karmic Attack. Until 2027-01-01 the card stood still before and behind each of them.
+    fn copies(&self, part: Range<usize>, c: &mut Commands) -> usize {
+        let (mut l, mut waits, mut taken): (Vec<Piece>, Vec<(Access, Access)>, usize) = (Vec::new(), Vec::new(), 0);
+        let mut m = Meets::default();
+        for (k, op) in self.ops[part].iter().enumerate() {
+            match op {
+                Op::Copy(i) => {
+                    let p = self.copies[*i as usize];
+                    if !m.fits(&l, &p) {
+                        break;
+                    }
+                    l.push(p);
+                    taken = k + 1;
+                }
+                // (None of them goes by what another one did, so they needn't wait for each other. What comes behind them does.)
+                Op::Order(a, b) => waits.push((*a, *b)),
+                Op::Carry => {}
+                _ => break,
+            }
+        }
+        c.before_copies();
+        c.copy_all(&l);
+        c.behind_copies(Access::All);
+        waits.into_iter().for_each(|(a, b)| c.buffers(a, b));
+        taken
     }
     /// Whether some of its other work is for drawing's queue alone.
     pub fn needs_drawing(&self) -> bool {
@@ -538,7 +580,12 @@ impl Tape {
             }
         }
         let bare = BARE.load(std::sync::atomic::Ordering::Relaxed);
-        for (i, op) in part.clone().zip(&list.ops[part]) {
+        let mut behind = part.start;
+        for (i, op) in part.clone().zip(&list.ops[part.clone()]) {
+            // (Done already, with the copy it follows.)
+            if i < behind {
+                continue;
+            }
             match op {
                 // (It goes on in the one under way.)
                 Op::Begin(_) if opens == Some(i) && pen.open.is_some() => {}
@@ -592,6 +639,7 @@ impl Tape {
                 Op::Order(..) | Op::Carry if pen.open.is_some() => {}
                 Op::Order(a, b) => c.buffers(*a, *b),
                 Op::Carry => c.barriers(),
+                Op::Copy(_) => behind = i + list.copies(i..part.end, c),
                 Op::Other(i) => {
                     (list.others[*i as usize])(c);
                     if pen.open.is_none() {
@@ -624,6 +672,32 @@ fn coming<T>(l: &Vec<T>) {
     }
     #[cfg(not(target_arch = "x86_64"))]
     let _ = l;
+}
+
+/// Where the copies of a batch read and write, all together: most batches read in one part of memory and write in another.
+#[derive(Default)]
+struct Meets {
+    read: Option<(u64, u64)>,
+    written: Option<(u64, u64)>,
+}
+impl Meets {
+    /// Whether one more copy goes with them: it neither reads nor writes what one of them writes, nor writes what one of them reads.
+    fn fits(&mut self, l: &[Piece], p: &Piece) -> bool {
+        let read = (p.from.address + p.at, p.from.address + p.at + p.size);
+        let written = (p.to.address + p.offset, p.to.address + p.offset + p.size);
+        let meet = |a: (u64, u64), b: (u64, u64)| a.0 < b.1 && b.0 < a.1;
+        let near = |all: Option<(u64, u64)>, one| all.is_some_and(|all| meet(all, one));
+        if near(self.written, read) || near(self.written, written) || near(self.read, written) {
+            let of = |b: &Buffer, at: u64, n: u64| (b.address + at, b.address + at + n);
+            let other = |q: &Piece| (of(q.from, q.at, q.size), of(q.to, q.offset, q.size));
+            if l.iter().map(other).any(|(r, w)| meet(w, read) || meet(w, written) || meet(r, written)) {
+                return false;
+            }
+        }
+        let with = |all: Option<(u64, u64)>, one: (u64, u64)| Some(all.map_or(one, |a| (a.0.min(one.0), a.1.max(one.1))));
+        (self.read, self.written) = (with(self.read, read), with(self.written, written));
+        true
+    }
 }
 
 impl Op {

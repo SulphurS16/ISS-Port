@@ -14,7 +14,23 @@ use std::time::{Duration, Instant};
 pub(crate) struct Recorder {
     pub pool: vk::CommandPool,
     pub raw: vk::CommandBuffer,
+    /// The tables its steps hand pieces out by (`Commands::copy_all`), and how much of the last one is written. They are written anew with the recording.
+    tables: Vec<Buffer>,
+    used: u64,
 }
+/// A piece of memory and where it goes: from a byte of one buffer on to a byte of another one on, so many bytes.
+#[derive(Clone, Copy)]
+pub struct Piece<'a> {
+    pub from: &'a Buffer,
+    pub at: u64,
+    pub to: &'a Buffer,
+    pub offset: u64,
+    pub size: u64,
+}
+/// What one group of the step that hands pieces out takes, how large a piece it takes at all, how large a table is.
+const STRETCH: u64 = 256;
+const LONGEST: u64 = 256 << 10;
+const TABLE: u64 = 64 << 10;
 
 pub struct Commands {
     gpu: &'static Gpu,
@@ -33,6 +49,8 @@ pub struct Commands {
     /// Something was waited for without the card's front end being told of it (`counts`); as a recording begins nobody knows. And whether the pass under way was only taken up again here.
     owed: bool,
     resumed: bool,
+    /// For the pass begun next: what says how large the blocks are in each tile of it, and how wide a tile is.
+    rate: Option<(vk::ImageView, u32)>,
 }
 /// One that is thrown away unfinished may be begun again.
 impl Drop for Commands {
@@ -182,11 +200,15 @@ pub static WHOLE_STOPS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// Stages, accesses and layout of an access. (Every image stays in the general layout but a window's: the programs find
 /// textures by themselves, so nobody here knows which ones a draw reads.)
 fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
+    told(a, WHOLE_STOPS.load(Relaxed))
+}
+/// `whole`: where everything is meant, for all the card has.
+fn told(a: Access, whole: bool) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout) {
     use vk::{AccessFlags2 as A, ImageLayout as L, PipelineStageFlags2 as S};
     let shaders = S::PRE_RASTERIZATION_SHADERS | S::FRAGMENT_SHADER | S::COMPUTE_SHADER;
     let tests = S::EARLY_FRAGMENT_TESTS | S::LATE_FRAGMENT_TESTS;
     match a {
-        Access::All if WHOLE_STOPS.load(Relaxed) => of(Access::Others),
+        Access::All if whole => told(Access::Others, whole),
 
         Access::Nothing => (S::NONE, A::NONE, L::UNDEFINED),
         Access::Read => (shaders, A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ, L::GENERAL),
@@ -198,7 +220,7 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
         Access::CopyTo => (S::ALL_TRANSFER, A::TRANSFER_WRITE, L::GENERAL),
         Access::Present => (S::NONE, A::NONE, L::PRESENT_SRC_KHR),
         Access::Input => (S::INDEX_INPUT | S::DRAW_INDIRECT | shaders, A::INDEX_READ | A::UNIFORM_READ | A::INDIRECT_COMMAND_READ | A::SHADER_STORAGE_READ, L::GENERAL),
-        Access::Compute if WHOLE_STOPS.load(Relaxed) => (
+        Access::Compute if whole => (
             S::COMPUTE_SHADER | S::ALL_TRANSFER | COUNTS.0,
             A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | COUNTS.1,
             L::GENERAL,
@@ -211,6 +233,7 @@ fn of(a: Access) -> (vk::PipelineStageFlags2, vk::AccessFlags2, vk::ImageLayout)
             A::SHADER_SAMPLED_READ | A::SHADER_STORAGE_READ | A::SHADER_STORAGE_WRITE | A::UNIFORM_READ | A::INDEX_READ | A::TRANSFER_READ | A::TRANSFER_WRITE | A::COLOR_ATTACHMENT_READ | A::COLOR_ATTACHMENT_WRITE | A::DEPTH_STENCIL_ATTACHMENT_READ | A::DEPTH_STENCIL_ATTACHMENT_WRITE,
             L::GENERAL,
         ),
+        Access::Rate => (S::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR, A::FRAGMENT_SHADING_RATE_ATTACHMENT_READ_KHR, L::GENERAL),
         Access::Others => (S::ALL_COMMANDS, A::MEMORY_READ | A::MEMORY_WRITE, L::GENERAL),
         Access::Seen => (S::ALL_COMMANDS | S::HOST, A::MEMORY_READ | A::MEMORY_WRITE | A::HOST_READ, L::GENERAL),
     }
@@ -363,7 +386,7 @@ impl Gpu {
             Some(r) => r,
             None => self.begin(free)?,
         };
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false, rate: None })
     }
 
     /// A new recording that may be submitted more than once.
@@ -371,7 +394,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock.lock().take(done);
         let r = self.begin_as(free, self.family, vk::CommandBufferUsageFlags::SIMULTANEOUS_USE)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: true, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: false, copies_only: false, again: true, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false, rate: None })
     }
 
     /// A new recording for the second queue (`submit_beside`): of its family where that isn't drawing's.
@@ -382,7 +405,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock_beside.lock().take(done);
         let r = self.begin_on(free, self.side_family)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: false, again: false, begun: Some(self.begun()), out: Vec::new(), owed: true, resumed: false, rate: None })
     }
 
     /// A new recording for the queue that only copies (`submit_copies`); where there is none, for the second queue.
@@ -393,7 +416,7 @@ impl Gpu {
         let done = self.finished();
         let free = self.stock_copies.lock().take(done);
         let r = self.begin_on(free, self.copier_family)?;
-        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: true, again: false, begun: Some(self.begun()), out: Vec::new(), owed: false, resumed: false })
+        Ok(Commands { gpu: self, cmd: r.raw, r: Some(r), images: Vec::new(), memory: Default::default(), compute_only: true, copies_only: true, again: false, begun: Some(self.begun()), out: Vec::new(), owed: false, resumed: false, rate: None })
     }
 
     /// Where recordings of that kind go once submitted.
@@ -437,13 +460,13 @@ impl Gpu {
     fn begin_as(&self, free: Option<Recorder>, family: u32, flags: vk::CommandBufferUsageFlags) -> Result<Recorder, String> {
         // SAFETY: a pool is reset and used only once the device has finished its commands.
         unsafe {
-            let (r, again) = match free {
+            let (mut r, again) = match free {
                 Some(r) => (r, true),
                 None => {
                     let pool = err("command pool", self.dev.create_command_pool(&vk::CommandPoolCreateInfo::default().queue_family_index(family).flags(vk::CommandPoolCreateFlags::TRANSIENT), None))?;
                     self.recordings.fetch_add(1, Relaxed);
                     let raw = self.dev.allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(pool).command_buffer_count(1)).map(|l| l[0]);
-                    let r = Recorder { pool, raw: raw.unwrap_or_default() };
+                    let r = Recorder { pool, raw: raw.unwrap_or_default(), tables: Vec::new(), used: 0 };
                     if raw.is_err() {
                         self.away(r);
                         return err("commands", raw.map(|_| unreachable!()));
@@ -457,6 +480,9 @@ impl Gpu {
                 self.away(r);
                 return err("begin commands", begun.map(|()| unreachable!()));
             }
+            // (Its tables are free again with it. One that once needed many keeps the last alone.)
+            r.used = 0;
+            r.tables.drain(..r.tables.len().saturating_sub(1));
             let cmd = r.raw;
             let points: &[vk::PipelineBindPoint] = if self.copier.is_some() && family == self.copier_family { &[] } else if family == self.family { &[vk::PipelineBindPoint::GRAPHICS, vk::PipelineBindPoint::COMPUTE] } else { &[vk::PipelineBindPoint::COMPUTE] };
             for &p in points {
@@ -879,7 +905,9 @@ impl Commands {
         if self.copies_only {
             (copying(of(from)), copying(of(to)))
         } else if self.compute_only {
-            (computing(of(from)), computing(of(to)))
+            // (A queue for compute alone does nothing but steps and copies, and what waits there is told just those on every maker's cards. A stop for all a card has is another kind on AMD's: an event at the very end of
+            // its pipeline and a look at memory until that is there, for a mere pause of the steps (GPUOpen's pal, `ComputeCmdBuffer::WriteWaitEop` and `WriteWaitCsIdle`). 2027-01-01.)
+            (computing(told(from, false)), computing(told(to, false)))
         } else {
             (of(from), of(to))
         }
@@ -922,6 +950,11 @@ impl Commands {
 
     pub fn begin(&mut self, p: &Pass) {
         self.begin_part(p, false, false, false)
+    }
+    /// The pass begun next has an image that says how large the blocks of pixels may be its pixel programs run for (`usage::RATE`), one number for each tile so many points wide. Every pipeline in it has to be made for that
+    /// (`PipelineDesc::coarse`).
+    pub fn rate(&mut self, v: &View, tile: u32) {
+        self.rate = Some((v.raw, tile));
     }
     /// A pass that several recordings share, submitted one behind the other with nothing in between: `resumed`, it goes on where the one before put it aside, told the very same; `aside`: it will be
     /// put aside at this one's end. `counts`: draws in it are counted by the card.
@@ -977,6 +1010,11 @@ impl Commands {
             if on {
                 info.flags |= flag;
             }
+        }
+        let mut rate = vk::RenderingFragmentShadingRateAttachmentInfoKHR::default();
+        if let Some((v, tile)) = self.rate.take() {
+            rate = rate.image_view(v).image_layout(vk::ImageLayout::GENERAL).shading_rate_attachment_texel_size(vk::Extent2D { width: tile, height: tile });
+            info = info.push_next(&mut rate);
         }
         // SAFETY: recording.
         unsafe { self.gpu.dev.cmd_begin_rendering(self.cmd, &info) };
@@ -1219,13 +1257,83 @@ impl Commands {
         unsafe { self.gpu.dev.cmd_copy_buffer(self.cmd, from.raw, to.raw, &r) };
     }
 
-    /// Several parts at once (from where, to where, how much): one step for the card.
-    pub fn copy_parts(&mut self, from: &Buffer, to: &Buffer, l: &[(u64, u64, u64)]) {
-        let r: Vec<_> = l.iter().map(|x| vk::BufferCopy { src_offset: x.0, dst_offset: x.1, size: x.2 }).collect();
-        if !r.is_empty() {
-            // SAFETY: recording.
-            unsafe { self.gpu.dev.cmd_copy_buffer(self.cmd, from.raw, to.raw, &r) };
+    /// Whether copies are handed out by a step here. On AMD's cards each small copy on the queue for compute alone costs a multiple of what it does: their own driver says of the packet it is made of that it "causes the CP to
+    /// idle and switch queues on async compute" (GPUOpen's xgl, `CmdBuffer::Begin`). A player's RX 9070 XT took more than 10 ms for a frame's effects where thousands of pieces came together, and drawing stood still meanwhile
+    /// (2026-12-31). One step for all of them takes some 70 microseconds on an RTX 4090, as long as its copies do there (`tries::copies`).
+    fn hands_out(&self) -> bool {
+        self.compute_only && !self.copies_only && self.gpu.caps.hands_out
+    }
+    /// What comes next is copies (`copy_all`): all that came before is waited for, now.
+    pub fn before_copies(&mut self) {
+        if self.hands_out() {
+            self.buffers(Access::All, Access::Compute);
+        } else {
+            self.buffers(Access::All, Access::CopyFrom);
+            self.buffers(Access::All, Access::CopyTo);
         }
+        self.barriers();
+    }
+    /// What `copy_all` did is waited for by what comes next.
+    pub fn behind_copies(&mut self, then: Access) {
+        self.buffers(if self.hands_out() { Access::Compute } else { Access::CopyTo }, then);
+    }
+    /// Copies pieces of memory, all of them at once: none writes what another one reads or writes. (What they wait for and what waits for them: `before_copies`, `behind_copies`.)
+    pub fn copy_all(&mut self, l: &[Piece]) {
+        let mut one_by_one: Vec<&Piece> = Vec::new();
+        if self.hands_out() {
+            let mut t: Vec<[u32; 4]> = Vec::with_capacity(l.len());
+            for p in l {
+                let (mut from, mut to, mut left) = (p.from.address + p.at, p.to.address + p.offset, p.size);
+                if left > LONGEST || (from | to | left) & 3 != 0 {
+                    one_by_one.push(p);
+                    continue;
+                }
+                while left > 0 {
+                    let n = left.min(STRETCH);
+                    // (An address has 48 bits: how many words, less one, goes above the first one's.)
+                    t.push([from as u32, (from >> 32) as u32 | (n as u32 / 4 - 1) << 24, to as u32, (to >> 32) as u32]);
+                    (from, to, left) = (from + n, to + n, left - n);
+                }
+            }
+            if !self.hand_out(&t) {
+                one_by_one = l.iter().collect();
+            }
+        } else {
+            one_by_one.extend(l);
+        }
+        for g in one_by_one.chunk_by(|a, b| a.from.raw == b.from.raw && a.to.raw == b.to.raw) {
+            let r: Vec<_> = g.iter().filter(|p| p.size > 0).map(|p| vk::BufferCopy { src_offset: p.at, dst_offset: p.offset, size: p.size }).collect();
+            if !r.is_empty() {
+                // SAFETY: recording.
+                unsafe { self.gpu.dev.cmd_copy_buffer(self.cmd, g[0].from.raw, g[0].to.raw, &r) };
+            }
+        }
+    }
+    /// The step for it. False: it can't be had.
+    fn hand_out(&mut self, t: &[[u32; 4]]) -> bool {
+        let Some(p) = self.gpu.hands() else { return false };
+        // (As many groups as every card takes at once.)
+        for t in t.chunks(65_535) {
+            let bytes = size_of_val(t) as u64;
+            let Some(r) = &mut self.r else { return false };
+            if r.tables.last().is_none_or(|b| r.used + bytes > b.size) {
+                match self.gpu.upload_buffer(bytes.max(TABLE)) {
+                    Ok(b) => r.tables.push(b),
+                    Err(e) => {
+                        crate::say(2, &format!("a table of pieces: {e}"));
+                        return false;
+                    }
+                }
+                r.used = 0;
+            }
+            let Some(b) = r.tables.last() else { return false };
+            // SAFETY: a stretch of the recording's own table, which the processor writes; the device reads it once the recording is submitted.
+            unsafe { std::ptr::copy_nonoverlapping(t.as_ptr().cast::<u8>(), b.ptr().add(r.used as usize), bytes as usize) };
+            let at = b.address + r.used;
+            r.used += bytes;
+            self.compute(p, &[at as u32, (at >> 32) as u32], t.len() as u32, 1, 1);
+        }
+        true
     }
 
     /// From a buffer whose rows are `row` texels (0: tight) to an image.

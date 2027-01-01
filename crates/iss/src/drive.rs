@@ -519,6 +519,7 @@ impl Driver {
             "leave" => gnm::programs::LEAVE.store(rest.trim().parse().unwrap_or(2), Relaxed),
             "join" => gnm::tape::JOIN.store(rest != "off", Relaxed),
             "strands" => gnm::context::OWN_STRANDS.store(rest != "off", Relaxed),
+            "blocks" => gnm::own::BLOCKS.store(rest != "off", Relaxed),
             "rooms" => crate::graphics::placement::rooms(number(0, Some(1.0))? as f32),
             "cuts" => crate::graphics::calls::CUTS_RUNS.store(rest != "off", Relaxed),
             "early" => crate::begins::EARLY.store(rest != "off", Relaxed),
@@ -531,6 +532,7 @@ impl Driver {
             "by_hand" => gnm::own::BY_HAND.store(rest != "off", Relaxed),
             // (`without <pixel program>`: no draw with it, to see what it costs; `without` alone: all again.)
             "without" => gnm::context::WITHOUT.store(u64::from_str_radix(rest.trim(), 16).unwrap_or(0), Relaxed),
+            "only" => gnm::context::ONLY.store(u64::from_str_radix(rest.trim(), 16).unwrap_or(0), Relaxed),
             "each" => crate::graphics::calls::each::ON.store(rest != "off", Relaxed),
             "stops" => gnm::gpu::WHOLE_STOPS.store(rest == "whole", Relaxed),
             "helpers" => crate::jobs::help(crate::jobs::many(rest).ok_or("so many beside the game's threads + so many beside the port's, eight at most")?),

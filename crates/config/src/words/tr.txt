@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, kalite, ray tracing v
 Sharpening, blur, glow and other effects.	Keskinleştirme, bulanıklık, Bloom ve diğer efektler.
 Volume and speakers.	Ses seviyesi ve hoparlörler.
 HUD, menus, overlay and language.	HUD, menüler, overlay ve dil.
-Mouse and button prompts.	Fare ve tuş simgeleri.
+Mouse, controller and button prompts.	Fare, kontrolcü ve tuş simgeleri.
 Every key, mouse button and controller button.	Klavye, fare ve kontrolcüdeki tüm tuşlar.
 Save folder, backups and PS4 saves.	Kayıt klasörü, yedekler ve PS4 kayıtları.
 {} of {} trophies earned.	{} / {} kupa kazanıldı.
@@ -121,6 +121,9 @@ Invert Mouse X	Fare X Eksenini Ters Çevir
 Moving the mouse right looks left.	Fareyi sağa çekince kamera sola döner.
 Invert Mouse Y	Fare Y Eksenini Ters Çevir
 Moving the mouse forward looks down.	Fareyi ileri itince kamera aşağı bakar.
+Left Stick Dead Zone	Sol Çubuk Ölü Bölgesi
+Right Stick Dead Zone	Sağ Çubuk Ölü Bölgesi
+How far the stick has to move before the game reacts.	Oyunun tepki vermesi için çubuğun ne kadar oynaması gerektiği.
 Button Prompts	Tuş Simgeleri
 The buttons the game shows. Automatic follows what you play with.	Oyunda gösterilen tuşlar. Otomatik, kullandığın cihaza göre değişir.
 Keyboard & Mouse	Klavye ve Fare

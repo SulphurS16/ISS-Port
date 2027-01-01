@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling、画质、Ray Tracing
 Sharpening, blur, glow and other effects.	锐化、模糊、泛光等特效。
 Volume and speakers.	音量和扬声器。
 HUD, menus, overlay and language.	HUD、菜单、Overlay 和语言。
-Mouse and button prompts.	鼠标和按键提示。
+Mouse, controller and button prompts.	鼠标、手柄和按键提示。
 Every key, mouse button and controller button.	键盘、鼠标和手柄的所有按键。
 Save folder, backups and PS4 saves.	存档文件夹、备份和 PS4 存档。
 {} of {} trophies earned.	已获得 {} / {} 个奖杯。
@@ -121,6 +121,9 @@ Invert Mouse X	反转鼠标 X 轴
 Moving the mouse right looks left.	鼠标右移时视角转向左侧。
 Invert Mouse Y	反转鼠标 Y 轴
 Moving the mouse forward looks down.	鼠标前移时视角转向下方。
+Left Stick Dead Zone	左摇杆死区
+Right Stick Dead Zone	右摇杆死区
+How far the stick has to move before the game reacts.	摇杆要推多远，游戏才会反应。
 Button Prompts	按键提示
 The buttons the game shows. Automatic follows what you play with.	游戏中显示的按键图标。设为“自动”时随你使用的设备切换。
 Keyboard & Mouse	键盘和鼠标

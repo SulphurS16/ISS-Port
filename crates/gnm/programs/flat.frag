@@ -5,7 +5,8 @@
 // taken apart and put together again by hand for forty numbers, the material read in six pieces with its limits checked each time, points that ask their neighbours at each fork whether anybody is
 // left. What comes out is the same: a scene held still with both, 0.0003 of 255 apart on the mean (`docs/HISTORY.md`).
 //
-// The interface is the translator's (`crates/shaders`): the game's registers behind the vertex program's, windows of 4 GiB, one table of all pictures and samplers.
+// The interface is the translator's (`crates/shaders`): one table of all pictures and samplers, what a vertex program hands on by the console's numbers. But for what is the same for the whole draw: the game's own reads
+// some thirty numbers for each point, one by one, through its table and four others. Here they stand side by side, gathered by the processor once for each draw (`Context::flats`), where its table's address was.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
@@ -13,14 +14,24 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_demote_to_helper_invocation : require
 
+// (What the card's test of depth throws away is never worked out. Nothing is written there, so it comes to the same as testing behind it.)
+layout(early_fragment_tests) in;
 layout(set = 0, binding = 0) uniform texture2D flats[];
 layout(set = 0, binding = 4) uniform texture2DArray layers[];
 layout(set = 0, binding = 2) uniform sampler samplers[];
 layout(set = 0, binding = 2) uniform samplerShadow compares[];
-layout(set = 0, binding = 3, std140) uniform Windows { uvec4 at[67]; } windows;
-layout(push_constant) uniform Registers { layout(offset = 64) uint s[16]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Words { uint w[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers { float f[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Same {
+    vec4 way;     // the two numbers that lead from a depth to a distance; the two by which the sun's map ends
+    vec4 sun;     // the way of its light
+    vec4 light;   // its colour
+    uvec4 sheets; // the numbers of the four textures that hold all squares' pictures
+    uvec4 rest;   // the number of the picture of depths and of its sampler, of the sun's map and of its sampler
+    uvec4 more;   // the sampler of the squares' pictures; where the materials begin (two words), how many bytes each has
+};
+// How its edge goes out (2), over what depth it is cut (2); how bright what lies in front of things is, how it is bent (+0x18, +0x1c); how the sun goes through (+0x20), which texture (+0x2c).
+// (52 bytes each: word by word.)
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Material { float f[]; };
+layout(push_constant) uniform Registers { layout(offset = 112) uvec2 same; };
 
 // (By the console's numbers of what a vertex program hands on.)
 layout(location = 15) in vec4 on;              // where on the square, 0 to 1; how much it only adds; one through how far it fades out in front of things
@@ -35,18 +46,15 @@ layout(location = 23) in vec4 fog;             // the air between
 layout(location = 24) in vec4 around;          // the light around it
 layout(location = 0) out vec4 colour;
 
-const uint TWINS = 1024;
 // (Endless numbers are kept out: a driver may take it that there are none, as NVIDIA's does for the RTX 50. The game's own way gets nought or one from them in the end, and so does this one.)
 const float MOST = 1e30;
-uint64_t place(uint low, uint high) { return packUint2x32(windows.at[high & 63u].xy) + uint64_t(low); }
-// (A picture that is to be read as light has its twin as many places on as the table has: a sampler's bit 20.)
-uint picture(uint w3, uint w7, uint sampler0) { return min(w7 + bitfieldExtract(w3, 12, 4), windows.at[65].x) + (sampler0 >> 20 & 1u) * (windows.at[65].x + 1u); }
 
 void main() {
-    Words t = Words(place(s[12], s[13]));
-    // Its material: how its edge goes out (2), over what depth it is cut (2), how bright what lies in front of things is, how it is bent (+0x1c), how the sun goes through (+0x20), which sheet (+0x2c).
-    Words of = Words(place(t.w[48], t.w[49] & 0xFFFFu) + uint64_t(floatBitsToUint(kind.x) * (t.w[49] >> 16 & 0x3FFFu)));
-    vec4 edge = min(uintBitsToFloat(uvec4(of.w[0], of.w[1], of.w[2], of.w[3])), vec4(MOST));
+    Same t = Same(same);
+    uvec4 rest = t.rest, where = t.more;
+    vec4 way = t.way;
+    Material m = Material(packUint2x32(where.yz) + uint64_t(floatBitsToUint(kind.x) * where.w));
+    vec4 edge = min(vec4(m.f[0], m.f[1], m.f[2], m.f[3]), vec4(MOST));
     vec2 uv = on.xy, p = 2.0 * uv - 1.0;
     float r2 = dot(p, p), r = sqrt(r2);
     float round = clamp(edge.x + r * edge.y, 0.0, 1.0);
@@ -56,9 +64,7 @@ void main() {
     // its picture is there is told from them.)
     float fade = 1.0;
     if (round > 0.0) {
-        Numbers n = Numbers(place(t.w[60], t.w[61] & 0xFFFFu));
-        vec2 way = vec2(n.f[8], n.f[9]);
-        float there = textureLod(sampler2D(flats[picture(t.w[11], t.w[15], t.w[44])], samplers[t.w[47] >> 12 & 2047u | TWINS]), at.xy, 0.0).x;
+        float there = textureLod(sampler2D(flats[rest.x], samplers[rest.y]), at.xy, 0.0).x;
         fade = (1.0 / (way.y * at.z + way.x) - 1.0 / (way.x + way.y * there)) * min(on.w, MOST);
     }
     float seen = fade >= 1.0 ? 0.0 : 1.0;
@@ -66,16 +72,14 @@ void main() {
     float below = dFdyFine(seen);
     if (seen + abs(dFdxFine(seen)) + abs(below) + abs(dFdxFine(below)) == 0.0) discard;
     if (seen == 0.0) demote;
-    vec3 more = uintBitsToFloat(uvec3(of.w[6], of.w[7], of.w[8]));
-    uint sheet = of.w[11];
+    vec3 more = vec3(m.f[6], m.f[7], m.f[8]);
 
     if (abs(more.y) > 0.001) {
         float b = 1.0 - more.y;
         float far = max(b, 0.0) + max(-b, 0.0) * r2;
         uv = 0.5 * p * ((r2 - r2 * abs(b) + far * r) / max(r, 1e-9)) + 0.5;
     }
-    uint first = sheet == 0u ? 16u : sheet == 1u ? 24u : sheet == 2u ? 0u : 32u;
-    vec4 c = texture(sampler2DArray(layers[nonuniformEXT(picture(t.w[first + 3u], t.w[first + 7u], s[8]))], samplers[s[11] >> 12 & 2047u | TWINS]), vec3(cut.xy + uv * cut.zw, roundEven(float(floatBitsToInt(kind.y)))));
+    vec4 c = texture(sampler2DArray(layers[nonuniformEXT(t.sheets[min(floatBitsToUint(m.f[11]), 3u)])], samplers[where.x]), vec3(cut.xy + uv * cut.zw, roundEven(float(floatBitsToInt(kind.y)))));
     float a = c.w * (3.0 * round * round - 2.0 * round * round * round);
     if (a < 0.001) discard;
 
@@ -85,14 +89,12 @@ void main() {
     vec3 light = lit.xyz;
     float alpha = lit.w;
     if (lit.x + lit.y > -lit.z || on.z < 1.0) {
-        Numbers sun = Numbers(place(t.w[52], t.w[53] & 0xFFFFu));
-        float turned = 0.5 - 0.5 * dot(vec3(sun.f[20], sun.f[21], sun.f[22]), eye.xyz * inversesqrt(max(dot(eye.xyz, eye.xyz), 1e-20)));
+        float turned = 0.5 - 0.5 * dot(t.sun.xyz, eye.xyz * inversesqrt(max(dot(eye.xyz, eye.xyz), 1e-20)));
         float through = clamp(more.z * (1.414 * turned * turned - 1.414) + 1.0, 0.0, 1.0);
-        Numbers ends = Numbers(place(t.w[56], t.w[57] & 0xFFFFu));
-        float beyond = clamp(ends.f[48] * at.z + ends.f[49], 0.0, 1.0);
-        vec3 m = shade.xyz * (1.0 / shade.w);
-        float open = textureLod(sampler2DShadow(flats[picture(s[3], s[7], 0u)], compares[t.w[43] >> 12 & 2047u]), m, 0.0);
-        light *= c.xyz * (around.xyz + vec3(sun.f[24], sun.f[25], sun.f[26]) * (own.w * (open + beyond - beyond * open) * through));
+        float beyond = clamp(way.z * at.z + way.w, 0.0, 1.0);
+        vec3 on_map = shade.xyz * (1.0 / shade.w);
+        float open = textureLod(sampler2DShadow(flats[rest.z], compares[rest.w]), on_map, 0.0);
+        light *= c.xyz * (around.xyz + t.light.xyz * (own.w * (open + beyond - beyond * open) * through));
         alpha = clamp((lit.w * a * front - edge.z) * edge.w, 0.0, 1.0);
     }
     // What shines by itself does so a little way into things as well.

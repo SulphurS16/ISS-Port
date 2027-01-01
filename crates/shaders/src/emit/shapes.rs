@@ -70,7 +70,7 @@ impl Shapes {
 }
 
 /// Vector registers an instruction reads and writes (first, count), as far as these rules need them.
-fn reads(i: &Inst) -> Vec<(u16, u16)> {
+pub(super) fn reads(i: &Inst) -> Vec<(u16, u16)> {
     let mut v = Vec::new();
     match i.enc {
         Enc::Vop1 => v.push((i.src(0), 1)),
@@ -164,6 +164,27 @@ fn cube_registers(code: &[Inst]) -> Vec<(usize, u16)> {
 /// The instruction that last wrote `reg` before `at`, in program order.
 pub(super) fn writer(code: &[Inst], at: usize, reg: u16) -> Option<usize> {
     (0..at).rev().find(|&k| writes(&code[k]).is_some_and(|(a, n)| (a..a + n).contains(&reg)))
+}
+
+/// Whether `reg` still holds at `at` what the program began with: no way from any write of it leads there.
+pub(super) fn untouched(code: &[Inst], at: usize, reg: u16) -> bool {
+    if !code.iter().any(|i| writes(i).is_some_and(|(a, n)| (a..a + n).contains(&reg))) {
+        return true;
+    }
+    let mut before = vec![Vec::new(); code.len()];
+    for (k, next) in followers(code).into_iter().enumerate() {
+        next.into_iter().flatten().for_each(|n| before[n].push(k));
+    }
+    let (mut seen, mut todo) = (vec![false; code.len()], before[at].clone());
+    while let Some(k) = todo.pop() {
+        if !std::mem::replace(&mut seen[k], true) {
+            if writes(&code[k]).is_some_and(|(a, n)| (a..a + n).contains(&reg)) {
+                return false;
+            }
+            todo.extend_from_slice(&before[k]);
+        }
+    }
+    true
 }
 
 /// The next instructions after each one (the end of the program has none).

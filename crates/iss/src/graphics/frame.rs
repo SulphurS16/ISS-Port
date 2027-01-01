@@ -1328,6 +1328,18 @@ fn card_copied(l: &mut Vec<Submission>) -> Option<(String, Buffer, u64)> {
     let (name, at, n) = CARD.lock().unwrap().take()?;
     let mut go = || -> Result<(Buffer, u64), String> {
         let g = core().g;
+        // (`nothing`: where addresses without memory lead. On all but NVIDIA's cards that is one piece of zeros, and what programs write there stays.)
+        if at == "nothing" {
+            let b = core().space.nothing.as_ref().ok_or("there is no such place")?;
+            let to = g.readback_buffer(n)?;
+            let mut c = g.commands()?;
+            c.buffers(Access::All, Access::CopyFrom);
+            c.barriers();
+            c.copy_buffer(b, 0, &to, 0, n);
+            c.buffers(Access::CopyTo, Access::All);
+            l.push(c.finish());
+            return Ok((to, 0));
+        }
         let at = match at.strip_prefix("effect:") {
             Some(name) => crate::probe::particles_of(name)? as u64,
             None => crate::probe::place(&at)? as u64,

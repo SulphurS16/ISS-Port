@@ -4,6 +4,7 @@
 //! Nothing here knows a game: where its calls come from and what its own objects look like is the port's part.
 
 pub mod arena;
+pub mod blocks;
 pub mod context;
 pub mod crew;
 pub mod frames;
@@ -38,6 +39,8 @@ pub struct Core {
     pub textures: textures::Textures,
     /// Rays in the place of some of the frame's steps.
     pub rays: rays::Rays,
+    /// Smoke's large squares by blocks of points.
+    pub blocks: blocks::Blocks,
     pub arena: arena::Arena,
     frames: std::sync::OnceLock<frames::Frames>,
     /// Threads that make commands of the lists.
@@ -64,6 +67,8 @@ pub struct Core {
     /// Lists say which targets their passes over the whole picture look at.
     pub learning: std::sync::atomic::AtomicBool,
     pub again: std::sync::OnceLock<fn(u32, u32) -> bool>,
+    /// Room in the frame's memory for what the port tells the card itself, which goes there with the frame: so many bytes, at multiples of so many; its address, or 0.
+    pub room: std::sync::OnceLock<fn(u64, u64) -> u64>,
     /// And which compute programs, by the hash of their code, make something else anew for it than a picture: corners by the bones there are then.
     pub anew: std::sync::OnceLock<fn(u64) -> bool>,
     /// Addresses (from, to) behind which the card may not have memory yet: who is told of every stretch there that compute programs are about to
@@ -105,11 +110,13 @@ impl Core {
         g.set_counters(&counters);
         own::QUADS.pipeline(g);
         own::STRANDS.pipeline(g);
+        own::CAN_BLOCKS.store(g.caps.coarse > 0, std::sync::atomic::Ordering::Relaxed);
         Ok(Box::leak(Box::new(Core {
             g,
             space: space::Space::new(g, kept)?,
             textures: textures::Textures::new(g),
             rays: Default::default(),
+            blocks: Default::default(),
             arena: arena::Arena::new(g),
             frames: Default::default(),
             // (The game's own threads keep five busy; a few are enough.)
@@ -124,6 +131,7 @@ impl Core {
             frame: Default::default(),
             turned: (g.buffer(TURNED as u64 * 20)?, Default::default()),
             again: Default::default(),
+            room: Default::default(),
             anew: Default::default(),
             writes: Default::default(),
             keeping: Default::default(),
@@ -164,10 +172,9 @@ impl Core {
             let s = self.g.surely(if f.beside { gpu::For::Beside } else { gpu::For::Once }, &|c| {
                 trail::name(c, || "sent to the card".to_string());
                 if let Some(f) = self.frames() {
-                    c.buffers(gpu::Access::All, gpu::Access::CopyTo);
-                    c.barriers();
+                    c.before_copies();
                     f.copy(c, &u.frame);
-                    c.buffers(gpu::Access::CopyTo, gpu::Access::All);
+                    c.behind_copies(gpu::Access::All);
                 }
                 self.arena.work(&self.space, c, &u.buffers);
                 self.textures.work(c, &u.textures);

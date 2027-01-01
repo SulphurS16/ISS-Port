@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, 그래픽 품질, Ray
 Sharpening, blur, glow and other effects.	선명도, 블러, 블룸 등의 효과를 설정합니다.
 Volume and speakers.	음량과 스피커를 설정합니다.
 HUD, menus, overlay and language.	HUD, 메뉴, Overlay, 언어를 설정합니다.
-Mouse and button prompts.	마우스와 버튼 아이콘을 설정합니다.
+Mouse, controller and button prompts.	마우스, 컨트롤러, 버튼 아이콘을 설정합니다.
 Every key, mouse button and controller button.	키보드, 마우스, 컨트롤러의 모든 버튼을 설정합니다.
 Save folder, backups and PS4 saves.	저장 폴더, 백업, PS4 저장 데이터를 관리합니다.
 {} of {} trophies earned.	트로피 {} / {}개를 획득했습니다.
@@ -121,6 +121,9 @@ Invert Mouse X	마우스 X축 반전
 Moving the mouse right looks left.	마우스를 오른쪽으로 움직이면 왼쪽을 봅니다.
 Invert Mouse Y	마우스 Y축 반전
 Moving the mouse forward looks down.	마우스를 앞으로 움직이면 아래를 봅니다.
+Left Stick Dead Zone	왼쪽 스틱 데드존
+Right Stick Dead Zone	오른쪽 스틱 데드존
+How far the stick has to move before the game reacts.	스틱을 얼마나 움직여야 게임이 반응하는지 정합니다.
 Button Prompts	버튼 아이콘
 The buttons the game shows. Automatic follows what you play with.	게임에 표시할 버튼을 선택합니다. 자동으로 설정하면 사용 중인 입력 장치에 맞춥니다.
 Keyboard & Mouse	키보드와 마우스

@@ -47,7 +47,7 @@ pub fn inputs(tr: &mut T) -> R<()> {
                     let val = match bit {
                         // I and J, perspective (0-2) or linear (4-6): the weights of the second and third corner (those of
                         // samples and centroids taken at the centre: there is one sample).
-                        0..=2 | 4..=6 if tr.spec.barycentric => {
+                        0..=2 | 4..=6 if tr.spec.barycentric && tr.weights.as_ref().is_none_or(|w| w.contains(&(vg + k))) => {
                             let b = bary_coord(tr, bit < 4)?;
                             let c = e(tr.b.composite_extract(tr.t.f32, None, b, [k + 1]))?;
                             tr.to_u(c)?
@@ -149,6 +149,28 @@ pub fn inputs(tr: &mut T) -> R<()> {
 
 // ---------------------------------------------------------------------------
 // Between the stages: a value's semantic is its location, so any vertex program fits any pixel program
+
+/// Where the card hands a pixel program its weights: the register, which of the two it is (0: I, 1: J), and whether of the linear kind.
+pub(super) fn weight_registers(addr: u32) -> Vec<(u32, u32, bool)> {
+    let addr = if addr == 0 { 2 } else { addr };
+    let (mut at, mut l) = (0, Vec::new());
+    for bit in (0..16).filter(|b| addr >> b & 1 != 0) {
+        if matches!(bit, 0..=2 | 4..=6) {
+            l.extend([(at, 0, bit >= 4), (at + 1, 1, bit >= 4)]);
+        }
+        at += PS_INPUT_VGPRS[bit];
+    }
+    l
+}
+
+/// Whether the interpolation at `code[k]` goes by the weight the card handed the program for that step, still as it came: of the linear kind or not. None: by something else. (`addr`: SPI_PS_INPUT_ADDR,
+/// which says what lies in the first registers.)
+pub(super) fn handed_weights(code: &[Inst], k: usize, addr: u32) -> Option<bool> {
+    let i = &code[k];
+    // (I for the first step, J for the second.)
+    let found = weight_registers(addr).into_iter().find(|&(r, j, _)| (r, j) == (i.interp_vsrc() as u32, i.op as u32));
+    found.filter(|_| super::shapes::untouched(code, k, i.interp_vsrc() + 256)).map(|x| x.2)
+}
 
 /// The barycentric coordinates, perspective or linear.
 fn bary_coord(tr: &mut T, persp: bool) -> R<Word> {

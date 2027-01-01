@@ -2,7 +2,7 @@
 //! window of its own among the game's addresses (`space`), so programs find it as they find the rest.
 
 use crate::space::Space;
-use gpu::{Access, Buffer, Commands, Gpu};
+use gpu::{Access, Buffer, Commands, Gpu, Piece};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -105,7 +105,8 @@ impl Arena {
         (START..END).contains(&address)
     }
 
-    /// Room for `n` bytes; None: there is none (the caller keeps its buffer where it was).
+    /// Room for `n` bytes; None: there is none (the caller keeps its buffer where it was). **Not in this port**: the game's own block lies in the first of these windows (0x30), and a piece taken here would stand in front of
+    /// it. What the port itself tells the card for a frame takes room in the frame's memory (`Core::room`).
     pub fn take(&self, space: &Space, n: u64) -> Option<u64> {
         self.take_from(0, space, n)
     }
@@ -249,48 +250,28 @@ impl Arena {
         if l.is_empty() {
             return;
         }
-        c.buffers(Access::All, Access::CopyTo);
-        c.barriers();
+        c.before_copies();
         let mut written = Written::default();
-        // (Parts from one buffer to another go as one step.)
-        let mut parts: Vec<(u64, u64, u64)> = vec![];
-        let mut both: Option<(&Buffer, &'static Buffer)> = None;
+        // (All of them at once, up to where one goes where another one went before.)
+        let mut pieces: Vec<Piece> = Vec::with_capacity(l.len());
         for w in l {
             let (Work::Copy { to, n, .. } | Work::Zero { to, n }) = w;
-            let again = written.again(*to, *n);
-            let next = match w {
-                Work::Copy { from, to, .. } => space.find(*to).map(|(b, _)| (&**from, b)),
-                Work::Zero { .. } => None,
-            };
-            let same = matches!((both, next), (Some(a), Some(b)) if std::ptr::eq(a.0, b.0) && std::ptr::eq(a.1, b.1));
-            if (again || !same)
-                && let Some((from, to)) = both.take()
-            {
-                c.copy_parts(from, to, &parts);
-                parts.clear();
-            }
-            if again {
+            if written.again(*to, *n) {
+                c.copy_all(&pieces);
+                pieces.clear();
                 // (Copies and fills of one batch go on side by side: zeroes for fresh memory could come after what was put there.)
-                c.buffers(Access::CopyTo, Access::CopyTo);
-                c.barriers();
+                c.behind_copies(Access::CopyTo);
+                c.before_copies();
             }
+            let Some((b, o)) = space.find(*to) else { continue };
             match w {
-                Work::Copy { at, to, n, .. } => {
-                    if let (Some(x), Some((_, o))) = (next, space.find(*to)) {
-                        both = Some(x);
-                        parts.push((*at, o, *n));
-                    }
-                }
-                Work::Zero { to, n } => {
-                    if let Some((b, o)) = space.find(*to) {
-                        c.fill_buffer(b, o, *n, 0);
-                    }
-                }
+                Work::Copy { from, at, n, .. } => pieces.push(Piece { from, at: *at, to: b, offset: o, size: *n }),
+                Work::Zero { n, .. } => c.fill_buffer(b, o, *n, 0),
             }
         }
-        if let Some((from, to)) = both {
-            c.copy_parts(from, to, &parts);
-        }
+        c.copy_all(&pieces);
+        // (A fill counts as a copy, whatever did the rest.)
+        c.behind_copies(Access::All);
         c.buffers(Access::CopyTo, Access::All);
         // (The piece begun goes on being filled: what is copied now lies before what comes next.)
     }

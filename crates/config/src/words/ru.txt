@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, качество, Ray
 Sharpening, blur, glow and other effects.	Резкость, размытие, свечение и другие эффекты.
 Volume and speakers.	Громкость и динамики.
 HUD, menus, overlay and language.	HUD, меню, Overlay и язык.
-Mouse and button prompts.	Мышь и значки кнопок.
+Mouse, controller and button prompts.	Мышь, геймпад и значки кнопок.
 Every key, mouse button and controller button.	Все клавиши, кнопки мыши и геймпада.
 Save folder, backups and PS4 saves.	Папка сохранений, резервные копии и сохранения с PS4.
 {} of {} trophies earned.	Получено {} из {} призов.
@@ -121,6 +121,9 @@ Invert Mouse X	Инверсия мыши по X
 Moving the mouse right looks left.	Движение мыши вправо поворачивает камеру влево.
 Invert Mouse Y	Инверсия мыши по Y
 Moving the mouse forward looks down.	Движение мыши вперёд поворачивает камеру вниз.
+Left Stick Dead Zone	Мёртвая зона левого джойстика
+Right Stick Dead Zone	Мёртвая зона правого джойстика
+How far the stick has to move before the game reacts.	Насколько нужно отклонить джойстик, чтобы игра отреагировала.
 Button Prompts	Значки кнопок
 The buttons the game shows. Automatic follows what you play with.	Кнопки, которые показывает игра. Автоматически подстраиваются под то, на чём вы играете.
 Keyboard & Mouse	Клавиатура и мышь

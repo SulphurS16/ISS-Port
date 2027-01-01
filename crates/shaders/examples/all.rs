@@ -1,10 +1,11 @@
 //! Translates every different program of a pack and says what went wrong, by kind:
-//!   all <pack> [--write <folder>] [--only <text in the name>] [--slow] [--threads <n>] [--cut] [--corners] [--bare] [--lanes <n>]
+//!   all <pack> [--write <folder>] [--only <text in the name>] [--slow] [--threads <n>] [--cut] [--corners] [--bare] [--blends] [--lanes <n>]
 //! `--write` leaves each module as <hash>.spv (`tools/shaders.sh` then validates them) and an index; `--exact` tells each message
 //! with its numbers instead of by kind, `--list <text>` names every program with a message that holds the text. `--cut`: the vertex programs alone, as they are where a
 //! plane cuts what they draw (`Variant::cut`); `--corners`: as compute programs that leave their corners (`Variant::corners`). `--arrays <file>`: each program and the bytes of arrays every
 //! lane of it has for itself (the driver may set memory of the card aside for them), written ones and tables, a line each. `--bare`: as for the barest card the port takes, which has none of what
-//! `Options` asks for; `--lanes <n>`: as for a card whose lanes run so many together (AMD's before the RX 5000: 64).
+//! `Options` asks for; `--lanes <n>`: as for a card whose lanes run so many together (AMD's before the RX 5000: 64);
+//! `--blends`: as for AMD's, which blend between a triangle's corners themselves.
 use shaders::{Options, Stage, Variant};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -100,7 +101,7 @@ fn main() {
     } else {
         Options::default()
     };
-    let options = Options { subgroup_size: opt("--lanes").and_then(|n| n.parse().ok()).unwrap_or(options.subgroup_size), ..options };
+    let options = Options { subgroup_size: opt("--lanes").and_then(|n| n.parse().ok()).unwrap_or(options.subgroup_size), blends: a.iter().any(|x| x == "--blends"), ..options };
     println!("{} for the PS4 Pro's chip, left out", all - programs.len());
     println!("{} different programs read in {:.1} s", programs.len(), t0.elapsed().as_secs_f32());
     if let Some(d) = &write { std::fs::create_dir_all(d).unwrap(); }

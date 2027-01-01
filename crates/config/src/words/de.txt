@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, Qualität, Ray Tracin
 Sharpening, blur, glow and other effects.	Nachschärfen, Unschärfe, Bloom und weitere Effekte.
 Volume and speakers.	Lautstärke und Lautsprecher.
 HUD, menus, overlay and language.	HUD, Menüs, Overlay und Sprache.
-Mouse and button prompts.	Maus und Tastensymbole.
+Mouse, controller and button prompts.	Maus, Controller und Tastensymbole.
 Every key, mouse button and controller button.	Alle Tasten von Tastatur, Maus und Controller.
 Save folder, backups and PS4 saves.	Speicherordner, Backups und PS4-Spielstände.
 {} of {} trophies earned.	{} von {} Trophäen erhalten.
@@ -121,6 +121,9 @@ Invert Mouse X	Maus-X-Achse invertieren
 Moving the mouse right looks left.	Maus nach rechts lässt dich nach links schauen.
 Invert Mouse Y	Maus-Y-Achse invertieren
 Moving the mouse forward looks down.	Maus nach vorne lässt dich nach unten schauen.
+Left Stick Dead Zone	Totzone linker Stick
+Right Stick Dead Zone	Totzone rechter Stick
+How far the stick has to move before the game reacts.	Wie weit der Stick bewegt werden muss, bis das Spiel reagiert.
 Button Prompts	Tastensymbole
 The buttons the game shows. Automatic follows what you play with.	Welche Tasten das Spiel anzeigt. Automatisch passt sich deinem Eingabegerät an.
 Keyboard & Mouse	Tastatur & Maus

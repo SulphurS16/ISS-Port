@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, qualità, ray tracing
 Sharpening, blur, glow and other effects.	Nitidezza, motion blur, bloom e altri effetti.
 Volume and speakers.	Volume e uscita audio.
 HUD, menus, overlay and language.	HUD, menu, overlay e lingua.
-Mouse and button prompts.	Mouse e icone dei tasti.
+Mouse, controller and button prompts.	Mouse, controller e icone dei tasti.
 Every key, mouse button and controller button.	Tutti i tasti di tastiera, mouse e controller.
 Save folder, backups and PS4 saves.	Cartella, backup e salvataggi PS4.
 {} of {} trophies earned.	{} trofei ottenuti su {}.
@@ -121,6 +121,9 @@ Invert Mouse X	Inverti asse X del mouse
 Moving the mouse right looks left.	Sposta il mouse a destra per guardare a sinistra.
 Invert Mouse Y	Inverti asse Y del mouse
 Moving the mouse forward looks down.	Sposta il mouse in avanti per guardare in basso.
+Left Stick Dead Zone	Zona morta levetta sinistra
+Right Stick Dead Zone	Zona morta levetta destra
+How far the stick has to move before the game reacts.	Di quanto va mossa la levetta prima che il gioco risponda.
 Button Prompts	Icone dei tasti
 The buttons the game shows. Automatic follows what you play with.	Tasti mostrati nel gioco. In automatico seguono il dispositivo in uso.
 Keyboard & Mouse	Tastiera e mouse

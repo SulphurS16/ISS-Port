@@ -47,8 +47,10 @@ const TURNS: u32 = 12;
 /// With this bit they are places in `Core::turned_lists`.
 const TURNED: u64 = 1 << 62;
 
-/// A pixel program whose draws of quads are left out, for tests (`without <its code's number>` in a script).
+/// A pixel program whose draws are left out, for tests (`without <its code's number>` in a script), and the only one whose meshes are drawn (`only <...>`; what shadows and depth alone are drawn with
+/// stays). Nought: none, and all.
 pub static WITHOUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static ONLY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Whether the port's own program puts ribbons' particles in order (`strands off` in a script: the game's, to compare); how often it ran since this was last asked, and for how many at most.
 pub static OWN_STRANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static STRANDS: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(0) }; 2];
@@ -66,6 +68,14 @@ struct Bound {
     typed: Option<bool>,
 }
 
+/// What our programs for flat particles are given (`nearer`, `programs/flat.frag`): the two numbers that lead from a depth to a distance and half the height of the picture in points, as words, and where what is the same for
+/// the whole draw lies for the card.
+#[derive(Clone, Copy)]
+struct Flat {
+    way: [u32; 2],
+    half: u32,
+    same: u64,
+}
 #[derive(Clone)]
 struct Target {
     texture: Arc<Texture>,
@@ -156,8 +166,10 @@ pub struct Context {
     in_pass: bool,
     /// The pass goes without the depth target that is set: it's smaller, and nothing used it so far.
     left_out: bool,
-    /// The draw at hand is a frame's flat particles, with our programs: the two numbers that lead from a depth to a distance, as words (`nearer`).
-    flat: Option<[u32; 2]>,
+    /// The draw at hand is a frame's flat particles, with our programs.
+    flat: Option<Flat>,
+    /// What says where its squares may be worked out by blocks of points: the draw at hand has a pass of its own for it.
+    rates: Option<Arc<crate::blocks::Rates>>,
     /// Since the last draw nothing was set but registers, how many things and which indices: only those have to be told (`goes_on`).
     same: bool,
     area: (u32, u32, u32),
@@ -264,6 +276,7 @@ impl Context {
             in_pass: false,
             left_out: false,
             flat: None,
+            rates: None,
             same: false,
             area: (0, 0, 1),
             clear_colors: [None; 8],
@@ -658,9 +671,9 @@ impl Context {
     }
     /// The user registers a vertex program is given: its own, and where the plane lies that cuts what it draws (`shaders::PLANE_REGISTER`).
     fn vertex_words(&self, own: &[u32; 16], n: usize, cut: bool) -> ([u32; 16], usize) {
-        if let Some(two) = self.flat {
+        if let Some(f) = self.flat {
             let mut u = *own;
-            u[crate::nearer::REGISTER..].copy_from_slice(&two);
+            u[crate::nearer::REGISTER..].copy_from_slice(&f.way);
             return (u, 16);
         }
         if !cut {
@@ -671,6 +684,13 @@ impl Context {
         let r = shaders::PLANE_REGISTER as usize;
         (u[r], u[r + 1]) = (at as u32, (at >> 32) as u32);
         (u, r + 2)
+    }
+    /// The same of a pixel program: its own, and for flat particles what ours reads instead, where the address of the game's table stands else, and how high the picture is, in one left free (`nearer::HEIGHT`).
+    fn pixel_words(&self, own: &[u32; 16], n: usize) -> ([u32; 16], usize) {
+        let Some(f) = self.flat else { return (*own, n) };
+        let mut u = *own;
+        (u[12], u[13], u[crate::nearer::HEIGHT]) = (f.same as u32, (f.same >> 32) as u32, f.half);
+        (u, n.max(crate::nearer::HEIGHT + 1))
     }
     /// Depth bias: by the slope (in sixteenths) and constant. (Both faces are set alike.)
     pub fn bias(&mut self, slope: f32, constant: f32) {
@@ -938,6 +958,7 @@ impl Context {
                 self.time();
             }
             self.tape.buffers(Access::All, Access::All);
+            self.step(None, |_| "a full stop".into());
         }
     }
     /// Pictures of what the pass that has just ended drew to. (What is bound may be others by now: those are kept apart.)
@@ -1054,8 +1075,9 @@ impl Context {
             self.wait = false;
             self.counts.barriers += 1;
             self.tape.buffers(Access::All, Access::All);
+            self.step(None, |_| "a full stop".into());
         }
-        let mut p = Begun { colors: [None; 8], depth: None, size: (u32::MAX, u32::MAX, u32::MAX), keep: Vec::new(), counts: false };
+        let mut p = Begun { colors: [None; 8], depth: None, size: (u32::MAX, u32::MAX, u32::MAX), keep: Vec::new(), counts: false, rate: self.rates.as_ref().map(|r| (&raw const r.view, self.core.g.caps.coarse)) };
         let mut formats = [Format::NONE; 8];
         for (i, t) in self.colors.iter().enumerate() {
             let Some(t) = t else { continue };
@@ -1149,10 +1171,12 @@ impl Context {
         }
         let Some(vertex) = self.stages[VERTEX].program else { return false };
         let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
+        let of_pixel = self.stages[PIXEL].program.map(|p| self.pixel_words(&self.stages[PIXEL].user, (p.registers as usize).max(1)));
         let (c, told) = (&mut self.tape, &mut self.told);
         Self::words(c, told, 0, &u, n);
         if let Some(p) = self.stages[PIXEL].program {
-            Self::words(c, told, 1, &self.stages[PIXEL].user, (p.registers as usize).max(1));
+            let (u, n) = of_pixel.unwrap_or((self.stages[PIXEL].user, (p.registers as usize).max(1)));
+            Self::words(c, told, 1, &u, n);
         }
         true
     }
@@ -1202,11 +1226,16 @@ impl Context {
             if self.light[stage] {
                 self.core.programs.light(p, &self.stages[stage].user, &self.core.space, &self.core.textures);
             }
-            let now = if p.again() { bit } else { 0 } | if p.degamma() { bit << 2 } else { 0 } | if p.not_by_hand() { bit << 4 } else { 0 };
+            let now = if p.again() { bit } else { 0 } | if p.degamma() { bit << 2 } else { 0 } | if p.ours && (self.flat.is_none() || p.not_by_hand()) { bit << 4 } else { 0 };
             if now != self.key.again & (bit * 5 | bit << 4) {
                 self.key.again = self.key.again & !(bit * 5 | bit << 4) | now;
                 self.key_changed = true;
             }
+        }
+        let blocks = if self.rates.is_some() { crate::programs::BY_BLOCKS } else { 0 };
+        if self.key.again & crate::programs::BY_BLOCKS != blocks {
+            self.key.again ^= crate::programs::BY_BLOCKS;
+            self.key_changed = true;
         }
         if (self.wait || self.targets_changed || !self.in_pass || self.left_out && self.uses_depth()) && !self.begin_pass() {
             return false;
@@ -1251,10 +1280,12 @@ impl Context {
         raster.own = self.raster.own;
         self.place(pipeline, &raster);
         let (u, n) = self.vertex_words(&self.stages[VERTEX].user, (vertex.registers as usize).max(1), self.key.cut);
+        let of_pixel = self.stages[PIXEL].program.map(|p| self.pixel_words(&self.stages[PIXEL].user, (p.registers as usize).max(1)));
         let (c, told) = (&mut self.tape, &mut self.told);
         Self::words(c, told, 0, &u, n);
         if let Some(p) = self.stages[PIXEL].program {
-            Self::words(c, told, 1, &self.stages[PIXEL].user, (p.registers as usize).max(1));
+            let (u, n) = of_pixel.unwrap_or((self.stages[PIXEL].user, (p.registers as usize).max(1)));
+            Self::words(c, told, 1, &u, n);
             if crate::watch::on() {
                 crate::watch::say(self.core, "pixels", &p.name, &self.stages[PIXEL].user);
             }
@@ -1482,6 +1513,12 @@ impl Context {
         self.step(Some((arguments, 5)), |s| format!("a draw again with {}", s.drawn_with()));
     }
 
+    #[inline]
+    fn left_out_by_test(&self) -> bool {
+        let (without, only) = (WITHOUT.load(Relaxed), ONLY.load(Relaxed));
+        (without | only) != 0 && self.stages[PIXEL].program.is_some_and(|p| p.code == without || only != 0 && p.code != only && self.colors[0].is_some())
+    }
+
     pub fn draw_indexed(&mut self, first: u32, count: u32) {
         if let Some(a) = self.by {
             let before = std::mem::replace(&mut self.arguments, a);
@@ -1503,7 +1540,7 @@ impl Context {
             }
             return;
         }
-        if !self.ready() || !self.indices() {
+        if self.left_out_by_test() || !self.ready() || !self.indices() {
             self.lose("a draw");
             return;
         }
@@ -1668,17 +1705,22 @@ impl Context {
         } else {
             (self.index, self.wide) = (OF_QUADS, true);
         }
-        // (Flat particles: the card tests a depth that throws away nothing but what has faded out, and the state is as the game has it again behind them.)
+        // (Flat particles: the card tests a depth that throws away nothing but what has faded out, and the state is as the game has it again behind them. Cut by the program's own word, its depth held within its range: a
+        // corner right before the camera has none.)
         self.flat = self.flats();
         let state = self.raster;
-        if self.flat.is_some() {
-            (self.raster.depth_test, self.raster.depth_write, self.raster.depth_compare) = (true, false, Compare::GreaterEqual);
+        if let Some(f) = self.flat {
+            (self.raster.depth_test, self.raster.depth_write, self.raster.depth_compare, self.raster.clamp) = (true, false, Compare::GreaterEqual, true);
             self.same = false;
+            self.by_blocks(f.way);
         }
-        let ready = self.ready();
-        if self.flat.take().is_some() {
-            (self.raster.depth_test, self.raster.depth_write, self.raster.depth_compare) = (state.depth_test, state.depth_write, state.depth_compare);
-            self.same = false;
+        let mut ready = self.ready();
+        if ready && self.rates.is_some() && !self.pipeline.is_some_and(|p| p.is_there()) {
+            // (Another picture than the last time, another pipeline: point by point until that is made. Nobody waits for it.)
+            self.rates = None;
+            self.end_pass();
+            self.targets_changed = true;
+            ready = self.ready();
         }
         if ready && self.indices() {
             self.counts.draws += 1;
@@ -1688,24 +1730,88 @@ impl Context {
         } else {
             self.lose("a draw of quads");
         }
+        if self.flat.take().is_some() {
+            self.raster = state;
+            self.same = false;
+            if self.rates.take().is_some() {
+                // (Nothing else is made for such a pass.)
+                self.end_pass();
+                self.key_changed = true;
+            } else if self.core.g.caps.coarse > 0 {
+                self.core.programs.wants_blocks(&self.key);
+                *self.core.blocks.last.lock() = Some(self.key);
+            }
+        }
         (self.index, self.wide) = before;
     }
-    /// Whether the draw at hand is a frame's flat particles, with our programs and without a test of the game's own: the two numbers their pixel program works out distances with (its table's
-    /// fourth buffer, from 32 on).
-    fn flats(&self) -> Option<[u32; 2]> {
+    /// In front of a draw of smoke: where outlines run is looked for, and the draw gets a pass of its own in which its large squares are worked out by blocks elsewhere (`blocks.rs`). Not before its pipeline is there.
+    fn by_blocks(&mut self, way: [u32; 2]) {
+        let core = self.core;
+        let Some(scene) = self.depth.clone().filter(|t| (t.mip, t.layer, t.layers) == (0, 0, 1)) else { return };
+        if core.g.caps.coarse == 0 || !crate::own::BLOCKS.load(Relaxed) || !core.blocks.last.lock().is_some_and(|k| core.programs.has_blocks(&k)) {
+            return;
+        }
+        let Some(r) = core.blocks.rates(core, &scene.texture) else { return };
+        self.end_pass();
+        if std::mem::take(&mut self.wait) {
+            self.counts.barriers += 1;
+            self.tape.buffers(Access::All, Access::All);
+        }
+        let (from, to) = (scene.texture.clone(), r.clone());
+        self.tape.other(move |c| core.blocks.look(core, c, &from, &to, way));
+        self.did(|s| format!("{}: outlines for smoke", s.part.join(" / ")));
+        self.time();
+        self.rates = Some(r);
+        self.targets_changed = true;
+    }
+    /// Whether the draw at hand is a frame's flat particles, with our programs and without a test of the game's own. What is the same for all of it is gathered out of the pixel program's table and the four buffers it leads
+    /// to (`programs/flat.frag`, `Same`). None: another draw, or something of it can't be read here: the game's own programs draw it then.
+    fn flats(&self) -> Option<Flat> {
         let programs = [VERTEX, PIXEL].map(|s| self.stages[s].program);
         let theirs = programs.iter().zip(crate::own::FLAT).all(|(p, code)| p.is_some_and(|p| p.code == code && !p.not_by_hand()));
         if !theirs || self.raster.depth_test || self.key.cut || self.depth.is_none() {
             return None;
         }
-        let place = |lo: u32, hi: u32| lo as u64 | (hi as u64 & 0xFFF) << 32;
+        let core = self.core;
         let u = &self.stages[PIXEL].user;
-        let read = |a: u64| self.core.space.read(a);
+        let place = |lo: u32, hi: u32| lo as u64 | (hi as u64 & 0xFFF) << 32;
+        let word = |from: u64, n: u64| core.space.read(from + 4 * n);
         let table = place(u[12], u[13]);
-        let numbers = place(read(table + 0xF0)?, read(table + 0xF4)?);
-        let two = [read(numbers + 0x20)?, read(numbers + 0x24)?];
-        let [a, b] = two.map(f32::from_bits);
-        (a.is_finite() && b.is_finite() && b > 0.0).then_some(two)
+        let t = |n: u64| word(table, n);
+        let buffer = |n: u64| Some(place(t(n)?, t(n + 1)?));
+        // (As the translator has it: a picture's first level counts from where it begins in the table, and one that is to be read as light has its twin behind them all: a sampler's bit 20.)
+        let last = core.g.table_size() - 1;
+        let picture = |w3: u32, w7: u32, sampler: u32| (w7.wrapping_add(w3 >> 12 & 15)).min(last) + (sampler >> 20 & 1) * (last + 1);
+        let sampler = |w3: u32| w3 >> 12 & 2047;
+        let twins = gpu::SAMPLER_TWINS;
+        let (materials, sun, end, eye) = (buffer(48)?, buffer(52)?, buffer(56)?, buffer(60)?);
+        let (b, at) = core.space.find(materials)?;
+        let (materials, each) = (b.address + at, t(49)? >> 16 & 0x3FFF);
+        let way = [word(eye, 8)?, word(eye, 9)?];
+        let [a, b] = way.map(f32::from_bits);
+        if !(a.is_finite() && b.is_finite() && b > 0.0) || (materials | each as u64) & 3 != 0 {
+            return None;
+        }
+        let sheet = |n: u64| Some(picture(t(n + 3)?, t(n + 7)?, u[8]));
+        let same: [u32; 24] = [
+            [way[0], way[1], word(end, 48)?, word(end, 49)?],
+            [word(sun, 20)?, word(sun, 21)?, word(sun, 22)?, 0],
+            [word(sun, 24)?, word(sun, 25)?, word(sun, 26)?, 0],
+            [sheet(16)?, sheet(24)?, sheet(0)?, sheet(32)?],
+            [picture(t(11)?, t(15)?, t(44)?), sampler(t(47)?) | twins, picture(u[3], u[7], 0), sampler(t(43)?)],
+            [sampler(u[11]) | twins, materials as u32, (materials >> 32) as u32, each],
+        ]
+        .as_flattened()
+        .try_into()
+        .ok()?;
+        // (The frame's memory goes to the card with it.)
+        let to = core.room.get().map(|f| f(size_of_val(&same) as u64, 16)).filter(|at| *at != 0)?;
+        // SAFETY: memory of this frame's, just taken, of that size.
+        unsafe { std::ptr::copy_nonoverlapping(same.as_ptr(), to as *mut u32, same.len()) };
+        let (b, at) = core.space.find(to)?;
+        let same = b.address + at;
+        let half = if core.g.caps.coarse > 0 { self.depth.as_ref().map_or(0.0, |d| (d.texture.image.desc.height >> d.mip) as f32 / 2.0) } else { 0.0 };
+        Some(Flat { way, half: half.to_bits(), same })
     }
     /// What has to be done before the list: it goes in front of it.
     pub fn front(&mut self) -> Option<Tape> {
@@ -1980,16 +2086,16 @@ impl Context {
             },
         };
         self.step(None, |_| format!("copy {bytes} bytes to {to:x?} from {from:x?}"));
-        self.other_anywhere(move |c| {
-            c.buffers(Access::All, Access::CopyFrom);
-            c.buffers(Access::All, Access::CopyTo);
-            c.barriers();
-            match source {
-                Ok((f, f_at)) => c.copy_buffer(f, f_at, b, at, n),
-                Err(w) => c.fill_buffer(b, at, n, w),
-            }
-            c.buffers(Access::CopyTo, Access::All);
-        });
+        match source {
+            // (Those that follow each other go together: `Tape::copies`.)
+            Ok((from, at_from)) => self.tape.copy(gpu::Piece { from, at: at_from, to: b, offset: at, size: n }),
+            Err(w) => self.other_anywhere(move |c| {
+                c.buffers(Access::All, Access::CopyTo);
+                c.barriers();
+                c.fill_buffer(b, at, n, w);
+                c.buffers(Access::CopyTo, Access::All);
+            }),
+        }
         true
     }
 
@@ -2014,10 +2120,11 @@ impl Context {
         let to = to.clone();
         self.barrier();
         self.other_anywhere(move |c| {
-            c.buffers(Access::All, Access::CopyFrom);
-            c.barriers();
-            l.iter().for_each(|&(b, o, at, n)| c.copy_buffer(b, o, &to, at, n));
-            c.buffers(Access::CopyTo, Access::All);
+            c.before_copies();
+            let l: Vec<gpu::Piece> = l.iter().map(|&(b, o, at, n)| gpu::Piece { from: b, at: o, to: &to, offset: at, size: n }).collect();
+            c.copy_all(&l);
+            // (The processor reads it as well.)
+            c.behind_copies(Access::Seen);
         });
     }
     /// Brings single points of the depth that is set to where the processor sees them, once everything before is done. `l`: of its size, the points and where each belongs, four bytes.

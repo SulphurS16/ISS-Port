@@ -1,0 +1,43 @@
+// Says for each tile of the picture (8 or 16 points wide) whether smoke's large squares may be worked out by blocks of points in it: not where an outline runs through (`blocks.rs`). Smoke fades out towards what
+// stands in it or behind it, and how far that is differs from one side of an outline to the other.
+#version 460
+#extension GL_EXT_nonuniform_qualifier : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform texture2D flats[];
+layout(set = 0, binding = 1, r8ui) uniform writeonly uimage2D stores[];
+layout(set = 0, binding = 2) uniform sampler samplers[];
+// The picture of depths, a sampler that takes points as they are, where the answer goes, how wide a tile is; the two numbers that lead from a depth to a distance; one over the picture's size; what the card is told where
+// no outline is.
+layout(push_constant) uniform Way { uint depth, plain, to, tile; vec2 way, per; uint coarse; };
+// For the group's 16 x 16 points: each quarter.
+shared uint outline[4];
+
+// So much further (in centimetres, and of the distance) something behind an edge has to be: squares that large fade out over half a metre and more.
+const float LEAST = 3.0, OF_IT = 0.002;
+float away(float d) { return 1.0 / max(way.x + way.y * d, 1e-9); }
+// Four depths in a row, a block's own two in the middle: an outline runs between those if the step there is more than what the surface on either side goes on with. (On a flat surface depths go up by the same from point to
+// point, however it is turned.)
+bool parts(vec4 d) {
+    float within = abs(d.z - d.y), beside = min(abs(d.y - d.x), abs(d.w - d.z));
+    return within > 1.5 * beside && abs(away(d.z) - away(d.y)) > LEAST + OF_IT * away(max(d.y, d.z));
+}
+void main() {
+    uint quarter = gl_LocalInvocationID.x / 4 + 2 * (gl_LocalInvocationID.y / 4);
+    if (gl_LocalInvocationIndex < 4) outline[gl_LocalInvocationIndex] = 0;
+    barrier();
+    // (Each lane has a block of 2 x 2 points. Each look brings the four around a corner: left below, right below, right above, left above, as rows go down the picture.)
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy) * 2;
+    vec4 a = textureGather(sampler2D(flats[depth], samplers[plain]), vec2(block) * per), b = textureGather(sampler2D(flats[depth], samplers[plain]), vec2(block + ivec2(2, 0)) * per);
+    vec4 c = textureGather(sampler2D(flats[depth], samplers[plain]), vec2(block + ivec2(0, 2)) * per), d = textureGather(sampler2D(flats[depth], samplers[plain]), vec2(block + 2) * per);
+    // The two rows and the two columns that go through the block.
+    bool parted = parts(vec4(a.x, a.y, b.x, b.y)) || parts(vec4(c.w, c.z, d.w, d.z)) || parts(vec4(a.z, a.y, c.z, c.y)) || parts(vec4(b.w, b.x, d.w, d.x));
+    if (parted) atomicOr(outline[quarter], 1u);
+    memoryBarrierShared();
+    barrier();
+    if (tile == 16u) {
+        if (gl_LocalInvocationIndex == 0) imageStore(stores[to], ivec2(gl_WorkGroupID.xy), uvec4((outline[0] | outline[1] | outline[2] | outline[3]) != 0u ? 0u : coarse));
+    } else if (gl_LocalInvocationIndex < 4) {
+        uint q = gl_LocalInvocationIndex;
+        imageStore(stores[to], ivec2(gl_WorkGroupID.xy) * 2 + ivec2(q & 1u, q >> 1), uvec4(outline[q] != 0u ? 0u : coarse));
+    }
+}

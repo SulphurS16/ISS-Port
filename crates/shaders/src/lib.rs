@@ -68,10 +68,13 @@ pub struct Moves {
 pub const VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/version.rs"));
 
 /// What a card can do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Options {
     /// Pixel programs can read a triangle's corners (VK_KHR_fragment_shader_barycentric).
     pub barycentric: bool,
+    /// The card blends between a triangle's corners as the console does, to the last bit: AMD's do, whose chip the console has. Then it does all of that itself. (Reading the corners and blending in the
+    /// program, as for the others, made up to five times as many instructions of a program on the RX 7000 and 9000, where each corner comes by way of a neighbouring pixel: 2,232 for 453. Found 2027-01-01.)
+    pub blends: bool,
     /// Lanes of a subgroup in compute programs.
     pub subgroup_size: u32,
     /// VK_KHR_shader_maximal_reconvergence.
@@ -91,9 +94,22 @@ pub struct Options {
     pub moves: Option<Moves>,
 }
 
+/// As it always was written down, for what was made before `blends` was there (`Programs::keep_made` goes by it): that is only named where it is on.
+impl std::fmt::Debug for Options {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut s = f.debug_struct("Options");
+        s.field("barycentric", &self.barycentric).field("subgroup_size", &self.subgroup_size).field("max_reconverge", &self.max_reconverge).field("quads", &self.quads);
+        s.field("denorm_flush32", &self.denorm_flush32).field("keep_nan", &self.keep_nan).field("group_memory", &self.group_memory).field("guard", &self.guard).field("moves", &self.moves);
+        if self.blends {
+            s.field("blends", &true);
+        }
+        s.finish()
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
-        Options { barycentric: true, subgroup_size: 32, max_reconverge: true, quads: true, denorm_flush32: true, keep_nan: true, group_memory: 48 << 10, guard: true, moves: None }
+        Options { barycentric: true, blends: false, subgroup_size: 32, max_reconverge: true, quads: true, denorm_flush32: true, keep_nan: true, group_memory: 48 << 10, guard: true, moves: None }
     }
 }
 

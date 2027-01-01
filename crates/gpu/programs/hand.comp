@@ -1,0 +1,16 @@
+// Many small pieces of memory, each to its place: what would else be a copy of its own each (`Commands::copy_all`). Every group takes one stretch of at most 64 words; a longer piece has several.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer From { uint w[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer To { uint w[]; };
+// From which address to which one; how many words, less one, in the upper eight bits of the first.
+struct Piece { uvec2 from, to; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Pieces { Piece p[]; };
+layout(push_constant) uniform Words { uvec2 pieces; };
+void main() {
+    Piece p = Pieces(pieces).p[gl_WorkGroupID.x];
+    uint i = gl_LocalInvocationIndex;
+    if (i <= p.from.y >> 24) To(p.to).w[i] = From(uvec2(p.from.x, p.from.y & 0xffffffu)).w[i];
+}

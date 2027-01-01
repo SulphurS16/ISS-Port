@@ -19,7 +19,7 @@ Upscaling, quality, ray tracing and the camera.
 Sharpening, blur, glow and other effects.
 Volume and speakers.
 HUD, menus, overlay and language.
-Mouse and button prompts.
+Mouse, controller and button prompts.
 Every key, mouse button and controller button.
 Save folder, backups and PS4 saves.
 {} of {} trophies earned.
@@ -137,6 +137,9 @@ Invert Mouse X
 Moving the mouse right looks left.
 Invert Mouse Y
 Moving the mouse forward looks down.
+Left Stick Dead Zone
+Right Stick Dead Zone
+How far the stick has to move before the game reacts.
 Button Prompts
 The buttons the game shows. Automatic follows what you play with.
 Keyboard & Mouse

@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, kvalitet, ray tracing
 Sharpening, blur, glow and other effects.	Skärpa, rörelseoskärpa, bloom och andra effekter.
 Volume and speakers.	Volym och högtalare.
 HUD, menus, overlay and language.	HUD, menyer, overlay och språk.
-Mouse and button prompts.	Mus och knappikoner.
+Mouse, controller and button prompts.	Mus, handkontroll och knappikoner.
 Every key, mouse button and controller button.	Alla tangenter, musknappar och knappar på handkontrollen.
 Save folder, backups and PS4 saves.	Sparmapp, backuper och PS4-sparfiler.
 {} of {} trophies earned.	{} av {} troféer upplåsta.
@@ -121,6 +121,9 @@ Invert Mouse X	Invertera musens X-axel
 Moving the mouse right looks left.	När du drar musen åt höger tittar du åt vänster.
 Invert Mouse Y	Invertera musens Y-axel
 Moving the mouse forward looks down.	När du drar musen framåt tittar du neråt.
+Left Stick Dead Zone	Dödzon för vänster spak
+Right Stick Dead Zone	Dödzon för höger spak
+How far the stick has to move before the game reacts.	Hur långt spaken måste röras innan spelet reagerar.
 Button Prompts	Knappikoner
 The buttons the game shows. Automatic follows what you play with.	Knapparna som spelet visar. Automatisk följer det du spelar med.
 Keyboard & Mouse	Tangentbord och mus

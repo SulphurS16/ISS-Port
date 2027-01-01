@@ -12,7 +12,7 @@ mod vk;
 pub use format::{Format, FormatClass};
 pub use vk::{ASKED, BINARIES, SAYS_COMPILED, SPARING, WHOLE_STOPS};
 pub use vk::{
-    Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
+    Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Piece, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
 
 /// What a device can do beyond the base path.
@@ -50,6 +50,8 @@ pub struct Caps {
     pub present_wait: bool,
     /// One queue sees what another wrote once that is done, without a wait that says so (NVIDIA's cards, whose memory has one cache for all): `Gpu::submit_beside`.
     pub across: bool,
+    /// Many small copies on the queue for compute alone are handed out by a step of ours (`Commands::copy_all`): on all but NVIDIA's cards.
+    pub hands_out: bool,
     /// The card waits for the window's images, not the processor (`vk::swapchain`).
     pub window_by_card: bool,
     /// Its driver says when a frame is to begin: NVIDIA's Reflex (`Swapchain::reflex`), AMD's Anti-Lag 2 (`Gpu::anti_lag`).
@@ -61,6 +63,11 @@ pub struct Caps {
     pub depth_bounds: bool,
     /// Pixel programs can read a triangle's three corners.
     pub barycentric: bool,
+    /// It blends between them as the console's card does, to the last bit: AMD's (`GPU_BLENDS=0|1` to force it). Others can be off by one there, which matters where a whole number comes that way.
+    pub blends: bool,
+    /// Pixel programs can run once for blocks of pixels, as large as each triangle says, and no larger than an image says of each tile of the picture (`PipelineDesc::coarse`, `Commands::rate`): how many points wide and
+    /// high such a tile is. Nought: they can't.
+    pub coarse: u32,
     /// The fewest and most lanes a compute program's subgroup can be asked to have, and how many it has unasked.
     pub lanes: (u32, u32),
     pub usual_lanes: u32,
@@ -100,6 +107,8 @@ pub mod usage {
     pub const DEPTH: u32 = 8;
     /// Read by draws that draw to it (only with `Caps::loops`; some cards keep such an image unpacked).
     pub const OWN: u32 = 16;
+    /// Says for each tile of a picture how large the blocks are its pixel programs run for (only with `Caps::coarse`).
+    pub const RATE: u32 = 32;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,6 +176,8 @@ pub enum Access {
     Build,
     /// Rays are sent, by programs of any stage.
     Trace,
+    /// The card reads how large the blocks are its pixel programs run for (`usage::RATE`).
+    Rate,
     /// All that programs, targets and copies do: a full stop between what comes before and what comes after. How many draws or groups the card counted is seen by those that need it alone
     /// (`Commands::counts`).
     All,
@@ -266,6 +277,8 @@ pub struct PipelineDesc<'a> {
     pub alpha_to_coverage: bool,
     /// Nothing goes on to the rasterizer: for programs that only write buffers.
     pub undrawn: bool,
+    /// Its pixel program runs once for a block of pixels where the vertex program says so of a triangle and the pass's image of rates lets it (`Caps::coarse`, `Commands::rate`).
+    pub coarse: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]

@@ -12,7 +12,7 @@ const fn later(key: &'static str, label: &'static str, kind: Kind, default: &'st
 }
 // (Labels and help are short, without colons and semicolons (the owner, 2026-12-24), and read like any PC game's (the owner, 2026-12-28): the owner's other ports take them over from here. In the player's
 // language they come from `words/`.)
-static ALL: [Setting; 51] = [
+static ALL: [Setting; 53] = [
     now("display.window", "Window Mode", Kind::Choice(&["windowed", "borderless", "exclusive"]), "borderless", "Alt+Enter switches between a window and the whole screen."),
     now("display.monitor", "Monitor", Kind::Text, "", "The screen the game is on."),
     now("display.resolution", "Resolution", Kind::Size(&["display"]), "display", "Automatic matches your screen."),
@@ -59,6 +59,9 @@ static ALL: [Setting; 51] = [
     now("controls.mouse_sensitivity_up_down", "Vertical Sensitivity", Kind::Number(&["same"], 1, 500), "same", "How fast the mouse looks up and down."),
     now("controls.mouse_invert_sideways", "Invert Mouse X", Kind::Switch, "off", "Moving the mouse right looks left."),
     now("controls.mouse_invert_up_down", "Invert Mouse Y", Kind::Switch, "off", "Moving the mouse forward looks down."),
+    // (The game asks its controller for these, in parts of 127; the PS4's says 13.)
+    now("controls.dead_zone_left", "Left Stick Dead Zone", Kind::Number(&[], 0, 50), "10", "How far the stick has to move before the game reacts."),
+    now("controls.dead_zone_right", "Right Stick Dead Zone", Kind::Number(&[], 0, 50), "10", "How far the stick has to move before the game reacts."),
     now("sound.volume", "Volume", Kind::Number(&[], 0, 100), "100", "How loud the game is."),
     now("sound.device", "Audio Device", Kind::Text, "", "Where the sound comes out."),
     now("sound.speakers", "Speaker Setup", Kind::Choice(&["auto", "stereo", "surround"]), "auto", "Automatic matches your audio device."),
@@ -128,8 +131,8 @@ pub static PAGES: [Page; 7] = [
     },
     Page {
         name: "Controls",
-        help: "Mouse and button prompts.",
-        keys: &["controls.mouse_sensitivity", "controls.mouse_sensitivity_up_down", "controls.mouse_invert_sideways", "controls.mouse_invert_up_down", "game.prompts"],
+        help: "Mouse, controller and button prompts.",
+        keys: &["controls.mouse_sensitivity", "controls.mouse_sensitivity_up_down", "controls.mouse_invert_sideways", "controls.mouse_invert_up_down", "controls.dead_zone_left", "controls.dead_zone_right", "game.prompts"],
     },
     Page { name: "Saves", help: "Save folder, backups and PS4 saves.", keys: &["saves.folder", "saves.backups"] },
 ];

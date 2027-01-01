@@ -546,7 +546,7 @@ struct State {
     _c: [u8; 3],
     time: u64,
     _more: [u8; 16],
-    /// Goes up each time one is plugged in.
+    /// Goes up each time one is plugged in (`TIMES`).
     times: u8,
     _d: [u8; 2],
     _e: [u8; 13],
@@ -560,6 +560,24 @@ struct Finger {
     _a: [u8; 3],
 }
 const _: () = assert!(std::mem::offset_of!(State, there) == 0x4c && std::mem::offset_of!(State, times) == 0x68 && size_of::<State>() == 0x78);
+
+/// How far each stick has to go before it counts, left and right, of 127 all the way: the game asks the controller for it (0x24b010), takes what is less for nothing and begins from there.
+/// The PS4's says 13, one in ten.
+static DEAD: [AtomicU8; 2] = [const { AtomicU8::new(13) }; 2];
+/// The game asks again when a controller says that it was plugged in anew.
+static TIMES: AtomicU8 = AtomicU8::new(1);
+/// The player's choice, in hundredths.
+pub fn dead_zones(hundredths: [u32; 2]) {
+    let now = hundredths.map(|n| ((n * 127 + 50) / 100) as u8);
+    if (0..2).fold(false, |new, i| DEAD[i].swap(now[i], Relaxed) != now[i] || new) {
+        TIMES.fetch_add(1, Relaxed);
+    }
+}
+/// A stick (0 the left, 1 the right) without that, for what the port does with one itself.
+pub fn past_dead(x: f32, y: f32, which: usize) -> [f32; 2] {
+    let (dead, far) = (DEAD[which].load(Relaxed) as f32 / 127.0, x.hypot(y));
+    if far <= dead { [0.0; 2] } else { [x, y].map(|v| v / far * ((far - dead) / (1.0 - dead))) }
+}
 
 /// And of the controller itself.
 #[repr(C)]
@@ -622,7 +640,7 @@ for_game! {
             _c: [0; 3],
             time: clib::time::running().as_micros() as u64,
             _more: [0; 16],
-            times: 1,
+            times: TIMES.load(Relaxed),
             _d: [0; 2],
             _e: [0; 13],
         };
@@ -630,7 +648,7 @@ for_game! {
         0
     }
     fn about(_pad: i32, to: *mut About) -> i32 {
-        unsafe { to.write(About { density: 44.86, size: [WIDTH as u16, HEIGHT as u16], dead: [13, 13], how: 0, times: 1, there: 1, _a: [0; 3], kind: 0, _b: [0; 8] }) };
+        unsafe { to.write(About { density: 44.86, size: [WIDTH as u16, HEIGHT as u16], dead: [DEAD[0].load(Relaxed), DEAD[1].load(Relaxed)], how: 0, times: TIMES.load(Relaxed), there: 1, _a: [0; 3], kind: 0, _b: [0; 8] }) };
         0
     }
 }
@@ -680,6 +698,25 @@ mod tests {
         mouse.iter().for_each(|b| h.button(*b, true));
         h.look()
     }
+    #[test]
+    fn a_stick_that_hardly_moves_counts_for_nothing() {
+        let times = TIMES.load(Relaxed);
+        dead_zones([10, 30]);
+        assert_eq!([DEAD[0].load(Relaxed), DEAD[1].load(Relaxed), TIMES.load(Relaxed)], [13, 38, times + 1]);
+        dead_zones([10, 30]);
+        assert_eq!(TIMES.load(Relaxed), times + 1);
+        assert_eq!(past_dead(0.07, 0.07, 0), [0.0; 2]);
+        assert_eq!(past_dead(0.2, -0.2, 1), [0.0; 2]);
+        assert!((past_dead(0.0, -1.0, 1)[1] + 1.0).abs() < 1e-6);
+        // (It begins from nothing at the edge.)
+        let [x, y] = past_dead(0.31, 0.0, 1);
+        assert!(x > 0.0 && x < 0.02 && y == 0.0);
+        dead_zones([0, 50]);
+        assert_eq!([DEAD[0].load(Relaxed), DEAD[1].load(Relaxed)], [0, 64]);
+        assert_eq!(past_dead(0.01, 0.0, 0), [0.01, 0.0]);
+        dead_zones([10, 10]);
+    }
+
     #[test]
     fn keys_and_mouse_buttons_press_the_controllers_buttons() {
         let l = as_it_comes();

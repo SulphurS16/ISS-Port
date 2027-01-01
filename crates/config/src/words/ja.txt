@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling、画質、Ray Tracing
 Sharpening, blur, glow and other effects.	シャープネス、ブラー、ブルームなどを設定します。
 Volume and speakers.	音量とスピーカーを設定します。
 HUD, menus, overlay and language.	HUD、メニュー、Overlay、言語を設定します。
-Mouse and button prompts.	マウスとボタンアイコンを設定します。
+Mouse, controller and button prompts.	マウス、コントローラー、ボタンアイコンを設定します。
 Every key, mouse button and controller button.	キー、マウス、コントローラーの割り当てを変更します。
 Save folder, backups and PS4 saves.	保存先、バックアップ、PS4セーブデータを管理します。
 {} of {} trophies earned.	トロフィー獲得数は{} / {}です。
@@ -121,6 +121,9 @@ Invert Mouse X	マウスX軸反転
 Moving the mouse right looks left.	マウスを右に動かすと左を向きます。
 Invert Mouse Y	マウスY軸反転
 Moving the mouse forward looks down.	マウスを前に動かすと下を向きます。
+Left Stick Dead Zone	左スティックのデッドゾーン
+Right Stick Dead Zone	右スティックのデッドゾーン
+How far the stick has to move before the game reacts.	スティックをどこまで倒すとゲームが反応するかです。
 Button Prompts	ボタンアイコン
 The buttons the game shows. Automatic follows what you play with.	ゲーム内のボタン表示を選びます。「自動」は使用中の機器に合わせます。
 Keyboard & Mouse	キーボードとマウス

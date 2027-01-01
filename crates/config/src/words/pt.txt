@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, qualidade, ray tracin
 Sharpening, blur, glow and other effects.	Nitidez, desfocagem, bloom e outros efeitos.
 Volume and speakers.	Volume e colunas.
 HUD, menus, overlay and language.	HUD, menus, overlay e idioma.
-Mouse and button prompts.	Rato e ícones dos botões.
+Mouse, controller and button prompts.	Rato, comando e ícones dos botões.
 Every key, mouse button and controller button.	Todas as teclas e botões do rato e do comando.
 Save folder, backups and PS4 saves.	Pasta dos saves, backups e saves da PS4.
 {} of {} trophies earned.	{} de {} troféus obtidos.
@@ -121,6 +121,9 @@ Invert Mouse X	Inverter eixo X do rato
 Moving the mouse right looks left.	Mover o rato para a direita vira a câmara para a esquerda.
 Invert Mouse Y	Inverter eixo Y do rato
 Moving the mouse forward looks down.	Mover o rato para a frente vira a câmara para baixo.
+Left Stick Dead Zone	Zona morta do manípulo esquerdo
+Right Stick Dead Zone	Zona morta do manípulo direito
+How far the stick has to move before the game reacts.	Quanto é preciso mover o manípulo para o jogo reagir.
 Button Prompts	Ícones dos botões
 The buttons the game shows. Automatic follows what you play with.	Os botões que o jogo mostra. No modo automático, adaptam-se ao que estás a usar.
 Keyboard & Mouse	Teclado e rato

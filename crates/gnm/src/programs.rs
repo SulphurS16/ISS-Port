@@ -26,8 +26,10 @@ pub struct Program {
     shader: OnceLock<Option<Shader>>,
     words: Mutex<Option<Vec<u32>>>,
     form: OnceLock<Form>,
-    /// One that ours stands in for, as it is translated: to compare (`own::BY_HAND`).
+    /// One that ours stands in for, as it is translated: where it is drawn with otherwise than ours counts on, and to compare (`own::BY_HAND`).
     theirs: OnceLock<Form>,
+    /// One of ours stands in for it where it can.
+    pub(crate) ours: bool,
     compute: OnceLock<Option<Pipeline>>,
     /// The user register an indirect draw's first instance goes into (vertex programs).
     pub instance_register: Option<u8>,
@@ -103,7 +105,7 @@ impl Program {
     /// Whether one of ours would stand in for it and doesn't, for once.
     #[inline]
     pub fn not_by_hand(&self) -> bool {
-        !crate::own::BY_HAND.load(Relaxed) && crate::own::instead(self.code).is_some()
+        self.ours && !crate::own::BY_HAND.load(Relaxed)
     }
     #[inline]
     pub fn settled(&self) -> bool {
@@ -212,6 +214,11 @@ fn topology(n: u8) -> Topology {
     [Topology::Points, Topology::Lines, Topology::LineStrip, Topology::Triangles, Topology::TriangleStrip, Topology::TriangleFan][(n as usize).min(5)]
 }
 
+/// Of a pipeline's key (`Key::again`): smoke's, for a pass in which its large squares are worked out by blocks of points (`blocks`).
+pub const BY_BLOCKS: u8 = 64;
+/// The same: its vertex program as it is translated, though one of ours stands in for it elsewhere; a bit further its pixel program.
+pub const THEIRS: u8 = 16;
+
 /// A draw's pipeline, made by a helper thread or by whoever needs it first (`Planned::get`). What the game's threads record names
 /// the slot; only the frame builder needs the pipeline itself.
 pub struct Planned {
@@ -224,6 +231,10 @@ pub struct Planned {
 impl Planned {
     pub(crate) fn key(&self) -> &Key {
         &self.key
+    }
+    /// Whether it is made, so that nobody would wait for it.
+    pub fn is_there(&self) -> bool {
+        matches!(self.made.get(), Some(Some(_)))
     }
     /// The pipeline, made now if nobody has begun it; None: it can't be made.
     pub fn get(&self, p: &Programs) -> Option<&Pipeline> {
@@ -418,6 +429,7 @@ impl Programs {
         let c = &g.caps;
         let options = Options {
             barycentric: c.barycentric,
+            blends: c.blends,
             subgroup_size: if (c.lanes.0..=c.lanes.1).contains(&32) { 32 } else { c.usual_lanes },
             max_reconverge: c.reconverge,
             denorm_flush32: c.flush_denormals,
@@ -533,6 +545,7 @@ impl Programs {
             words: Mutex::new(None),
             form: OnceLock::new(),
             theirs: OnceLock::new(),
+            ours: crate::own::instead(code).is_some(),
             compute: OnceLock::new(),
             images: OnceLock::new(),
             again: Default::default(),
@@ -901,21 +914,23 @@ impl Programs {
     }
     /// The form of its vertex program a draw takes. `new`: made if there is none yet.
     fn vertex_form(&self, v: &'static Program, k: &Key, new: bool) -> Option<&'static Form> {
-        if k.record[0] == NO_RECORD && !v.degamma() && !k.cut { self.form_there(v, new) } else { self.variant_there(v, (0, 0, k.record[0], false, k.cut), new) }
+        let theirs = k.again & THEIRS != 0;
+        if k.record[0] == NO_RECORD && !v.degamma() && !k.cut { self.form_there(v, new, theirs) } else { self.variant_there(v, (0, 0, k.record[0], false, k.cut), new, theirs) }
     }
     /// The same of its pixel program: with inputs the vertex program doesn't hand over, targets of the other kind of number and so on.
     fn pixel_form(&self, p: &'static Program, v: &'static Program, k: &Key, new: bool) -> Option<&'static Form> {
+        let theirs = k.again & THEIRS << 1 != 0;
         let (vs, ps) = if new { (self.shader(v)?, self.shader(p)?) } else { (v.shader.get()?.as_ref()?, p.shader.get()?.as_ref()?) };
         let missing = ps.inputs & !vs.outputs;
         let flip = (0..8).filter(|&i| ps.targets >> i & 1 != 0 && k.colors[i] != Format::NONE && whole(k.colors[i]) != (ps.whole_targets >> i & 1 != 0)).fold(0u8, |f, i| f | 1 << i);
         let two = two_colors(k.blend[0]);
-        if missing == 0 && flip == 0 && k.record[1] == NO_RECORD && !two && !p.degamma() { self.form_there(p, new) } else { self.variant_there(p, (missing, flip, k.record[1], two, false), new) }
+        if missing == 0 && flip == 0 && k.record[1] == NO_RECORD && !two && !p.degamma() { self.form_there(p, new, theirs) } else { self.variant_there(p, (missing, flip, k.record[1], two, false), new, theirs) }
     }
-    fn form_there(&self, p: &'static Program, new: bool) -> Option<&'static Form> {
-        if new { Some(self.form(p)) } else if p.not_by_hand() { p.theirs.get() } else if p.again() { p.again.0.get() } else { p.form.get() }
+    fn form_there(&self, p: &'static Program, new: bool, theirs: bool) -> Option<&'static Form> {
+        if new { Some(self.form_of(p, theirs)) } else if theirs { p.theirs.get() } else if p.again() { p.again.0.get() } else { p.form.get() }
     }
-    fn variant_there(&self, p: &'static Program, way: Way, new: bool) -> Option<&'static Form> {
-        if new { Some(self.variant(p, way)) } else { self.variants.lock().get(&(p as *const Program as usize, way, p.again() as u8 | (p.not_by_hand() as u8) << 1, p.degamma())).copied() }
+    fn variant_there(&self, p: &'static Program, way: Way, new: bool, theirs: bool) -> Option<&'static Form> {
+        if new { Some(self.variant_of(p, way, theirs)) } else { self.variants.lock().get(&(p as *const Program as usize, way, p.again() as u8 | (theirs as u8) << 1, p.degamma())).copied() }
     }
     /// Parts of pipelines kept.
     pub fn parts_kept(&self) -> usize {
@@ -1161,7 +1176,11 @@ impl Programs {
 
     /// The form a program is used in: as it is, or with what its images turned out to be.
     fn form(&self, p: &'static Program) -> &'static Form {
-        if p.not_by_hand() {
+        self.form_of(p, p.not_by_hand())
+    }
+    /// `theirs`: as it is translated, where one of ours would stand in for it.
+    fn form_of(&self, p: &'static Program, theirs: bool) -> &'static Form {
+        if theirs {
             return p.theirs.get_or_init(|| Form::theirs(p, Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() }));
         }
         match p.images.get() {
@@ -1325,8 +1344,11 @@ impl Programs {
 
     /// A program for a special use.
     fn variant(&self, p: &'static Program, way: Way) -> &'static Form {
+        self.variant_of(p, way, p.not_by_hand())
+    }
+    fn variant_of(&self, p: &'static Program, way: Way, theirs: bool) -> &'static Form {
         let (missing, flip, record, ..) = way;
-        let k = (p as *const Program as usize, way, p.again() as u8 | (p.not_by_hand() as u8) << 1, p.degamma());
+        let k = (p as *const Program as usize, way, p.again() as u8 | (theirs as u8) << 1, p.degamma());
         if let Some(f) = self.variants.lock().get(&k) {
             return f;
         }
@@ -1339,7 +1361,7 @@ impl Programs {
                 self.spent[4 + i].fetch_add(1, Relaxed);
             }
         }
-        self.variants.lock().entry(k).or_insert_with(|| Box::leak(Box::new(if p.not_by_hand() { Form::theirs(p, v) } else { Form::new(p, v) })))
+        self.variants.lock().entry(k).or_insert_with(|| Box::leak(Box::new(if theirs { Form::theirs(p, v) } else { Form::new(p, v) })))
     }
 
     /// The variant of a program its counted draws take, for the helpers to make ahead with its part. (A section of the static
@@ -1359,6 +1381,15 @@ impl Programs {
         // (Each thread remembers those it has asked for: they are never taken back, and ten threads that ask all at once hold each other up at the lock they share.)
         thread_local!(static SEEN: std::cell::RefCell<crate::quick::Map<Key, &'static Planned>> = std::cell::RefCell::default());
         SEEN.with_borrow_mut(|m| *m.entry(*k).or_insert_with(|| self.plan(k, true)))
+    }
+    /// Smoke was drawn point by point with this pipeline: the one that works out its large squares by blocks is made by a helper, if it isn't yet.
+    pub fn wants_blocks(&self, k: &Key) {
+        self.graphics(&Key { again: k.again | BY_BLOCKS, ..*k });
+    }
+    /// Whether that one is there.
+    pub fn has_blocks(&self, k: &Key) -> bool {
+        let k = Key { again: k.again | BY_BLOCKS, ..*k };
+        self.pipelines.read().get(&k).is_some_and(|p| p.is_there())
     }
     /// `begin`: whether a helper is to begin with it if it is new.
     fn plan(&self, k: &Key, begin: bool) -> &'static Planned {
@@ -1492,8 +1523,10 @@ impl Programs {
             }
         }
         self.made.fetch_add(1, Relaxed);
+        // (Smoke's for a pass with an image of rates: both halves and what they draw to have to be made for it, so it is made in one piece.)
+        d.coarse = k.again & BY_BLOCKS != 0;
         // (Of parts where the card can. One that can't be joined is made in one piece.)
-        let joined = self.g.caps.parts.then(|| self.join(&d, vertex, pixel, k.formats));
+        let joined = (self.g.caps.parts && !d.coarse).then(|| self.join(&d, vertex, pixel, k.formats));
         if let Some(Err(e)) = &joined {
             gpu::say(1, &format!("{} with {}: {e}. It is made in one piece", v.name, p.map_or("no pixel program", |p| &p.name)));
         }
@@ -1506,7 +1539,9 @@ impl Programs {
         };
         if let Ok(x) = &r {
             self.g.call_pipeline(x, || format!("{} with {}", v.name, p.map_or("no pixel program", |p| &p.name)));
-            self.kept(k);
+            if !d.coarse {
+                self.kept(k);
+            }
         }
         r.map_err(|e| format!("{} with {}: {e}", v.name, p.map_or("no pixel program", |p| &p.name)))
     }

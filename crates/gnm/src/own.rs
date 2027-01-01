@@ -52,16 +52,22 @@ pub struct ByHand {
 enum Made {
     /// Written by hand.
     Whole(&'static [u8]),
-    /// The translated one, changed.
-    From(fn(&[u32]) -> Option<Vec<u32>>),
+    /// The translated one, changed: for cards that shade by blocks, and for the others.
+    From([fn(&[u32]) -> Option<Vec<u32>>; 2]),
+}
+/// Whether smoke's large squares are worked out by blocks of points: the card can (`gpu::Caps::coarse`; `blocks off` in a script or `ISS_BLOCKS=0`: point by point, to compare).
+pub static CAN_BLOCKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static BLOCKS: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_BLOCKS").map_or(true, |v| v != "0")));
+fn by_blocks() -> bool {
+    CAN_BLOCKS.load(std::sync::atomic::Ordering::Relaxed)
 }
 /// (`by_hand off` in a script, `ISS_BY_HAND=0`: the translated ones, to compare.)
 pub static BY_HAND: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| std::sync::atomic::AtomicBool::new(std::env::var("ISS_BY_HAND").map_or(true, |v| v != "0")));
 /// Flat particles, a frame's largest draw where there is smoke: the pixel program written by hand, the vertex program with a depth that lets the card throw away what is hidden.
 pub const FLAT: [u64; 2] = [0xefde_3226_603e_ea0e, 0x225e_9618_ca1f_6f11];
 static INSTEAD: [ByHand; 2] = [
-    ByHand { code: FLAT[0], version: 1, made: Made::From(crate::nearer::nearer) },
-    ByHand { code: FLAT[1], version: 1, made: Made::Whole(include_bytes!("../programs/flat.frag.spv")) },
+    ByHand { code: FLAT[0], version: 5, made: Made::From([crate::nearer::nearer_by_blocks, crate::nearer::nearer]) },
+    ByHand { code: FLAT[1], version: 5, made: Made::Whole(include_bytes!("../programs/flat.frag.spv")) },
 ];
 pub fn instead(code: u64) -> Option<&'static ByHand> {
     INSTEAD.iter().find(|x| x.code == code)
@@ -74,12 +80,12 @@ impl ByHand {
         let words = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
         match &self.made {
             Made::Whole(b) => Ok(words(TRIED.as_deref().unwrap_or(b))),
-            Made::From(f) => f(&theirs()?).ok_or_else(|| "it isn't built as it was".to_string()),
+            Made::From([blocks, points]) => (if by_blocks() { blocks } else { points })(&theirs()?).ok_or_else(|| "it isn't built as it was".to_string()),
         }
     }
     /// The number its forms go by, from the translated one's.
     pub fn key(&self, theirs: u64) -> u64 {
         let tried = TRIED.as_ref().filter(|_| matches!(self.made, Made::Whole(_))).map_or(0, |t| t.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)));
-        (theirs ^ 0x6279_5f68_616e_6400 ^ self.version ^ tried).wrapping_mul(0x100_0000_01b3).rotate_left(23)
+        (theirs ^ 0x6279_5f68_616e_6400 ^ self.version ^ (by_blocks() as u64) << 7 ^ tried).wrapping_mul(0x100_0000_01b3).rotate_left(23)
     }
 }

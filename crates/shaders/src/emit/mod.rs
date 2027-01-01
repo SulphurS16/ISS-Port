@@ -62,6 +62,8 @@ pub(crate) struct Spec {
     /// Which side of a surface a pixel is on comes as all bits or none (SPI_BARYC_CNTL.FRONT_FACE_ALL_BITS), else as the sign of a number.
     pub side_in_all_bits: bool,
     pub barycentric: bool,
+    /// `Options::blends`.
+    pub blends: bool,
     pub subgroup_size: u32,
     pub max_reconverge: bool,
     /// `Options::quads`.
@@ -171,6 +173,8 @@ pub(crate) struct T<'a> {
     pub in_attrs: HashMap<u32, Word>,
     /// Attributes read at the triangle's corners: inputs of three vec4s.
     pub pervertex: BTreeSet<u32>,
+    /// `weights_read`.
+    pub weights: Option<BTreeSet<u32>>,
     /// Conversions to whole numbers of a number just interpolated, by their places (`whole_numbers`).
     pub whole: BTreeSet<u32>,
     /// The address its corner goes to, and whether the third number of its position goes there and not the fourth (`corners`).
@@ -789,18 +793,34 @@ fn pervertex_attrs(code: &[Inst], spec: &Spec, inputs: &[Parameter]) -> BTreeSet
     if spec.stage != Stage::Pixel || !spec.barycentric {
         return BTreeSet::new();
     }
+    // (Where the card blends to the last bit as the console does it does so itself, unless the program goes by other weights than it was handed.)
+    let by_card = |k: usize, p: &Parameter| spec.blends && code[k].op < 2 && stage::handed_weights(code, k, spec.ps_input_addr) == Some(p.linear);
     code.iter()
-        .filter(|i| i.enc == Enc::Vintrp)
-        .filter(|i| inputs.get(i.interp_attr() as usize).is_some_and(|p| !p.flat || (i.op == 2 && i.interp_vsrc() != 2)))
-        .map(|i| i.interp_attr())
+        .enumerate()
+        .filter(|(_, i)| i.enc == Enc::Vintrp)
+        .filter(|(k, i)| inputs.get(i.interp_attr() as usize).is_some_and(|p| if i.op < 2 { !p.flat && !by_card(*k, p) } else { !p.flat || i.interp_vsrc() != 2 }))
+        .map(|(_, i)| i.interp_attr())
         .collect()
+}
+
+/// The registers among a pixel program's first ones whose weights something goes by besides the card's own blending (`Options::blends`): only those are filled then. None: all are.
+fn weights_read(code: &[Inst], spec: &Spec, pervertex: &BTreeSet<u32>) -> Option<BTreeSet<u32>> {
+    (spec.stage == Stage::Pixel && spec.blends).then(|| {
+        let reads = |i: &Inst, r: u32| match i.enc {
+            Enc::Vintrp => i.op < 2 && pervertex.contains(&i.interp_attr()) && i.interp_vsrc() as u32 == r,
+            // (Of what is handed over only the parts that are.)
+            Enc::Exp => (0..4).any(|k| i.exp_en() >> (if i.exp_compr() { 2 * k } else { k }) & 1 != 0 && i.exp_vsrc(k) as u32 == r),
+            _ => shapes::reads(i).into_iter().any(|(a, n)| (a..a + n.max(1)).contains(&(r as u16 + 256))),
+        };
+        stage::weight_registers(spec.ps_input_addr).into_iter().map(|x| x.0).filter(|&r| code.iter().enumerate().any(|(k, i)| reads(i, r) && shapes::untouched(code, k, r as u16 + 256))).collect()
+    })
 }
 
 /// For cards without barycentrics, which interpolate as they do: the places where a program cuts an interpolated number to a whole one just as it came
 /// (`v_cvt_u32_f32`, `v_cvt_i32_f32`). Such a number was a whole one at the corners (the number of the object's light), so what little it is off is made good before
 /// it is cut. (From the owner's First Light port.)
 fn whole_numbers(code: &[Inst], spec: &Spec, inputs: &[Parameter]) -> BTreeSet<u32> {
-    if spec.stage != Stage::Pixel || spec.barycentric {
+    if spec.stage != Stage::Pixel || spec.barycentric || spec.blends {
         return BTreeSet::new();
     }
     let cuts = |i: &Inst| matches!((i.enc, i.op), (Enc::Vop1, 7 | 8) | (Enc::Vop3, 0x187 | 0x188)) && i.src(0) >= gcn::OP_VGPR0;
@@ -1282,6 +1302,7 @@ fn spec_of(p: &Program, o: &Options, v: &Variant) -> Spec {
         ps_input_addr: 0,
         side_in_all_bits: false,
         barycentric: o.barycentric,
+        blends: o.blends,
         subgroup_size: o.subgroup_size,
         max_reconverge: o.max_reconverge,
         quads: o.quads,
@@ -1420,6 +1441,7 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         out_depth: None,
         in_attrs: HashMap::default(),
         pervertex: pervertex_attrs(code, spec, &program.pixel_inputs),
+        weights: None,
         whole: whole_numbers(code, spec, &program.pixel_inputs),
         corner: None,
         bary: [None, None],
@@ -1477,7 +1499,8 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         shapes: shapes::Shapes::of(code, plan, variant),
         moves: None,
     };
-    if spec.barycentric && spec.stage == Stage::Pixel && (!tr.pervertex.is_empty() || spec.ps_input_addr & 0x77 != 0) {
+    tr.weights = weights_read(code, spec, &tr.pervertex);
+    if spec.barycentric && spec.stage == Stage::Pixel && (!tr.pervertex.is_empty() || spec.ps_input_addr & 0x77 != 0 && tr.weights.as_ref().is_none_or(|w| !w.is_empty())) {
         tr.b.capability(Capability::FragmentBarycentricKHR);
         tr.b.extension("SPV_KHR_fragment_shader_barycentric");
     }

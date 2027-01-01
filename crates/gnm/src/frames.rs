@@ -165,7 +165,8 @@ impl Frames {
     }
     pub(crate) fn copy(&self, c: &mut Commands, l: &[(u64, u64)]) {
         if let (Some(from), Some(to)) = (&self.from, self.to) {
-            l.iter().for_each(|&(at, n)| c.copy_buffer(from, at, to, at, n));
+            let l: Vec<gpu::Piece> = l.iter().map(|&(at, n)| gpu::Piece { from, at, to, offset: at, size: n }).collect();
+            c.copy_all(&l);
         }
     }
 

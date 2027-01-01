@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, kwaliteit, ray tracin
 Sharpening, blur, glow and other effects.	Verscherping, blur, bloom en andere effecten.
 Volume and speakers.	Volume en speakers.
 HUD, menus, overlay and language.	HUD, menu's, overlay en taal.
-Mouse and button prompts.	Muis en knopiconen.
+Mouse, controller and button prompts.	Muis, controller en knopiconen.
 Every key, mouse button and controller button.	Alle toetsen, muisknoppen en controllerknoppen.
 Save folder, backups and PS4 saves.	Opslagmap, back-ups en PS4-saves.
 {} of {} trophies earned.	{} van {} trofeeën verdiend.
@@ -121,6 +121,9 @@ Invert Mouse X	X-as van muis omkeren
 Moving the mouse right looks left.	Muis naar rechts laat je naar links kijken.
 Invert Mouse Y	Y-as van muis omkeren
 Moving the mouse forward looks down.	Muis naar voren laat je omlaag kijken.
+Left Stick Dead Zone	Dode zone linker joystick
+Right Stick Dead Zone	Dode zone rechter joystick
+How far the stick has to move before the game reacts.	Hoe ver de joystick moet bewegen voordat het spel reageert.
 Button Prompts	Knopiconen
 The buttons the game shows. Automatic follows what you play with.	Welke knoppen de game toont. Automatisch volgt waarmee je speelt.
 Keyboard & Mouse	Toetsenbord & muis

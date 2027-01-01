@@ -1,4 +1,4 @@
-//! Shows programs as `tools/re/orbs.py` keeps them: look <folder> <hash, of all or of the code as the port's log names it, or text of the package> [--spirv <file>]
+//! Shows programs as `tools/re/orbs.py` keeps them: look <folder> <hash, of all or of the code as the port's log names it, or text of the package> [--spirv <file>] [--own: the card blends between a triangle's corners itself]
 use shaders::{Options, Variant};
 #[path = "pack.rs"]
 mod pack;
@@ -11,7 +11,7 @@ fn main() {
         for x in &p.vertex_inputs { println!("  vertex input {x:?}"); }
         for x in &p.pixel_inputs { println!("  input {x:?}"); }
         for x in &p.exports { println!("  export {x:?}"); }
-        match p.translate(&Options::default(), &Variant::default()) {
+        match p.translate(&Options { blends: a.iter().any(|x| x == "--own"), ..Options::default() }, &Variant::default()) {
             Ok(x) => {
                 println!("images {:?}\nwarnings {:?}", x.images, x.warnings);
                 if a.get(2).is_some_and(|x| x == "--spirv") {

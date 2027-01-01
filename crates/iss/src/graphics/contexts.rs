@@ -2,7 +2,7 @@
 //!
 //! Every piece of a pass that a job writes down has a context of its own (`docs/ENGINE.md`, "How a pass's draws become jobs"). The engine has 254, in its renderer's object, and never looks
 //! whether one is left. Where many lamps throw shadows the passes' first pieces alone are 170: the passes that came last stayed whole then, one job of 1,800 draws and 1.3 ms, and everybody
-//! waited for it at the end of a frame of 5 (2026-12-25, `spans`). So the port has as many again. One is made when it is first wanted; the engine never sees them: its own count is held to its
+//! waited for it at the end of a frame of 5 (2026-12-25, `spans`). So the port has three times as many more. (As many again until 2027-01-01: a player had 463 of 512 in use with shadows and detail at 300 %.) One is made when it is first wanted; the engine never sees them: its own count is held to its
 //! own when it hands the frame over, and ours are put among them there in the order it gives them, by pass and piece (`parts_of`).
 //!
 //! Before each frame the engine makes all of its contexts ready, one cache miss after the other. Here only those the last frame used, the others are as they were.
@@ -23,7 +23,7 @@ const LAST: usize = 0xfe10;
 /// How many it has, bytes of each; ours beyond.
 const ENGINES: usize = 254;
 const BYTES: usize = 0xdef0;
-const BEYOND: usize = 258;
+const BEYOND: usize = 770;
 /// How many there are in all.
 pub const ALL: usize = ENGINES + BEYOND;
 /// Of a context: the pass and the piece of it (what it stands in order by), what its job calls, whether it has one, how things stand at its beginning.

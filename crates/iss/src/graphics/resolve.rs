@@ -672,7 +672,7 @@ fn drawn(depth: Format) -> &'static Result<Pipeline, String> {
         let g = core().g;
         let module = |b: &[u8]| g.module(&b.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect::<Vec<_>>());
         let (v, f) = (module(include_bytes!("../../programs/over.vert.spv"))?, module(include_bytes!("../../programs/over.frag.spv"))?);
-        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), constants: [&[]; 2], topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false })
+        g.graphics(&PipelineDesc { vertex: Some(&v), pixel: Some(&f), constants: [&[]; 2], topology: Topology::Triangles, blend: Default::default(), colors: [Format(0); 8], depth, samples: 1, wireframe: false, clamp_depth: false, alpha_to_coverage: false, undrawn: false, coarse: false })
     };
     l.push((depth, Box::leak(Box::new(make()))));
     l[l.len() - 1].1

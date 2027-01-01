@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, kvalitet, ray tracing
 Sharpening, blur, glow and other effects.	Skarphed, sløring, bloom og andre effekter.
 Volume and speakers.	Lydstyrke og højttalere.
 HUD, menus, overlay and language.	HUD, menuer, overlay og sprog.
-Mouse and button prompts.	Mus og knapikoner.
+Mouse, controller and button prompts.	Mus, controller og knapikoner.
 Every key, mouse button and controller button.	Alle taster, museknapper og controllerknapper.
 Save folder, backups and PS4 saves.	Mappe til gemte spil, backups og import fra PS4.
 {} of {} trophies earned.	{} af {} trofæer optjent.
@@ -121,6 +121,9 @@ Invert Mouse X	Inverter musens X-akse
 Moving the mouse right looks left.	Når du flytter musen til højre, kigger du til venstre.
 Invert Mouse Y	Inverter musens Y-akse
 Moving the mouse forward looks down.	Når du flytter musen frem, kigger du ned.
+Left Stick Dead Zone	Dødzone for venstre pind
+Right Stick Dead Zone	Dødzone for højre pind
+How far the stick has to move before the game reacts.	Hvor langt pinden skal bevæges, før spillet reagerer.
 Button Prompts	Knapikoner
 The buttons the game shows. Automatic follows what you play with.	De knapper, spillet viser. Automatisk følger det, du spiller med.
 Keyboard & Mouse	Tastatur & mus

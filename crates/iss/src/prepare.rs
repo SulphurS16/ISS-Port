@@ -91,7 +91,8 @@ const RULES: u32 = 4;
 fn holds_for(c: &gnm::gpu::Caps) -> String {
     // (Lines end in more than one way.)
     let lists = crate::graphics::lists().iter().chain([&FIRST]).flat_map(|l| l.lines()).fold(0xcbf2_9ce4_8422_2325u64, |h, l| l.bytes().chain([10]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
-    format!("{} | {} | {:016x} | {:016x} | {lists:016x} | {RULES}\n", c.name, c.driver, c.made_by, gnm::shaders::VERSION)
+    // (Cards that blend by themselves have other pixel programs since 0.1.3; the others' stayed the same, and so does their note.)
+    format!("{} | {} | {:016x} | {:016x} | {lists:016x} | {RULES}{}\n", c.name, c.driver, c.made_by, gnm::shaders::VERSION, if c.blends { " | blends" } else { "" })
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Which {

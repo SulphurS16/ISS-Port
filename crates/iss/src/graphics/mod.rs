@@ -213,6 +213,10 @@ pub fn own_ahead() {
     let l = [&crisp::CRISP, &shutter::SHUTTER, &size::SCALE];
     l.into_iter().chain(resolve::OWN).chain(gnm::own::ALL).for_each(|p| _ = p.pipeline(g));
     resolve::drawn_ahead();
+    let _ = core().room.set(placement::room_for_processor);
+    if g.caps.coarse > 0 {
+        core().blocks.prepare(core());
+    }
 }
 /// The card finishes what it is at and gets nothing more. For the very end. `answers`: it still does.
 pub fn rest(answers: bool) {

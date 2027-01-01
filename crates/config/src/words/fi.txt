@@ -15,7 +15,7 @@ Upscaling, quality, ray tracing and the camera.	Upscaling, grafiikan laatu, Ray 
 Sharpening, blur, glow and other effects.	Terävöinti, sumennus, hehku ja muut tehosteet.
 Volume and speakers.	Äänenvoimakkuus ja kaiuttimet.
 HUD, menus, overlay and language.	HUD, valikot, overlay ja kieli.
-Mouse and button prompts.	Hiiri ja painikekuvakkeet.
+Mouse, controller and button prompts.	Hiiri, ohjain ja painikekuvakkeet.
 Every key, mouse button and controller button.	Kaikki näppäimet sekä hiiren ja ohjaimen painikkeet.
 Save folder, backups and PS4 saves.	Tallennuskansio, varmuuskopiot ja PS4-tallennukset.
 {} of {} trophies earned.	Trophyja ansaittu {} / {}.
@@ -121,6 +121,9 @@ Invert Mouse X	Käännä hiiren X-akseli
 Moving the mouse right looks left.	Hiiren liike oikealle kääntää kameraa vasemmalle.
 Invert Mouse Y	Käännä hiiren Y-akseli
 Moving the mouse forward looks down.	Hiiren liike eteenpäin kääntää kameraa alas.
+Left Stick Dead Zone	Vasemman sauvan kuollut alue
+Right Stick Dead Zone	Oikean sauvan kuollut alue
+How far the stick has to move before the game reacts.	Kuinka paljon sauvaa on liikutettava, ennen kuin peli reagoi.
 Button Prompts	Painikekuvakkeet
 The buttons the game shows. Automatic follows what you play with.	Pelissä näkyvät painikkeet. Automaattinen mukautuu siihen, millä pelaat.
 Keyboard & Mouse	Näppäimistö ja hiiri

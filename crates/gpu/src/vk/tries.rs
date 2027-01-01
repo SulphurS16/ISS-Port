@@ -180,3 +180,70 @@ fn stops() {
         }
     }
 }
+
+/// Many pieces out of the processor's memory, one by one and all at once (`Commands::copy_all`; `GPU_HANDS_OUT=1`: by the step that hands them out): each comes to its place, nothing else is touched, and what it costs.
+#[test]
+#[ignore = "needs a card"]
+fn copies() {
+    use crate::Piece;
+    crate::set_log(|l, t| if l > 1 { println!("{t}") });
+    let g: &'static Gpu = Gpu::new(&[], false, None).expect("a device");
+    println!("{} ({}), {}", g.caps.name, g.caps.driver, if g.caps.hands_out { "handed out by a step" } else { "by copies" });
+    const SIZE: usize = 8 << 20;
+    // SAFETY: memory of this test's, kept for good.
+    let ours = unsafe { std::alloc::alloc_zeroed(std::alloc::Layout::from_size_align(SIZE, 1 << 16).unwrap()) };
+    // SAFETY: as above.
+    let from = unsafe { g.import(ours, SIZE as u64).unwrap() };
+    // SAFETY: as above.
+    let had = unsafe { std::slice::from_raw_parts_mut(ours, SIZE) };
+    had.iter_mut().enumerate().for_each(|(i, b)| *b = (i as u32).wrapping_mul(2_654_435_761).to_le_bytes()[3] | 1);
+    let (to, back) = (g.buffer(SIZE as u64).unwrap(), g.readback_buffer(SIZE as u64).unwrap());
+    // (Of one size each, and one of all kinds: long ones, ones that don't go up in words.)
+    let even = |many: u64, n: u64| (0..many).map(|i| (i * (n + 256), i * (n + 256), n)).collect::<Vec<_>>();
+    let all_kinds = vec![(4, 100, 4), (16, 1024, 6), (4096, 8192, 300 << 10), (400_000, 400_001, 600), (500_000, 400_700, 256), (500_256, 400_956, 260), (1_000_000, 1_000_000, 200_000), (2_000_000, 1_200_000, 64)];
+    for l in [even(450, 4), even(200, 600), even(1500, 600), even(1500, 64), even(400, 4000), all_kinds] {
+        let pieces: Vec<Piece> = l.iter().map(|&(at, offset, size)| Piece { from: &from, at, to: &to, offset, size }).collect();
+        for beside in [true, false] {
+            let mut best = [f64::MAX; 2];
+            for turn in 0..40 {
+                let each = turn % 2 == 1;
+                let mut c = if beside { g.commands_beside().unwrap() } else { g.commands().unwrap() };
+                let (began, over) = (g.query(crate::Query::Time).unwrap(), g.query(crate::Query::Time).unwrap());
+                c.fill_buffer(&to, 0, SIZE as u64, 0);
+                c.buffers(Access::CopyTo, Access::All);
+                c.barriers();
+                c.note_time(began);
+                if each {
+                    // (As it was until 2027-01-01: the card stops before and behind each.)
+                    for p in &pieces {
+                        c.buffers(Access::All, Access::CopyFrom);
+                        c.buffers(Access::All, Access::CopyTo);
+                        c.barriers();
+                        c.copy_buffer(p.from, p.at, p.to, p.offset, p.size);
+                        c.buffers(Access::CopyTo, Access::All);
+                    }
+                } else {
+                    c.before_copies();
+                    c.copy_all(&pieces);
+                    c.behind_copies(Access::All);
+                }
+                c.barriers();
+                c.note_time(over);
+                c.buffers(Access::All, Access::CopyFrom);
+                c.barriers();
+                c.copy_buffer(&to, 0, &back, 0, SIZE as u64);
+                c.buffers(Access::CopyTo, Access::Seen);
+                let n = if beside { g.submit_beside(vec![c.finish()]).unwrap() } else { g.submit(vec![c.finish()], &[], None).unwrap() };
+                assert!(g.wait(n));
+                // SAFETY: the card is done with it.
+                let r = unsafe { std::slice::from_raw_parts(back.ptr(), SIZE) };
+                let mut want = vec![0u8; SIZE];
+                l.iter().for_each(|&(a, b, n)| want[b as usize..(b + n) as usize].copy_from_slice(&had[a as usize..(a + n) as usize]));
+                assert!(r == want, "{:?}", r.iter().zip(&want).position(|(a, b)| a != b));
+                let t = g.answer(crate::Query::Time, over).unwrap() - g.answer(crate::Query::Time, began).unwrap();
+                best[each as usize] = best[each as usize].min(t as f64 * g.caps.timestamps_ns / 1e3);
+            }
+            println!("  {:4} pieces of {:6} bytes, {}: all at once {:6.1} us, each by itself {:6.1}", l.len(), l[0].2, if beside { "beside drawing" } else { "where it draws " }, best[0], best[1]);
+        }
+    }
+}

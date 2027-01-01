@@ -36,7 +36,8 @@ pub struct Space {
     windows: [AtomicPtr<Region>; shaders::WINDOWS as usize],
     /// Windows the game's own addresses will need.
     kept: std::ops::RangeInclusive<usize>,
-    _nothing: Option<Buffer>,
+    /// Windows without memory.
+    pub nothing: Option<Buffer>,
     /// Where the second list of records begins (`second_records`).
     second: AtomicU64,
 }
@@ -53,9 +54,9 @@ impl Space {
         let nothing = g.nothing((4 << 30) + (64 << 20));
         let probes = g.readback_buffer(64 << 10)?;
         let ways = g.buffer(shaders::WAYS as u64 * 32)?;
-        let s = Space { globals, probes, ways, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, _nothing: nothing, second: AtomicU64::new(u64::MAX) };
+        let s = Space { globals, probes, ways, windows: [const { AtomicPtr::new(std::ptr::null_mut()) }; shaders::WINDOWS as usize], kept, nothing, second: AtomicU64::new(u64::MAX) };
         for w in 0..shaders::WINDOWS {
-            match &s._nothing {
+            match &s.nothing {
                 Some(b) => s.row(w, b.address, b.address + b.size),
                 None => s.row(w, zeros.address, zeros.address + 256),
             }

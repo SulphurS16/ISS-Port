@@ -19,7 +19,7 @@ mod swapchain;
 
 pub use anti_lag::Step as LagStep;
 pub use binary::SAYS_COMPILED;
-pub use commands::{Commands, For, Pass, Submission, WHOLE_STOPS};
+pub use commands::{Commands, For, Pass, Piece, Submission, WHOLE_STOPS};
 pub use fault::TELL_MORE;
 pub use memory::{ASKED, MappedRange, Memory, SPARING};
 pub use pipeline::{Module, Part, Pipeline};
@@ -127,6 +127,8 @@ pub struct Gpu {
     /// Memory full of zeros stands there all the same (`spread`), which the device can show in several places.
     pub(crate) aliased: bool,
     pub(crate) zeros: std::sync::OnceLock<Option<spread::Zeros>>,
+    /// The step that hands pieces of memory to their places (`hands`).
+    hands: std::sync::OnceLock<Option<Pipeline>>,
     /// Its driver only pretends such a card (tests without one): nothing can be sent to it, and what is counts as done.
     pretended: bool,
 }
@@ -422,6 +424,11 @@ impl Gpu {
             if corners {
                 f2 = f2.push_next(&mut f_corners);
             }
+            let mut f_coarse = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default();
+            let coarse = dhas(khr::fragment_shading_rate::NAME) && !without("coarse");
+            if coarse {
+                f2 = f2.push_next(&mut f_coarse);
+            }
             const RAYS: [&CStr; 3] = [khr::acceleration_structure::NAME, khr::ray_query::NAME, khr::deferred_host_operations::NAME];
             let (mut f_trees, mut f_rays) = (vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default(), vk::PhysicalDeviceRayQueryFeaturesKHR::default());
             let rays = RAYS.iter().all(|n| dhas(n)) && !without("rays");
@@ -466,6 +473,7 @@ impl Gpu {
             let mut p_float = vk::PhysicalDeviceFloatControlsProperties::default();
             let mut p_driver = vk::PhysicalDeviceDriverProperties::default();
             let mut p_parts = vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default();
+            let mut p_coarse = vk::PhysicalDeviceFragmentShadingRatePropertiesKHR::default();
             let mut p_host = vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::default();
             let mut p_lanes = vk::PhysicalDeviceSubgroupProperties::default();
             let mut p_sizes = vk::PhysicalDeviceSubgroupSizeControlProperties::default();
@@ -478,6 +486,9 @@ impl Gpu {
             }
             if parts {
                 p2 = p2.push_next(&mut p_parts);
+            }
+            if coarse {
+                p2 = p2.push_next(&mut p_coarse);
             }
             let mut p_trees = vk::PhysicalDeviceAccelerationStructurePropertiesKHR::default();
             if rays {
@@ -553,12 +564,21 @@ impl Gpu {
                 // (Intel's: `swapchain`.)
                 window_by_card: maker == 0x8086,
                 across: maker == 0x10DE && !without("across"),
+                // (`GPU_HANDS_OUT=0|1`: the other way, to compare.)
+                hands_out: std::env::var("GPU_HANDS_OUT").map_or(maker != 0x10DE, |v| v != "0"),
                 present_wait: f_numbers.present_id != 0 && f_waits.present_wait != 0,
                 reflex: f_numbers.present_id != 0 && f_waits.present_wait != 0 && dhas(ash::nv::low_latency2::NAME) && !without("reflex"),
                 anti_lag: lag && f_lag.anti_lag != 0 || anti_lag::pretended(),
                 depth_bounds: f.depth_bounds != 0 && !without("depth_bounds"),
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
+                blends: std::env::var("GPU_BLENDS").map_or(maker == 0x1002, |v| v != "0"),
+                coarse: {
+                    let can = f_coarse.pipeline_fragment_shading_rate != 0 && f_coarse.primitive_fragment_shading_rate != 0 && f_coarse.attachment_fragment_shading_rate != 0 && p_coarse.fragment_shading_rate_non_trivial_combiner_ops != 0;
+                    let (least, most) = (p_coarse.min_fragment_shading_rate_attachment_texel_size, p_coarse.max_fragment_size);
+                    let tile = least.width.max(least.height).max(8);
+                    if can && tile <= 16 && most.width.min(most.height) >= 2 { tile } else { 0 }
+                },
                 lanes: if f13.subgroup_size_control != 0 && p_sizes.required_subgroup_size_stages.contains(vk::ShaderStageFlags::COMPUTE) { (p_sizes.min_subgroup_size, p_sizes.max_subgroup_size) } else { (p_lanes.subgroup_size, p_lanes.subgroup_size) },
                 usual_lanes: p_lanes.subgroup_size,
                 reconverge: f_meet.on != 0,
@@ -730,6 +750,11 @@ impl Gpu {
                 names.push(khr::fragment_shader_barycentric::NAME.as_ptr());
                 info = info.push_next(&mut w_corners);
             }
+            let mut w_coarse = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default().pipeline_fragment_shading_rate(true).primitive_fragment_shading_rate(true).attachment_fragment_shading_rate(true);
+            if caps.coarse > 0 {
+                names.push(khr::fragment_shading_rate::NAME.as_ptr());
+                info = info.push_next(&mut w_coarse);
+            }
             let mut w_trees = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default().acceleration_structure(true);
             let mut w_rays = vk::PhysicalDeviceRayQueryFeaturesKHR::default().ray_query(true);
             if caps.rays {
@@ -886,8 +911,8 @@ impl Gpu {
             let yes = |b: bool| if b { "yes" } else { "no" };
             gpu_log!(
                 0,
-                "  a triangle's corners {}, pipelines joined {}, kept as binaries {}, lanes {} to {} ({} usually), brought together {}, group memory {} KB, empty descriptors {}, buffers with empty parts {}, borders of any colour {}, numbers that are none kept {}",
-                yes(caps.barycentric), yes(caps.parts), yes(binaries.is_some()), caps.lanes.0, caps.lanes.1, caps.usual_lanes, yes(caps.reconverge), caps.group_memory >> 10, yes(caps.robust), yes(sparse), yes(caps.custom_border), yes(caps.keeps_nan)
+                "  a triangle's corners {}, blended between as on the console {}, pipelines joined {}, kept as binaries {}, lanes {} to {} ({} usually), brought together {}, group memory {} KB, empty descriptors {}, buffers with empty parts {}, borders of any colour {}, numbers that are none kept {}",
+                yes(caps.barycentric), yes(caps.blends), yes(caps.parts), yes(binaries.is_some()), caps.lanes.0, caps.lanes.1, caps.usual_lanes, yes(caps.reconverge), caps.group_memory >> 10, yes(caps.robust), yes(sparse), yes(caps.custom_border), yes(caps.keeps_nan)
             );
             gpu_log!(
                 0,
@@ -952,13 +977,25 @@ impl Gpu {
                 sparse,
                 aliased: aliased && !pretended,
                 zeros: std::sync::OnceLock::new(),
+                hands: std::sync::OnceLock::new(),
                 pretended,
             }));
+            if g.caps.hands_out {
+                g.hands();
+            }
             std::thread::Builder::new().name("cleaner".into()).spawn(move || g.cleaner()).map_err(|e| e.to_string())?;
             Ok(g)
         }
     }
 
+    /// The step that hands pieces of memory to their places (`Commands::copy_all`); made as the device is, where it is used.
+    fn hands(&'static self) -> Option<&'static Pipeline> {
+        let made = || {
+            let words: Vec<u32> = include_bytes!("../../programs/hand.spv").as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+            self.module(&words).and_then(|m| self.compute(&m, 0)).map_err(|e| crate::say(2, &format!("the step that hands out: {e}"))).ok()
+        };
+        self.hands.get_or_init(made).as_ref()
+    }
     /// The program ends as it should: what is being compiled now is no sign of a crash.
     pub fn ended(&self) {
         self.guard.ended();

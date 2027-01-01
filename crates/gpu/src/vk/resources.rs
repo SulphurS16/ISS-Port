@@ -251,7 +251,7 @@ impl Gpu {
             return None;
         }
         let both = self.families();
-        let info = shared(vk::BufferCreateInfo::default().size(size).usage(vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS | vk::BufferUsageFlags::STORAGE_BUFFER).flags(self.empty_parts()), &both);
+        let info = shared(vk::BufferCreateInfo::default().size(size).usage(vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS | vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC).flags(self.empty_parts()), &both);
         // SAFETY: plain object creation; the device reads memory that isn't there as zeros (checked when it was opened).
         let raw = unsafe { self.dev.create_buffer(&info, None) }.ok()?;
         self.zeros_behind(raw);
@@ -287,7 +287,7 @@ impl Gpu {
             return Err(format!("no format for {:?}", d.format));
         }
         let mut u = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
-        for (bit, flag) in [(usage::SAMPLED, vk::ImageUsageFlags::SAMPLED), (usage::STORAGE, vk::ImageUsageFlags::STORAGE), (usage::OWN, vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT), (usage::COLOR, vk::ImageUsageFlags::COLOR_ATTACHMENT), (usage::DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)] {
+        for (bit, flag) in [(usage::SAMPLED, vk::ImageUsageFlags::SAMPLED), (usage::STORAGE, vk::ImageUsageFlags::STORAGE), (usage::OWN, vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT), (usage::RATE, vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR), (usage::COLOR, vk::ImageUsageFlags::COLOR_ATTACHMENT), (usage::DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)] {
             if d.usage & bit != 0 {
                 u |= flag;
             }
@@ -372,7 +372,7 @@ impl Gpu {
         };
         let plain = target || d.usage & usage::STORAGE != 0;
         let mut u = vk::ImageUsageFlags::empty();
-        for (bit, flag) in [(usage::SAMPLED, vk::ImageUsageFlags::SAMPLED), (usage::STORAGE, vk::ImageUsageFlags::STORAGE), (usage::OWN, vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT), (usage::COLOR, vk::ImageUsageFlags::COLOR_ATTACHMENT), (usage::DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)] {
+        for (bit, flag) in [(usage::SAMPLED, vk::ImageUsageFlags::SAMPLED), (usage::STORAGE, vk::ImageUsageFlags::STORAGE), (usage::OWN, vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT), (usage::RATE, vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR), (usage::COLOR, vk::ImageUsageFlags::COLOR_ATTACHMENT), (usage::DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)] {
             if d.usage & bit != 0 {
                 u |= flag;
             }

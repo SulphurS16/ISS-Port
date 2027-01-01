@@ -76,7 +76,8 @@ impl Hand {
         let shake = asked(self.shaken) && !pointed;
         self.lies = (self.lies + if asked(self.how) || shake || pointed { s / TURNS } else { -s / TURNS }).clamp(0.0, 1.0);
         if pointed {
-            let by = [mx * COUNT + h.sticks[2] * STICK * s, -my * COUNT - h.sticks[3] * STICK * s];
+            let [sx, sy] = crate::pads::past_dead(h.sticks[2], h.sticks[3], 1);
+            let by = [mx * COUNT + sx * STICK * s, -my * COUNT - sy * STICK * s];
             self.points = std::array::from_fn(|i| (self.points[i] + by[i]).clamp(-REACH[i], REACH[i]));
         } else if shake {
             // (Each spray begins in the middle. Halted while he paints, the can points where it did afterwards.)
