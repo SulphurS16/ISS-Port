@@ -28,7 +28,7 @@ Not affiliated with, endorsed or sponsored by Sony Interactive Entertainment, Su
 - Sharper shadows and textures, farther detail, field of view and camera distance. Motion blur, depth of field, bloom, lens flares, vignette and film grain can be turned down or off.
 - HDR through the game's own HDR mode.
 - Keyboard and mouse with raw mouse look and a pointer in every menu. Every key can be changed, and the game shows your own keys.
-- Xbox and PlayStation controllers by cable or Bluetooth, with vibration, motion, touchpad and light bar where they have them.
+- Xbox and PlayStation controllers by cable or Bluetooth, with a dead zone for each stick, and vibration, motion, touchpad and light bar where they have them.
 - Graffiti with the mouse, a stick or by motion. Everything made for the touchpad works without one.
 - Low latency of the port's own, NVIDIA Reflex and AMD Anti-Lag 2.
 - The Paper Trail missions without their website, which closed in 2018.
@@ -47,7 +47,7 @@ Before you play, the launcher prepares the game's shaders on your PC. This takes
 ## Known issues
 
 - Nobody has played the port from start to finish yet. It was tested by scripts on one PC.
-- AMD and Intel graphics cards, HDR screens and real controllers have not been tested.
+- AMD and Intel graphics cards, HDR screens and real controllers have not been tested here. A player runs an RX 9070 XT.
 - Only the European release CUSA00004 of the game was tested here. A player runs the American CUSA00223. All others should work.
 
 See [all known issues](docs/known-issues.md). Found a bug? Here is [how to report it](docs/report-a-bug.md).

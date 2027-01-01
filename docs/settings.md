@@ -16,6 +16,11 @@ All settings are in the launcher and in the game. There, press F1 on the title s
 
 DLSS needs a file from NVIDIA. When you choose DLSS, the port offers to download it, once you accept NVIDIA's license. Later versions of the port find it too.
 
+## Controls
+
+- **Left Stick Dead Zone** and **Right Stick Dead Zone** are how far a stick has to move before the game reacts. Less reacts sooner, more helps against a stick that drifts. Both are as on the PS4 at first.
+- Every key, mouse button and controller button can be changed on the page **Key Bindings**.
+
 ## Saves
 
 - Settings, saves and their backups are in `%APPDATA%\ISS`.

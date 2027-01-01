@@ -205,7 +205,7 @@ fn keep_places(q: usize) {
     reads(&mut touches, at, table.len() as u64 * 4);
     (0..2).for_each(|i| touches.push(Touch::Memory { from: to[i], to: to[i] + places as u64 * LAMP[i], how: Does::Written }));
     let given: Vec<u32> = [two(l + lots_at), two(l), two(a), two(b), words.map(|w| w as u32), [n, places]].concat();
-    calls::beside(|c| {
+    calls::beside(move |c| {
         c.barrier();
         c.run("the particles' lights", p, &given, [1; 3], &touches);
         c.barrier();
@@ -251,7 +251,6 @@ fn over(effects: usize) {
     own::counted()(effects);
     count(2, from.elapsed().as_micros() as u64);
     count(1, 1);
-    frame::send_held();
     without_waits(|| theirs::effects_over()(effects));
 }
 /// The engine's jobs that go through what an effect's particles hit are done, and their list is gone.
@@ -337,7 +336,8 @@ impl Check {
         let kept: Vec<_> = lots.iter().map(|x| (x.most.min(256), [keep(x.count, 4), keep(x.arrays[0], x.most.min(256) as u64 * LAMP[0]), keep(x.arrays[1], x.most.min(256) as u64 * LAMP[1])])).collect();
         let to = [keep(to[0], places as u64 * LAMP[0]), keep(to[1], places as u64 * LAMP[1])];
         let b = Arc::new(core().g.readback_buffer(at).ok()?);
-        calls::beside(|c| c.copy_out(l, &b));
+        let back = b.clone();
+        calls::beside(move |c| c.copy_out(l, &back));
         Some(Check { kept: b, lots: kept, to, places, names: lots.iter().map(|l| l.name).collect() })
     }
     /// Each light of each effect against what stands among the frame's lamps, by the processor.
@@ -392,18 +392,16 @@ theirs! {
     wait_for_jobs: 0x243c50, fn(usize, usize);
 }
 for_game! {
-    /// The frame's particles begin. (What they hand over effect by effect goes to the card when this is through.)
+    /// The frame's particles begin.
     fn begin(effects: usize, x: usize) {
         let _s = sys::spans::span("the particles' lists", 0);
         settle(true);
         own::begin()(effects, x);
-        frame::send_held();
     }
     /// Where the game takes the counts in: here only with `How::Early`.
     fn counted(effects: usize) {
         if how() == How::Early {
             own::counted()(effects);
-            frame::send_held();
         }
     }
     /// One effect's.

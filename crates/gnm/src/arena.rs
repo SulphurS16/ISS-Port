@@ -229,7 +229,12 @@ impl Arena {
     }
 
     pub(crate) fn take_work(&self) -> Vec<Work> {
-        let l = std::mem::take(&mut *self.waiting.lock());
+        let l = {
+            let mut w = self.waiting.lock();
+            // (It was made anew from nothing each time, seven times a frame for hundreds of pieces.)
+            let n = w.len();
+            std::mem::replace(&mut *w, Vec::with_capacity(n))
+        };
         let mut s = SENT.lock();
         for w in &l {
             if let Work::Copy { to, n, .. } = w {

@@ -132,15 +132,18 @@ pub fn ring() {
         send(from, now.saturating_sub(from));
     }
 }
-/// The effects started in this frame.
-static STARTED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// The effects started in this frame, and how many of them there were when the ring was last sent. (Room taken since then belongs to those that came after. Until 2027-01-01 all of them were gone through at
+/// each hand-over, hundreds at ten or more in neon's Karmic Attack.)
+static STARTED: Mutex<(Vec<usize>, usize)> = Mutex::new((Vec::new(), 0));
 /// Room taken in a part of the ring that the game never writes to: an effect's particles as they are after this frame, where they were before, its lights' two arrays, the lists the particles are
 /// put in order by. The card's programs fill all of that. (Until 2026-12-25 it was sent along: 13 of the 18 MB that went over the bus in each frame on a rainy street.)
 fn cards_own(table: (u64, u64), from: u64, to: u64) -> Vec<(u64, u64)> {
     let mut l = vec![table];
     // SAFETY: the engine's effects of this frame and its list of what is put in order (0x38 bytes each: how many particles at +4, the description of their list at +0x24), on its thread.
     unsafe {
-        for &e in STARTED.lock().unwrap().iter() {
+        let mut started = STARTED.lock().unwrap();
+        let (effects, sent) = &mut *started;
+        for &e in &effects[std::mem::replace(sent, effects.len())..] {
             let n = rd::<i32>(rd::<usize>(e + CONSTANTS) + 4).max(0) as u64;
             let each = [(PARTICLES, rd::<u32>(rd::<usize>(e + DEFINITION) + BYTES) as u64), (BEFORE, 0x10), (LIGHTS[0], 0xb0), (LIGHTS[1], 0x50)];
             l.extend(each.map(|(at, bytes)| (rd::<u64>(e + at), bytes)).into_iter().filter(|x| x.0 != 0).map(|(at, bytes)| (at, at + n * bytes)));
@@ -153,7 +156,9 @@ fn cards_own(table: (u64, u64), from: u64, to: u64) -> Vec<(u64, u64)> {
             l.push((at, at + rd::<i32>(one + 4).max(0) as u64 * 8));
         }
     }
-    l.retain(|x| x.1 > from && x.0 < to);
+    /// Less than this is sent along: each piece of its own costs more than so many bytes.
+    const LEAST: u64 = 0x4000;
+    l.retain(|x| x.1 > from && x.0 < to && x.1 - x.0 >= LEAST);
     l.sort_unstable();
     l
 }
@@ -191,7 +196,7 @@ const COLLIDES: usize = 0x12c;
 
 /// An effect's work has been recorded.
 unsafe fn started(effect: usize) {
-    STARTED.lock().unwrap().push(effect);
+    STARTED.lock().unwrap().0.push(effect);
     // SAFETY: the engine's effect.
     let (record, definition) = unsafe { (rd::<u64>(effect + RECORD), rd::<usize>(effect + DEFINITION)) };
     if !holds(record) {
@@ -228,7 +233,7 @@ host::for_game! {
             if *placement::LATE {
                 CAME.lock().unwrap().extend(l.iter().map(|x| (x.0, x.0 + x.2)));
             }
-            calls::beside(|c| c.copy_out(l, v));
+            calls::beside(move |c| c.copy_out(l, v));
         }
         theirs::hand_over()(q)
     }
@@ -387,5 +392,7 @@ pub fn frame() {
         late();
     }
     ring();
-    STARTED.lock().unwrap().clear();
+    let mut s = STARTED.lock().unwrap();
+    s.0.clear();
+    s.1 = 0;
 }

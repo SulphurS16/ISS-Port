@@ -651,7 +651,8 @@ fn timed(submission: u64) {
     *t = None;
 }
 
-fn whole(c: &mut Context) -> Tape {
+/// A context's list, finished.
+pub fn whole(c: &mut Context) -> Tape {
     let t = c.finish();
     let (k, mut n) = (c.counts, COUNTS.lock().unwrap());
     (n.draws, n.dispatches, n.passes, n.barriers, n.lost, n.points) = (n.draws + k.draws, n.dispatches + k.dispatches, n.passes + k.passes, n.barriers + k.barriers, n.lost + k.lost, n.points + k.points);
@@ -704,29 +705,32 @@ fn build_beside(l: Vec<Tape>, u: gnm::Uploads) -> Vec<Submission> {
 /// The compute queue's lists since the last line in the log: how many, their steps, those touching images, those with passes or
 /// other work, handings-over that went to drawing's queue.
 static KINDS: Mutex<(usize, usize, usize, usize, usize)> = Mutex::new((0, 0, 0, 0, 0));
-/// Work of the compute queue, which the engine waits for before the frame is over. Each piece goes to the card at once. With
-/// `ISS_BATCH=1` pieces are held until the engine's step that hands them over one by one is through, the engine waits for them
-/// or the frame ends, then sent as one: about 2 submissions a frame in Seattle instead of 20. On this PC, with other ports
-/// drawing, one pair of runs was faster that way and one slower (2026-12-22): to be weighed on a card nobody else uses.
-pub fn submit_now(c: &mut Context, number: u32) {
+/// Work of the compute queue, which the engine waits for before the frame is over, as it was noted: it goes to the card at once, worked out by the thread that sends it.
+pub fn send_noted(l: calls::Notes, number: u32) {
     // (What programs read of a package that has just come must be there.)
     if pictures::more_to_come() {
         pictures::unpacked();
     }
-    let l: Vec<Tape> = c.front().into_iter().chain([whole(c)]).collect();
-    if batching() {
-        let mut h = HELD.lock().unwrap();
-        h.0.extend(l);
-        h.1.push(number);
-        // (Never too much at once, should a step hand over more than usual.)
-        if h.0.len() < 512 {
-            return;
-        }
-        let (l, numbers) = std::mem::take(&mut *h);
-        drop(h);
-        return send(l, &numbers);
+    // (What the frame's memory holds so far is taken here, while the game's other threads don't write it yet.)
+    let u = core().uploads_beside();
+    if send_apart() {
+        return for_the_sender(Task::Beside(l, number, u));
     }
-    send(l, &[number]);
+    all_sent();
+    let t = Instant::now();
+    noted(l, number, u);
+    SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+    SENDING[1].fetch_add(1, Relaxed);
+}
+fn noted(l: calls::Notes, number: u32, u: gnm::Uploads) {
+    let l = l.written();
+    if beside_of(&l) {
+        return record_beside(l, number, u);
+    }
+    // (None of this game's so far.)
+    let (c, mut f) = (core(), Frame::default());
+    l.into_iter().for_each(|t| f.add(c, t));
+    numbered(number, c.submit(c.build(u.with_textures(c), f, None), &[], None));
 }
 /// Waits until the card has done all it was given so far.
 pub fn done_so_far() {
@@ -734,40 +738,8 @@ pub fn done_so_far() {
     let g = core().g;
     g.wait(g.next_submission() - 1);
 }
-/// Sends what is held of the compute queue's work.
-pub fn send_held() {
-    let (l, numbers) = std::mem::take(&mut *HELD.lock().unwrap());
-    if !l.is_empty() {
-        send(l, &numbers);
-    }
-}
-/// The compute queue's lists handed over but not sent yet, and the engine's numbers for them.
-static HELD: Mutex<(Vec<Tape>, Vec<u32>)> = Mutex::new((Vec::new(), Vec::new()));
-fn batching() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("ISS_BATCH").is_ok_and(|v| v == "1"))
-}
 /// Microseconds the threads that hand the compute queue's work over spent making and sending it, and how many times.
 static SENDING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-fn send(l: Vec<Tape>, numbers: &[u32]) {
-    let beside = beside_of(&l);
-    if beside && send_apart() {
-        // (What the frame's memory holds so far is taken here, while the game's other threads don't write it yet; the commands
-        // are made by the sender meanwhile.)
-        let u = core().uploads_beside();
-        return for_the_sender(Task::Beside(l, numbers.to_vec(), u));
-    }
-    all_sent();
-    let t = Instant::now();
-    if beside {
-        record_beside(l, numbers, core().uploads_beside());
-    } else {
-        let n = core().submit(build(l), &[], None);
-        numbered(numbers, n);
-    }
-    SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
-    SENDING[1].fetch_add(1, Relaxed);
-}
 /// The compute queue's work is made into commands and sent by a thread of its own, in the order handed over, where it goes beside drawing, instead of by whoever
 /// hands it over (the game's main thread, a ninth of whose time it took in the city). The game sees it done only when it waits for it, and the frame waits until all
 /// of it is sent. (While the game still waited for the particles a few calls after handing them over, 2026-12-22, that only moved the waiting. `ISS_SEND_APART=0`,
@@ -780,8 +752,8 @@ fn send_apart() -> bool {
 static SENT_UP_TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// What the sender does, in the order handed over.
 enum Task {
-    /// Work of the compute queue's: its lists, the engine's numbers, what goes onto the card first.
-    Beside(Vec<Tape>, Vec<u32>, gnm::Uploads),
+    /// Work of the compute queue's: a list as it was noted, the engine's number, what goes onto the card first.
+    Beside(calls::Notes, u32, gnm::Uploads),
     /// A whole frame: its lists, what goes onto the card first, the picture it draws and which of the two it is; whether it is to be timed; its number; what is known of it where pictures are made behind it, or else what
     /// the port's own steps in it take.
     Whole { lists: Vec<List>, uploads: gnm::Uploads, picture: Option<Arc<Image>>, shown: u32, timed: bool, number: u64, now: Option<Box<super::between::Now>>, parts: Option<Box<super::between::Parts>> },
@@ -814,9 +786,9 @@ fn sender() {
         };
         let t = Instant::now();
         match task {
-            Task::Beside(l, numbers, u) => {
-                let _s = sys::spans::span("commands beside", numbers.first().map_or(0, |n| *n as u64));
-                record_beside(l, &numbers, u);
+            Task::Beside(l, number, u) => {
+                let _s = sys::spans::span("commands beside", number as u64);
+                noted(l, number, u);
                 SENDING[0].fetch_add(t.elapsed().as_micros() as u64, Relaxed);
                 SENDING[1].fetch_add(1, Relaxed);
             }
@@ -976,14 +948,12 @@ fn beside_of(l: &[Tape]) -> bool {
     k.4 += !beside as usize;
     beside
 }
-fn numbered(numbers: &[u32], n: u64) {
-    for &number in numbers {
-        QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
-        SENT_UP_TO.fetch_max(number, Release);
-    }
+fn numbered(number: u32, n: u64) {
+    QUEUE[number as usize % QUEUE.len()].store(n, Relaxed);
+    SENT_UP_TO.fetch_max(number, Release);
 }
 /// Makes lists for beside drawing into commands and sends them.
-fn record_beside(l: Vec<Tape>, numbers: &[u32], u: gnm::Uploads) {
+fn record_beside(l: Vec<Tape>, number: u32, u: gnm::Uploads) {
     let n = if compute_timed() {
         // (The card's clock at the beginning and the end of the work, for `compute_times`.)
         let g = core().g;
@@ -1003,7 +973,7 @@ fn record_beside(l: Vec<Tape>, numbers: &[u32], u: gnm::Uploads) {
     } else {
         core().submit_beside(build_beside(l, u))
     };
-    numbered(numbers, n);
+    numbered(number, n);
 }
 /// How many draws one of the engine's jobs writes down at most (`calls`; `split <n>` in a script; 0: the game's own way), and the most of its contexts a frame used.
 pub static SPLIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(150);
@@ -1015,7 +985,6 @@ pub fn done(number: u32) -> bool {
 }
 pub fn wait_for(number: u32) {
     let _s = sys::spans::span("waits for the effects", number as u64);
-    send_held();
     sent(number);
     let n = QUEUE[number as usize % QUEUE.len()].load(Relaxed);
     if n != 0 {
@@ -1200,7 +1169,6 @@ fn hand_over_apart(i: u32) {
 /// The frame is whole. `shown`: which of the two pictures for the display it was drawn to.
 pub fn submit(shown: Option<u32>) {
     CONTEXTS.fetch_max(super::contexts::took(), Relaxed);
-    send_held();
     if let Some(i) = shown {
         HANDED_OVER.fetch_add(1, Relaxed);
         if can_go_apart() {

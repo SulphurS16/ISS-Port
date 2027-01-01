@@ -4,6 +4,15 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 
+## 0.1.3
+- Smoke, fire and explosions take a quarter to half less of the graphics card than in 0.1.2 and look the same. That helps most with the chain and with cars that blow up (issue #2). Not yet tested on the cards it was reported for.
+- Neon's Karmic Attack no longer waits for hundreds of small copies in each frame on AMD and Intel cards. That held it back on an RX 9070 XT (issue #2). Not yet tested on one.
+- Neon's Karmic Attack also asks less of the processor, on every PC.
+- AMD cards draw all surfaces with much shorter shaders. The white polygons in the distance with a high Detail Distance should be gone with that (issue #3). Not yet tested on an AMD card.
+- Smoke right in front of the camera no longer goes missing.
+- Dead zones for the left and the right stick, in the launcher under Controls and in PC Settings (issue #3).
+- AMD cards have to prepare their shaders once more after this update. All others keep what they have.
+
 ## 0.1.2
 - Subtitles no longer vanish early. At high frame rates a line could lose its subtitle at once or halfway through.
 - Reflex no longer holds the game at about 64 frames a second when the graphics card is at its limit (issue #2). Not yet tested on an RTX 50 card.

@@ -541,6 +541,7 @@ impl Driver {
             "window" => crate::graphics::screen::seen(w.first().ok_or("which name?")?),
             "finished" => crate::graphics::screen::FINISHED.store(rest != "off", Relaxed),
             "television" => crate::graphics::bend::TELEVISION.store(rest != "off", Relaxed),
+            "trial" => crate::trial::set(rest),
             "turns" => crate::graphics::screen::TURNS.store(rest != "off", Relaxed),
             "split" => frame::SPLIT.store(number(0, None)? as u32, Relaxed),
             "planes" => gnm::context::PLANES.store(rest != "off", Relaxed),
@@ -656,6 +657,11 @@ impl Driver {
         }
         Ok(())
     }
+}
+
+/// One line of a script, carried out by whoever calls this.
+pub fn once(line: &str) -> Result<(), String> {
+    Driver::default().go(line)
 }
 
 /// Looks where the threads are for so many seconds: a line for each way through the code, the places from the innermost out; the

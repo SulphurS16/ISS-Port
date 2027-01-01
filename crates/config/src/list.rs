@@ -59,9 +59,9 @@ static ALL: [Setting; 53] = [
     now("controls.mouse_sensitivity_up_down", "Vertical Sensitivity", Kind::Number(&["same"], 1, 500), "same", "How fast the mouse looks up and down."),
     now("controls.mouse_invert_sideways", "Invert Mouse X", Kind::Switch, "off", "Moving the mouse right looks left."),
     now("controls.mouse_invert_up_down", "Invert Mouse Y", Kind::Switch, "off", "Moving the mouse forward looks down."),
-    // (The game asks its controller for these, in parts of 127; the PS4's says 13.)
+    // (The game's own by default: the PS4's controller says 13 of 127, the camera has 0.13 of its own.)
     now("controls.dead_zone_left", "Left Stick Dead Zone", Kind::Number(&[], 0, 50), "10", "How far the stick has to move before the game reacts."),
-    now("controls.dead_zone_right", "Right Stick Dead Zone", Kind::Number(&[], 0, 50), "10", "How far the stick has to move before the game reacts."),
+    now("controls.dead_zone_right", "Right Stick Dead Zone", Kind::Number(&[], 0, 50), "13", "How far the stick has to move before the game reacts."),
     now("sound.volume", "Volume", Kind::Number(&[], 0, 100), "100", "How loud the game is."),
     now("sound.device", "Audio Device", Kind::Text, "", "Where the sound comes out."),
     now("sound.speakers", "Speaker Setup", Kind::Choice(&["auto", "stereo", "surround"]), "auto", "Automatic matches your audio device."),

@@ -438,11 +438,84 @@ fn is_context(renderer: usize, at: usize) -> bool {
     super::contexts::is_one(renderer, at) || [0x1f80, 0xfe10].iter().any(|o| at == renderer.wrapping_add(*o))
 }
 
-/// Our side of the compute queue.
-static QUEUE: Mutex<Option<Box<Recording>>> = Mutex::new(None);
-fn in_queue(f: impl FnOnce(&mut Recording)) {
-    let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-    f(q.get_or_insert_with(|| Box::new(Recording::new())))
+/// What the engine has its compute queue do, as it says it.
+///
+/// It writes down a step for every effect there, hundreds a frame in a fight, all on its main thread. Until 2027-01-01 each was worked out for the card right away: with that the effects' beginning took a sixth of the
+/// frames of neon's Karmic Attack. Now what it asks is only noted, and the thread that sends the lists works it out (`frame::send_noted`), a quarter of that part less. That may be later and elsewhere: these programs
+/// are given all they get in registers, by value, and what those lead to is read by the card, later still, so the engine leaves it alone until then.
+///
+/// Each list still goes to the card by itself, the moment the engine hands it over. Several together lost the card twice that day: lists that follow each other need the break between them (now and then one begins
+/// with the step that puts a ribbon's particles in order, which the one before has just moved, and the engine has no wait there), and even with one they hung.
+enum Note {
+    Program(Option<&'static Program>),
+    /// So many of `Notes::words` go to the registers from this one on.
+    Words(u8, u8),
+    Sampler(u32, u32),
+    Groups([u32; 3]),
+    Wait,
+    /// To where, what, how many words of it.
+    Mark(u64, u64, u8),
+    /// To where, from where, how many bytes; the kinds of both places.
+    Copy(u64, u64, u32, [u8; 2]),
+    /// Something of the port's own.
+    Ours(Box<dyn FnOnce(&mut Context) + Send>),
+}
+/// A list, as it was noted.
+pub struct Notes {
+    all: Vec<Note>,
+    words: Vec<u32>,
+}
+/// The one the engine is at.
+static NOTES: Mutex<Notes> = Mutex::new(Notes { all: Vec::new(), words: Vec::new() });
+/// Empty ones, which keep their room.
+static SPARE: Mutex<Vec<Notes>> = Mutex::new(Vec::new());
+fn note(f: impl FnOnce(&mut Notes)) {
+    f(&mut NOTES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+impl Notes {
+    fn words(&mut self, register: u32, w: &[u32]) {
+        if register < 16 && !w.is_empty() {
+            let w = &w[..w.len().min(16)];
+            self.all.push(Note::Words(register as u8, w.len() as u8));
+            self.words.extend_from_slice(w);
+        }
+    }
+    /// What was noted so far; the next list begins.
+    fn taken() -> Notes {
+        let mut next = SPARE.lock().unwrap().pop().unwrap_or_else(|| Notes { all: Vec::with_capacity(1024), words: Vec::with_capacity(4096) });
+        note(|n| std::mem::swap(n, &mut next));
+        next
+    }
+    /// The same as a list for the card. (Nobody else does that at the same time: the sender, or the main thread in its place.)
+    pub fn written(mut self) -> Vec<gnm::tape::Tape> {
+        static QUEUE: Mutex<Option<Box<Recording>>> = Mutex::new(None);
+        let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        let r = q.get_or_insert_with(|| Box::new(Recording::new()));
+        let mut at = 0;
+        for x in self.all.drain(..) {
+            match x {
+                Note::Program(p) => r.c.program(COMPUTE, p, 0),
+                Note::Words(register, k) => {
+                    r.c.user(COMPUTE, register as usize, &self.words[at..at + k as usize]);
+                    at += k as usize;
+                }
+                Note::Sampler(slot, w) => r.light(COMPUTE, slot, [w].into_iter()),
+                Note::Groups([x, y, z]) => r.c.dispatch(x, y, z),
+                Note::Wait => r.c.barrier(),
+                Note::Mark(to, value, k) => _ = r.c.write(to, &[value as u32, (value >> 32) as u32][..k as usize]),
+                Note::Copy(to, from, bytes, [a, b]) => moved(&mut r.c, a as u32, to, b as u32, from, bytes),
+                Note::Ours(f) => f(&mut r.c),
+            }
+        }
+        let l = r.c.front().into_iter().chain([frame::whole(&mut r.c)]).collect();
+        r.empty();
+        self.words.clear();
+        let mut s = SPARE.lock().unwrap();
+        if s.len() < 16 {
+            s.push(self);
+        }
+        l
+    }
 }
 /// So many bytes of the queue's memory for work that is to be handed over next, as the engine takes it. None: it hasn't as much in all.
 pub(super) fn room(q: usize, bytes: u64) -> Option<u64> {
@@ -467,8 +540,8 @@ pub(super) fn aside(context: usize, f: impl FnOnce(&mut Context)) {
     }
 }
 /// Something of the port's own among the compute queue's work.
-pub(super) fn beside(f: impl FnOnce(&mut Context)) {
-    in_queue(|r| f(&mut r.c))
+pub(super) fn beside(f: impl FnOnce(&mut Context) + Send + 'static) {
+    note(|n| n.all.push(Note::Ours(Box::new(f))))
 }
 
 // ---------------------------------------------------------------------------
@@ -693,32 +766,38 @@ fn label(c: &mut Context, to: u64, kind: u32, value: u64) {
     if to == 0 {
         return;
     }
+    if the_cards(to, kind, value) {
+        c.write(to, &[value as u32, (value >> 32) as u32][..kind as usize]);
+    }
+    c.barrier();
+}
+/// Whether the card writes it, in its order; else it is written now.
+fn the_cards(to: u64, kind: u32, value: u64) -> bool {
     // SAFETY: the place the game names for it.
     unsafe {
         let list: u64 = rd(host::at(LABELS));
         match kind {
-            1 | 2 if (list..list + LABELS_BYTES).contains(&to) => {
-                if !c.write(to, &[value as u32, (value >> 32) as u32][..kind as usize]) {
-                    wr(to as usize, value);
-                }
-            }
+            1 | 2 if (list..list + LABELS_BYTES).contains(&to) && core().space.find(to).is_some() => return true,
             1 => wr(to as usize, value as u32),
             2 => wr(to as usize, value),
             _ => wr(to as usize, card_time()),
         }
     }
-    c.barrier();
+    false
 }
 /// Kinds of places: 0 memory, 1 the shared memory, 2 a word given with it.
 fn copy(c: &mut Context, to_kind: u32, to: u64, from_kind: u32, from: u64, bytes: u32) {
+    if to_kind != 1 {
+        both::copied(to, bytes as u64);
+    }
+    moved(c, to_kind, to, from_kind, from, bytes)
+}
+fn moved(c: &mut Context, to_kind: u32, to: u64, from_kind: u32, from: u64, bytes: u32) {
     let place = |kind: u32, at: u64| match kind {
         1 => Place::Counter(at as u32),
         2 => Place::Word(at as u32),
         _ => Place::Memory(at),
     };
-    if to_kind != 1 {
-        both::copied(to, bytes as u64);
-    }
     if !c.copy(place(to_kind, to), place(from_kind, from), bytes) {
         static SAID: AtomicU32 = AtomicU32::new(0);
         if SAID.fetch_add(1, Relaxed) < 5 {
@@ -820,7 +899,7 @@ for_game! {
         unsafe { pictures::sampler(s) };
         own::queue_sampler()(q, slot, s);
         let w = unsafe { (*s)[0] };
-        in_queue(|r| r.light(COMPUTE, slot as u32, [w].into_iter()));
+        note(|n| n.all.push(Note::Sampler(slot as u32, w)));
     }
 
     /// A description is given its address.
@@ -1140,38 +1219,51 @@ for_game! {
 
     // The compute queue.
     fn queue_program(_c: usize, registers: usize) {
-        in_queue(|r| r.c.program(COMPUTE, program(registers, gnm::shaders::Stage::Compute), 0));
+        let p = program(registers, gnm::shaders::Stage::Compute);
+        note(|n| n.all.push(Note::Program(p)));
     }
     fn queue_word(_c: usize, register: u32, v: u32) {
-        in_queue(|r| r.c.user(COMPUTE, register as usize, &[v]));
+        note(|n| n.words(register, &[v]));
     }
     fn queue_words(_c: usize, register: u32, from: *const u32, n: u32) {
         if n <= 16 {
-            in_queue(|r| r.c.user(COMPUTE, register as usize, unsafe { std::slice::from_raw_parts(from, n as usize) }));
+            note(|l| l.words(register, unsafe { std::slice::from_raw_parts(from, n as usize) }));
         }
     }
     fn queue_pointer(_c: usize, register: u32, v: u64) {
-        in_queue(|r| r.c.user(COMPUTE, register as usize, &[v as u32, (v >> 32) as u32]));
+        note(|n| n.words(register, &[v as u32, (v >> 32) as u32]));
     }
     fn queue_four(_c: usize, register: u32, w: *const [u32; 4]) {
-        in_queue(|r| r.c.user(COMPUTE, register as usize, unsafe { &*w }));
+        note(|n| n.words(register, unsafe { &*w }));
     }
     fn queue_eight(_c: usize, register: u32, w: *const [u32; 8]) {
-        in_queue(|r| r.c.user(COMPUTE, register as usize, unsafe { &*w }));
+        note(|n| n.words(register, unsafe { &*w }));
     }
     fn queue_dispatch(_c: usize, x: u32, y: u32, z: u32) {
-        in_queue(|r| r.c.dispatch(x, y, z));
+        note(|n| n.all.push(Note::Groups([x, y, z])));
     }
     fn queue_wait() {
-        in_queue(|r| r.c.barrier());
+        note(|n| n.all.push(Note::Wait));
     }
     fn queue_label(_c: usize, _event: u32, _to: u32, address: u64, kind: u32, value: u64) {
-        in_queue(|r| label(&mut r.c, address, kind, value));
+        if address == 0 {
+            return;
+        }
+        let card = the_cards(address, kind, value);
+        note(|n| {
+            if card {
+                n.all.push(Note::Mark(address, value, kind as u8));
+            }
+            n.all.push(Note::Wait);
+        });
     }
     fn queue_dma(_c: usize, to_kind: u32, to: u64, from_kind: u32, from: u64, bytes: u32) {
-        in_queue(|r| copy(&mut r.c, to_kind, to, from_kind, from, bytes));
+        if to_kind != 1 {
+            both::copied(to, bytes as u64);
+        }
+        note(|n| n.all.push(Note::Copy(to, from, bytes, [to_kind.min(3) as u8, from_kind.min(3) as u8])));
     }
-    /// Hands over what was recorded; its number, by which the engine waits for it.
+    /// Hands over what was noted; its number, by which the engine waits for it.
     fn queue_submit(q: usize) -> u32 {
         frame::submitted_by(&raw const q as u64);
         both::queue_memory(q);
@@ -1180,10 +1272,7 @@ for_game! {
             wr(q + queue::BEGAN_ANEW, 0u8);
             let n = rd::<u32>(q + queue::NUMBER) + 1;
             wr(q + queue::NUMBER, n);
-            in_queue(|r| {
-                frame::submit_now(&mut r.c, n);
-                r.empty();
-            });
+            frame::send_noted(Notes::taken(), n);
             let c = (q + queue::COMMANDS) as Commands;
             (*c).at = ((*c).at + 0x3f) & !0x3f;
             wr(q + queue::START, (((*c).at - rd::<u64>(q + queue::MEMORY)) >> 2) as u32);
@@ -1207,6 +1296,8 @@ for_game! {
             if words > size {
                 return false;
             }
+            // (What lies at the end for a list that isn't whole yet goes along with its rest.)
+            both::queue_memory(q);
             frame::wait_for(rd(q + queue::NUMBER));
             (*c).at = memory;
             (*c).end = memory + size as u64 * 4;

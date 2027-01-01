@@ -88,6 +88,7 @@ mod system;
 mod texts;
 mod threads;
 mod ticks;
+mod trial;
 mod trophies;
 mod waits;
 mod weather;

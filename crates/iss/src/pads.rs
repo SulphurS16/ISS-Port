@@ -546,7 +546,7 @@ struct State {
     _c: [u8; 3],
     time: u64,
     _more: [u8; 16],
-    /// Goes up each time one is plugged in (`TIMES`).
+    /// Goes up each time one is plugged in.
     times: u8,
     _d: [u8; 2],
     _e: [u8; 13],
@@ -561,22 +561,34 @@ struct Finger {
 }
 const _: () = assert!(std::mem::offset_of!(State, there) == 0x4c && std::mem::offset_of!(State, times) == 0x68 && size_of::<State>() == 0x78);
 
-/// How far each stick has to go before it counts, left and right, of 127 all the way: the game asks the controller for it (0x24b010), takes what is less for nothing and begins from there.
-/// The PS4's says 13, one in ten.
-static DEAD: [AtomicU8; 2] = [const { AtomicU8::new(13) }; 2];
-/// The game asks again when a controller says that it was plugged in anew.
-static TIMES: AtomicU8 = AtomicU8::new(1);
+/// How far each stick has to go before it counts, left and right, in hundredths of its way: the player's choice.
+static DEAD: [AtomicU8; 2] = [AtomicU8::new(OWN[0].0), AtomicU8::new(OWN[1].0)];
+/// The game's own, as the player reads it and as it is. What goes by the left one begins at the 13 of 127 that the PS4's controller says (0x24b010). The camera takes the right one past that
+/// (0x24d740) and has a place of its own to begin at, 0.13 in all its rigs (+0x248 and +0x258 of what 0x14ddd0 works with).
+const OWN: [(u8, f32); 2] = [(10, 13.0 / 127.0), (13, 0.13)];
+/// Off is this much: what a stick at rest says is 128, half a step beside the middle.
+const REST: f32 = 0.01;
 /// The player's choice, in hundredths.
 pub fn dead_zones(hundredths: [u32; 2]) {
-    let now = hundredths.map(|n| ((n * 127 + 50) / 100) as u8);
-    if (0..2).fold(false, |new, i| DEAD[i].swap(now[i], Relaxed) != now[i] || new) {
-        TIMES.fetch_add(1, Relaxed);
-    }
+    (0..2).for_each(|i| DEAD[i].store(hundredths[i].min(90) as u8, Relaxed));
 }
-/// A stick (0 the left, 1 the right) without that, for what the port does with one itself.
+/// A stick (0 the left, 1 the right) from the edge of what counts for nothing on: how far past it, of 1.
+fn past(far: f32, which: usize) -> Option<f32> {
+    let dead = (DEAD[which].load(Relaxed) as f32 / 100.0).max(REST);
+    (far > dead).then(|| (far - dead) / (1.0 - dead))
+}
+/// The same as a place, for what the port does with a stick itself.
 pub fn past_dead(x: f32, y: f32, which: usize) -> [f32; 2] {
-    let (dead, far) = (DEAD[which].load(Relaxed) as f32 / 127.0, x.hypot(y));
-    if far <= dead { [0.0; 2] } else { [x, y].map(|v| v / far * ((far - dead) / (1.0 - dead))) }
+    let far = x.hypot(y);
+    past(far, which).map_or([0.0; 2], |p| [x, y].map(|v| v / far * p))
+}
+/// And as the game is told it. It keeps its own dead zones, and the stick's way is laid out anew around them: where the player's ends, the game's does. With the game's own nothing is touched.
+fn told(x: f32, y: f32, which: usize) -> [f32; 2] {
+    let ((own, begins), far) = (OWN[which], x.hypot(y));
+    if DEAD[which].load(Relaxed) == own {
+        return [x, y];
+    }
+    past(far, which).map_or([0.0; 2], |p| [x, y].map(|v| v / far * (begins + p * (1.0 - begins))))
 }
 
 /// And of the controller itself.
@@ -624,7 +636,9 @@ for_game! {
             n += 1;
         }
         // (Nothing held is the middle, which is 128 and not 127.5.)
-        let sticks = h.sticks.map(|v| if v == 0.0 { 128 } else { stick(v) });
+        let [lx, ly, rx, ry] = h.sticks;
+        let ([lx, ly], [rx, ry]) = (told(lx, ly, 0), told(rx, ry, 1));
+        let sticks = [lx, ly, rx, ry].map(|v| if v == 0.0 { 128 } else { stick(v) });
         let s = State {
             buttons: h.buttons,
             sticks,
@@ -640,7 +654,7 @@ for_game! {
             _c: [0; 3],
             time: clib::time::running().as_micros() as u64,
             _more: [0; 16],
-            times: TIMES.load(Relaxed),
+            times: 1,
             _d: [0; 2],
             _e: [0; 13],
         };
@@ -648,7 +662,7 @@ for_game! {
         0
     }
     fn about(_pad: i32, to: *mut About) -> i32 {
-        unsafe { to.write(About { density: 44.86, size: [WIDTH as u16, HEIGHT as u16], dead: [DEAD[0].load(Relaxed), DEAD[1].load(Relaxed)], how: 0, times: TIMES.load(Relaxed), there: 1, _a: [0; 3], kind: 0, _b: [0; 8] }) };
+        unsafe { to.write(About { density: 44.86, size: [WIDTH as u16, HEIGHT as u16], dead: [13, 13], how: 0, times: 1, there: 1, _a: [0; 3], kind: 0, _b: [0; 8] }) };
         0
     }
 }
@@ -700,21 +714,27 @@ mod tests {
     }
     #[test]
     fn a_stick_that_hardly_moves_counts_for_nothing() {
-        let times = TIMES.load(Relaxed);
-        dead_zones([10, 30]);
-        assert_eq!([DEAD[0].load(Relaxed), DEAD[1].load(Relaxed), TIMES.load(Relaxed)], [13, 38, times + 1]);
-        dead_zones([10, 30]);
-        assert_eq!(TIMES.load(Relaxed), times + 1);
-        assert_eq!(past_dead(0.07, 0.07, 0), [0.0; 2]);
-        assert_eq!(past_dead(0.2, -0.2, 1), [0.0; 2]);
-        assert!((past_dead(0.0, -1.0, 1)[1] + 1.0).abs() < 1e-6);
-        // (It begins from nothing at the edge.)
-        let [x, y] = past_dead(0.31, 0.0, 1);
-        assert!(x > 0.0 && x < 0.02 && y == 0.0);
-        dead_zones([0, 50]);
-        assert_eq!([DEAD[0].load(Relaxed), DEAD[1].load(Relaxed)], [0, 64]);
-        assert_eq!(past_dead(0.01, 0.0, 0), [0.01, 0.0]);
-        dead_zones([10, 10]);
+        // (As the game has it: handed on as it is.)
+        for (x, y) in [(0.03, 0.0), (0.2, -0.5), (1.0, 1.0)] {
+            assert_eq!([told(x, y, 0), told(x, y, 1)], [[x, y]; 2]);
+        }
+        dead_zones([20, 30]);
+        assert_eq!([told(0.14, 0.14, 0), told(0.2, -0.2, 1), past_dead(0.2, -0.2, 1)], [[0.0; 2]; 3]);
+        // (Where the player's ends the game's does, and all the way is all the way.)
+        for (which, dead) in [(0, 0.2), (1, 0.3)] {
+            let (begins, [x, y]) = (OWN[which].1, told(dead + 0.001, 0.0, which));
+            assert!(x > begins && x < begins + 0.002 && y == 0.0);
+            assert!((told(0.0, -1.0, which)[1] + 1.0).abs() < 1e-6 && (past_dead(0.0, -1.0, which)[1] + 1.0).abs() < 1e-6);
+            let x = past_dead(dead + 0.001, 0.0, which)[0];
+            assert!(x > 0.0 && x < 0.002);
+        }
+        // (Off: what a stick at rest says still counts for nothing, the lightest push begins where the game does.)
+        dead_zones([0, 0]);
+        for which in 0..2 {
+            assert_eq!([told(0.5 / 127.5, -0.5 / 127.5, which), told(0.0, 0.0, which)], [[0.0; 2]; 2]);
+            assert!(told(0.02, 0.0, which)[0] > OWN[which].1);
+        }
+        dead_zones(OWN.map(|o| o.0 as u32));
     }
 
     #[test]

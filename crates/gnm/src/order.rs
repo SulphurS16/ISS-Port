@@ -30,6 +30,14 @@ pub struct Run {
     pub placed: Vec<(u32, u32, u32)>,
 }
 
+impl Run {
+    /// The game has no wait anywhere in it: then all of it goes at once, whatever it touches. (So it is with the steps of the effects, hundreds a frame in a fight, each of which was looked at for
+    /// nothing until 2027-01-01.)
+    fn at_once(&self) -> bool {
+        self.steps.first().is_none_or(|a| self.steps.iter().all(|s| s.2 == a.2))
+    }
+}
+
 /// Steps and levels of the last frame, and steps of which not everything they write is known.
 pub static COUNTS: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 /// Microseconds spent on the frames since this was last asked: following copies, looking at steps, putting them on levels; and
@@ -40,6 +48,8 @@ pub static SPENT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 #[derive(Default)]
 pub struct Scratch {
     all: Vec<(u32, u32)>,
+    /// Which of them nobody has to look at.
+    plain: Vec<bool>,
     pieces: Vec<Mutex<Looked>>,
     firsts: Vec<usize>,
 }
@@ -195,10 +205,13 @@ pub fn order(core: &Core, crew: &Crew, lists: &[Tape], runs: &mut [Run], before:
     };
     let mut t = t;
     let mut scratch = core.scratch.lock();
-    let Scratch { all, pieces, firsts } = &mut *scratch;
+    let Scratch { all, plain, pieces, firsts } = &mut *scratch;
     all.clear();
     all.extend(runs.iter().flat_map(|r| r.steps.iter().map(|s| (s.0, s.1))));
-    let all = &*all;
+    plain.clear();
+    // (Where somebody wants to know of everything that is written, all are looked at.)
+    plain.extend(runs.iter().flat_map(|r| std::iter::repeat_n(r.at_once() && core.writes.get().is_none(), r.steps.len())));
+    let (all, plain) = (&*all, &*plain);
     let kept = core.arena.kept();
     let mut copies = core.copies.lock();
     // The copies first: others may find their tables there.
@@ -233,13 +246,18 @@ pub fn order(core: &Core, crew: &Crew, lists: &[Tape], runs: &mut [Run], before:
         pieces.resize_with(n, Default::default);
     }
     let pieces = &pieces[..n];
-    crew.run(n, &|i| {
+    let of = |i: usize| i * PIECE..((i + 1) * PIECE).min(all.len());
+    let look = |i: usize| {
         let mut g = pieces[i].lock();
         let l = &mut *g;
         l.touches.clear();
         l.ends.clear();
         let reader = Reader { core, kept: &kept, copies: &copies, last: Cell::new((0, &[])) };
-        for k in i * PIECE..((i + 1) * PIECE).min(all.len()) {
+        for k in of(i) {
+            if plain[k] {
+                l.ends.push((l.touches.len() as u32, Kind::Known));
+                continue;
+            }
             let tape = &lists[all[k].0 as usize];
             let kind = reader.look(tape, &tape.steps[all[k].1 as usize], before + k as u32, &mut l.touches);
             l.ends.push((l.touches.len() as u32, kind));
@@ -249,7 +267,13 @@ pub fn order(core: &Core, crew: &Crew, lists: &[Tape], runs: &mut [Run], before:
             let written = |t: &Touch| matches!(*t, Touch::Memory { from, to, how } if how != How::Read && from < b && to > a);
             l.new.extend(l.touches.iter().filter(|t| written(t)).filter_map(|t| if let Touch::Memory { from, to, .. } = *t { Some((from.max(a), to.min(b))) } else { None }));
         }
-    });
+    };
+    // (Nobody is woken for what needs no looking at.)
+    if plain.iter().all(|p| *p) {
+        (0..n).for_each(look);
+    } else {
+        crew.run(n, &look);
+    }
     if let Some((.., tell)) = core.writes.get() {
         pieces.iter().for_each(|p| p.lock().new.iter().for_each(|w| tell(w.0, w.1)));
     }
@@ -273,14 +297,14 @@ pub fn order(core: &Core, crew: &Crew, lists: &[Tape], runs: &mut [Run], before:
     let counts = [const { AtomicU32::new(0) }; 2];
     crew.run(runs.len(), &|i| {
         let mut r = runs[i].lock();
-        let levels = LEVELS.with_borrow_mut(|x| {
+        let levels = if r.at_once() { vec![1; r.steps.len()] } else { LEVELS.with_borrow_mut(|x| {
             x.epochs.clear();
             x.epochs.extend(r.steps.iter().map(|s| s.2));
             let epochs = std::mem::take(&mut x.epochs);
             let l = levels(core, x, &epochs, &|k| touches(firsts[i] + k));
             x.epochs = epochs;
             l
-        });
+        }) };
         let mut l: Vec<(u32, usize, usize)> = r.steps.iter().enumerate().map(|(k, s)| (levels[k], lists[s.0 as usize].steps[s.1 as usize].place(), k)).collect();
         // (Steps of one program together: each change of program costs.)
         l.sort_unstable();
