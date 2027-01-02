@@ -4,6 +4,13 @@ What changed for players, newest first. "Unreleased" is kept as changes land.
 
 ## Unreleased
 
+## 0.1.4
+- The big drop in the fight with the chain at the start of the game should be gone on RTX 50 cards, for the splinters as well as for the smoke (issue #2). Single sparks got lost there and held up the graphics card in every frame until they went out. Not yet tested on an RTX 50 card.
+- The same could happen anywhere in the game on these cards, with a smaller drop. That should be gone too.
+- Splinters and leaves that hit something no longer vanish for single frames, on every card.
+- The launcher no longer calls the American release CUSA00223 untested. Players run it.
+- RTX 50 and Intel cards have to prepare a part of their shaders once more after this update. That is much quicker than the first time. All others keep what they have.
+
 ## 0.1.3
 - Smoke, fire and explosions take a quarter to half less of the graphics card than in 0.1.2 and look the same. That helps most with cars that blow up. Not yet tested on the card it was reported for.
 - Neon's Karmic Attack no longer waits for hundreds of small copies in each frame on AMD and Intel cards. That held it back on an RX 9070 XT (issue #2). Not yet tested on one.

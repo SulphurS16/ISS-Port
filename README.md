@@ -48,7 +48,7 @@ Before you play, the launcher prepares the game's shaders on your PC. This takes
 
 - Nobody has played the port from start to finish yet. It was tested by scripts on one PC.
 - AMD and Intel graphics cards, HDR screens and real controllers have not been tested here. A player runs an RX 9070 XT.
-- Only the European release CUSA00004 of the game was tested here. A player runs the American CUSA00223. All others should work.
+- Only the European release CUSA00004 of the game was tested here. Players run the American CUSA00223. All others should work.
 
 See [all known issues](docs/known-issues.md). Found a bug? Here is [how to report it](docs/report-a-bug.md).
 

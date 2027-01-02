@@ -871,6 +871,44 @@ fn read_mask(tr: &mut T, ins: &Inst, op: u16) -> R<Word> {
     nonzero(tr, b)
 }
 
+/// The comparisons that end a search in the net of light points: -0.01 with something, in a program that isn't for pixels.
+pub(crate) fn edges(code: &[Inst]) -> std::collections::BTreeSet<u32> {
+    // (The number comes by a scalar register, written right before.)
+    let mut holds = None;
+    let mut l = std::collections::BTreeSet::new();
+    for i in code {
+        let (first, plain) = match i.enc {
+            Enc::Vopc => (i.src(0), true),
+            Enc::Vop3 => (i.src(0), i.vop3_abs() | i.vop3_neg() == 0),
+            _ => (0, false),
+        };
+        if i.op == 3 && plain && i.enc != Enc::Sop1 && (holds == Some(first) || first == gcn::OP_LITERAL && i.lit == Some(crate::EDGE)) {
+            l.insert(i.pc);
+        }
+        match i.enc {
+            Enc::Sop1 if i.op == 3 && i.lit == Some(crate::EDGE) => holds = Some(i.sdst()),
+            // (Whatever else may write it.)
+            Enc::Sop1 | Enc::Sop2 | Enc::Sopk | Enc::Smrd | Enc::Vopc if holds == Some(if i.enc == Enc::Vopc { gcn::OP_VCC_LO } else { i.sdst() }) => holds = None,
+            Enc::Sopp => holds = None,
+            _ => {}
+        }
+    }
+    l
+}
+/// Whether the search for a cell of the net of light points is over (`EDGE`): the least of a place's four shares in a cell is -0.01 or more, or it is no number, or endless.
+///
+/// The game goes from cell to cell towards the place, over the side it lies farthest beyond, for as many steps as the net has cells at most. Every place ends up somewhere, after 222 steps at the
+/// most of 14.6 million tried in and around the cannery's 43,523 cells. One that is no number never does: no side is the nearest, and every step waits for the card's memory. So one single particle without
+/// a place held up each frame by 9.5 ms on an RTX 5080 and by 12 on an RTX 4090, for as long as it lived. Nothing is to be seen of such a one, and there is nothing to look for.
+///
+/// By the bits: below -0.01 and not endless is one stretch of whole numbers.
+fn in_a_cell(tr: &mut T, x: Word) -> R<Word> {
+    let (u, bt) = (tr.t.u32, tr.t.bool_);
+    let (first, many) = (tr.u(crate::EDGE + 1), tr.u(0xFF80_0000 - (crate::EDGE + 1)));
+    let from = e(tr.b.i_sub(u, None, x, first))?;
+    e(tr.b.u_greater_than_equal(bt, None, from, many))
+}
+
 fn fcmp(tr: &mut T, a: Word, b: Word, c: u16) -> R<Word> {
     let bt = tr.t.bool_;
     Ok(match c & 15 {
@@ -983,9 +1021,14 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
         let lo = v.op & 15;
         let c = match hi {
             0 | 1 | 4 | 5 => {
-                let a = fsrc(tr, ins, &v, 0)?;
-                let b = fsrc(tr, ins, &v, 1)?;
-                fcmp(tr, a, b, lo)?
+                if tr.edges.contains(&ins.pc) {
+                    let x = usrc(tr, ins, &v, 1)?;
+                    in_a_cell(tr, x)?
+                } else {
+                    let a = fsrc(tr, ins, &v, 0)?;
+                    let b = fsrc(tr, ins, &v, 1)?;
+                    fcmp(tr, a, b, lo)?
+                }
             }
             8..=0xF if lo == 8 && hi <= 9 => {
                 let a = fsrc(tr, ins, &v, 0)?;
@@ -1125,8 +1168,12 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
             let b = fsrc(tr, ins, &v, 1)?;
             let dv = tr.vreg(v.dst as u32)?;
             let d = tr.to_f(dv)?;
-            let m = if v.op == 0x106 { legacy_mul(tr, a, b)? } else { e(tr.b.f_mul(f, None, a, b))? };
-            let r = e(tr.b.f_add(f, None, m, d))?;
+            let r = if v.op == 0x106 {
+                let m = legacy_mul(tr, a, b)?;
+                e(tr.b.f_add(f, None, m, d))?
+            } else {
+                mad(tr, a, b, d)?
+            };
             fout(tr, &v, r)?;
         }
         0x120 | 0x121 => {
@@ -1134,13 +1181,7 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
             let a = fsrc(tr, ins, &v, 0)?;
             let b = fsrc(tr, ins, &v, 1)?;
             let k = tr.f(f32::from_bits(ins.lit.unwrap_or(0)));
-            let r = if v.op == 0x120 {
-                let m = e(tr.b.f_mul(f, None, a, k))?;
-                e(tr.b.f_add(f, None, m, b))?
-            } else {
-                let m = e(tr.b.f_mul(f, None, a, b))?;
-                e(tr.b.f_add(f, None, m, k))?
-            };
+            let r = if v.op == 0x120 { mad(tr, a, k, b)? } else { mad(tr, a, b, k)? };
             fout(tr, &v, r)?;
         }
         0x109..=0x10C => {
@@ -1350,10 +1391,7 @@ pub fn vector(tr: &mut T, ins: &Inst) -> R<()> {
                     let m = legacy_mul(tr, a, b)?;
                     e(tr.b.f_add(f, None, m, c))?
                 }
-                0x141 => {
-                    let m = e(tr.b.f_mul(f, None, a, b))?;
-                    e(tr.b.f_add(f, None, m, c))?
-                }
+                0x141 => mad(tr, a, b, c)?,
                 _ => tr.glsl3(f, GLOp::Fma, a, b, c)?,
             };
             fout(tr, &v, r)?;
@@ -1898,6 +1936,19 @@ fn clamp_inf(tr: &mut T, x: Word) -> R<Word> {
     e(tr.b.select(f, None, inf, big, x))
 }
 
+/// a * b + c as the console has it: the product is rounded, then the sum. A card's compiler may do both in one wherever a program doesn't forbid it (`T::exact`).
+///
+/// (`GCN_MERGES=1`, for tests: it is done in one wherever that is allowed, as on an RTX 50, whose compiler can't be had here; 2: everywhere.)
+fn mad(tr: &mut T, a: Word, b: Word, c: Word) -> R<Word> {
+    static MERGES: std::sync::LazyLock<u8> = std::sync::LazyLock::new(|| std::env::var("GCN_MERGES").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    let f = tr.t.f32;
+    if *MERGES > 1 || *MERGES == 1 && !tr.exact {
+        return tr.glsl3(f, GLOp::Fma, a, b, c);
+    }
+    let m = e(tr.b.f_mul(f, None, a, b))?;
+    e(tr.b.f_add(f, None, m, c))
+}
+
 /// DX9-style multiply: 0 * anything = 0.
 fn legacy_mul(tr: &mut T, a: Word, b: Word) -> R<Word> {
     let f = tr.t.f32;
@@ -1976,5 +2027,70 @@ fn cube_op(tr: &mut T, op: u16, x: Word, y: Word, z: Word) -> R<Word> {
             let m = e(tr.b.select(f, None, zmaj, az, m))?;
             e(tr.b.f_mul(f, None, m, two))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{EDGE, LOTS, Options, Program, Stage, Variant};
+    use rspirv::{binary::parse_words, dr::{Loader, Operand}, spirv::{Decoration, Op}};
+
+    /// Whether a search is over, by the bits as `in_a_cell` asks: for every number that is one as the console has it, and for what is none at once.
+    #[test]
+    fn a_search_ends_without_a_place() {
+        let over = |x: f32| x.to_bits().wrapping_sub(EDGE + 1) >= 0xFF80_0000 - (EDGE + 1);
+        let edge = f32::from_bits(EDGE);
+        let near = [EDGE - 1, EDGE, EDGE + 1, 0, 1, 0x8000_0000, 0x8000_0001, 0x7F7F_FFFF, 0xFF7F_FFFF, 0x3F80_0000, 0xBF80_0000].map(f32::from_bits);
+        for x in near.into_iter().chain((0..100_000u32).map(|i| f32::from_bits(i.wrapping_mul(2_654_435_761)))).filter(|x| x.is_finite()) {
+            assert_eq!(over(x), edge <= x, "{x}");
+        }
+        assert!([f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::from_bits(0x7F80_0001), f32::from_bits(0xFFFF_FFFF)].into_iter().all(over));
+    }
+
+    /// The game's random numbers: never below nought with the product rounded first, as on the console; now and then with both in one, and a direction made of such a one is none.
+    #[test]
+    fn random_numbers_need_two_roundings() {
+        let by = f32::from_bits(LOTS);
+        let (mut below, mut nowhere) = (0, 0);
+        for x in (0..200_000).map(|i| 5.0 + i as f32 * 0.00047) {
+            let square = x * x;
+            let product = by * square;
+            assert!(product - product.floor() >= 0.0);
+            let one = by.mul_add(square, -product.floor());
+            let z = 2.0 * one - 1.0;
+            below += u32::from(one < 0.0);
+            nowhere += u32::from((1.0 - z * z).sqrt().is_nan());
+        }
+        assert!(below > 0 && nowhere > 0, "{below} {nowhere}");
+    }
+
+    fn sums(constant: u32, stage: Stage) -> (usize, usize) {
+        // s_mov_b32 vcc_lo, constant; v_mul_f32 v2, vcc_lo, v1; v_floor_f32 v3, v2; v_mad_f32 v4, vcc_lo, v1, -v3; s_endpgm
+        let code = vec![0xBEEA_03FF, constant, 8 << 25 | 2 << 17 | 1 << 9 | 106, 0x7E00_0000 | 3 << 17 | 0x24 << 9 | 258, 0xD000_0000 | 0x141 << 17 | 4, 106 | 257 << 9 | 259 << 18 | 4 << 29, 0xBF81_0000];
+        let p = Program { stage, image: code.clone(), code, registers: vec![0, 0, 0, 0, 64, 1, 1, 0], usage: vec![], embedded: vec![], vertex_inputs: vec![], exports: vec![], pixel_inputs: vec![] };
+        let s = p.translate(&Options::default(), &Variant::default()).unwrap();
+        let mut l = Loader::new();
+        parse_words(&s.spirv, &mut l).unwrap();
+        let m = l.module();
+        let all = m.functions.iter().flat_map(|f| f.all_inst_iter()).filter(|i| matches!(i.class.opcode, Op::FMul | Op::FAdd | Op::FSub)).count();
+        let kept = m.annotations.iter().filter(|i| i.operands.get(1) == Some(&Operand::Decoration(Decoration::NoContraction))).count();
+        (all, kept)
+    }
+    /// Where they are made no compiler may take a product and a sum in one; elsewhere a step is free to.
+    #[test]
+    fn births_keep_products_and_sums_apart() {
+        let (all, kept) = sums(LOTS, Stage::Compute);
+        assert!(all >= 3 && kept == all, "{kept} of {all}");
+        assert_eq!(sums(0x3F60_0000, Stage::Compute).1, 0);
+    }
+
+    /// The comparison that ends a search is known by its number, and not once the register holds something else.
+    #[test]
+    fn the_end_of_a_search_is_known() {
+        let (mov, le) = (0xBEEA_03FFu32, 0x7C00_0000 | 3 << 17 | 1 << 9 | 106);
+        let at = |w: &[u32]| super::edges(&gcn::decode_program(w).unwrap()).into_iter().collect::<Vec<_>>();
+        assert_eq!(at(&[mov, EDGE, le, 0xBF81_0000]), [8]);
+        assert!(at(&[mov, EDGE, mov, 0, le, 0xBF81_0000]).is_empty());
+        assert!(at(&[mov, 0xBC23_D70B, le, 0xBF81_0000]).is_empty());
     }
 }

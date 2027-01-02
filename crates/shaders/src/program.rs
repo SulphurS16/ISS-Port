@@ -150,6 +150,12 @@ impl Program {
         self.registers.get(2).is_some_and(|r| r >> 12 & 0xFF == 0)
     }
 
+    /// Whether 0.1.4 made another translation of it than the versions before: what makes random numbers, and what looks for its cell in the net of light points.
+    pub fn changed(&self) -> bool {
+        let has = |x| self.code.contains(&x);
+        self.stage == Stage::Compute && has(crate::LOTS) || self.stage != Stage::Pixel && has(crate::EDGE)
+    }
+
     /// The program with its vertices fetched in place: on the console it calls a small program that loads each input from a
     /// table of buffers, made when the engine knew what they look like. `from`: for each vertex input its place in the table and
     /// the register that counts through it (0: vertices, 3: instances). Those it doesn't name are taken in their order, as the

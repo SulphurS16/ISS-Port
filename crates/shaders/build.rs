@@ -6,7 +6,9 @@ use std::path::Path;
 /// against each other over all of the programs (docs/TESTING.md, "The same shaders"). Any later change of the sources has another number again.
 /// - 0.1.1 as 0.1.0: of 10,378 programs one is another (code c5b90c1e4af903fd, a table behind its code that was read as zeros), which the game never uses.
 /// - 0.1.3: 10,378 of 10,378 the same for all cards but AMD's, whose 1,987 pixel programs are others. That shows in what the store goes by besides this number (`Options::blends`).
-const SAME: [(u64, u64); 2] = [(0xbe37_9d0f_00b2_a527, 0x4183_1d15_4afc_143f), (0x8c9e_c9ab_9aa3_d9e9, 0x4183_1d15_4afc_143f)];
+/// - 0.1.4: 4,174 are others, as `Program::changed` says, and no more (`examples/sums.rs`). On cards whose compiler leaves products and sums apart by itself the old ones do the same; on the others they are kept by other numbers
+///   (`gnm::Programs::kept_by`).
+const SAME: [(u64, u64); 3] = [(0xbe37_9d0f_00b2_a527, 0x4183_1d15_4afc_143f), (0x8c9e_c9ab_9aa3_d9e9, 0x4183_1d15_4afc_143f), (0xfad2_c9af_63a2_ba67, 0x4183_1d15_4afc_143f)];
 
 fn walk(d: &Path, files: &mut Vec<std::path::PathBuf>) {
     let Ok(r) = std::fs::read_dir(d) else { return };

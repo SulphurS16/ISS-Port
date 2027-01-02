@@ -28,7 +28,7 @@ CUSA00305 (Japan) or CUSA00309 (Asia). The update can be merged into the game's
 folder or lie beside it in a folder of its own, such as CUSA00004-patch.
 Add-ons you own are found in the same place. The launcher checks the files and
 says what is missing. The port decrypts nothing.
-Only the European release CUSA00004 could be tried so far.
+The European release CUSA00004 is the one that is tested. Players run CUSA00223.
 
 
 YOUR PC

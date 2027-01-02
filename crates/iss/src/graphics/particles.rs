@@ -5,13 +5,13 @@
 //! were short; here they were up to half of the main thread's time beside other programs that draw. What it takes in is three things:
 //! - how many particles of an effect live: needed as the next frame's particles begin;
 //! - what particles hit, for the few effects whose particles the game itself lets collide (leaves, splinters): jobs of its go through them and put those that met
-//!   something where they met it, for the next frame's work and for what this frame draws of them;
+//!   something where they met it, for the next frame's work;
 //! - how many lights they give off (+0x28 of an effect's record): places for those are kept among the frame's lamps (0x16dd50), and the card copies them there.
 //!
 //! So it is done in two (`How::Never`). Where it was, places are kept for the lights of all effects together, as many as there were lately and some more, and one step
 //! on the card brings them there by its own counts and puts a lamp that shines nowhere into what is left (`programs/gather.comp`). The rest is taken in once the frame
 //! is handed over, before the next one begins (`settle`): by then the work is long done. Where something can collide it is taken in as the game has it if the card is
-//! through already, else with the rest: then what met something in this frame is drawn as far beyond it as it goes in one frame, and is where it belongs in the next.
+//! through already, else with the rest. What met something in this frame is drawn as far beyond it as it goes in one frame, and is where it belongs in the next.
 //!
 //! `How::Late` is one wait at the end of the frame's effects instead of the first: nothing in between looks at the counts (0x4873f0, 0x1f2e30, 0x41b790 and 0x41b3f0
 //! don't reach any of the functions that do, and the passes' jobs have been running since before). The second wait is the card's to keep: it does its work in order.
@@ -58,11 +58,6 @@ static CHECKED: AtomicBool = AtomicBool::new(false);
 static NO_WAIT: AtomicBool = AtomicBool::new(false);
 pub fn needs_no_wait() -> bool {
     NO_WAIT.load(Relaxed)
-}
-/// The frame is handed over: what its lists draw is settled.
-static HANDED_OVER: AtomicBool = AtomicBool::new(false);
-pub fn handed_over() -> bool {
-    HANDED_OVER.load(Relaxed)
 }
 fn without_waits(f: impl FnOnce()) {
     NO_WAIT.store(true, Relaxed);
@@ -294,7 +289,6 @@ pub fn settle(late: bool) {
     frame::wait_for(until);
     crate::slowed::waited(crate::slowed::At::Effects, from);
     TAKING.lock().unwrap().at = At::Rest;
-    HANDED_OVER.store(true, Relaxed);
     without_waits(|| {
         own::counted()(effects);
         // (Its jobs that let particles collide are waited for there.)
@@ -304,7 +298,6 @@ pub fn settle(late: bool) {
             theirs::effects_over()(effects);
         }
     });
-    HANDED_OVER.store(false, Relaxed);
     let mut t = TAKING.lock().unwrap();
     t.at = At::All;
     if let Some(c) = check {

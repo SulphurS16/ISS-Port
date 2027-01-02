@@ -16,8 +16,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 /// The game's releases by the numbers the console knows them by: two in Europe, America's, Japan's, Asia's. All of them are played on the same update, and as far as the first tells they are one
-/// program: it names America's itself, and has all four regions in it (`docs/PLAN.md`, "Versions"). **Only the first could be tried.**
+/// program: it names America's itself, and has all four regions in it (`docs/PLAN.md`, "Versions"). **Only the first could be tried here.**
 pub const RELEASES: [&str; 5] = ["CUSA00004", "CUSA00263", "CUSA00223", "CUSA00305", "CUSA00309"];
+/// Players run these (their reports and logs, issues 1 and 2): with the program that is known nothing has to be said of them.
+const PLAYED: [&str; 1] = ["CUSA00223"];
 /// The one that was tried.
 pub const TITLE_ID: &str = RELEASES[0];
 pub const VERSION: &str = "1.07";
@@ -405,7 +407,7 @@ pub fn check(dir: &Path, every: Option<Told>) -> Option<Vec<Part>> {
     let mut l = Vec::new();
     // (Its program tells for sure which it is; what the folder says of itself may be missing.)
     l.push(match () {
-        _ if known && tried => part("game", State::Right, None),
+        _ if known && (tried || PLAYED.contains(&t.id.as_str())) => part("game", State::Right, None),
         _ if known => part("game", State::Odd, Some(fill("{} is untested but should work.", &[&t.id]))),
         _ if !t.id.is_empty() && !RELEASES.contains(&t.id.as_str()) => {
             part("game", State::Wrong, Some(fill("This is {}. The port needs inFAMOUS Second Son.", &[format!("{} {}", t.name, t.id).trim()])))

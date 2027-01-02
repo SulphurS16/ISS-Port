@@ -1,6 +1,7 @@
 //! The layer on Vulkan 1.3.
 
 mod anti_lag;
+mod apart;
 mod binary;
 mod commands;
 mod fault;
@@ -18,6 +19,7 @@ mod tries;
 mod swapchain;
 
 pub use anti_lag::Step as LagStep;
+pub use apart::TRIED as NUMBERS_TRIED;
 pub use binary::SAYS_COMPILED;
 pub use commands::{Commands, For, Pass, Piece, Submission, WHOLE_STOPS};
 pub use fault::TELL_MORE;
@@ -508,7 +510,7 @@ impl Gpu {
             let binds = families_of(pdev)[family as usize].queue_flags.contains(vk::QueueFlags::SPARSE_BINDING);
             let sparse = f.sparse_binding != 0 && f.sparse_residency_buffer != 0 && p2.properties.sparse_properties.residency_non_resident_strict != 0 && binds && !without("sparse");
             // (`GPU_ZEROS=1` or `0`: with them or without, to try it.)
-            let maker = p2.properties.vendor_id;
+            let (maker, device) = (p2.properties.vendor_id, p2.properties.device_id);
             let aliased = sparse && f.sparse_residency_aliased != 0 && std::env::var("GPU_ZEROS").map_or(maker != 0x10DE, |v| v == "1");
             let name = p2.properties.device_name_as_c_str().unwrap_or(c"?").to_string_lossy().into_owned();
             let missing: Vec<&str> = [
@@ -575,6 +577,7 @@ impl Gpu {
                 dynamic_clamp: dynamic && f_dynamic.extended_dynamic_state3_depth_clamp_enable != 0 && f.depth_clamp != 0,
                 barycentric: f_corners.fragment_shader_barycentric != 0,
                 blends: std::env::var("GPU_BLENDS").map_or(maker == 0x1002, |v| v != "0"),
+                merges: std::env::var("GPU_MERGES").map_or(if maker == 0x10DE { device >= 0x2B80 } else { maker != 0x1002 }, |v| v != "0"),
                 coarse: {
                     let can = f_coarse.pipeline_fragment_shading_rate != 0 && f_coarse.primitive_fragment_shading_rate != 0 && f_coarse.attachment_fragment_shading_rate != 0 && p_coarse.fragment_shading_rate_non_trivial_combiner_ops != 0;
                     let (least, most) = (p_coarse.min_fragment_shading_rate_attachment_texel_size, p_coarse.max_fragment_size);
@@ -913,8 +916,8 @@ impl Gpu {
             let yes = |b: bool| if b { "yes" } else { "no" };
             gpu_log!(
                 0,
-                "  a triangle's corners {}, blended between as on the console {}, pipelines joined {}, kept as binaries {}, lanes {} to {} ({} usually), brought together {}, group memory {} KB, empty descriptors {}, buffers with empty parts {}, borders of any colour {}, numbers that are none kept {}",
-                yes(caps.barycentric), yes(caps.blends), yes(caps.parts), yes(binaries.is_some()), caps.lanes.0, caps.lanes.1, caps.usual_lanes, yes(caps.reconverge), caps.group_memory >> 10, yes(caps.robust), yes(sparse), yes(caps.custom_border), yes(caps.keeps_nan)
+                "  a triangle's corners {}, blended between as on the console {}, pipelines joined {}, kept as binaries {}, lanes {} to {} ({} usually), brought together {}, group memory {} KB, empty descriptors {}, buffers with empty parts {}, borders of any colour {}, numbers that are none kept {}, products and sums in one {}",
+                yes(caps.barycentric), yes(caps.blends), yes(caps.parts), yes(binaries.is_some()), caps.lanes.0, caps.lanes.1, caps.usual_lanes, yes(caps.reconverge), caps.group_memory >> 10, yes(caps.robust), yes(sparse), yes(caps.custom_border), yes(caps.keeps_nan), yes(caps.merges)
             );
             gpu_log!(
                 0,

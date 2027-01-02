@@ -1,0 +1,20 @@
+// (As written: the product is worked out twice, as in the game's own steps. `tools/programs.sh` leaves it so.)
+// Random numbers as the game's steps make them where particles are born: a square times a number, less the whole part of that product. Counts those below nought, which there are none of on the console. First as a card's
+// compiler likes to have them, then with a word that forbids it to take the product and the difference in one. (`Gpu::apart`.)
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Seen { uint below[2]; };
+layout(push_constant) uniform Words { uvec2 seen; };
+const float BY = 0.8759692;
+void main() {
+    float x = 5.0 + 0.0014567 * float(gl_GlobalInvocationID.x);
+    float square = x * x;
+    float free = BY * square - floor(BY * square);
+    precise float whole = floor(BY * square);
+    precise float product = BY * square;
+    precise float kept = product - whole;
+    if (free < 0.0) atomicAdd(Seen(seen).below[0], 1u);
+    if (kept < 0.0) atomicAdd(Seen(seen).below[1], 1u);
+}

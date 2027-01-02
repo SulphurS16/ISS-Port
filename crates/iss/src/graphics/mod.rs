@@ -134,6 +134,13 @@ pub fn start(made: &Path, notes: &Path, safe: bool) -> Result<(), String> {
     if g.caps.import == 0 {
         return Err(format!("{} can't read the game's memory where it lies.", g.caps.name));
     }
+    // (Told of no others: nobody here has a card that does it. Once the log of one says so, what 0.1.4 mends is certain.)
+    if g.caps.merges {
+        match g.apart() {
+            Ok([free, kept]) => say!("  of {} random numbers {free} fell below nought where its compiler may take a product and a sum in one, {kept} where it mayn't", gnm::gpu::NUMBERS_TRIED),
+            Err(e) => say!("  whether its compiler takes products and sums in one isn't known: {e}"),
+        }
+    }
     // (Cards of 6 GB and less leave little memory lying empty between pictures. Larger ones take it in large pieces, which the driver is asked for less often. `ISS_SPARING=0|1`. Those of 8 GB were
     // among the first until 2026-12-28: each of those calls can hold a frame up.)
     let sparing = std::env::var("ISS_SPARING").map_or(g.memory_of_the_card() <= 7 << 30, |v| v != "0");

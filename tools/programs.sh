@@ -13,4 +13,5 @@ for f in crates/*/programs/*.comp crates/*/programs/*.vert crates/*/programs/*.f
     to="${f%.comp}.spv"
     [ "$1" = all ] || [ "$f" -nt "$to" ] || continue
     echo "$f $to"
-done | xargs -r -P 8 -L 1 bash -c '"$glslang" -V --target-env vulkan1.3 -Os -o "$1" "$0" && "$val" --target-env vulkan1.3 "$1"'
+# (One that says so in its first line stays as it is written: what it does twice is done twice.)
+done | xargs -r -P 8 -L 1 bash -c 'o=-Os; head -1 "$0" | grep -q "As written" && o=-Od; "$glslang" -V --target-env vulkan1.3 $o -o "$1" "$0" && "$val" --target-env vulkan1.3 "$1"'

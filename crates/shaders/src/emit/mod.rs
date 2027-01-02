@@ -250,6 +250,10 @@ pub(crate) struct T<'a> {
     pub shapes: shapes::Shapes,
     /// Of a program that moves things: what it notes of them.
     pub moves: Option<moves::Vars>,
+    /// A product is rounded before anything is added to it, as on the console, and no compiler may do both in one (`no_contraction`).
+    pub exact: bool,
+    /// The comparisons that end a search for a cell of the net of light points, by their place in the program (`alu::edges`).
+    pub edges: BTreeSet<u32>,
 }
 
 pub type R<T> = Result<T, String>;
@@ -1071,6 +1075,12 @@ fn uses_subgroup_ops(m: &rspirv::dr::Module) -> bool {
 /// same position gives depths an ULP apart -- the title's G-buffer pass
 /// draws with depth EQUAL against its depth-only pass, so its fragments
 /// (G-buffer, material stencil) were lost and nearly nothing got lit.
+///
+/// Steps that make random numbers too (`LOTS`, 2027-01-02): what is left of a product without its whole part is never below nought where the
+/// product was rounded once for both. In one it is, by a hair and once in some thousand times, and a particle thrown in any direction takes
+/// the root of a number below nought then: it has no place from its birth to its end. Whatever drew it looked for that place in all 43,523
+/// cells of the cannery's light, 9.5 ms in every frame (`alu::in_a_cell`). NVIDIA's compiler for the RTX 50 does that, theirs for the
+/// RTX 40 and AMD's leave the two apart by themselves.
 fn no_contraction(m: &mut rspirv::dr::Module) {
     let mut ids = Vec::new();
     for f in &m.functions {
@@ -1498,6 +1508,8 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         img: images::Images::default(),
         shapes: shapes::Shapes::of(code, plan, variant),
         moves: None,
+        exact: spec.stage == Stage::Vertex || spec.stage == Stage::Compute && code.iter().any(|i| i.lit == Some(crate::LOTS)),
+        edges: if spec.stage == Stage::Pixel { BTreeSet::new() } else { alu::edges(code) },
     };
     tr.weights = weights_read(code, spec, &tr.pervertex);
     if spec.barycentric && spec.stage == Stage::Pixel && (!tr.pervertex.is_empty() || spec.ps_input_addr & 0x77 != 0 && tr.weights.as_ref().is_none_or(|w| !w.is_empty())) {
@@ -1681,13 +1693,14 @@ fn translate_as(program: &Program, options: &Options, variant: &Variant, code: &
         tr.warn(format!("{n} switches between reading and writing group memory inside control flow left without a barrier"));
     }
     let wave64 = (tr.lds_hazards_nested > 0 || (!tr.ballot_vars.is_empty() && !tr.ballot_wg && n_local > 32)) && !tr.wave;
+    let exact = tr.exact;
     let mut module = tr.b.module();
     // (Read without a format named for it only where the program does so: Intel's integrated graphics can't, and no program of the game does. Until 2026-12-26 every module asked for it, and such
     // cards were turned away.)
     if module.functions.iter().flat_map(|f| f.all_inst_iter()).any(|i| i.class.opcode == spirv::Op::ImageRead) {
         module.capabilities.push(rspirv::dr::Instruction::new(spirv::Op::Capability, None, None, vec![Operand::Capability(Capability::StorageImageReadWithoutFormat)]));
     }
-    if spec.stage == Stage::Vertex {
+    if exact {
         no_contraction(&mut module);
     }
     let out = Shader {

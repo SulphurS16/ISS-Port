@@ -18,6 +18,8 @@ const CLASSES: [Class; 3] = [Class::Float, Class::Int, Class::Uint];
 
 pub struct Program {
     pub hash: u64,
+    /// What its finished work is kept by (`Programs::kept_by`).
+    made: u64,
     /// The hash of its code alone, which its name shows.
     pub code: u64,
     pub name: String,
@@ -73,14 +75,14 @@ pub struct Form {
 impl Form {
     fn new(program: &'static Program, variant: Variant) -> Form {
         let by_hand = by_hand(program.code, &variant);
-        Form { program, key: made_key(program.hash, &variant, by_hand), variant, module: OnceLock::new(), by_hand }
+        Form { program, key: made_key(program.made, &variant, by_hand), variant, module: OnceLock::new(), by_hand }
     }
     /// As it is translated, where one of ours would stand in for it otherwise.
     fn theirs(program: &'static Program, variant: Variant) -> Form {
-        Form { program, key: form_key(program.hash, &variant), variant, module: OnceLock::new(), by_hand: None }
+        Form { program, key: form_key(program.made, &variant), variant, module: OnceLock::new(), by_hand: None }
     }
     fn is_plain(&self) -> bool {
-        self.key == form_key(self.program.hash, &Variant::default())
+        self.key == form_key(self.program.made, &Variant::default())
     }
 }
 /// Whether one of ours stands in for a program in this form: as it is, or with what its images and samplers turned out to be.
@@ -505,6 +507,12 @@ impl Programs {
         p
     }
 
+    /// The number a program's finished work is kept by: its own, and another one where 0.1.4 makes another translation of it (`shaders::Program::changed`) and the card's compiler did with the old one what the console doesn't
+    /// (`Caps::merges`). So whoever has such a card prepares these 4,188 once more and nothing else, and all others keep what they have.
+    fn kept_by(&self, source: &shaders::Program, h: u64) -> u64 {
+        if self.g.caps.merges && source.changed() { (h ^ 0x0104).wrapping_mul(0x9e37_79b9_7f4a_7c15) } else { h }
+    }
+
     /// A program of the game's, translated once however often it comes; helpers begin with it at once.
     pub fn add(&self, name: &str, source: shaders::Program) -> &'static Program {
         self.put(name, source, When::Now)
@@ -550,6 +558,7 @@ impl Programs {
         let code = shaders::program::hash(&source.code);
         let p: &'static Program = Box::leak(Box::new(Program {
             hash: h,
+            made: self.kept_by(&source, h),
             code,
             name: format!("{name} {code:016x}"),
             instance_register: source.instance_register(),
@@ -795,7 +804,7 @@ impl Programs {
     }
     fn make_form(&self, source: &shaders::Program, h: u64, v: Variant, formats: &[u32]) -> Result<bool, String> {
         let ours = by_hand(shaders::program::hash(&source.code), &v);
-        let key = sets::key(kind_key(made_key(h, &v, ours), if v.corners { CORNERS_KIND } else { kind_of(source.stage) }), formats);
+        let key = sets::key(kind_key(made_key(self.kept_by(source, h), &v, ours), if v.corners { CORNERS_KIND } else { kind_of(source.stage) }), formats);
         if self.store_made.name(key).is_some_and(|n| self.g.is_kept(&n)) && self.store_made.has_said(h) {
             return Ok(false);
         }
@@ -886,7 +895,7 @@ impl Programs {
     /// Whether a program comes out of the store as it is first used.
     fn is_made(&self, p: &Program) -> bool {
         let v = Variant { images: p.images.get().cloned().unwrap_or_default(), ..Default::default() };
-        let kept = |formats: &[u32]| self.store_made.name(sets::key(kind_key(made_key(p.hash, &v, by_hand(p.code, &v)), kind_of(p.source.stage)), formats)).is_some_and(|n| self.g.is_kept(&n));
+        let kept = |formats: &[u32]| self.store_made.name(sets::key(kind_key(made_key(p.made, &v, by_hand(p.code, &v)), kind_of(p.source.stage)), formats)).is_some_and(|n| self.g.is_kept(&n));
         let l = sets::numbers(&p.sets);
         kept(&[]) || !l.is_empty() && l.iter().all(|n| kept(self.sets.words(*n)))
     }
@@ -1286,7 +1295,7 @@ impl Programs {
     }
     fn make_corners(&self, p: &'static Program) -> Option<Pipeline> {
         let v = Variant { images: p.images.get().cloned().unwrap_or_default(), corners: true, ..Default::default() };
-        let key = kind_key(form_key(p.hash, &v), CORNERS_KIND);
+        let key = kind_key(form_key(p.made, &v), CORNERS_KIND);
         self.made.fetch_add(1, Relaxed);
         let known = self.store_made.name(key).and_then(|n| self.g.compute_known(&n, 0));
         let new = || self.timed(p, &v, "its corners").and_then(|s| self.g.compute(&self.g.module(&s.spirv)?, 0)).inspect(|x| self.store_made.put_name(key, x.name()));

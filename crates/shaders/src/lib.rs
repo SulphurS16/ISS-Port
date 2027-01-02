@@ -67,6 +67,11 @@ pub struct Moves {
 /// This translator's version: a hash of its own source and the analysis' (`build.rs`). What was made with another is made again.
 pub const VERSION: u64 = include!(concat!(env!("OUT_DIR"), "/version.rs"));
 
+/// The game's steps make random numbers so: a square times this, less the whole part of that. (0.8759692; 4,139 of its compute programs, all that let particles be born, and no other program.)
+pub const LOTS: u32 = 0x3F60_3F85;
+/// As far as this out of a cell of the net of light points something may lie and still counts as in it (-0.01). Who looks for its cell there compares with it: 34 programs for vertices and one step.
+pub const EDGE: u32 = 0xBC23_D70A;
+
 /// What a card can do.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Options {

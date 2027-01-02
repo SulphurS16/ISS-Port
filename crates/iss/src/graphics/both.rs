@@ -4,7 +4,7 @@
 //!
 //! - **to the card**, in front of the next work handed over: what was taken of the effects' ring since the last (the game fills in what
 //!   it takes at once), what it wrote into the queue's memory for this work, the lamps of the frame (at its end), and what its own
-//!   collisions of particles came to (where those are now, and what is drawn of them);
+//!   collisions of particles came to (where those are now);
 //! - **to the game**, behind the last work of the frame's effects: each effect's counts, and the particles the game lets collide itself.
 //!
 //! Which is which was read in the game's code (`docs/ENGINE.md`, "Effects between processor and card"). `ISS_LATE=1` tells what the game
@@ -237,9 +237,12 @@ host::for_game! {
         }
         theirs::hand_over()(q)
     }
-    /// A job of the game's that lets an effect's particles collide: it puts those that met something where they met it, with another speed, and moves what this
-    /// frame draws of them along. Both are for the card: the next frame's work goes on from where they are. (Until 2026-12-24 only what is drawn was sent, so a
-    /// leaf that fell on a roof was put back once and fell through it in the next frame.)
+    /// A job of the game's that lets an effect's particles collide: it puts those that met something where they met it, with another speed. That is for the card: the next frame's work goes on from
+    /// where they are. (Until 2026-12-24 only what is drawn was sent, so a leaf that fell on a roof was put back once and fell through it in the next frame.)
+    ///
+    /// It also writes the new places into the records this frame is drawn from. Those stay with the processor: the card has written them, they never come back from there, and all the processor has of one is that place, and the
+    /// first particle's for all of them, as it reads which of them a record is of out of the record too. Sent whole until 2027-01-02 where the results came within the frame (one frame in ten to twenty on a quick card), they made
+    /// each splinter a thing without size or colour for that frame. So what met something is always drawn for one frame as far beyond it as it goes in one (`particles`).
     fn collide(a: usize) {
         let from = std::time::Instant::now();
         own::collide()(a);
@@ -252,10 +255,6 @@ host::for_game! {
             [1, took, bytes].into_iter().zip(&LOOKED_THROUGH).for_each(|(n, sum)| _ = sum.fetch_add(n, Relaxed));
             // (The longest, with how much it went through: both in one number.)
             LOOKED_THROUGH[3].fetch_max(took << 32 | bytes.min(u32::MAX as u64), Relaxed);
-            if !super::particles::handed_over() {
-                let (first, n) = (rd::<u32>(record + 8) as u64, rd::<u32>(record + 12) as u64);
-                send(rd::<u64>(host::at(EFFECTS) + COLLIDED.0) + first * 0x60, n.min(0x2_0000u64.saturating_sub(first)) * 0x60);
-            }
         }
     }
 }

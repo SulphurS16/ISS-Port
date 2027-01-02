@@ -10,7 +10,7 @@ mod format;
 mod vk;
 
 pub use format::{Format, FormatClass};
-pub use vk::{ASKED, BINARIES, SAYS_COMPILED, SPARING, WHOLE_STOPS};
+pub use vk::{ASKED, BINARIES, NUMBERS_TRIED, SAYS_COMPILED, SPARING, WHOLE_STOPS};
 pub use vk::{
     Buffer, Commands, Extras, For, GLOBALS_BYTES, Gpu, Image, LagStep, SAMPLER_TWINS, MappedRange, Mark, Memory, Module, Part, Parts, Pass, Piece, Pipeline, Present, Query, Refusal, Raw, Work, Semaphore, Slots, Submission, Surface, Swapchain, TELL_MORE, Tree, TreeSize, Triangles, View, place,
 };
@@ -67,6 +67,9 @@ pub struct Caps {
     pub barycentric: bool,
     /// It blends between them as the console's card does, to the last bit: AMD's (`GPU_BLENDS=0|1` to force it). Others can be off by one there, which matters where a whole number comes that way.
     pub blends: bool,
+    /// Its compiler takes a product and what is added to it in one, rounded once, wherever a program doesn't forbid it, even where it has the product by itself anyway: NVIDIA's for the RTX 50 (device numbers from 0x2B80 on).
+    /// The console rounds both. Theirs for the cards before doesn't (an RTX 4090's driver 621.40), nor does AMD's (their analyzer, gfx1030 to gfx1201); Intel's isn't known. (`GPU_MERGES=0|1` to say so.)
+    pub merges: bool,
     /// Pixel programs can run once for blocks of pixels, as large as each triangle says, and no larger than an image says of each tile of the picture (`PipelineDesc::coarse`, `Commands::rate`): how many points wide and
     /// high such a tile is. Nought: they can't.
     pub coarse: u32,
