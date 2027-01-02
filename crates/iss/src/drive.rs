@@ -460,6 +460,7 @@ impl Driver {
             // (For the list of programs in use that comes with the port: what is used from here on counts as in another place.)
             "visit" => crate::graphics::core().programs.uses.visit(),
             "counts" => crate::graphics::particles::set(rest),
+            "lose" => crate::graphics::both::LOSES.store(rest != "off", Relaxed),
             // (`until 90 cloths in <name>` waits for its end.)
             "cloth" if w.first() == Some(&"film") => crate::cloth::film(w.get(1).unwrap_or(&"cloth"), number(2, Some(5.0))? as f32, w.get(3).and_then(|s| u32::from_str_radix(s, 16).ok())),
             "cloth" => crate::cloth::set(rest)?,

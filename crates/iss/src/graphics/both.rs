@@ -213,6 +213,21 @@ unsafe fn started(effect: usize) {
     }
 }
 
+/// For tests (`lose on`): the first particle of every effect is drawn without a place, as RTX 50 cards made one in some thousand until 0.1.4. Nothing may take longer for it.
+pub static LOSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn lose() {
+    // SAFETY: the engine's object and its effects of this frame, on its thread: the table of what is drawn, and from which place on an effect's particles are in it.
+    let l: Vec<u64> = unsafe {
+        let table = rd::<u64>(host::at(EFFECTS) + COLLIDED.0);
+        STARTED.lock().unwrap().0.iter().map(|e| rd::<u64>(e + RECORD)).filter(|r| holds(*r)).map(|r| table + rd::<u32>(r as usize + 8) as u64 * RECORD_BYTES as u64).collect()
+    };
+    calls::beside(move |c| {
+        c.barrier();
+        l.into_iter().for_each(|at| _ = c.write(at, &[f32::NAN.to_bits(); 3]));
+        c.barrier();
+    });
+}
+
 host::theirs! {
     hand_over: 0x1691e0, fn(usize) -> u32;
 }
@@ -234,6 +249,9 @@ host::for_game! {
                 CAME.lock().unwrap().extend(l.iter().map(|x| (x.0, x.0 + x.2)));
             }
             calls::beside(move |c| c.copy_out(l, v));
+        }
+        if LOSES.load(Relaxed) {
+            lose();
         }
         theirs::hand_over()(q)
     }
